@@ -1905,7 +1905,7 @@ export function App() {
   };
 
   const handleChangeDafFontSizeScale = useCallback((nextScale: number) => {
-    const clamped = Math.max(70, Math.min(180, Math.round(nextScale)));
+    const clamped = Math.max(70, Math.min(500, Math.round(nextScale)));
     setDafFontSizeScale(clamped);
     setSettings((prev) => {
       const updated = { ...prev, dafFontSizeScale: clamped };
