@@ -3349,7 +3349,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         const isTouchDevice = typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0;
         const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent || '');
         // iOS Safari holds both the offscreen and visible canvas; keep each well under its memory budget.
-        const renderScale = Math.min(3.2, 2.2 * dpr, isTouchDevice ? (isIOS ? 1600 : 2600) / maxSide : 3.2);
+        const renderScale = Math.min(3.2, 2.2 * dpr, isTouchDevice ? (isIOS ? 2100 : 2600) / maxSide : 3.2);
         const renderViewport = page.getViewport({ scale: renderScale });
         const renderW = Math.floor(renderViewport.width);
         const renderH = Math.floor(renderViewport.height);
