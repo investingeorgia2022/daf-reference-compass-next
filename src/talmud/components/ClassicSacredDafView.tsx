@@ -1814,7 +1814,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
               if (pinchStateRef.current.dist > 10) {
                 const ratio = dist / pinchStateRef.current.dist;
                 const nextZoom = Math.round(
-                  Math.max(70, Math.min(200, pinchStateRef.current.startScale * ratio))
+                  Math.max(70, Math.min(500, pinchStateRef.current.startScale * ratio))
                 );
                 setSacredZoom(nextZoom);
               }
