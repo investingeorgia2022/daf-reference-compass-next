@@ -40,8 +40,13 @@ export const PdfSharpZoomTile: React.FC<Props> = ({ baseCanvasRef, pageRef, tint
       const tile = tileRef.current;
       if (!base || !page || !tile) return;
       const box = base.getBoundingClientRect();
+      // Measure the actual CSS/pinch zoom from the rendered element. The zoom event
+      // is not emitted by every viewer gesture path (notably iOS Safari pinch zoom),
+      // so relying on scaleRef alone can leave the sharp PDF tile permanently disabled.
       const onScreenRatio = box.width / Math.max(1, base.offsetWidth);
-      if (scaleRef.current < 1.05) {
+      const measuredScale = Number.isFinite(onScreenRatio) && onScreenRatio > 0 ? onScreenRatio : 1;
+      scaleRef.current = measuredScale;
+      if (measuredScale < 1.05) {
         tile.style.display = 'none';
         setRect(null);
         return;
