@@ -41,7 +41,7 @@ export const PdfSharpZoomTile: React.FC<Props> = ({ baseCanvasRef, pageRef, tint
       if (!base || !page || !tile) return;
       const box = base.getBoundingClientRect();
       const onScreenRatio = box.width / Math.max(1, base.offsetWidth);
-      if (scaleRef.current < 1.8) {
+      if (scaleRef.current < 1.05) {
         tile.style.display = 'none';
         setRect(null);
         return;
@@ -149,7 +149,7 @@ export const PdfSharpZoomTile: React.FC<Props> = ({ baseCanvasRef, pageRef, tint
 
     const schedule = () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(render, 320);
+      timerRef.current = window.setTimeout(render, 180);
     };
     const onZoom = (e: Event) => {
       const s = (e as CustomEvent).detail?.scale;
@@ -160,7 +160,7 @@ export const PdfSharpZoomTile: React.FC<Props> = ({ baseCanvasRef, pageRef, tint
       schedule();
     };
     const onMove = () => {
-      if (scaleRef.current >= 1.8) schedule();
+      if (scaleRef.current >= 1.05) schedule();
     };
     // While a pinch is in progress the tile would show a stale area; hide it at once.
     const onPinchMove = (e: TouchEvent) => {
