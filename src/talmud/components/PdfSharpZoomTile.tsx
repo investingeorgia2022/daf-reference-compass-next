@@ -41,7 +41,7 @@ export const PdfSharpZoomTile: React.FC<Props> = ({ baseCanvasRef, pageRef, tint
       if (!base || !page || !tile) return;
       const box = base.getBoundingClientRect();
       const onScreenRatio = box.width / Math.max(1, base.offsetWidth);
-      if (scaleRef.current < 2.5) {
+      if (scaleRef.current < 1.8) {
         tile.style.display = 'none';
         setRect(null);
         return;
@@ -60,11 +60,11 @@ export const PdfSharpZoomTile: React.FC<Props> = ({ baseCanvasRef, pageRef, tint
         h: (y1 - y0) / box.height,
       };
       const isTouch = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
-      const dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 3);
+      const dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 2 : 3);
       let pxW = (x1 - x0) * dpr;
       let pxH = (y1 - y0) * dpr;
       const area = pxW * pxH;
-      const maxPx = isTouch ? 2_000_000 : MAX_TILE_PX;
+      const maxPx = isTouch ? 3_500_000 : MAX_TILE_PX;
       if (area > maxPx) {
         const k = Math.sqrt(maxPx / area);
         pxW *= k;
@@ -160,7 +160,7 @@ export const PdfSharpZoomTile: React.FC<Props> = ({ baseCanvasRef, pageRef, tint
       schedule();
     };
     const onMove = () => {
-      if (scaleRef.current >= 2.5) schedule();
+      if (scaleRef.current >= 1.8) schedule();
     };
     // While a pinch is in progress the tile would show a stale area; hide it at once.
     const onPinchMove = (e: TouchEvent) => {
