@@ -69,6 +69,7 @@ export const Route = createFileRoute("/api/talmud/vilna-pdf")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        const startedAt = Date.now();
         const url = new URL(request.url);
         const tractate = url.searchParams.get("tractate") || "";
         const daf = url.searchParams.get("daf") || "";
@@ -80,7 +81,8 @@ export const Route = createFileRoute("/api/talmud/vilna-pdf")({
         }
 
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 15000);
+        // Allow slow upstream PDF scans more time; the matching Vercel function rule is 60s.
+        const timer = setTimeout(() => controller.abort(), 45000);
         const onClientAbort = () => controller.abort();
         request.signal?.addEventListener("abort", onClientAbort, { once: true });
         try {
@@ -88,10 +90,20 @@ export const Route = createFileRoute("/api/talmud/vilna-pdf")({
             signal: controller.signal,
             headers: { Accept: "application/pdf" },
           });
-          if (!upstream.ok) return new Response("PDF not found", { status: 404 });
+          if (!upstream.ok) {
+            console.warn("[vilna-pdf] upstream returned non-OK status", {
+              status: upstream.status,
+              elapsedMs: Date.now() - startedAt,
+            });
+            return new Response("PDF not found", { status: 404 });
+          }
           const buf = await upstream.arrayBuffer();
           const h = new Uint8Array(buf.slice(0, 4));
           if (!(h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46)) {
+            console.warn("[vilna-pdf] upstream response was not a PDF", {
+              contentType: upstream.headers.get("content-type"),
+              elapsedMs: Date.now() - startedAt,
+            });
             return new Response("Invalid PDF", { status: 502 });
           }
           const name = `Vilna-${tractate}-${daf}.pdf`;
@@ -104,10 +116,15 @@ export const Route = createFileRoute("/api/talmud/vilna-pdf")({
               "X-Scan-Source": "shas.org / hebrewbooks.org / Moznaim",
             },
           });
-        } catch {
+        } catch (error) {
           if (request.signal?.aborted) {
             return new Response(null, { status: 499 });
           }
+          console.error("[vilna-pdf] upstream fetch failed", {
+            error: error instanceof Error ? error.message : String(error),
+            elapsedMs: Date.now() - startedAt,
+            timeoutMs: 45000,
+          });
           return new Response("Upstream unavailable", { status: 504 });
         } finally {
           clearTimeout(timer);
