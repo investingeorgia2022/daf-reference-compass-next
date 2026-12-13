@@ -49,7 +49,7 @@ describe('dibbur hamatchil matching', () => {
 
   it('a Tosafot opening (large first word, bold continuation) is linked as Tosafot, not Rashi', () => {
     const g = gem(['מאימתי', 'קורין', 'את', 'שמע']);
-    const t = row('tosafot', [['מאימתי', TOS_BIG], ['קורין', TOS_BOLD], ['וכו', TOS_BOLD], body('פירוש')], 50);
+    const t = row('tosafot', [['מאימתי', TOS_BIG], ['קורין', TOS_BOLD], ['וכו', TOS_BOLD, '.'], body('פירוש')], 50);
     const { roles } = buildDibburHamatchilLinks([...prose(), ...g, ...t]);
     expect(roles.get(g[0].id)).toEqual({ tosafot: 'tosafot:0' });
     expect(roles.get(g[1].id)).toEqual({ tosafot: 'tosafot:0' });

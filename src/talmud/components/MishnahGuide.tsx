@@ -171,7 +171,7 @@ export function MishnahMapModal({
       <header className="crystal-window-header shrink-0 px-3 sm:px-4 pt-1.5 sm:pt-3 pb-2.5">
         <div
           aria-hidden="true"
-          className="sm:hidden w-8 h-1 rounded-full mx-auto mb-1.5 bg-[#0F294A]/20 dark:bg-sky-200/35"
+          className="sm:hidden w-8 h-1 rounded-full mx-auto mb-1.5 bg-[#202430]/20 dark:bg-amber-200/35"
         />
         <div className="flex items-center justify-between gap-2.5">
           <span
@@ -182,10 +182,10 @@ export function MishnahMapModal({
             <ScrollText className="w-4 h-4 stroke-[2.25]" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-[14px] sm:text-base font-black tracking-tight text-[#0F294A] dark:text-slate-100 truncate">
+            <h2 className="text-[14px] sm:text-base font-black tracking-tight text-[#202430] dark:text-slate-100 truncate">
               დაფის სარჩევი • რუკა
             </h2>
-            <p className="text-[11px] font-bold text-[#0F294A]/70 dark:text-sky-200/75 truncate tabular-nums">
+            <p className="text-[11px] font-bold text-[#202430]/70 dark:text-amber-200/75 truncate tabular-nums">
               {tractateNameKa} • თავი {data.chapter || '…'} • დაფი {dafId}
             </p>
           </div>
@@ -205,15 +205,15 @@ export function MishnahMapModal({
 
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-2.5 p-2.5 sm:p-3.5">
         <div className="crystal-window-trough shrink-0 rounded-xl px-3 py-2 flex flex-col gap-1.5">
-          <div className="h-2 rounded-full overflow-hidden bg-[#0F294A]/15 dark:bg-[#051022]/85 border border-sky-900/10 dark:border-sky-300/20">
+          <div className="h-2 rounded-full overflow-hidden bg-[#202430]/15 dark:bg-[#051022]/85 border border-zinc-700/10 dark:border-amber-300/20">
             <span
-              className="block h-full rounded-full transition-all duration-500 bg-gradient-to-r from-sky-500 to-sky-600 dark:from-amber-400 dark:to-amber-500"
+              className="block h-full rounded-full transition-all duration-500 bg-gradient-to-r from-amber-600 to-amber-600 dark:from-amber-400 dark:to-amber-500"
               style={{ width: `${mishnahPct}%` }}
             />
           </div>
           <div className="flex items-center justify-between text-[11px] font-extrabold tabular-nums">
-            <span className="text-sky-800 dark:text-amber-300">მიშნა {mishnahPct}%</span>
-            <span className="text-[#0F294A]/70 dark:text-sky-200/75">გემარა {100 - mishnahPct}%</span>
+            <span className="text-amber-800 dark:text-amber-300">მიშნა {mishnahPct}%</span>
+            <span className="text-[#202430]/70 dark:text-amber-200/75">გემარა {100 - mishnahPct}%</span>
           </div>
         </div>
 
@@ -222,7 +222,7 @@ export function MishnahMapModal({
           ref={listRef}
         >
           {data.loading && (
-            <div className="flex items-center justify-center gap-2 py-6 text-xs font-bold text-[#0F294A]/70 dark:text-slate-300">
+            <div className="flex items-center justify-center gap-2 py-6 text-xs font-bold text-[#202430]/70 dark:text-slate-300">
               <Loader2 className="w-4 h-4 animate-spin" /> იტვირთება…
             </div>
           )}
@@ -243,12 +243,12 @@ export function MishnahMapModal({
                 onClick={onOpenGuide}
                 className={`w-full text-start rounded-xl border p-3 sm:p-3.5 transition-all cursor-pointer active:scale-[0.99] shrink-0 ${
                   current
-                    ? 'bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7] to-[#E0F2FE] text-[#0F294A] border-amber-500/80 shadow-[0_3px_10px_rgba(180,83,9,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:from-amber-500/24 dark:via-sky-500/20 dark:to-amber-500/18 dark:text-slate-100 dark:border-amber-300/75 dark:shadow-[0_3px_12px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(255,255,255,0.18)]'
-                    : 'bg-white/75 hover:bg-white text-[#0F294A] border-sky-200/85 dark:bg-[#0F223D]/70 dark:hover:bg-[#19355E]/85 dark:text-slate-100 dark:border-sky-300/20'
+                    ? 'bg-gradient-to-r from-[#FBF8F1] via-[#F3EAD6] to-[#E8DEC8] text-[#202430] border-amber-500/80 shadow-[0_3px_10px_rgba(152,111,29,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:from-amber-500/24 dark:via-amber-600/20 dark:to-amber-500/18 dark:text-slate-100 dark:border-amber-300/75 dark:shadow-[0_3px_12px_rgba(181,137,50,0.22),inset_0_1px_0_rgba(255,255,255,0.18)]'
+                    : 'bg-white/75 hover:bg-white text-[#202430] border-amber-200/85 dark:bg-[#0F223D]/70 dark:hover:bg-[#19355E]/85 dark:text-slate-100 dark:border-amber-300/20'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-black text-sky-800 dark:text-amber-300">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-black text-amber-800 dark:text-amber-300">
                     <ScrollText className="w-3.5 h-3.5 shrink-0" />
                     მიშნა {it.index}
                   </span>
@@ -257,16 +257,16 @@ export function MishnahMapModal({
                       მიმდინარე დაფი
                     </span>
                   ) : (
-                    <span className="text-[11px] font-bold tabular-nums text-[#0F294A]/60 dark:text-sky-200/65">
+                    <span className="text-[11px] font-bold tabular-nums text-[#202430]/60 dark:text-amber-200/65">
                       ~{Math.round(((it.index - 0.5) / n) * 100)}% თავი
                     </span>
                   )}
                 </div>
-                <p className="mg-he text-[#0F294A] dark:text-slate-50" dir="rtl">
+                <p className="mg-he text-[#202430] dark:text-slate-50" dir="rtl">
                   {it.he.split(' ').slice(0, 9).join(' ')}…
                 </p>
                 {it.translationKa ? (
-                  <p className="mg-ka mg-ka-clamp mt-1 text-[#0F294A]/85 dark:text-slate-200/90">
+                  <p className="mg-ka mg-ka-clamp mt-1 text-[#202430]/85 dark:text-slate-200/90">
                     {it.translationKa}
                   </p>
                 ) : data.aiLoading ? (
@@ -327,7 +327,7 @@ export function MishnahGuideModal({
       <header className="crystal-window-header shrink-0 px-3 sm:px-4 pt-1.5 sm:pt-3 pb-2.5">
         <div
           aria-hidden="true"
-          className="sm:hidden w-8 h-1 rounded-full mx-auto mb-1.5 bg-[#0F294A]/20 dark:bg-sky-200/35"
+          className="sm:hidden w-8 h-1 rounded-full mx-auto mb-1.5 bg-[#202430]/20 dark:bg-amber-200/35"
         />
         <div className="flex items-center justify-between gap-2.5">
           <span
@@ -338,10 +338,10 @@ export function MishnahGuideModal({
             <ScrollText className="w-4 h-4 stroke-[2.25]" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-[14px] sm:text-base font-black tracking-tight text-[#0F294A] dark:text-slate-100 truncate">
+            <h2 className="text-[14px] sm:text-base font-black tracking-tight text-[#202430] dark:text-slate-100 truncate">
               მიმდინარე გემარის მიშნა
             </h2>
-            <p dir="rtl" className="mg-he-sub text-sky-800 dark:text-amber-300 truncate">
+            <p dir="rtl" className="mg-he-sub text-amber-800 dark:text-amber-300 truncate">
               משנה {tractateNameHe} • ({dafId})
             </p>
           </div>
@@ -375,8 +375,8 @@ export function MishnahGuideModal({
               onClick={() => setTab(t.id)}
               className={`h-8 px-2 rounded-full text-[11px] sm:text-xs font-extrabold leading-tight truncate cursor-pointer transition-all ${
                 active
-                  ? 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs dark:from-amber-400 dark:to-amber-600 dark:text-[#0B1D36]'
-                  : 'text-[#0F294A]/75 hover:text-[#0F294A] dark:text-slate-300 dark:hover:text-white'
+                  ? 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs dark:from-amber-400 dark:to-amber-600 dark:text-[#0B1D36]'
+                  : 'text-[#202430]/75 hover:text-[#202430] dark:text-slate-300 dark:hover:text-white'
               }`}
             >
               {t.id === 'daf' ? `${t.label} (${dafId})` : t.label}
@@ -387,13 +387,13 @@ export function MishnahGuideModal({
 
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-2.5 sm:p-3.5 flex flex-col gap-3 select-text">
         {data.loading && (
-          <div className="flex items-center justify-center gap-2 py-6 text-xs font-bold text-[#0F294A]/70 dark:text-slate-300">
+          <div className="flex items-center justify-center gap-2 py-6 text-xs font-bold text-[#202430]/70 dark:text-slate-300">
             <Loader2 className="w-4 h-4 animate-spin" /> იტვირთება…
           </div>
         )}
         {sections.map((s) => (
           <section key={s.title} className="flex flex-col gap-2.5">
-            <h3 className="flex items-center justify-between gap-2 pb-1.5 border-b border-sky-900/12 dark:border-amber-400/20 text-xs font-black text-sky-800 dark:text-amber-300">
+            <h3 className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-700/12 dark:border-amber-400/20 text-xs font-black text-amber-800 dark:text-amber-300">
               <span>{s.title}</span>
               <span className="text-[11px] font-bold tabular-nums opacity-75">
                 {s.items.length} მიშნა
@@ -406,30 +406,30 @@ export function MishnahGuideModal({
                   key={s.title + it.index}
                   className={`w-full rounded-xl border p-3.5 transition-all ${
                     current
-                      ? 'bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7] to-[#E0F2FE] text-[#0F294A] border-amber-500/80 shadow-[0_3px_10px_rgba(180,83,9,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:from-amber-500/24 dark:via-sky-500/20 dark:to-amber-500/18 dark:text-slate-100 dark:border-amber-300/75 dark:shadow-[0_3px_12px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(255,255,255,0.18)]'
-                      : 'bg-white/75 text-[#0F294A] border-sky-200/85 dark:bg-[#0F223D]/70 dark:text-slate-100 dark:border-sky-300/20'
+                      ? 'bg-gradient-to-r from-[#FBF8F1] via-[#F3EAD6] to-[#E8DEC8] text-[#202430] border-amber-500/80 shadow-[0_3px_10px_rgba(152,111,29,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:from-amber-500/24 dark:via-amber-600/20 dark:to-amber-500/18 dark:text-slate-100 dark:border-amber-300/75 dark:shadow-[0_3px_12px_rgba(181,137,50,0.22),inset_0_1px_0_rgba(255,255,255,0.18)]'
+                      : 'bg-white/75 text-[#202430] border-amber-200/85 dark:bg-[#0F223D]/70 dark:text-slate-100 dark:border-amber-300/20'
                   }`}
                 >
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xs font-black text-sky-800 dark:text-amber-300">
+                    <span className="text-xs font-black text-amber-800 dark:text-amber-300">
                       მიშნა {it.index}
                     </span>
                     {it.sagesHe && (
-                      <span className="text-[11px] font-bold text-[#0F294A]/70 dark:text-sky-200/75 min-w-0 truncate">
+                      <span className="text-[11px] font-bold text-[#202430]/70 dark:text-amber-200/75 min-w-0 truncate">
                         • ბრძენნი: <span dir="rtl">{it.sagesHe}</span>
                       </span>
                     )}
                     {current && (
-                      <CheckCircle2 className="w-4 h-4 ms-auto shrink-0 text-sky-700 dark:text-amber-300" />
+                      <CheckCircle2 className="w-4 h-4 ms-auto shrink-0 text-amber-700 dark:text-amber-300" />
                     )}
                   </div>
-                  <p className="mg-he mg-he-full text-[#0F294A] dark:text-slate-50" dir="rtl">
+                  <p className="mg-he mg-he-full text-[#202430] dark:text-slate-50" dir="rtl">
                     {it.he}
                   </p>
-                  <div className="h-px my-2.5 bg-sky-900/12 dark:bg-sky-300/15" />
+                  <div className="h-px my-2.5 bg-zinc-900/12 dark:bg-amber-300/15" />
                   {it.translationKa ? (
-                    <p className="mg-ka text-[#0F294A]/90 dark:text-slate-200">
-                      <b className="text-sky-800 dark:text-amber-300">თარგმანი: </b>
+                    <p className="mg-ka text-[#202430]/90 dark:text-slate-200">
+                      <b className="text-amber-800 dark:text-amber-300">თარგმანი: </b>
                       {it.translationKa}
                     </p>
                   ) : (
@@ -438,12 +438,12 @@ export function MishnahGuideModal({
                     </p>
                   )}
                   {it.explanationKa && (
-                    <div className="mt-3 rounded-xl p-3 bg-sky-50/75 border border-sky-200/85 dark:bg-[#091830]/80 dark:border-amber-400/25">
-                      <h4 className="flex items-center gap-1.5 text-xs font-black text-sky-800 dark:text-amber-300 mb-1">
+                    <div className="mt-3 rounded-xl p-3 bg-amber-50/75 border border-amber-200/85 dark:bg-[#091830]/80 dark:border-amber-400/25">
+                      <h4 className="flex items-center gap-1.5 text-xs font-black text-amber-800 dark:text-amber-300 mb-1">
                         <Lightbulb className="w-3.5 h-3.5 shrink-0" />
                         ჰალახური და კონცეპტუალური განმარტება
                       </h4>
-                      <p className="text-[13px] leading-relaxed text-[#0F294A]/90 dark:text-slate-200">
+                      <p className="text-[13px] leading-relaxed text-[#202430]/90 dark:text-slate-200">
                         {it.explanationKa}
                       </p>
                     </div>
@@ -456,7 +456,7 @@ export function MishnahGuideModal({
       </div>
 
       <footer className="crystal-window-header shrink-0 px-3 sm:px-4 py-2.5 pb-[max(10px,env(safe-area-inset-bottom))] flex items-center justify-between gap-2.5 border-t border-amber-500/25 dark:border-amber-400/20">
-        <span className="text-xs font-bold text-[#0F294A]/70 dark:text-slate-300 truncate">
+        <span className="text-xs font-bold text-[#202430]/70 dark:text-slate-300 truncate">
           {tractateNameKa} • დაფი {dafId}
         </span>
         <button

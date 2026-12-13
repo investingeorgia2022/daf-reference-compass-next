@@ -347,7 +347,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       'ადგენს, რომ კრიათ შმა თორის მცნებაა (მიდეორაითა), ამიტომ მისი დროისა და ასოების გამოთქმის ეჭვისას მკაცრად ვმოქმედებთ („საფეკ დეორაითა ლეხუმრა“), ხოლო დილის შმას დროს ითვლის როგორც „მაგენ აბრაჰამის“, ისე „გრა“-ს (ვილნის გაონის) მიხედვით.',
     rulingOnCurrentSugyaHe:
       'פוסק שבספק ק״ש אזלינן לחומרא מדאורייתא, ויש להיזהר בזמן ק״ש בין למג״א ובין להגר״א.',
-    badgeColor: 'from-sky-600/35 to-blue-900/35 border-sky-400/60 text-sky-200',
+    badgeColor: 'from-amber-600/35 to-zinc-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'moshe-feinstein',
@@ -374,7 +374,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       '„იგროთ მოშესა“ და „დიბროთ მოშეში“ განმარტავს ჰალახურ საათებს („შაოთ ზმანიოთ“), ცეთ ჰაქოხავიმის გამოთვლას და კრიათ შმასა და თფილას კავშირს თანამედროვე პირობებში.',
     rulingOnCurrentSugyaHe:
       'מבאר באגרות משה ובדברות משה את גדרי שעות זמניות, צאת הכוכבים וחיוב תפילה.',
-    badgeColor: 'from-blue-600/35 to-indigo-900/35 border-blue-400/60 text-blue-200',
+    badgeColor: 'from-amber-600/35 to-zinc-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'shlomo-zalman-auerbach',
@@ -402,7 +402,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       '„ჰალიხოთ შლომოში“ (თფილას ტომი) დეტალურად ხსნის კრიათ შმას პირველი ფასუკის ქავანას, ღამის შმას გამეორების წესსა და საზოგადოებრივი ლოცვის („თფილა ბეציבურ“) უპირატესობას.',
     rulingOnCurrentSugyaHe:
       'מבאר בהליכות שלמה את גדרי כוונת קריאת שמע ודיני תפילה בציבור.',
-    badgeColor: 'from-cyan-600/35 to-blue-900/35 border-cyan-400/60 text-cyan-200',
+    badgeColor: 'from-amber-600/35 to-zinc-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'ganzfried-grinfeld',
@@ -430,7 +430,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       '„კიცურ შულხან არუხის“ პირველ თავებში (סימן א׳–י״ז) და „ქესეთ ჰასოფერში“ ადგენს კრიათ შმას, თფილინისა და სეფერ თორის ალიების უმკაცრეს პრაქტიკულ წესრიგს.',
     rulingOnCurrentSugyaHe:
       'פוסק בקיצור שו״ע (סי׳ א׳–י״ז) ובקסת הסופר את סדר קריאת שמע, תפילין וקריאת התורה.',
-    badgeColor: 'from-indigo-600/35 to-slate-900/35 border-indigo-400/60 text-indigo-200',
+    badgeColor: 'from-amber-600/35 to-slate-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'chazon-ish',
@@ -458,7 +458,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       'განსაზღვრავს კრიათ შმასა და მცნებათა შესრულების ზუსტ დროებსა და ზომებს („შიურიმ“) და მოითხოვს თორისმიერ მცნებებში ყოველგვარი ეჭვის გამორიცხვას.',
     rulingOnCurrentSugyaHe:
       'מגדיר בחזון איש או״ח את גדרי זמני היום ושיעורי המצוות מדאורייתא.',
-    badgeColor: 'from-sky-600/35 to-indigo-900/35 border-sky-400/60 text-sky-200',
+    badgeColor: 'from-amber-600/35 to-zinc-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'aruch-hashulchan',
@@ -484,7 +484,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       'განმარტავს, თუ რატომ დააკავშირა მიშნამ საღამოს კრიათ შმას დრო ქოჰენების მიერ თრუმის ჭამის დროსთან („משעה שהכהנים נכנסים לאכול בתרומתן“) და აერთიანებს ზერაიმისა და კოდაშიმის კანონებს.',
     rulingOnCurrentSugyaHe:
       'מבאר בערוך השולחן את הקשר ההלכתי בין אכילת תרומה של כהנים לזמן קריאת שמע של ערבית.',
-    badgeColor: 'from-blue-600/35 to-slate-900/35 border-blue-400/60 text-blue-200',
+    badgeColor: 'from-amber-600/35 to-slate-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'elyashiv',
@@ -507,7 +507,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       '„ჰააროთ ალ მასეხეთ ბერახოთში“ აანალიზებს კრიათ შმას დაწყებისა და დასრულების საზღვრებს და „თფილა ბეציבურის“ (მინიანში ლოცვის) ვალდებულებას.',
     rulingOnCurrentSugyaHe:
       'מדייק בהערותיו על מסכת ברכות בגדרי תחילת וסוף זמן קריאת שמע ותפילה בציבור.',
-    badgeColor: 'from-sky-600/35 to-blue-900/35 border-sky-400/60 text-sky-200',
+    badgeColor: 'from-amber-600/35 to-zinc-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'shulchan-aruch-harav',
@@ -530,7 +530,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       '„შულხან არუხ ჰარავში“ (סימן נ״ח–ע׳) ვრცლად ხსნის კრიათ შმას დროებს, ღმერთის ერთიანობის მიღების („კაბალათ ოლ მალხუთ შამაიმ“) არსსა და კურთხევათა კანონებს.',
     rulingOnCurrentSugyaHe:
       'מבאר בשו״ע הרב את טעמי הלכות קריאת שמע וקבלת עול מלכות שמים.',
-    badgeColor: 'from-indigo-600/35 to-purple-900/35 border-indigo-400/60 text-indigo-200',
+    badgeColor: 'from-amber-600/35 to-purple-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'tzitz-eliezer',
@@ -553,7 +553,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       'აანალიზებს ავადმყოფისა და ექიმის მიერ კრიათ შმასა და თფილას შესრულების წესებს („ონეს რახმანა ფატריה“) და საზოგადოებრივი მსახურების ჰალახურ სტატუსს.',
     rulingOnCurrentSugyaHe:
       'מברר בציץ אליעזר דיני אנוס ועוסק במצווה לעניין קריאת שמע ותפילה.',
-    badgeColor: 'from-sky-600/35 to-slate-900/35 border-sky-400/60 text-sky-200',
+    badgeColor: 'from-amber-600/35 to-slate-900/35 border-amber-400/60 text-amber-200',
   },
   {
     id: 'shevet-halevi',
@@ -576,7 +576,7 @@ export const POSEK_AUTHORITY_PROFILES: PosekAuthorityProfile[] = [
       '„შევეტ ჰალევიში“ (או״ח סימן ט״ו–כ׳) დეტალურად განიხილავს ცეთ ჰაქოხავიმის დროებს, კრიათ შმას გამეორებასა და სინაგოგის კანონებს.',
     rulingOnCurrentSugyaHe:
       'מכריע בשו״ת שבט הלוי בדיני צאת הכוכבים וקריאת שמע של ערבית ושחרית.',
-    badgeColor: 'from-blue-600/35 to-indigo-900/35 border-blue-400/60 text-blue-200',
+    badgeColor: 'from-amber-600/35 to-zinc-900/35 border-amber-400/60 text-amber-200',
   },
 ];
 

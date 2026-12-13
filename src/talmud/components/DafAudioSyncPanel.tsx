@@ -1405,7 +1405,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                 </div>
 
                 {isTranscribing && (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-600 dark:text-sky-300">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-300">
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                     <span>AI სინქრონიზაცია მიმდინარეობს…</span>
                   </span>
@@ -1547,7 +1547,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                   <div className="crystal-window-trough rounded-xl p-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold flex items-center gap-1.5">
-                        <Link2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                        <Link2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                         <span>აუდიო წყარო (საცავი ან URL შაბლონი)</span>
                       </span>
                       <span className="text-[10px] opacity-70 hidden sm:inline">
@@ -1631,7 +1631,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                       onClick={() => importFileInputRef.current?.click()}
                       className="crystal-action-orb h-7 px-2.5 text-[11px] font-bold cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                      <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                       <span>ფაილი (JSON/SRT)</span>
                     </button>
 
@@ -1685,7 +1685,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                         className={`w-full rounded-lg border p-2 text-xs font-serif outline-none ${
                           isDark
                             ? "bg-[#091529]/90 border-amber-400/40 text-amber-50"
-                            : "bg-white/90 border-sky-700/25 text-[#0F294A]"
+                            : "bg-white/90 border-amber-700/25 text-[#202430]"
                         }`}
                       />
                       <div className="flex items-center justify-end gap-2">
@@ -1768,7 +1768,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                                 {formatMsToTimestamp(seg.startMs)}–{formatMsToTimestamp(seg.endMs)}
                               </span>
                               {seg.dafId && syncMap?.coveredDafIds && syncMap.coveredDafIds.length > 1 && (
-                                <span className="px-1 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[9px] font-black shrink-0">
+                                <span className="px-1 py-0.5 rounded bg-amber-600/15 text-amber-600 dark:text-amber-300 text-[9px] font-black shrink-0">
                                   {seg.dafId}
                                 </span>
                               )}
@@ -1790,7 +1790,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                                   seg.reviewStatus === "verified"
                                     ? "bg-emerald-500/20 text-emerald-500"
                                     : band === "high"
-                                      ? "bg-sky-500/20 text-sky-500"
+                                      ? "bg-amber-600/20 text-amber-500"
                                       : "bg-amber-500/20 text-amber-500"
                                 }`}
                               >

@@ -76,7 +76,7 @@ const TARGET_LABEL_KA: Record<GazeTargetKind, string> = {
 const TARGET_ACCENT_HEX: Record<GazeTargetKind, string> = {
   rashi: "#059669",
   tosafot: "#9F1239",
-  "blue-marker": "#1D4ED8",
+  "blue-marker": "#B08228",
 };
 
 const TARGET_FILL_RGBA: Record<GazeTargetKind, string> = {
@@ -625,7 +625,7 @@ export function GazeNavigationOverlay<T extends GazeOverlayHotspot>({
       : manualJumpTarget?.targetKind === "tosafot"
         ? "bg-rose-800 hover:bg-rose-700 text-white border-rose-400/50"
         : manualJumpTarget?.targetKind === "blue-marker"
-          ? "bg-blue-700 hover:bg-blue-600 text-white border-blue-400/50"
+          ? "bg-amber-700 hover:bg-amber-600 text-white border-amber-400/50"
           : isDark
             ? "bg-[#2E1F15] text-stone-400 border-white/10"
             : "bg-[#EFE5D0] text-stone-500 border-[#8B5A2B]/20";
@@ -714,7 +714,7 @@ export function GazeNavigationOverlay<T extends GazeOverlayHotspot>({
             }
             className={`min-h-[38px] px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
               settings.voiceCommandsEnabled && voiceStatus === "listening"
-                ? "bg-sky-700 text-white border-sky-400"
+                ? "bg-amber-700 text-white border-amber-400"
                 : isDark
                   ? "bg-[#2E1F15] border-[#C49A6C]/35"
                   : "bg-[#EFE3CA] border-[#8B5A2B]/30"
@@ -1102,7 +1102,7 @@ export function GazeNavigationOverlay<T extends GazeOverlayHotspot>({
                           cy="26"
                           r={r}
                           fill={
-                            calibrationReady ? "rgba(245,158,11,0.18)" : "rgba(255,255,255,0.08)"
+                            calibrationReady ? "rgba(181,137,50,0.18)" : "rgba(255,255,255,0.08)"
                           }
                           stroke="rgba(255,255,255,0.35)"
                           strokeWidth="3"
@@ -1113,7 +1113,7 @@ export function GazeNavigationOverlay<T extends GazeOverlayHotspot>({
                             cy="26"
                             r={r}
                             fill="none"
-                            stroke="#F59E0B"
+                            stroke="#B58932"
                             strokeWidth="4"
                             strokeDasharray={c}
                             strokeDashoffset={c * (1 - pointProgressRatio)}

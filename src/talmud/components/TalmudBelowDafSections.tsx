@@ -774,7 +774,7 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
                 );
               }
             }}
-            className="text-[#1545C8] dark:text-[#60A5FA] hover:underline font-mono text-[12px] font-bold cursor-pointer transition-colors"
+            className="text-[#1545C8] dark:text-[#C69E4B] hover:underline font-mono text-[12px] font-bold cursor-pointer transition-colors"
             title={`წყაროზე გადასვლა (${citeEn})`}
           >
             {part}

@@ -2523,18 +2523,18 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           }}
           className={`inline transition-colors duration-150 rounded ${
             isDeepLinkedTarget
-              ? 'bg-amber-300/85 dark:bg-amber-400/35 ring-2 ring-amber-500 shadow-[0_0_16px_rgba(245,158,11,0.45)] rounded-md px-1 transition-all duration-300'
+              ? 'bg-amber-300/85 dark:bg-amber-400/35 ring-2 ring-amber-500 shadow-[0_0_16px_rgba(181,137,50,0.45)] rounded-md px-1 transition-all duration-300'
               : isReadingBookmarked
                 ? 'bg-emerald-200/75 ring-1 ring-emerald-700/60'
                 : isSentenceSelected
                   ? 'bg-[#F5DFBB]/90 ring-1 ring-[#8B5A2B]/60'
                   : isLogicHighlighted
-                    ? 'bg-sky-200/65 ring-1 ring-sky-700/45'
+                    ? 'bg-amber-200/65 ring-1 ring-amber-700/45'
                     : isHoveredSource
                       ? 'bg-[#EFE0BE]/85'
                       : isCrossLinked
                         ? sentence.source === 'gemara'
-                          ? 'bg-[#FDE68A]/55 text-[#140E08]'
+                          ? 'bg-[#DFC27C]/55 text-[#140E08]'
                           : 'bg-[#E0F2FE]/70 text-[#0F1E29]'
                         : hasNote
                           ? 'bg-emerald-500/15'
@@ -2906,8 +2906,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                     }${
                       inlineDeepLink
                         ? isCitationTapped
-                          ? 'talmud-blue-marker text-[#0E3299] dark:text-[#93C5FD] font-black underline decoration-[#1545C8] decoration-2 z-20 pointer-events-auto bg-transparent '
-                          : 'talmud-blue-marker text-[#1545C8] dark:text-[#60A5FA] font-extrabold hover:text-[#0E3299] z-20 pointer-events-auto bg-transparent '
+                          ? 'talmud-blue-marker text-[#0E3299] dark:text-[#DFC27C] font-black underline decoration-[#1545C8] decoration-2 z-20 pointer-events-auto bg-transparent '
+                          : 'talmud-blue-marker text-[#1545C8] dark:text-[#C69E4B] font-extrabold hover:text-[#0E3299] z-20 pointer-events-auto bg-transparent '
                         : ''
                     }${
                       isSharedCrossToken && !inlineDeepLink
@@ -4002,14 +4002,14 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                 onClick={() => setScrollDiagnosticVisible((v) => !v)}
                 className={`h-7 px-1.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
                   scrollDiagnosticVisible
-                    ? 'bg-[#1D4ED8] text-white border-blue-300 shadow-xs ring-1 ring-blue-400'
+                    ? 'bg-[#B08228] text-white border-amber-300 shadow-xs ring-1 ring-amber-400'
                     : isDark
                       ? 'bg-[#2D1C12] hover:bg-[#3D271A] border-[#C49A6C]/45 text-[#FAF5EB]'
                       : 'bg-[#EFE3CA] hover:bg-[#E5D4B5] border-[#8B5A2B]/40 text-[#2C180B]'
                 }`}
                 title="Scroll Target Coordinates & Sefaria Grid HUD"
               >
-                <Crosshair className="w-3 h-3 text-sky-400 shrink-0" />
+                <Crosshair className="w-3 h-3 text-amber-400 shrink-0" />
                 <span className="hidden xl:inline">HUD</span>
               </button>
 
@@ -4082,7 +4082,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                                 hl.color === 'emerald'
                                   ? 'bg-emerald-400'
                                   : hl.color === 'sky'
-                                    ? 'bg-sky-400'
+                                    ? 'bg-amber-400'
                                     : 'bg-amber-400'
                               }`}
                             />

@@ -295,11 +295,11 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                     className={`rounded-lg px-2.5 py-1.5 transition-all cursor-pointer whitespace-nowrap ${
                       searchScopeMode === 'daf'
                         ? resolvedIsDark
-                          ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#09182D] shadow-xs'
-                          : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#161921] shadow-xs'
+                          : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs'
                         : resolvedIsDark
                           ? 'text-slate-300 hover:text-white'
-                          : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                          : 'text-[#202430]/75 hover:text-[#202430]'
                     }`}
                   >
                     ამ დაფზე
@@ -313,11 +313,11 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                     className={`rounded-lg px-2.5 py-1.5 transition-all cursor-pointer whitespace-nowrap ${
                       searchScopeMode === 'shas'
                         ? resolvedIsDark
-                          ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#09182D] shadow-xs'
-                          : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#161921] shadow-xs'
+                          : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs'
                         : resolvedIsDark
                           ? 'text-slate-300 hover:text-white'
-                          : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                          : 'text-[#202430]/75 hover:text-[#202430]'
                     }`}
                   >
                     მთელ შასში
@@ -327,7 +327,7 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                 {searchScopeMode === 'daf' ? (
                   <>
                     <div className="crystal-window-trough order-last basis-full sm:order-none sm:basis-auto sm:flex-1 flex min-h-[42px] w-full min-w-0 items-center gap-2 rounded-xl px-3">
-                      <Search className={`h-4 w-4 shrink-0 sm:h-5 sm:w-5 ${resolvedIsDark ? 'text-amber-300' : 'text-sky-700'}`} />
+                      <Search className={`h-4 w-4 shrink-0 sm:h-5 sm:w-5 ${resolvedIsDark ? 'text-amber-300' : 'text-amber-700'}`} />
                       <input
                         ref={inputRef}
                         data-crystal-input="true"
@@ -344,7 +344,7 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                         }}
                         placeholder="חפש בדף… / მოძებნე დაფზე"
                         className={`min-w-0 flex-1 w-full !bg-transparent !border-0 font-serif text-base outline-none ${
-                          resolvedIsDark ? '!text-slate-100 placeholder:!text-sky-200/55' : '!text-[#0F294A] placeholder:!text-[#0F294A]/55'
+                          resolvedIsDark ? '!text-slate-100 placeholder:!text-amber-200/55' : '!text-[#202430] placeholder:!text-[#202430]/55'
                         }`}
                       />
                       {hits.length > 0 && (

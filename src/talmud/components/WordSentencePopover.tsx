@@ -665,7 +665,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
     );
     const arrowLeftPx = Math.max(20, Math.min(noteW - 24, Math.round(clampedCenterX - noteLeft - 6)));
     const pointerBgHex = isDark ? 'rgba(22, 44, 76, 0.98)' : 'rgba(238, 246, 255, 0.98)';
-    const pointerBorderHex = isDark ? 'rgba(251, 191, 36, 0.56)' : 'rgba(217, 158, 58, 0.72)';
+    const pointerBorderHex = isDark ? 'rgba(198,158,75, 0.56)' : 'rgba(217, 158, 58, 0.72)';
 
     const shortWordMeaning =
       sanitizeGeorgianText(analysis?.wordTranslationGeorgian) ||
@@ -752,8 +752,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                 <span
                   className={`px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
                     isDark
-                      ? 'bg-sky-950/75 border-amber-400/35 text-amber-200'
-                      : 'bg-white/80 border-amber-500/45 text-[#0F294A]'
+                      ? 'bg-zinc-950/75 border-amber-400/35 text-amber-200'
+                      : 'bg-white/80 border-amber-500/45 text-[#202430]'
                   }`}
                 >
                   {srcInfo.ka} • {srcInfo.he}
@@ -851,8 +851,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                     placeholder="ჩაწერეთ შენიშვნა ამ სიტყვაზე..."
                     className={`flex-1 px-2.5 py-1.5 rounded-xl border text-xs focus:outline-none ${
                       isDark
-                        ? 'bg-[#081529] border-sky-300/30 text-slate-100'
-                        : 'bg-white/90 border-sky-300/70 text-[#0F294A]'
+                        ? 'bg-[#081529] border-amber-300/30 text-slate-100'
+                        : 'bg-white/90 border-amber-300/70 text-[#202430]'
                     }`}
                   />
                   <button
@@ -1202,10 +1202,10 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                   isCurrent
                     ? isDark
                       ? 'bg-amber-400 text-[#0B1D36] font-black shadow-sm scale-105'
-                      : 'bg-[#0F294A] text-amber-200 font-black shadow-sm scale-105'
+                      : 'bg-[#202430] text-amber-200 font-black shadow-sm scale-105'
                     : isDark
-                      ? 'text-slate-200 hover:bg-sky-500/20 hover:text-white'
-                      : 'text-[#0F294A] hover:bg-sky-200/60'
+                      ? 'text-slate-200 hover:bg-amber-600/20 hover:text-white'
+                      : 'text-[#202430] hover:bg-amber-200/60'
                 }`}
                 title={`სიტყვის არჩევა: ${cleaned}`}
               >
@@ -1264,7 +1264,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                       ? 'crystal-action-orb justify-center'
                       : isDark
                         ? 'bg-[#0F223D]/80 text-slate-100 hover:bg-[#19355E]'
-                        : 'bg-white/80 text-[#0F294A] hover:bg-white'
+                        : 'bg-white/80 text-[#202430] hover:bg-white'
                   }`}
                 >
                   {btn.label}
@@ -1301,7 +1301,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                       ? 'crystal-action-orb justify-center'
                       : isDark
                         ? 'bg-[#0F223D]/80 text-slate-100 hover:bg-[#19355E]'
-                        : 'bg-white/80 text-[#0F294A] hover:bg-white'
+                        : 'bg-white/80 text-[#202430] hover:bg-white'
                   }`}
                 >
                   {btn.label}
@@ -1373,8 +1373,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
             <div
               className={`mb-2.5 p-2.5 rounded-xl border text-xs ${
                 isDark
-                  ? 'bg-[#0F223D]/80 border-sky-300/25 text-slate-100'
-                  : 'bg-white/80 border-sky-300/60 text-[#0F294A]'
+                  ? 'bg-[#0F223D]/80 border-amber-300/25 text-slate-100'
+                  : 'bg-white/80 border-amber-300/60 text-[#202430]'
               }`}
             >
               <div className="font-extrabold text-[11px] uppercase tracking-wider mb-1 text-amber-700 dark:text-amber-300">
@@ -1602,8 +1602,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                       <span
                         className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                           isDark
-                            ? 'bg-sky-950/75 text-amber-200 border-amber-400/35'
-                            : 'bg-white/85 text-[#0F294A] border-amber-500/45'
+                            ? 'bg-zinc-950/75 text-amber-200 border-amber-400/35'
+                            : 'bg-white/85 text-[#202430] border-amber-500/45'
                         }`}
                       >
                         {analysis.sourceDetails.sourceCategoryKa} •{' '}
@@ -1625,8 +1625,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                       dir="rtl"
                       className={`p-2.5 rounded-xl border font-serif text-base sm:text-lg font-bold leading-relaxed ${
                         isDark
-                          ? 'bg-[#0C1D36]/80 border-sky-300/25 text-slate-100'
-                          : 'bg-white/85 border-sky-200 text-[#0F294A]'
+                          ? 'bg-[#0C1D36]/80 border-amber-300/25 text-slate-100'
+                          : 'bg-white/85 border-amber-200 text-[#202430]'
                       }`}
                     >
                       {analysis.sourceDetails.fullOriginalTextHe}
@@ -1663,8 +1663,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                             key={comm.id}
                             className={`p-2.5 rounded-xl border ${
                               isDark
-                                ? 'bg-[#0D1E38]/85 border-sky-300/20 text-slate-100'
-                                : 'bg-white/85 border-sky-200/80 text-[#0F294A]'
+                                ? 'bg-[#0D1E38]/85 border-amber-300/20 text-slate-100'
+                                : 'bg-white/85 border-amber-200/80 text-[#202430]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 mb-1">
@@ -1675,8 +1675,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                                 dir="rtl"
                                 className={`font-serif text-[11px] font-bold px-2 py-0.5 rounded-full border ${
                                   isDark
-                                    ? 'bg-sky-950 text-amber-200 border-sky-300/25'
-                                    : 'bg-sky-50 text-[#0F294A] border-sky-200'
+                                    ? 'bg-zinc-950 text-amber-200 border-amber-300/25'
+                                    : 'bg-amber-50 text-[#202430] border-amber-200'
                                 }`}
                               >
                                 {comm.heRef}
@@ -1689,7 +1689,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                               {comm.he}
                             </div>
                             {kaText && (
-                              <div className="text-[11px] leading-snug pt-1 border-t border-sky-400/20 opacity-90">
+                              <div className="text-[11px] leading-snug pt-1 border-t border-amber-400/20 opacity-90">
                                 {kaText}
                               </div>
                             )}
@@ -1739,8 +1739,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                 placeholder="ჩაწერეთ თქვენი ხიდუში ან შენიშვნა..."
                 className={`flex-1 px-2.5 py-1.5 rounded-xl text-xs border focus:outline-none ${
                   isDark
-                    ? 'bg-[#081529] border-sky-300/30 text-slate-100'
-                    : 'bg-white/90 border-sky-300/70 text-[#0F294A]'
+                    ? 'bg-[#081529] border-amber-300/30 text-slate-100'
+                    : 'bg-white/90 border-amber-300/70 text-[#202430]'
                 }`}
               />
               <button

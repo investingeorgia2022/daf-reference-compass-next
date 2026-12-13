@@ -516,27 +516,30 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28 }}
+        data-crystal-dark={isDark ? 'true' : 'false'}
         className={`${
           isCardMaximized ? 'fixed inset-2 z-[175] overflow-y-auto' : ''
-        } rounded-2xl border-2 p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-lg transition-all ${
+        } rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-lg transition-all ${
           isLearned
             ? isDark
-              ? 'bg-gradient-to-b from-[#1A2A1E] via-[#172119] to-[#141A15] border-emerald-500/70'
-              : 'bg-gradient-to-b from-[#F0FDF4] via-[#FAFDF9] to-[#ECFDF5] border-emerald-600/60'
+              ? 'bg-gradient-to-b from-[#0A2520] via-[#091D1A] to-[#071514] border-emerald-400/65 text-slate-100'
+              : 'bg-gradient-to-b from-[#F0FDF4] via-[#FAFDF9] to-[#ECFDF5] border-emerald-500/60 text-[#202430]'
             : isDark
-              ? 'bg-gradient-to-b from-[#281A11] via-[#1F140D] to-[#180F0A] border-amber-500/45'
-              : 'bg-gradient-to-b from-[#FFFDF9] via-[#FAF3E6] to-[#F3E6CE] border-[#8B5A2B]/45'
+              ? 'crystal-window-shell dark border-amber-300/30 text-slate-100'
+              : 'crystal-window-shell border-amber-200/90 text-[#202430]'
         }`}
       >
         <div className="space-y-3.5">
           {/* Card Top Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#8B5A2B]/30">
+          <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${
+            isDark ? 'border-amber-300/20' : 'border-amber-200/80'
+          }`}>
             <div className="flex items-center gap-2">
               <div
                 className={`w-9 h-9 rounded-xl flex items-center justify-center font-serif font-black text-base shadow-sm border ${
                   card.slot === 1
-                    ? 'bg-gradient-to-br from-amber-400 to-orange-500 text-[#1E1209] border-amber-200'
-                    : 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white border-indigo-300'
+                    ? 'bg-gradient-to-br from-amber-400 to-amber-500 text-[#161921] border-amber-200'
+                    : 'bg-gradient-to-br from-amber-600 to-amber-600 text-white border-amber-300'
                 }`}
               >
                 {card.slot === 1 ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -545,7 +548,9 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
                     dir="rtl"
-                    className="font-serif text-sm sm:text-base font-black text-amber-500 dark:text-amber-300"
+                    className={`font-serif text-sm sm:text-base font-black ${
+                      isDark ? 'text-amber-300' : 'text-amber-700'
+                    }`}
                   >
                     {card.slotLabelHe}
                   </span>
@@ -556,7 +561,11 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span
                     dir="rtl"
-                    className="font-serif text-xs font-black px-2 py-0.5 rounded bg-[#5C3A21] text-amber-300"
+                    className={`font-serif text-xs font-black px-2 py-0.5 rounded-md border ${
+                      isDark
+                        ? 'bg-[#1B1F29] text-amber-300 border-amber-300/30'
+                        : 'bg-amber-600 text-white border-amber-500/80'
+                    }`}
                   >
                     {card.simanHe} • {card.seifHe}
                   </span>
@@ -574,11 +583,13 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() => speakHebrewHalakha(card.hebrewText)}
                 className={`p-2 rounded-xl border cursor-pointer transition-all ${
                   isDark
-                    ? 'bg-[#2C1D13] hover:bg-[#3B271A] border-[#C49A6C]/40 text-amber-300'
-                    : 'bg-[#F5E8D0] hover:bg-[#EAD7B7] border-[#8B5A2B]/40 text-[#4A2C17]'
+                    ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-300'
+                    : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
                 }`}
                 title="ებრაული ტექსტის მოსმენა (הקראה קולית)"
               >
@@ -587,11 +598,13 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() => handleCopyHalakha(card)}
                 className={`p-2 rounded-xl border cursor-pointer transition-all ${
                   isDark
-                    ? 'bg-[#2C1D13] hover:bg-[#3B271A] border-[#C49A6C]/40 text-[#FAF5EB]'
-                    : 'bg-[#F5E8D0] hover:bg-[#EAD7B7] border-[#8B5A2B]/40 text-[#4A2C17]'
+                    ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                    : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
                 }`}
                 title="ჰალახის კოპირება გასაზიარებლად"
               >
@@ -604,13 +617,15 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() => toggleHalakhaLearned(card.slot)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 cursor-pointer transition-all shadow-sm ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                   isLearned
                     ? 'bg-emerald-600 text-white border-emerald-400'
                     : isDark
-                      ? 'bg-[#332115] hover:bg-[#462D1D] text-amber-200 border-amber-400/50'
-                      : 'bg-[#5C3A21] hover:bg-[#6E472B] text-[#FAF5EB] border-[#8B5A2B]'
+                      ? 'bg-[#1B1F29]/90 hover:bg-amber-400/20 text-amber-200 border-amber-400/50'
+                      : 'bg-gradient-to-b from-amber-600 to-amber-700 hover:brightness-105 text-white border-amber-400/70'
                 }`}
               >
                 {isLearned ? (
@@ -661,8 +676,8 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
             style={{ fontSize: `${fontSizePx}px`, lineHeight: 1.7 }}
             className={`p-3.5 sm:p-4 rounded-2xl font-serif border shadow-inner select-text ${
               isDark
-                ? 'bg-[#140D08] border-[#5C3A21]/70 text-[#FAF5EB]'
-                : 'bg-[#FFFDF9] border-[#C9B38C] text-[#160E07]'
+                ? 'bg-[#151820] border-amber-300/25 text-slate-100'
+                : 'bg-white border-amber-200/90 text-[#202430]'
             }`}
           >
             {formatHebrewText(card.hebrewText)}
@@ -672,11 +687,13 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
           <div
             className={`p-3.5 rounded-xl border text-xs sm:text-sm leading-relaxed ${
               isDark
-                ? 'bg-[#22160E] border-[#C49A6C]/35 text-[#F5EAD8]'
-                : 'bg-[#FAF2E1] border-[#D5C3A1] text-[#23150C]'
+                ? 'bg-[#0E264F]/65 border-amber-300/25 text-slate-100'
+                : 'bg-amber-50/75 border-amber-200/85 text-[#202430]'
             }`}
           >
-            <div className="font-extrabold text-amber-600 dark:text-amber-400 mb-1 flex items-center gap-1.5">
+            <div className={`font-extrabold mb-1 flex items-center gap-1.5 ${
+              isDark ? 'text-amber-300' : 'text-amber-700'
+            }`}>
               <BookOpen className="w-4 h-4 shrink-0" />
               <span>ქართული თარგმანი და განმარტება:</span>
             </div>
@@ -703,11 +720,11 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
             <div
               className={`p-3 rounded-xl border text-xs leading-relaxed ${
                 isDark
-                  ? 'bg-amber-950/25 border-amber-500/35 text-amber-100'
-                  : 'bg-amber-50/80 border-amber-600/35 text-[#3B2313]'
+                  ? 'bg-amber-950/25 border-amber-400/35 text-amber-100'
+                  : 'bg-amber-50/85 border-amber-500/35 text-[#202430]'
               }`}
             >
-              <div className="font-extrabold text-amber-600 dark:text-amber-300 mb-0.5">
+              <div className={`font-extrabold mb-0.5 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                 🔍 ספרד מול אשכנז (მინჰაგების შედარება):
               </div>
               <p>{card.minhagComparisonKa}</p>
@@ -716,11 +733,11 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
             <div
               className={`p-3 rounded-xl border text-xs leading-relaxed ${
                 isDark
-                  ? 'bg-sky-950/25 border-sky-500/35 text-sky-100'
-                  : 'bg-sky-50/80 border-sky-600/35 text-sky-950'
+                  ? 'bg-zinc-950/35 border-amber-400/35 text-amber-100'
+                  : 'bg-amber-50/85 border-amber-400/40 text-[#202430]'
               }`}
             >
-              <div className="font-extrabold text-sky-600 dark:text-sky-300 mb-0.5">
+              <div className={`font-extrabold mb-0.5 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                 💡 პრაქტიკული მაგალითი ცხოვრებიდან:
               </div>
               <p>{card.practicalScenarioKa}</p>
@@ -731,11 +748,13 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
           <div
             className={`p-3 rounded-xl border text-xs ${
               isDark
-                ? 'bg-[#1A110B] border-[#C49A6C]/35'
-                : 'bg-[#FFFDF7] border-[#C9B38C]'
+                ? 'bg-[#151820]/90 border-amber-300/25 text-slate-100'
+                : 'bg-white/95 border-amber-200/85 text-[#202430]'
             }`}
           >
-            <div className="font-extrabold flex items-center gap-1.5 mb-2 text-amber-600 dark:text-amber-300">
+            <div className={`font-extrabold flex items-center gap-1.5 mb-2 ${
+              isDark ? 'text-amber-300' : 'text-amber-700'
+            }`}>
               <HelpCircle className="w-4 h-4 shrink-0" />
               <span>სწრაფი თვითშემოწმება: {card.quizQuestionKa}</span>
             </div>
@@ -749,6 +768,8 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
                   <button
                     key={oIdx}
                     type="button"
+                    data-raw-btn="true"
+                    data-flat-btn="true"
                     onClick={() =>
                       setQuizAnswers((prev) => ({
                         ...prev,
@@ -761,8 +782,8 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
                         : showResult && isPicked && !isCorrect
                           ? 'bg-rose-600/20 border-rose-500 text-rose-600 dark:text-rose-300'
                           : isDark
-                            ? 'bg-[#261910] hover:bg-[#332216] border-[#5C3A21] text-[#FAF5EB]'
-                            : 'bg-[#F8F1E3] hover:bg-[#EFE2C8] border-[#D5C3A1] text-[#23150C]'
+                            ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/25 text-slate-100'
+                            : 'bg-amber-50/75 hover:bg-amber-100/80 border-amber-200/80 text-[#202430]'
                     }`}
                   >
                     <span>
@@ -784,10 +805,12 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
         {/* Footer Sources & Direct Navigation Links */}
         {!isCardMinimized && (
-        <div className="pt-3 border-t border-[#8B5A2B]/30 flex flex-wrap items-center justify-between gap-2">
+        <div className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 ${
+          isDark ? 'border-amber-300/20' : 'border-amber-200/80'
+        }`}>
           <div className="text-[11px] opacity-85">
             <span className="font-extrabold">წყარო: </span>
-            <span dir="rtl" className="font-serif font-bold text-amber-600 dark:text-amber-300">
+            <span dir="rtl" className={`font-serif font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
               {card.maranSourceHe}
             </span>
           </div>
@@ -796,13 +819,19 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
             {onNavigateToRealm && (
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() =>
                   onNavigateToRealm('yalkut-yosef', {
                     bookId: card.bookId,
                     chapter: card.simanNum,
                   })
                 }
-                className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-gradient-to-r from-amber-500 to-orange-500 text-[#1E1209] border border-amber-200 hover:brightness-105 flex items-center gap-1 cursor-pointer shadow-sm"
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer whitespace-nowrap transition-all ${
+                  isDark
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 hover:brightness-105'
+                    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 hover:brightness-105'
+                }`}
               >
                 <span>📜 სრული სიმანი იალკუტ იოსეფში</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -812,6 +841,8 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
             {onNavigateToTalmudDaf && (
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() =>
                   onNavigateToTalmudDaf(
                     card.talmudLink.tractateId,
@@ -819,10 +850,14 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
                     'daf-section-gemara'
                   )
                 }
-                className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-[#5C3A21] hover:bg-[#6E472B] text-[#FAF5EB] border border-[#C49A6C]/55 flex items-center gap-1 cursor-pointer shadow-sm"
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer whitespace-nowrap transition-all ${
+                  isDark
+                    ? 'bg-[#1B1F29]/85 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/95 hover:bg-amber-100 text-[#202430] border-amber-300/80'
+                }`}
               >
                 <span>📖 გემარა: {card.talmudLink.labelKa}</span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-amber-300" />
+                <ArrowUpRight className={`w-3.5 h-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
               </button>
             )}
           </div>
@@ -836,12 +871,11 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
     <div className="w-full space-y-2.5 pb-16">
       {/* UNIVERSAL DAF NAVIGATION BAR — DAILY TWO HALAKHOT */}
       <div
+        data-crystal-dark={isDark ? 'true' : 'false'}
         className={`${
           isToolbarMaximized ? 'fixed inset-2 z-[165] overflow-y-auto' : ''
-        } rounded-2xl border px-3 py-2 shadow-sm ${
-          isDark
-            ? 'bg-[#2A1D15] border-[#C49A6C]/45 text-[#FAF5EB]'
-            : 'bg-[#EADBC1] border-[#6E472B]/50 text-[#1E130A]'
+        } ${isDark ? 'dark ' : ''}crystal-window-shell rounded-2xl px-3 py-2 ${
+          isDark ? 'text-slate-100' : 'text-[#202430]'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -849,8 +883,14 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => changeDateByDays(-1)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-[#C49A6C]/55 bg-[#5C3A21] text-[#FAF5EB] hover:bg-[#7A4E2D] cursor-pointer transition-all"
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all whitespace-nowrap ${
+                isDark
+                  ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                  : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+              }`}
               title="წინა დღის 2 ჰალახა"
             >
               ◀ წინა
@@ -867,6 +907,8 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
                   label: `${tr.labelHe} • ${tr.labelKa}`,
                 }))}
                 isDark={isDark}
+                variant="crystal"
+                inlineDropdown
                 compact
                 searchPlaceholder="კურსი..."
               />
@@ -883,6 +925,8 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
                   label: `დღე ${dNum} (${numberToHebrewGematria(dNum)})`,
                 }))}
                 isDark={isDark}
+                variant="crystal"
+                inlineDropdown
                 compact
                 searchPlaceholder="დღე..."
               />
@@ -890,8 +934,14 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => changeDateByDays(1)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-[#C49A6C]/55 bg-[#5C3A21] text-[#FAF5EB] hover:bg-[#7A4E2D] cursor-pointer transition-all"
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all whitespace-nowrap ${
+                isDark
+                  ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                  : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+              }`}
               title="შემდეგი დღის 2 ჰალახა"
             >
               შემდეგი ▶
@@ -899,12 +949,18 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => {
                 const now = new Date();
                 setSelectedDate(now);
                 if (onChangeExternalDate) onChangeExternalDate(now);
               }}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-amber-500 text-[#1E1209] border border-amber-300 cursor-pointer"
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border cursor-pointer whitespace-nowrap transition-all ${
+                isDark
+                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                  : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
+              }`}
             >
               დღეს ({hebrewDateDisplay.hebrewFull})
             </button>
@@ -914,11 +970,15 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={markBothLearned}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-all flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all flex items-center gap-1 whitespace-nowrap ${
                 isBothCompletedToday
                   ? 'bg-emerald-600 text-white border-emerald-400'
-                  : 'bg-amber-400 text-[#1E1209] border-amber-200 hover:brightness-105'
+                  : isDark
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 hover:brightness-105'
+                    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 hover:brightness-105'
               }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -931,11 +991,17 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => setShowNikud((v) => !v)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
+              className={`px-2 py-1 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-all whitespace-nowrap ${
                 showNikud
-                  ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C]'
-                  : 'bg-[#5C3A21]/40 text-[#FAF5EB] border-[#C49A6C]/45'
+                  ? isDark
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
+                  : isDark
+                    ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75'
               }`}
             >
               ניקוד
@@ -943,16 +1009,28 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => setFontSizePx((s) => Math.max(15, s - 2))}
-              className="px-2 py-1 rounded-lg text-[11px] font-black border border-[#8B5A2B]/50 bg-[#FAF3E3] text-[#2C1D11] cursor-pointer"
+              className={`px-2 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all ${
+                isDark
+                  ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                  : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+              }`}
               title="შრიფტის დაპატარავება"
             >
               A-
             </button>
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => setFontSizePx((s) => Math.min(30, s + 2))}
-              className="px-2 py-1 rounded-lg text-[11px] font-black border border-[#8B5A2B]/50 bg-[#FAF3E3] text-[#2C1D11] cursor-pointer"
+              className={`px-2 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all ${
+                isDark
+                  ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                  : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+              }`}
               title="შრიფტის გადიდება"
             >
               A+
@@ -960,12 +1038,18 @@ export const DailyTwoHalakhotView: React.FC<DailyTwoHalakhotViewProps> = ({
 
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() =>
                 setLayoutMode((m) => (m === 'side-by-side' ? 'stacked' : 'side-by-side'))
               }
-              className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border border-[#C49A6C]/50 bg-[#5C3A21] text-[#FAF5EB] flex items-center gap-1 cursor-pointer"
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer whitespace-nowrap transition-all ${
+                isDark
+                  ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                  : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+              }`}
             >
-              <Layers className="w-3.5 h-3.5 text-amber-300" />
+              <Layers className={`w-3.5 h-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
               <span>{layoutMode === 'side-by-side' ? '2 სვეტად' : '1 სვეტად'}</span>
             </button>
           </div>

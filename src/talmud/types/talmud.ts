@@ -35,11 +35,15 @@ export interface RecentlyViewedDaf {
 }
 
 export type AppCurrency = 'ILS' | 'USD' | 'EUR' | 'GEL';
+export type TranslationEngine = 'ai' | 'google';
+export type ColorPaletteMode = 'graphite-gold' | 'classic-sapphire';
 
 export interface AppSettings {
   defaultShowAboveDaf: boolean;
   defaultShowBelowDaf: boolean;
   uiLang: UILang;
+  translationEngine?: TranslationEngine;
+  colorPalette?: ColorPaletteMode;
   defaultCurrency?: AppCurrency;
   dafFontSizeScale?: number;
   showNikudByDefault?: boolean;

@@ -76,7 +76,7 @@ export const SACRED_REALMS: SacredRealmMeta[] = [
     titleHe: 'כתובים • תהילים, משלי, איוב ומגילות',
     subtitleKa: 'კლასიკური დაფი: რაში, იბნ ყეზრა, მეცუდათ დავიდი, მეცუდათ ციონი, მალბიმი, მეირი',
     category: 'tanakh',
-    accentColor: '#3B82F6',
+    accentColor: '#D4A44A',
     continentLat: 22,
     continentLon: 144,
     badgeHe: 'כתובים',
@@ -200,7 +200,7 @@ export const SACRED_REALMS: SacredRealmMeta[] = [
     subtitleKa:
       'Sefaria-ს სრული ციფრული ბიბლიოთეკა: თანახი, მიშნა, თალმუდი, მიდრაში, ჰალახა, კაბალა, ძიება და წყაროების ფურცლები',
     category: 'tanakh',
-    accentColor: '#0EA5E9',
+    accentColor: '#D4A44A',
     continentLat: 16,
     continentLon: 288,
     badgeHe: 'ספריא',

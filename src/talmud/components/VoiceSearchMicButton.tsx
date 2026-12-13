@@ -138,7 +138,7 @@ export const VoiceSearchMicButton: React.FC<VoiceSearchMicButtonProps> = React.m
         className={`w-6 h-6 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 select-none ${
           listening
             ? 'bg-rose-500/20 text-rose-600 ring-1 ring-rose-400 animate-pulse'
-            : 'bg-sky-500/8 hover:bg-sky-500/18 text-sky-700/75 hover:text-amber-600'
+            : 'bg-amber-600/8 hover:bg-amber-600/18 text-amber-700/75 hover:text-amber-600'
         } ${className}`}
       >
         <Mic className="w-3.5 h-3.5 stroke-[2]" />

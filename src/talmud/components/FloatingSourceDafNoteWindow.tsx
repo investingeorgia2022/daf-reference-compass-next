@@ -29,9 +29,17 @@ import {
   translateToGeorgianLive,
   normalizeGeorgianJewishTerms,
 } from '../utils/georgianTranslator';
-import { VilnaPdfInteractiveViewer, hasAuthenticVilnaScan } from './VilnaPdfInteractiveViewer';
+import {
+  VilnaPdfInteractiveViewer,
+  hasAuthenticVilnaScan,
+  isSupportedVilnaBavliScan,
+} from './VilnaPdfInteractiveViewer';
 import { CitedDafTextView } from './CitedDafTextView';
 import { WindowsWindowControls } from './WindowsWindowControls';
+import {
+  buildTalmudSefariaRef,
+  dispatchOpenDafSefariaDrawer,
+} from './DafSefariaSlideUpDrawer';
 
 export interface FloatingSourceCitationRequest {
   tractateId: string;
@@ -285,10 +293,14 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
     );
   });
   const [loadingLiveSource, setLoadingLiveSource] = useState<boolean>(false);
+  const [liveSourceLoadedKey, setLiveSourceLoadedKey] = useState<string | null>(null);
+  const [liveSourceError, setLiveSourceError] = useState<boolean>(false);
+  const [matchedGemaraIndex, setMatchedGemaraIndex] = useState<number>(0);
 
   useEffect(() => {
     let cancelled = false;
     const tr = currentTractate;
+    const dafKey = `${tr.id}:${activeDafId}`;
     const enrichedBase = buildEnrichedBaseDaf(
       tr.id,
       activeDafId,
@@ -297,6 +309,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
       activeSnippetHe
     );
     setCitedDafData(enrichedBase);
+    setMatchedGemaraIndex(0);
     setDeepLinkSeq((s) => s + 1);
 
     const isCurated =
@@ -305,10 +318,14 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
       (tr.id === 'Shabbat' && (activeDafId === '2a' || activeDafId === '21b'));
 
     if (isCurated) {
+      setLiveSourceLoadedKey(dafKey);
+      setLiveSourceError(false);
       setLoadingLiveSource(false);
       return;
     }
 
+    setLiveSourceLoadedKey(null);
+    setLiveSourceError(false);
     setLoadingLiveSource(true);
     fetch(
       `https://www.sefaria.org/api/texts/${encodeURIComponent(
@@ -317,7 +334,11 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
     )
       .then((res) => (res.ok ? res.json() : null))
       .then(async (data) => {
-        if (cancelled || !data) return;
+        if (cancelled) return;
+        if (!data) {
+          setLiveSourceError(true);
+          return;
+        }
         const heArr: string[] = Array.isArray(data.he)
           ? data.he
               .flat()
@@ -331,9 +352,12 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
               .filter(Boolean)
           : [];
 
-        if (heArr.length === 0) return;
+        if (heArr.length === 0) {
+          setLiveSourceError(true);
+          return;
+        }
 
-        // Find the segment in Sefaria's array that best matches activeSnippetHe so we include it even if it's beyond index 8
+        // Find the segment in Sefaria's array that best matches activeSnippetHe
         const snippetTokens = (activeSnippetHe || '')
           .replace(/[\u0591-\u05C7]/g, '')
           .split(/\s+/)
@@ -356,18 +380,16 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
           });
         }
 
-        const startSlice = Math.max(0, Math.min(bestMatchIndex - 2, heArr.length - 8));
-        const slicedIndices = Array.from(
-          { length: Math.min(8, heArr.length) },
-          (_, k) => startSlice + k
-        );
+        // Only live-translate a compact window around bestMatchIndex so loading stays instant,
+        // while keeping ALL authentic segments of the cited daf in builtGemara for Text view.
+        const translateStart = Math.max(0, bestMatchIndex - 1);
+        const translateEnd = Math.min(heArr.length - 1, translateStart + 3);
 
         const builtGemara: TalmudSentence[] = await Promise.all(
-          slicedIndices.map(async (origIdx, i) => {
-            const heText = heArr[origIdx] || '';
+          heArr.map(async (heText, origIdx) => {
             const enText = enArr[origIdx] || '';
             let kaText = '';
-            if (i < 4 || origIdx === bestMatchIndex) {
+            if (origIdx >= translateStart && origIdx <= translateEnd) {
               try {
                 kaText = await translateToGeorgianLive(
                   enText || heText,
@@ -384,7 +406,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
               translationHe: heText,
               translationKa:
                 kaText ||
-                enrichedBase.gemara[0]?.translationKa ||
+                normalizeGeorgianJewishTerms(enText) ||
                 `${tr.nameKa} ${activeDafId} — გემარის სუგია (მუხლი ${origIdx + 1}).`,
               explanationKa: `${tr.nameKa} ${activeDafId} (${tr.nameHe})`,
               explanationHe: heText,
@@ -392,8 +414,8 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
           })
         );
 
-        let builtRashi = enrichedBase.rashi;
-        let builtTosafot = enrichedBase.tosafot;
+        let builtRashi: TalmudSentence[] = [];
+        let builtTosafot: TalmudSentence[] = [];
         if (Array.isArray(data.commentary) && data.commentary.length > 0) {
           const rItems = data.commentary
             .filter(
@@ -401,14 +423,14 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                 typeof c.he === 'string' &&
                 /Rashi/i.test(c.collectiveTitle?.en || '')
             )
-            .slice(0, 5);
+            .slice(0, 30);
           const tItems = data.commentary
             .filter(
               (c: { collectiveTitle?: { en?: string }; he?: unknown }) =>
                 typeof c.he === 'string' &&
                 /Tosafot/i.test(c.collectiveTitle?.en || '')
             )
-            .slice(0, 5);
+            .slice(0, 30);
 
           if (rItems.length > 0) {
             builtRashi = rItems.map(
@@ -443,16 +465,23 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
         if (!cancelled) {
           setCitedDafData((prev) => ({
             ...prev,
+            // Clear template/placeholder Mishnah from getCuratedOrDynamicDaf because Sefaria's
+            // data.he already contains the authentic complete text (Mishnah + Gemara) of this daf.
+            mishnah: [],
             gemara: builtGemara,
             rashi: builtRashi,
             tosafot: builtTosafot,
           }));
+          setMatchedGemaraIndex(bestMatchIndex);
+          setFocusedSegmentInfo(null);
+          setLiveSourceLoadedKey(dafKey);
+          setLiveSourceError(false);
           // Re-trigger deep link auto-focus on the newly loaded Sefaria sentences
           setDeepLinkSeq((s) => s + 1);
         }
       })
       .catch(() => {
-        // Keep curated/dynamic fallback
+        if (!cancelled) setLiveSourceError(true);
       })
       .finally(() => {
         if (!cancelled) setLoadingLiveSource(false);
@@ -519,9 +548,20 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
 
   const dafNumInt = parseInt(activeDafId, 10) || 2;
   const dafMarkHe = `${toHebrewDafNumber(dafNumInt)}${activeDafId.endsWith('b') ? ':' : '.'}`;
+  const isAuthenticTextReady = liveSourceLoadedKey === `${currentTractate.id}:${activeDafId}`;
+  const textViewDafData = isAuthenticTextReady
+    ? citedDafData
+    : {
+        ...citedDafData,
+        mishnah: [],
+        gemara: [],
+        rashi: [],
+        tosafot: [],
+      };
 
   const primarySentence =
     focusedSegmentInfo?.sentence ||
+    citedDafData.gemara[matchedGemaraIndex] ||
     citedDafData.gemara[0] ||
     citedDafData.mishnah[0] ||
     citedDafData.rashi[0];
@@ -663,7 +703,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
     return { x: finalLeft, y: finalTop + beakYInWindow };
   })();
 
-  const borderColorHex = isDark ? 'rgba(251, 191, 36, 0.56)' : 'rgba(217, 158, 58, 0.72)';
+  const borderColorHex = isDark ? 'rgba(198,158,75, 0.56)' : 'rgba(217, 158, 58, 0.72)';
   const bgColorHex = isDark ? 'rgba(22, 44, 76, 0.98)' : 'rgba(238, 246, 255, 0.98)';
 
   return createPortal(
@@ -680,7 +720,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
               width: `${Math.round(anchorWidth + 8)}px`,
               height: `${Math.round(anchorHeight + 6)}px`,
             }}
-            className="rounded-md border-2 border-amber-500 bg-amber-400/20 shadow-[0_0_14px_rgba(245,158,11,0.65)] animate-pulse"
+            className="rounded-md border-2 border-amber-500 bg-amber-400/20 shadow-[0_0_14px_rgba(181,137,50,0.65)] animate-pulse"
           />
 
           {/* Crisp SVG pointer line & arrowhead pointing from the Note Window beak to the clicked link text */}
@@ -696,7 +736,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
               >
                 <path
                   d="M 0 0 L 8 4 L 0 8 z"
-                  fill={isDark ? '#F59E0B' : '#B45309'}
+                  fill={isDark ? '#B58932' : '#B45309'}
                 />
               </marker>
             </defs>
@@ -705,7 +745,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
               y1={windowAnchorPoint.y}
               x2={anchorCenterX}
               y2={anchorCenterY}
-              stroke={isDark ? '#F59E0B' : '#B45309'}
+              stroke={isDark ? '#B58932' : '#B45309'}
               strokeWidth="2.2"
               strokeDasharray="4 3"
               markerEnd="url(#source-note-origin-arrowhead)"
@@ -946,14 +986,36 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                         viewTab === key
                           ? 'crystal-action-orb'
                           : isDark
-                            ? 'text-sky-100/80 hover:text-white'
-                            : 'text-sky-950/80 hover:text-sky-950'
+                            ? 'text-amber-100/80 hover:text-white'
+                            : 'text-amber-950/80 hover:text-amber-950'
                       }`}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
+
+                {/* Open this cited daf directly in the in-app Sefaria view */}
+                <button
+                  type="button"
+                  data-raw-btn="true"
+                  data-tone="sky"
+                  data-cited-window-sefaria="true"
+                  onClick={() => {
+                    dispatchOpenDafSefariaDrawer({
+                      ref: buildTalmudSefariaRef(currentTractate.id, activeDafId),
+                      titleHe: activeCiteHe || `${currentTractate.nameHe} ${dafMarkHe}`,
+                      sourceKindLabelKa: `${currentTractate.nameKa} ${activeDafId} · ციტირებული დაფი`,
+                      contextSnippetHe: focusedSegmentInfo?.lineTextHe || activeSnippetHe,
+                      commentaryFilter: 'all',
+                    });
+                  }}
+                  title="ამ დაფის სეფარიაში გახსნა"
+                  className="crystal-action-orb h-6 px-2 text-[10px] font-black cursor-pointer shrink-0 inline-flex items-center gap-1"
+                >
+                  <BookOpen className="w-3 h-3 shrink-0" />
+                  <span>სეფარია</span>
+                </button>
 
                 <div className="flex items-center gap-1 shrink-0">
                   {loadingLiveSource && (
@@ -1043,7 +1105,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                   pinchRef.current = null;
                 }}
                 style={{ overscrollBehavior: 'contain' }}
-                className="flex-1 min-h-0 overflow-auto overscroll-contain p-1 sm:p-1.5 bg-sky-50/70 dark:bg-[#0A172B]"
+                className="flex-1 min-h-0 overflow-auto overscroll-contain p-1 sm:p-1.5 bg-amber-50/70 dark:bg-[#0A172B]"
               >
                 <div
                   style={{
@@ -1055,12 +1117,17 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                 >
                   {viewTab === 'text' ? (
                     <CitedDafTextView
-                      dafData={citedDafData}
+                      dafData={textViewDafData}
                       tractateNameHe={currentTractate.nameHe}
                       dafMarkHe={dafMarkHe}
                       snippetHe={activeSnippetHe}
                       loading={loadingLiveSource}
                       isDark={isDark}
+                      hasScan={
+                        hasAuthenticVilnaScan(currentTractate.id, activeDafId) ||
+                        isSupportedVilnaBavliScan(currentTractate.id, activeDafId)
+                      }
+                      loadFailed={liveSourceError}
                     />
                   ) : (
                   <VilnaPdfInteractiveViewer

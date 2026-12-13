@@ -129,10 +129,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
   const [includeAiSemantic, setIncludeAiSemantic] = useState<boolean>(false);
   const [page, setPage] = useState<number>(0);
 
-  const [showQuickHelpers, setShowQuickHelpers] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return !compact && window.innerWidth >= 640;
-  });
+  const [showQuickHelpers, setShowQuickHelpers] = useState<boolean>(() => !compact);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [response, setResponse] = useState<ShasSearchResponse>({
@@ -528,12 +525,16 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
   const allSectionsActive = selectedSections.length === SHAS_SEARCH_SECTIONS.length;
 
   const activeCrystalPill = isDark
-    ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#09182D] shadow-xs border-amber-300'
-    : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs border-sky-600';
+    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] shadow-xs border-amber-200/70'
+    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs border-amber-400/70';
 
   const inactiveCrystalBtn = isDark
-    ? 'border-transparent text-slate-200 hover:bg-white/10'
-    : 'border-transparent text-[#0F294A] hover:bg-sky-500/10';
+    ? 'border-transparent text-amber-100/80 hover:bg-white/10 hover:text-white'
+    : 'border-transparent text-[#202430]/80 hover:bg-amber-600/10 hover:text-[#202430]';
+
+  const primaryActionBtnClass = isDark
+    ? 'bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-[#161921] border border-amber-200/70'
+    : 'bg-gradient-to-b from-amber-600 to-amber-700 hover:from-amber-400 hover:to-amber-600 text-white border border-amber-400/70';
 
   return (
     <div
@@ -541,17 +542,23 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
       data-crystal-shas-search="true"
       data-crystal-dark={isDark ? 'true' : 'false'}
       className={`${isDark ? 'dark ' : ''}${
-        pinnedSearchBar ? 'flex-1 min-h-0 flex flex-col gap-3' : 'flex flex-col gap-3'
-      } ${isDark ? 'text-slate-100' : 'text-[#0F294A]'} ${compact ? 'text-xs' : 'text-sm'}`}
+        pinnedSearchBar ? 'flex-1 min-h-0 flex flex-col gap-2.5' : 'flex flex-col gap-2.5'
+      } ${isDark ? 'text-slate-100' : 'text-[#202430]'} ${compact ? 'text-xs' : 'text-sm'}`}
     >
-      {/* Pinned Non-Collapsing Search Bar Row */}
+      {/* Unified Pinned Search Capsule (matches Global Bottom Sheet) */}
       <form
         onSubmit={handleSubmit}
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 w-full shrink-0"
+        className="flex items-center gap-2 w-full shrink-0"
       >
-        <div className="crystal-window-trough flex min-h-[44px] w-full min-w-0 items-center gap-2 rounded-2xl px-3">
+        <div
+          className={`crystal-window-trough flex min-h-[46px] flex-1 min-w-0 items-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-3 py-1 transition-all ${
+            isDark
+              ? 'focus-within:ring-2 focus-within:ring-amber-400/45'
+              : 'focus-within:ring-2 focus-within:ring-amber-500/35'
+          }`}
+        >
           <Search
-            className={`h-4 w-4 shrink-0 ${isDark ? 'text-amber-300' : 'text-sky-700'}`}
+            className={`h-4 w-4 shrink-0 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}
           />
           <input
             ref={inputRef}
@@ -563,12 +570,12 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
               setQuery(e.target.value);
               setPage(0);
             }}
-            placeholder="მოძებნეთ შასში (მიშნა, გემარა, რაში, თოსაფოთი — მაგ. מאימתי)..."
+            placeholder="ძიება შასში (მაგ. מאימתי)..."
             aria-label="მთელ შასში საძიებო ველი"
-            className={`min-w-0 w-full flex-1 !bg-transparent !border-0 py-2 font-serif text-sm sm:text-base outline-none placeholder:font-sans placeholder:text-xs sm:placeholder:text-sm ${
+            className={`min-w-0 w-full flex-1 !bg-transparent !border-0 py-1.5 font-serif text-sm sm:text-base outline-none placeholder:font-sans placeholder:text-xs sm:placeholder:text-sm ${
               isDark
-                ? '!text-slate-100 placeholder:!text-sky-200/55'
-                : '!text-[#0F294A] placeholder:!text-[#0F294A]/55'
+                ? '!text-slate-100 placeholder:!text-amber-200/60'
+                : '!text-[#202430] placeholder:!text-[#202430]/55'
             }`}
           />
           {query && (
@@ -582,13 +589,13 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                 inputRef.current?.focus();
               }}
               aria-label="საძიებო ველის გასუფთავება"
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors ${
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors ${
                 isDark
-                  ? 'text-sky-200/80 hover:bg-white/10'
-                  : 'text-[#0F294A]/70 hover:bg-sky-500/12'
+                  ? 'text-amber-200/80 hover:bg-white/10 hover:text-white'
+                  : 'text-[#202430]/70 hover:bg-amber-600/12'
               }`}
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           )}
           <VoiceSearchMicButton
@@ -601,127 +608,174 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
             size="sm"
             className={isDark ? '!text-amber-300 !bg-amber-400/10 hover:!bg-amber-400/20' : ''}
           />
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="submit"
             data-raw-btn="true"
-            data-tone={isDark ? 'amber' : 'sky'}
+            data-flat-btn="true"
             disabled={loading || query.trim().length < 2}
-            className="crystal-action-orb h-[44px] px-4 rounded-2xl! text-xs sm:text-sm font-extrabold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+            className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95 shrink-0 disabled:opacity-45 whitespace-nowrap ${primaryActionBtnClass}`}
           >
             {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
             ) : (
-              <Search className="h-4 w-4 shrink-0" />
+              <Search className="h-3.5 w-3.5 stroke-[2.5] shrink-0" />
             )}
             <span>ძიება</span>
           </button>
-
-          {onClose && (
-            <button
-              type="button"
-              data-raw-btn="true"
-              data-tone="rose"
-              onClick={onClose}
-              aria-label="ფანჯრის დახურვა"
-              className="crystal-corner-orb h-10 w-10 shrink-0 cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
         </div>
+
+        {onClose && (
+          <button
+            type="button"
+            data-raw-btn="true"
+            data-flat-btn="true"
+            onClick={onClose}
+            aria-label="ფანჯრის დახურვა"
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-all shrink-0 active:scale-95 ${
+              isDark
+                ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                : 'bg-white/80 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+            }`}
+          >
+            <X className="h-4 w-4 stroke-[2.4]" />
+          </button>
+        )}
       </form>
 
       {/* Scrollable Workspace Content */}
       <div
         className={
           pinnedSearchBar
-            ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pr-0.5'
-            : 'space-y-3'
+            ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5 pr-0.5'
+            : 'space-y-2.5'
         }
       >
-        {/* Section Toggles + AI Semantic Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            className="crystal-window-trough flex flex-wrap items-center gap-1 rounded-2xl p-1"
-            role="group"
-            aria-label="სექციების ფილტრი"
-          >
-            <button
-              type="button"
-              data-raw-btn="true"
-              aria-pressed={allSectionsActive}
-              onClick={() => handleToggleSection('all')}
-              className={`min-h-[38px] rounded-xl border px-3 py-1 text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer ${
-                allSectionsActive ? activeCrystalPill : inactiveCrystalBtn
-              }`}
-            >
-              <span>ყველა</span>
-              {response.totalHits > 0 && (
-                <span className="ml-1.5 tabular-nums opacity-85">({response.totalHits})</span>
-              )}
-            </button>
-
-            {SHAS_SEARCH_SECTIONS.map((sec) => {
-              const active = selectedSections.includes(sec);
-              const count = response.countsBySection[sec] || 0;
-              const label = SHAS_SECTION_LABELS[sec];
-              return (
-                <button
-                  key={sec}
-                  type="button"
-                  data-raw-btn="true"
-                  aria-pressed={active}
-                  onClick={() => handleToggleSection(sec)}
-                  className={`min-h-[38px] rounded-xl border px-2.5 py-1 text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer ${
-                    active && !allSectionsActive
-                      ? activeCrystalPill
-                      : active
-                        ? isDark
-                          ? 'border-amber-300/40 bg-amber-400/15 text-amber-100'
-                          : 'border-sky-400/60 bg-sky-500/15 text-[#0F294A]'
-                        : isDark
-                          ? 'border-transparent text-slate-400 hover:text-slate-100'
-                          : 'border-transparent text-slate-600 hover:text-[#0F294A]'
-                  }`}
-                >
-                  <span>{label.ka}</span>
-                  {query.trim().length >= 2 && (
-                    <span className="ml-1.5 tabular-nums opacity-80">· {count}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
+        {/* Single-Row 5-Column Section Tabs */}
+        <div
+          className="crystal-window-trough grid grid-cols-5 gap-1 rounded-xl p-1 w-full"
+          role="group"
+          aria-label="სექციების ფილტრი"
+        >
           <button
             type="button"
             data-raw-btn="true"
-            data-tone={includeAiSemantic ? (isDark ? 'amber' : 'sky') : undefined}
-            aria-pressed={includeAiSemantic}
-            onClick={() => {
-              setIncludeAiSemantic((v) => !v);
-              setPage(0);
-            }}
-            className={`crystal-action-orb min-h-[40px] rounded-2xl! px-3.5 py-1.5 text-xs font-extrabold whitespace-nowrap cursor-pointer ${
-              includeAiSemantic ? '' : 'opacity-85 hover:opacity-100'
+            data-flat-btn="true"
+            aria-pressed={allSectionsActive}
+            onClick={() => handleToggleSection('all')}
+            className={`min-h-[36px] rounded-lg border px-1 sm:px-2.5 py-1 text-[11px] sm:text-xs font-extrabold whitespace-nowrap truncate flex items-center justify-center gap-1 transition-all cursor-pointer ${
+              allSectionsActive ? activeCrystalPill : inactiveCrystalBtn
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            <span>AI აზრობრივი ძიება</span>
+            <span className="truncate">ყველა</span>
+            {response.totalHits > 0 && (
+              <span className="hidden sm:inline tabular-nums opacity-85">({response.totalHits})</span>
+            )}
           </button>
+
+          {SHAS_SEARCH_SECTIONS.map((sec) => {
+            const active = selectedSections.includes(sec);
+            const count = response.countsBySection[sec] || 0;
+            const label = SHAS_SECTION_LABELS[sec];
+            const showSelectedState = active && !allSectionsActive;
+            return (
+              <button
+                key={sec}
+                type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
+                aria-pressed={active}
+                onClick={() => handleToggleSection(sec)}
+                className={`min-h-[36px] rounded-lg border px-1 sm:px-2.5 py-1 text-[11px] sm:text-xs font-extrabold whitespace-nowrap truncate flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                  showSelectedState ? activeCrystalPill : inactiveCrystalBtn
+                }`}
+              >
+                <span className="truncate">{label.ka}</span>
+                {query.trim().length >= 2 && (
+                  <span className="hidden sm:inline tabular-nums opacity-80">· {count}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Modern Crystal SearchableSelect Dropdowns & Match Mode */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 items-end">
-          <div className="sm:col-span-3">
+        {/* Compact Full-Width AI Semantic Search Toggle Row */}
+        <button
+          type="button"
+          data-raw-btn="true"
+          data-flat-btn="true"
+          aria-pressed={includeAiSemantic}
+          onClick={() => {
+            setIncludeAiSemantic((v) => !v);
+            setPage(0);
+          }}
+          className={`w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            includeAiSemantic
+              ? isDark
+                ? 'bg-amber-400/15 border-amber-300/50 text-amber-100'
+                : 'bg-amber-600/12 border-amber-500/55 text-[#202430]'
+              : isDark
+                ? 'bg-[#1B1F29]/55 border-amber-300/20 text-amber-100/90 hover:border-amber-300/35'
+                : 'bg-white/70 border-amber-200/80 text-[#202430] hover:border-amber-400/70'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 min-w-0 truncate">
+            <Sparkles
+              className={`h-3.5 w-3.5 shrink-0 ${
+                includeAiSemantic
+                  ? isDark
+                    ? 'text-amber-300'
+                    : 'text-amber-600'
+                  : isDark
+                    ? 'text-amber-200/70'
+                    : 'text-amber-700/70'
+              }`}
+            />
+            <span className="truncate font-extrabold">AI აზრობრივი ძიება</span>
+          </span>
+          <span className="inline-flex items-center gap-2 shrink-0">
+            <span
+              className={`text-[11px] font-bold ${
+                includeAiSemantic
+                  ? isDark
+                    ? 'text-amber-200'
+                    : 'text-amber-700'
+                  : isDark
+                    ? 'text-amber-200/60'
+                    : 'text-[#202430]/55'
+              }`}
+            >
+              {includeAiSemantic ? 'ჩართულია' : 'გამორთულია'}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                includeAiSemantic
+                  ? isDark
+                    ? 'bg-amber-400'
+                    : 'bg-amber-600'
+                  : isDark
+                    ? 'bg-[#151820] border border-amber-300/25'
+                    : 'bg-zinc-900/15'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                  includeAiSemantic ? 'translate-x-4.5' : 'translate-x-0.5'
+                }`}
+              />
+            </span>
+          </span>
+        </button>
+
+        {/* Side-by-Side Inline Filter Dropdowns (Seder + Tractate) & Match Mode */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-12 items-end">
+          <div className="col-span-1 sm:col-span-3">
             <SearchableSelect
               label="სედერი"
               ariaLabel="სედერის ფილტრი"
               variant="crystal"
               compact
+              inlineDropdown
               isDark={isDark}
               options={sederOptions}
               value={sederId}
@@ -730,12 +784,13 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
             />
           </div>
 
-          <div className="sm:col-span-4">
+          <div className="col-span-1 sm:col-span-4">
             <SearchableSelect
               label={`ტრაქტატი (${availableTractates.length})`}
               ariaLabel="ტრაქტატის ფილტრი"
               variant="crystal"
               compact
+              inlineDropdown
               isDark={isDark}
               options={tractateOptions}
               value={tractateId}
@@ -747,10 +802,10 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
             />
           </div>
 
-          <div className="sm:col-span-5">
+          <div className="col-span-2 sm:col-span-5">
             <span
-              className={`mb-1 block text-[11px] sm:text-xs font-bold tracking-tight ${
-                isDark ? 'text-sky-100/90' : 'text-[#0F294A]'
+              className={`mb-1 block text-[11px] font-bold tracking-tight ${
+                isDark ? 'text-amber-200/80' : 'text-[#202430]/80'
               }`}
             >
               დამთხვევის რეჟიმი
@@ -767,13 +822,14 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                     key={mode.id}
                     type="button"
                     data-raw-btn="true"
+                    data-flat-btn="true"
                     aria-pressed={active}
                     title={mode.hintKa}
                     onClick={() => {
                       setMatchMode(mode.id);
                       setPage(0);
                     }}
-                    className={`min-h-[38px] rounded-lg border px-1.5 py-1 text-[11px] font-extrabold whitespace-nowrap truncate transition-all cursor-pointer ${
+                    className={`min-h-[36px] rounded-lg border px-1.5 py-1 text-[11px] font-extrabold whitespace-nowrap truncate transition-all cursor-pointer ${
                       active ? activeCrystalPill : inactiveCrystalBtn
                     }`}
                   >
@@ -787,7 +843,13 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
 
         {/* Collapsible Starter Phrases & Search History Accordion */}
         {query.trim().length < 2 && (
-          <div className="crystal-window-trough rounded-2xl overflow-hidden">
+          <div
+            className={`rounded-xl border overflow-hidden ${
+              isDark
+                ? 'bg-[#1B1F29]/45 border-amber-300/20'
+                : 'bg-white/65 border-amber-200/80'
+            }`}
+          >
             <button
               type="button"
               data-raw-btn="true"
@@ -796,13 +858,13 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
               onClick={() => setShowQuickHelpers((prev) => !prev)}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-extrabold cursor-pointer transition-colors ${
                 isDark
-                  ? 'text-sky-100 hover:bg-white/5'
-                  : 'text-[#0F294A] hover:bg-sky-500/8'
+                  ? 'text-amber-100 hover:bg-white/5'
+                  : 'text-[#202430] hover:bg-amber-600/8'
               }`}
             >
               <span className="inline-flex items-center gap-2 min-w-0 truncate">
                 <History
-                  className={`h-3.5 w-3.5 shrink-0 ${isDark ? 'text-amber-300' : 'text-sky-700'}`}
+                  className={`h-3.5 w-3.5 shrink-0 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}
                 />
                 <span className="truncate">
                   სწრაფი ფრაზები და ისტორია
@@ -811,7 +873,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
               </span>
               <ChevronDown
                 className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
-                  isDark ? 'text-amber-300' : 'text-sky-700'
+                  isDark ? 'text-amber-300' : 'text-amber-700'
                 } ${showQuickHelpers ? 'rotate-180' : ''}`}
               />
             </button>
@@ -819,14 +881,14 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
             {showQuickHelpers && (
               <div
                 className={`space-y-3 border-t px-3 pb-3 pt-2.5 ${
-                  isDark ? 'border-sky-300/15' : 'border-sky-900/10'
+                  isDark ? 'border-amber-300/15' : 'border-zinc-700/10'
                 }`}
               >
                 {history.length > 0 && (
                   <div className="space-y-1.5">
                     <div
                       className={`flex items-center justify-between text-[11px] font-semibold ${
-                        isDark ? 'text-sky-200/75' : 'text-[#0F294A]/70'
+                        isDark ? 'text-amber-200/75' : 'text-[#202430]/70'
                       }`}
                     >
                       <span>ბოლო ძიებები</span>
@@ -839,7 +901,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                           setHistory([]);
                         }}
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
-                          isDark ? 'hover:bg-white/10' : 'hover:bg-sky-500/12'
+                          isDark ? 'hover:bg-white/10' : 'hover:bg-amber-600/12'
                         }`}
                       >
                         <Trash2 className="h-3 w-3" />
@@ -852,11 +914,12 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                           key={`${entry.query}-${entry.timestamp}`}
                           type="button"
                           data-raw-btn="true"
+                          data-flat-btn="true"
                           onClick={() => handleSelectSuggestionOrHistory(entry.query)}
-                          className={`min-h-[36px] rounded-xl border px-3 py-1 font-serif text-sm font-bold cursor-pointer transition-colors ${
+                          className={`min-h-[34px] rounded-lg border px-2.5 py-1 font-serif text-sm font-bold cursor-pointer transition-colors ${
                             isDark
-                              ? 'bg-[#0F223D]/70 border-sky-300/20 text-slate-100 hover:border-amber-300/60'
-                              : 'bg-white/80 border-sky-200/80 text-[#0F294A] hover:border-sky-500'
+                              ? 'bg-[#0F223D]/80 border-amber-300/20 text-slate-100 hover:border-amber-300/60'
+                              : 'bg-white/85 border-amber-200/80 text-[#202430] hover:border-amber-500'
                           }`}
                         >
                           {entry.query}
@@ -869,7 +932,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                 <div className="space-y-1.5">
                   <div
                     className={`text-[11px] font-semibold ${
-                      isDark ? 'text-sky-200/75' : 'text-[#0F294A]/70'
+                      isDark ? 'text-amber-200/75' : 'text-[#202430]/70'
                     }`}
                   >
                     სწრაფი საძიებო ფრაზები შასში:
@@ -880,11 +943,12 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                         key={sq.query}
                         type="button"
                         data-raw-btn="true"
+                        data-flat-btn="true"
                         onClick={() => handleSelectSuggestionOrHistory(sq.query)}
-                        className={`min-h-[36px] rounded-xl border px-3 py-1 font-serif text-sm font-bold cursor-pointer transition-colors ${
+                        className={`min-h-[34px] rounded-lg border px-2.5 py-1 font-serif text-sm font-bold cursor-pointer transition-colors ${
                           isDark
-                            ? 'bg-[#0F223D]/70 border-sky-300/20 text-amber-100 hover:border-amber-300/60'
-                            : 'bg-white/80 border-sky-200/80 text-[#0F294A] hover:border-sky-500'
+                            ? 'bg-[#0F223D]/80 border-amber-300/20 text-amber-100 hover:border-amber-300/60'
+                            : 'bg-white/85 border-amber-200/80 text-[#202430] hover:border-amber-500'
                         }`}
                       >
                         {sq.label}
@@ -901,15 +965,15 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
         {response.aiSuggestions && response.aiSuggestions.length > 0 && query.trim().length >= 2 && (
           <div
             className={`flex flex-wrap items-center gap-2 border-b pb-2 text-xs ${
-              isDark ? 'border-sky-300/15' : 'border-sky-900/10'
+              isDark ? 'border-amber-300/15' : 'border-zinc-700/10'
             }`}
           >
             <span
               className={`inline-flex items-center gap-1 font-semibold ${
-                isDark ? 'text-sky-200/80' : 'text-[#0F294A]/75'
+                isDark ? 'text-amber-200/80' : 'text-[#202430]/75'
               }`}
             >
-              <Sparkles className={`h-3.5 w-3.5 ${isDark ? 'text-amber-300' : 'text-sky-600'}`} />
+              <Sparkles className={`h-3.5 w-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
               <span>AI გადამოწმებული ფრაზები:</span>
             </span>
             {response.aiSuggestions.map((s) => (
@@ -920,8 +984,8 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                 onClick={() => handleSelectSuggestionOrHistory(s.queryHe)}
                 className={`rounded-xl border px-2.5 py-1 text-xs cursor-pointer transition-colors ${
                   isDark
-                    ? 'bg-[#0F223D]/70 border-sky-300/25 text-slate-100 hover:border-amber-300/65'
-                    : 'bg-white/80 border-sky-200 text-[#0F294A] hover:border-sky-500'
+                    ? 'bg-[#0F223D]/70 border-amber-300/25 text-slate-100 hover:border-amber-300/65'
+                    : 'bg-white/80 border-amber-200 text-[#202430] hover:border-amber-500'
                 }`}
               >
                 <span className="font-semibold">{s.titleKa}</span>
@@ -937,7 +1001,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
           <>
             <div
               className={`flex flex-wrap items-center justify-between gap-2 text-xs ${
-                isDark ? 'text-sky-200/80' : 'text-[#0F294A]/75'
+                isDark ? 'text-amber-200/80' : 'text-[#202430]/75'
               }`}
             >
               <div className="tabular-nums">
@@ -949,7 +1013,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                 ) : (
                   <span>
                     ნაპოვნია{' '}
-                    <strong className={isDark ? 'text-amber-200' : 'text-[#0F294A]'}>
+                    <strong className={isDark ? 'text-amber-200' : 'text-[#202430]'}>
                       {response.totalHits}
                     </strong>{' '}
                     შედეგი · მიშნა {response.countsBySection.mishnah} · გემარა{' '}
@@ -975,7 +1039,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                 {!loading && response.items.length === 0 && (
                   <div
                     className={`crystal-window-trough rounded-2xl p-6 text-center text-xs font-medium ${
-                      isDark ? 'text-sky-200/80' : 'text-[#0F294A]/75'
+                      isDark ? 'text-amber-200/80' : 'text-[#202430]/75'
                     }`}
                   >
                     ამ ფილტრებით ტექსტი ვერ მოიძებნა. სცადეთ „ყველა სიტყვა“, „პრეფიქსები“ ან ჩართეთ „AI აზრობრივი ძიება“.
@@ -993,11 +1057,11 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                       className={`rounded-2xl border p-2.5 sm:p-3 transition-all ${
                         isSelected && !compact
                           ? isDark
-                            ? 'bg-gradient-to-r from-amber-500/20 via-sky-500/15 to-[#0F223D]/85 border-amber-300/70 shadow-sm'
-                            : 'bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7]/70 to-[#E0F2FE]/80 border-amber-500/75 shadow-sm'
+                            ? 'bg-gradient-to-r from-amber-500/20 via-amber-600/15 to-[#0F223D]/85 border-amber-300/70 shadow-sm'
+                            : 'bg-gradient-to-r from-[#FBF8F1] via-[#F3EAD6]/75 to-[#E8DEC8]/80 border-amber-500/75 shadow-sm'
                           : isDark
-                            ? 'bg-[#0F223D]/65 border-sky-300/20 hover:border-amber-300/50 hover:bg-[#152D4F]/80'
-                            : 'bg-white/75 border-sky-200/85 hover:border-sky-400 hover:bg-white'
+                            ? 'bg-[#0F223D]/65 border-amber-300/20 hover:border-amber-300/50 hover:bg-[#152D4F]/80'
+                            : 'bg-white/75 border-amber-200/85 hover:border-amber-400 hover:bg-white'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -1018,12 +1082,12 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                         >
                           <div
                             className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold tabular-nums ${
-                              isDark ? 'text-sky-200/80' : 'text-[#0F294A]/70'
+                              isDark ? 'text-amber-200/80' : 'text-[#202430]/70'
                             }`}
                           >
                             <span
                               className={`font-extrabold ${
-                                isDark ? 'text-amber-200' : 'text-[#0F294A]'
+                                isDark ? 'text-amber-200' : 'text-[#202430]'
                               }`}
                             >
                               {item.tractateNameKa.split(' (')[0]} {item.dafId}
@@ -1035,7 +1099,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                             {item.sourceOrigin === 'ai-verified' && (
                               <>
                                 <span>·</span>
-                                <span className={isDark ? 'text-amber-300' : 'text-sky-700'}>
+                                <span className={isDark ? 'text-amber-300' : 'text-amber-700'}>
                                   AI გადამოწმებული
                                 </span>
                               </>
@@ -1052,7 +1116,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                           <div
                             dir="rtl"
                             className={`mt-1.5 text-right leading-relaxed ${
-                              isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                              isDark ? 'text-slate-100' : 'text-[#202430]'
                             } ${
                               isCommentary
                                 ? 'font-serif text-sm sm:text-[15px]'
@@ -1067,7 +1131,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                                       className={`rounded px-1 font-bold text-inherit underline decoration-2 underline-offset-4 ${
                                         isDark
                                           ? 'bg-amber-400/30 decoration-amber-300'
-                                          : 'bg-sky-500/20 decoration-sky-600'
+                                          : 'bg-amber-600/20 decoration-amber-600'
                                       }`}
                                     >
                                       {seg.text}
@@ -1082,7 +1146,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                           {item.aiReasonKa && (
                             <div
                               className={`mt-1 text-[11px] ${
-                                isDark ? 'text-sky-200/75' : 'text-[#0F294A]/70'
+                                isDark ? 'text-amber-200/75' : 'text-[#202430]/70'
                               }`}
                             >
                               {item.aiReasonKa}
@@ -1093,7 +1157,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                         <button
                           type="button"
                           data-raw-btn="true"
-                          data-tone={isDark ? 'amber' : 'sky'}
+                          data-flat-btn="true"
                           onClick={() => {
                             setHistory(
                               recordShasSearchHistory(query.trim(), selectedSections, matchMode)
@@ -1102,7 +1166,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                           }}
                           aria-label={`გადასვლა ${item.tractateNameKa} ${item.dafId}`}
                           title="დაფზე გადასვლა და განათება"
-                          className="crystal-action-orb min-h-[38px] shrink-0 rounded-xl! px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+                          className={`min-h-[36px] shrink-0 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 ${primaryActionBtnClass}`}
                         >
                           <Compass className="h-3.5 w-3.5 shrink-0" />
                           <span className="hidden sm:inline">გადასვლა</span>
@@ -1121,7 +1185,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                       disabled={page === 0 || loading}
                       onClick={() => setPage((p) => Math.max(0, p - 1))}
                       className={`crystal-window-trough inline-flex min-h-[38px] items-center gap-1 rounded-xl px-3 py-1 font-bold disabled:opacity-40 cursor-pointer ${
-                        isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                        isDark ? 'text-slate-100' : 'text-[#202430]'
                       }`}
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
@@ -1129,7 +1193,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                     </button>
                     <span
                       className={`tabular-nums font-semibold ${
-                        isDark ? 'text-sky-200/80' : 'text-[#0F294A]/70'
+                        isDark ? 'text-amber-200/80' : 'text-[#202430]/70'
                       }`}
                     >
                       გვერდი {page + 1}
@@ -1140,7 +1204,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                       disabled={!response.hasMore || loading}
                       onClick={() => setPage((p) => p + 1)}
                       className={`crystal-window-trough inline-flex min-h-[38px] items-center gap-1 rounded-xl px-3 py-1 font-bold disabled:opacity-40 cursor-pointer ${
-                        isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                        isDark ? 'text-slate-100' : 'text-[#202430]'
                       }`}
                     >
                       <span>შემდეგი გვერდი</span>
@@ -1159,7 +1223,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                   {!selectedItem ? (
                     <div
                       className={`flex h-full min-h-[200px] flex-col items-center justify-center text-center text-xs ${
-                        isDark ? 'text-sky-200/75' : 'text-[#0F294A]/70'
+                        isDark ? 'text-amber-200/75' : 'text-[#202430]/70'
                       }`}
                     >
                       <BookOpen className="mb-2 h-6 w-6 opacity-50" />
@@ -1169,12 +1233,12 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                     <div className="space-y-3">
                       <div
                         className={`border-b pb-2 ${
-                          isDark ? 'border-sky-300/15' : 'border-sky-900/10'
+                          isDark ? 'border-amber-300/15' : 'border-zinc-700/10'
                         }`}
                       >
                         <div
                           className={`text-xs font-extrabold ${
-                            isDark ? 'text-amber-200' : 'text-[#0F294A]'
+                            isDark ? 'text-amber-200' : 'text-[#202430]'
                           }`}
                         >
                           {preview?.referenceKa ||
@@ -1183,7 +1247,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                         <div
                           dir="rtl"
                           className={`mt-0.5 font-serif text-sm text-right ${
-                            isDark ? 'text-sky-200/80' : 'text-[#0F294A]/75'
+                            isDark ? 'text-amber-200/80' : 'text-[#202430]/75'
                           }`}
                         >
                           {preview?.referenceHe || selectedItem.refHe}
@@ -1193,7 +1257,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                       {preview?.loading && (
                         <div
                           className={`flex items-center gap-2 py-4 text-xs ${
-                            isDark ? 'text-sky-200/75' : 'text-[#0F294A]/75'
+                            isDark ? 'text-amber-200/75' : 'text-[#202430]/75'
                           }`}
                         >
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1208,7 +1272,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                               key={`he-${idx}`}
                               dir="rtl"
                               className={`font-serif text-base leading-relaxed text-right ${
-                                isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                                isDark ? 'text-slate-100' : 'text-[#202430]'
                               }`}
                             >
                               {p}
@@ -1219,12 +1283,12 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                         {(preview?.georgianParagraphs || []).length > 0 && (
                           <div
                             className={`space-y-1.5 border-t pt-2.5 ${
-                              isDark ? 'border-sky-300/15' : 'border-sky-900/10'
+                              isDark ? 'border-amber-300/15' : 'border-zinc-700/10'
                             }`}
                           >
                             <div
                               className={`text-[11px] font-bold ${
-                                isDark ? 'text-amber-200/85' : 'text-sky-800'
+                                isDark ? 'text-amber-200/85' : 'text-amber-800'
                               }`}
                             >
                               ქართული მნიშვნელობა და კონტექსტი:
@@ -1233,7 +1297,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                               <p
                                 key={`ka-${idx}`}
                                 className={`text-xs leading-relaxed ${
-                                  isDark ? 'text-slate-200' : 'text-[#0F294A]'
+                                  isDark ? 'text-slate-200' : 'text-[#202430]'
                                 }`}
                               >
                                 {gp}
@@ -1245,13 +1309,13 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
 
                       <div
                         className={`flex flex-col gap-2 border-t pt-3 ${
-                          isDark ? 'border-sky-300/15' : 'border-sky-900/10'
+                          isDark ? 'border-amber-300/15' : 'border-zinc-700/10'
                         }`}
                       >
                         <button
                           type="button"
                           data-raw-btn="true"
-                          data-tone={isDark ? 'amber' : 'sky'}
+                          data-flat-btn="true"
                           onClick={() => {
                             setHistory(
                               recordShasSearchHistory(query.trim(), selectedSections, matchMode)
@@ -1262,7 +1326,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                                 selectedItem.section === 'tosafot',
                             });
                           }}
-                          className="crystal-action-orb min-h-[42px] w-full justify-center rounded-2xl! px-4 py-2 text-xs font-extrabold cursor-pointer"
+                          className={`min-h-[42px] w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer transition-all active:scale-[0.99] shadow-sm ${primaryActionBtnClass}`}
                         >
                           <Compass className="h-4 w-4 shrink-0" />
                           <span>დაფზე გადასვლა და განათება</span>
@@ -1273,13 +1337,18 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                           <button
                             type="button"
                             data-raw-btn="true"
+                            data-flat-btn="true"
                             onClick={() => {
                               setHistory(
                                 recordShasSearchHistory(query.trim(), selectedSections, matchMode)
                               );
                               onJumpToResult(selectedItem, { focusCommentary: true });
                             }}
-                            className="crystal-action-orb min-h-[40px] w-full justify-center rounded-2xl! px-3 py-1.5 text-xs font-bold cursor-pointer"
+                            className={`min-h-[40px] w-full inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
+                              isDark
+                                ? 'bg-[#1B1F29]/75 border-amber-300/25 text-amber-100 hover:border-amber-300/50 hover:bg-[#112C59]'
+                                : 'bg-white/85 border-amber-200 text-[#202430] hover:border-amber-400'
+                            }`}
                           >
                             <Eye className="h-4 w-4 shrink-0" />
                             <span>

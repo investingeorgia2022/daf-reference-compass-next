@@ -1316,7 +1316,7 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                     style={{ fontFamily: "'Frank Ruhl Libre', 'David Libre', serif" }}
                     className={`text-xs font-black px-2 py-0.5 rounded-md shrink-0 ${
                       isDark
-                        ? 'bg-[#362417] text-[#FDE68A] border border-[#C49A6C]/40'
+                        ? 'bg-[#362417] text-[#DFC27C] border border-[#C49A6C]/40'
                         : 'bg-[#EFE3CE] text-[#4A2E1B] border border-[#8B5A2B]/40'
                     }`}
                   >
@@ -1346,7 +1346,7 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                     }`}
                   >
                     {leadWordHe && (
-                      <span className="font-black text-[1.25em] ml-1.5 text-[#B45309] dark:text-[#FDE68A]">
+                      <span className="font-black text-[1.25em] ml-1.5 text-[#B45309] dark:text-[#DFC27C]">
                         {leadWordHe}
                       </span>
                     )}

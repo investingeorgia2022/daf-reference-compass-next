@@ -122,6 +122,8 @@ interface ClassicSacredDafViewProps {
   }) => void;
   onOpenVoiceNav?: () => void;
   onOpenAiNav?: () => void;
+  externalFullViewport?: boolean;
+  onExternalToggleFullViewport?: () => void;
 }
 
 function stripHtml(raw: string): string {
@@ -153,6 +155,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
   onOpenFloatingSourceDaf,
   onOpenVoiceNav,
   onOpenAiNav,
+  externalFullViewport = false,
+  onExternalToggleFullViewport,
 }) => {
   const books = useMemo(() => getBooksForRealm(realmId), [realmId]);
   const [selectedBookId, setSelectedBookId] = useState<string>(
@@ -964,14 +968,14 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
         }}
         className={`p-2.5 sm:p-3 rounded-xl border transition-all duration-200 cursor-pointer shadow-sm min-w-0 max-w-full overflow-hidden break-words ${
           isSentenceSelected
-            ? 'bg-[#FDE68A]/75 border-2 border-[#B45309] ring-2 ring-[#D97706]/50 shadow-md text-[#1E130A]'
+            ? 'bg-[#DFC27C]/75 border-2 border-[#B45309] ring-2 ring-[#D97706]/50 shadow-md text-[#1E130A]'
             : isDirectHover
-              ? 'bg-[#FDE68A]/55 border-[#B45309] shadow-md'
+              ? 'bg-[#DFC27C]/55 border-[#B45309] shadow-md'
               : isCrossLinked
                 ? isMainColumn
-                  ? 'bg-[#FDE68A]/45 border-[#D97706] shadow-[0_0_15px_rgba(245,158,11,0.3)]'
-                  : 'bg-[#BAE6FD]/45 border-[#0284C7] shadow-[0_0_15px_rgba(2,132,199,0.28)]'
-                : 'bg-white/88 border-sky-300/65 hover:border-sky-500 text-[#091326]'
+                  ? 'bg-[#DFC27C]/45 border-[#D97706] shadow-[0_0_15px_rgba(181,137,50,0.3)]'
+                  : 'bg-[#E4CFA3]/45 border-[#B88624] shadow-[0_0_15px_rgba(184,134,36,0.28)]'
+                : 'bg-white/88 border-amber-300/65 hover:border-amber-500 text-[#091326]'
         }`}
       >
         <div className="flex items-center justify-between gap-2 mb-1">
@@ -979,7 +983,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
             {sent.dibburHamatchil ? (
               <span
                 dir="rtl"
-                className="text-xs font-extrabold px-2 py-0.5 rounded bg-sky-100/90 text-[#091326] border border-sky-300/60"
+                className="text-xs font-extrabold px-2 py-0.5 rounded bg-amber-100/90 text-[#091326] border border-amber-300/60"
               >
                 {formatHebrewWithNikud(sent.dibburHamatchil)}
               </span>
@@ -989,7 +993,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
           </div>
           <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
             {isCrossLinked && (
-              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-700 text-white">
+              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-700 text-white">
                 დაკავშირებულია
               </span>
             )}
@@ -1134,8 +1138,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                           title={`1-ლი დაჭერა: გადასვლის ღილაკის ჩვენება • მე-2 დაჭერა: გადასვლა (${citForWord.labelKa})`}
                           className={`inline-block font-extrabold transition-colors cursor-pointer ${
                             isCitTapped
-                              ? 'text-[#0E3299] dark:text-[#93C5FD] underline decoration-[#1545C8] decoration-2'
-                              : 'text-[#1545C8] dark:text-[#60A5FA] hover:text-[#0E3299]'
+                              ? 'text-[#0E3299] dark:text-[#DFC27C] underline decoration-[#1545C8] decoration-2'
+                              : 'text-[#1545C8] dark:text-[#C69E4B] hover:text-[#0E3299]'
                           }`}
                         >
                           {word}
@@ -1227,7 +1231,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                         }}
                         className={`inline-block rounded px-1 transition-all cursor-pointer ${
                           isWordSelected
-                            ? 'bg-[#F59E0B] text-[#110B06] font-black ring-2 ring-[#78350F] shadow-md'
+                            ? 'bg-[#B58932] text-[#110B06] font-black ring-2 ring-[#78350F] shadow-md'
                             : 'hover:bg-[#D97706]/30'
                         }`}
                       >
@@ -1327,6 +1331,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
         onOpenFloatingSourceDaf={onOpenFloatingSourceDaf}
         onOpenVoiceNav={onOpenVoiceNav}
         onOpenAiNav={onOpenAiNav}
+        externalFullViewport={externalFullViewport}
+        onExternalToggleFullViewport={onExternalToggleFullViewport}
       />
     );
   }
@@ -1335,15 +1341,14 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
     <div className="w-full space-y-2 pb-16">
       {/* UNIVERSAL DAF NAVIGATION BAR — ALWAYS DIRECTLY ABOVE THE SACRED DAF */}
       <div
-        className={`${
+        data-crystal-dark={isDark ? 'true' : 'false'}
+        className={`${isDark ? 'dark ' : ''}${
           isHeaderToolbarMaximized ? 'fixed inset-2 z-[260] overflow-y-auto' : ''
-        } p-2.5 sm:p-3 rounded-2xl border shadow-md transition-all ${
-          isDark
-            ? 'bg-[#20150E]/95 border-[#C49A6C]/50 text-[#FAF5EB]'
-            : 'bg-[#EADBC1]/95 border-[#6E472B]/50 text-[#1E130A]'
+        } p-2.5 sm:p-3 rounded-2xl crystal-window-shell transition-all ${
+          isDark ? 'text-slate-100' : 'text-[#202430]'
         }`}
       >
-        {/* UNIFIED MULTI-COLUMN MASTER FILTERING MECHANISM (მრავალსვეტიანი ჭკვიანი გაფილტვრა — მშვიდი სამეფო დიზაინი) */}
+        {/* UNIFIED MULTI-COLUMN MASTER FILTERING MECHANISM (ROYAL SAPPHIRE CRYSTAL DESIGN) */}
         <div className="space-y-2.5">
           {/* TOP CONTROLS ROW: PREV / NEXT CHAPTER BUTTONS + FULL-WIDTH RESPONSIVE 4-COLUMN FILTER GRID */}
           <div className="flex flex-col xl:flex-row items-stretch xl:items-center gap-2 w-full">
@@ -1351,12 +1356,13 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
             <div className="flex items-center justify-between sm:justify-start gap-1.5 shrink-0">
               <button
                 type="button"
+                data-raw-btn="true"
                 data-flat-btn="true"
                 onClick={handlePrevChapter}
-                className={`px-3 py-2 rounded-xl text-xs font-black border flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-xs shrink-0 ${
+                className={`px-3 py-2 rounded-xl text-xs font-black border flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                   isDark
-                    ? 'bg-[#5C3A21] hover:bg-[#6E472B] text-[#FAF5EB] border-[#C49A6C]/60'
-                    : 'bg-[#8C6239] hover:bg-[#7A4E2D] text-[#FAF5EB] border-[#4A2E1B]'
+                    ? 'bg-[#1B1F29]/85 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75 shadow-2xs'
                 }`}
                 title="წინა თავი / სიმანი (◀)"
               >
@@ -1365,12 +1371,13 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
 
               <button
                 type="button"
+                data-raw-btn="true"
                 data-flat-btn="true"
                 onClick={handleNextChapter}
-                className={`px-3 py-2 rounded-xl text-xs font-black border flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-xs shrink-0 ${
+                className={`px-3 py-2 rounded-xl text-xs font-black border flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                   isDark
-                    ? 'bg-[#5C3A21] hover:bg-[#6E472B] text-[#FAF5EB] border-[#C49A6C]/60'
-                    : 'bg-[#8C6239] hover:bg-[#7A4E2D] text-[#FAF5EB] border-[#4A2E1B]'
+                    ? 'bg-[#1B1F29]/85 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75 shadow-2xs'
                 }`}
                 title="შემდეგი თავი / სიმანი (▶)"
               >
@@ -1396,6 +1403,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                   }))}
                   value={realmId}
                   onChange={(val) => onChangeRealm(val as SacredRealmId)}
+                  variant="crystal"
+                  inlineDropdown
                   isDark={isDark}
                   compact
                   searchPlaceholder="მოძებნეთ სივრცე..."
@@ -1412,6 +1421,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                     setSelectedBookId(val);
                     setSelectedChapter(1);
                   }}
+                  variant="crystal"
+                  inlineDropdown
                   isDark={isDark}
                   compact
                   searchPlaceholder="მოძებნეთ წიგნი..."
@@ -1438,6 +1449,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                         }
                       }
                     }}
+                    variant="crystal"
+                    inlineDropdown
                     isDark={isDark}
                     compact
                     searchPlaceholder="მოძებნეთ ფარაშა..."
@@ -1456,39 +1469,38 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                     setPageTurnDirection(nextCh >= selectedChapter ? 1 : -1);
                     setSelectedChapter(nextCh);
                   }}
+                  variant="crystal"
+                  inlineDropdown
                   isDark={isDark}
                   compact
                   searchPlaceholder="მოძებნეთ თავი ან სიმანი..."
                 />
               </div>
 
-              {/* COLUMN 4: UNIFIED READING & TRANSLATION MODES (CALM SANCTUARY SEGMENTED BUTTONS) */}
+              {/* COLUMN 4: UNIFIED READING & TRANSLATION MODES (CRYSTAL SEGMENTED BUTTONS) */}
               <div className="w-full min-w-0">
                 <span
                   className={`block text-[10.5px] font-bold tracking-tight mb-1 truncate ${
-                    isDark ? 'text-[#E8D8BE]' : 'text-[#3E2412]'
+                    isDark ? 'text-amber-200/80' : 'text-amber-900/75'
                   }`}
                 >
                   კითხვისა და ტექსტის რეჟიმები:
                 </span>
-                <div
-                  className={`p-1 rounded-xl border grid grid-cols-3 gap-1 w-full ${
-                    isDark ? 'bg-[#180E08]/85 border-[#5C3A21]' : 'bg-[#FAF3E3] border-[#8B5A2B]/40'
-                  }`}
-                >
+                <div className="crystal-window-trough p-1 rounded-xl grid grid-cols-3 gap-1 w-full">
                   {/* Georgian Translation Toggle */}
                   <button
                     type="button"
+                    data-raw-btn="true"
                     data-flat-btn="true"
                     onClick={() => setShowGeorgianTranslation((v) => !v)}
-                    className={`py-1 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap border text-center truncate ${
+                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap border text-center truncate ${
                       showGeorgianTranslation
                         ? isDark
-                          ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C] shadow-xs'
-                          : 'bg-[#8C6239] text-[#FAF5EB] border-[#4A2E1B] shadow-xs'
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 shadow-xs'
+                          : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 shadow-xs'
                         : isDark
-                          ? 'text-[#E8D8BE] hover:text-white hover:bg-white/5 border-transparent'
-                          : 'text-[#2C1A10] hover:text-black hover:bg-black/5 border-transparent'
+                          ? 'text-amber-100/80 hover:text-white hover:bg-white/10 border-transparent'
+                          : 'text-[#202430]/80 hover:text-[#202430] hover:bg-amber-600/10 border-transparent'
                     }`}
                     title="ქართული თარგმანის ჩართვა / გამორთვა"
                   >
@@ -1498,16 +1510,17 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                   {/* Nikud Toggle */}
                   <button
                     type="button"
+                    data-raw-btn="true"
                     data-flat-btn="true"
                     onClick={() => setShowNikud((v) => !v)}
-                    className={`py-1 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap border text-center truncate ${
+                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap border text-center truncate ${
                       showNikud
                         ? isDark
-                          ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C] shadow-xs'
-                          : 'bg-[#8C6239] text-[#FAF5EB] border-[#4A2E1B] shadow-xs'
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 shadow-xs'
+                          : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 shadow-xs'
                         : isDark
-                          ? 'text-[#E8D8BE] hover:text-white hover:bg-white/5 border-transparent'
-                          : 'text-[#2C1A10] hover:text-black hover:bg-black/5 border-transparent'
+                          ? 'text-amber-100/80 hover:text-white hover:bg-white/10 border-transparent'
+                          : 'text-[#202430]/80 hover:text-[#202430] hover:bg-amber-600/10 border-transparent'
                     }`}
                     title="ნიკუდის (ხმოვნების) ჩართვა / გამორთვა"
                   >
@@ -1517,6 +1530,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                   {/* Line Sweep Toggle */}
                   <button
                     type="button"
+                    data-raw-btn="true"
                     data-flat-btn="true"
                     onClick={() => {
                       setIsLineSweepMode((v) => {
@@ -1525,14 +1539,14 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                         return next;
                       });
                     }}
-                    className={`py-1 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap border text-center truncate ${
+                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap border text-center truncate ${
                       isLineSweepMode
                         ? isDark
-                          ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C] shadow-xs'
-                          : 'bg-[#8C6239] text-[#FAF5EB] border-[#4A2E1B] shadow-xs'
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 shadow-xs'
+                          : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 shadow-xs'
                         : isDark
-                          ? 'text-[#E8D8BE] hover:text-white hover:bg-white/5 border-transparent'
-                          : 'text-[#2C1A10] hover:text-black hover:bg-black/5 border-transparent'
+                          ? 'text-amber-100/80 hover:text-white hover:bg-white/10 border-transparent'
+                          : 'text-[#202430]/80 hover:text-[#202430] hover:bg-amber-600/10 border-transparent'
                     }`}
                     title="სტრიქონზე გადატარებით თარგმნა (Line Sweep)"
                   >
@@ -1543,20 +1557,22 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
             </div>
           </div>
 
-          {/* SECONDARY TOOLS ROW: CALM ZOOM CONTROLS, ADVANCED ACCENTS TOGGLE & WINDOWS CONTROLS */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#8B5A2B]/25">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {/* Zoom Buttons with Calm Palette */}
-              <div
-                className={`flex items-center gap-1 p-0.5 rounded-xl border ${
-                  isDark ? 'bg-[#180E08]/85 border-[#5C3A21]' : 'bg-[#FAF3E3] border-[#8B5A2B]/40'
-                }`}
-              >
+          {/* SECONDARY TOOLS ROW: CRYSTAL ZOOM CONTROLS, ADVANCED ACCENTS TOGGLE & WINDOWS CONTROLS */}
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${
+              isDark ? 'border-amber-300/15' : 'border-amber-300/45'
+            }`}
+          >
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Zoom Buttons in Crystal Trough */}
+              <div className="crystal-window-trough flex items-center gap-0.5 p-0.5 rounded-xl">
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => setSacredZoom((z) => Math.max(70, z - 12))}
                   className={`w-7 h-7 rounded-lg text-xs font-black flex items-center justify-center cursor-pointer transition-all ${
-                    isDark ? 'hover:bg-white/10 text-[#E8D8BE]' : 'hover:bg-black/5 text-[#2C1D11]'
+                    isDark ? 'hover:bg-white/10 text-amber-100' : 'hover:bg-amber-600/10 text-[#202430]'
                   }`}
                   title="დაპატარავება"
                 >
@@ -1564,6 +1580,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                 </button>
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => {
                     setSacredZoom(100);
                     setSacredPanX(0);
@@ -1572,7 +1590,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                     if (onChangeDafFontSizeScale) onChangeDafFontSizeScale(100);
                   }}
                   className={`px-2 h-7 rounded-lg font-mono font-black text-[11px] flex items-center justify-center cursor-pointer transition-all ${
-                    isDark ? 'hover:bg-white/10 text-amber-300' : 'hover:bg-black/5 text-[#6B4226]'
+                    isDark ? 'hover:bg-white/10 text-amber-300' : 'hover:bg-amber-600/10 text-amber-700'
                   }`}
                   title="საწყის ზომაზე დაბრუნება (100%)"
                 >
@@ -1580,9 +1598,11 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                 </button>
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => setSacredZoom((z) => Math.min(200, z + 12))}
                   className={`w-7 h-7 rounded-lg text-xs font-black flex items-center justify-center cursor-pointer transition-all ${
-                    isDark ? 'hover:bg-white/10 text-[#E8D8BE]' : 'hover:bg-black/5 text-[#2C1D11]'
+                    isDark ? 'hover:bg-white/10 text-amber-100' : 'hover:bg-amber-600/10 text-[#202430]'
                   }`}
                   title="გადიდება"
                 >
@@ -1593,29 +1613,30 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
               {/* Optional Halakhic Accent & Yalkut Yosef Hub Toggle */}
               <button
                 type="button"
+                data-raw-btn="true"
                 data-flat-btn="true"
                 onClick={() => setIsSelectorRibbonOpen((v) => !v)}
-                className={`h-7 px-2.5 rounded-xl text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer transition-all ${
+                className={`h-8 px-3 rounded-xl text-[11px] font-extrabold border flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                   isSelectorRibbonOpen
                     ? isDark
-                      ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C]'
-                      : 'bg-[#8C6239] text-[#FAF5EB] border-[#4A2E1B]'
+                      ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                      : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
                     : isDark
-                      ? 'bg-[#2B1D14] text-[#E8D8BE] border-[#5C3A21] hover:border-[#C49A6C]'
-                      : 'bg-[#FAF3E3] text-[#2C1A10] border-[#8B5A2B]/40 hover:bg-[#F2E5D0]'
+                      ? 'bg-[#1B1F29]/80 text-amber-100 border-amber-300/30 hover:bg-amber-400/20'
+                      : 'bg-white/90 text-[#202430] border-amber-300/75 hover:bg-amber-100'
                 }`}
                 title="ჰალახის სკოლისა და სპეციალური ჰაბის გაფართოება"
               >
                 <span>სკოლა & ჰაბი</span>
                 {isSelectorRibbonOpen ? (
-                  <ChevronUp className="w-3 h-3" />
+                  <ChevronUp className="w-3.5 h-3.5" />
                 ) : (
-                  <ChevronDown className="w-3 h-3" />
+                  <ChevronDown className="w-3.5 h-3.5" />
                 )}
               </button>
             </div>
 
-            {/* Windows Controls in Calm Sanctuary Finish */}
+            {/* Windows Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
               <WindowsWindowControls
                 isMinimized={isHeaderToolbarMinimized}
@@ -1634,17 +1655,21 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
           </div>
         </div>
 
-        {/* OPTIONAL FILTERABLE SEARCHABLE DRAWER (Only shown when user clicks "📚 სარჩევი") */}
+        {/* OPTIONAL FILTERABLE SEARCHABLE DRAWER (Only shown when user clicks "სკოლა & ჰაბი") */}
         <AnimatePresence initial={false}>
           {!isHeaderToolbarMinimized && isSelectorRibbonOpen && (
             <motion.div
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               className="overflow-hidden"
             >
-              <div className="pt-2.5 mt-2 border-t border-[#8B5A2B]/30 space-y-2.5">
+              <div
+                className={`pt-2.5 mt-2.5 border-t space-y-2.5 ${
+                  isDark ? 'border-amber-300/15' : 'border-amber-300/45'
+                }`}
+              >
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
                   <SearchableSelect
                     label="სასწავლო სივრცე / კოდექსი:"
@@ -1656,6 +1681,9 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                     }))}
                     value={realmId}
                     onChange={(val) => onChangeRealm(val as SacredRealmId)}
+                    variant="crystal"
+                    inlineDropdown
+                    compact
                     isDark={isDark}
                     searchPlaceholder="მოძებნეთ სივრცე..."
                   />
@@ -1668,6 +1696,9 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                       setSelectedBookId(val);
                       setSelectedChapter(1);
                     }}
+                    variant="crystal"
+                    inlineDropdown
+                    compact
                     isDark={isDark}
                     searchPlaceholder="მოძებნეთ წიგნი..."
                   />
@@ -1681,6 +1712,9 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                     ]}
                     value={selectedSchoolAccent}
                     onChange={(val) => setSelectedSchoolAccent(val as 'classic' | 'sephardic' | 'ashkenazi')}
+                    variant="crystal"
+                    inlineDropdown
+                    compact
                     isDark={isDark}
                     searchPlaceholder="აირჩიეთ რეჟიმი..."
                   />
@@ -1694,6 +1728,9 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                       setPageTurnDirection(nextCh >= selectedChapter ? 1 : -1);
                       setSelectedChapter(nextCh);
                     }}
+                    variant="crystal"
+                    inlineDropdown
+                    compact
                     isDark={isDark}
                     searchPlaceholder="მოძებნეთ თავი ან სიმანი..."
                   />
@@ -1822,42 +1859,53 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
           }}
           className={
             isSacredDafFullScreen
-              ? 'fixed inset-0 z-[150] w-screen h-[100dvh] m-0 p-0 bg-[#FAF4E4] flex flex-col items-center justify-start overflow-y-auto overflow-x-hidden'
+              ? `fixed inset-0 z-[150] w-screen h-[100dvh] m-0 p-0 ${isDark ? 'bg-[#050C1A]' : 'bg-[#EEF5FF]'} flex flex-col items-center justify-start overflow-y-auto overflow-x-hidden`
               : isAuthenticPdfMode
                 ? 'w-full max-w-full flex justify-center items-start py-2 px-1 overflow-x-auto overflow-y-visible'
                 : 'w-full'
           }
         >
         {isSacredDafFullScreen && (
-          <div className="sticky top-0 z-30 w-full px-2.5 py-1.5 bg-[#FAF3E3] dark:bg-[#1B120B]/95 border-b border-[#C8B28E] dark:border-amber-200/50 text-[#2C1D11] dark:text-[#FAF5EB] flex items-center justify-between gap-2 shrink-0">
+          <div
+            data-crystal-dark={isDark ? 'true' : 'false'}
+            className={`${isDark ? 'dark ' : ''}sticky top-0 z-30 w-full px-3 py-2 crystal-window-header flex items-center justify-between gap-2 shrink-0`}
+          >
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() => {
                   setIsSacredDafFullScreen(false);
                   setIsLineSweepMode(false);
                   lastSweepSentenceIdRef.current = null;
                 }}
-                className="p-1.5 rounded-lg bg-[#6B4226] text-[#FAF5EB] flex items-center gap-1 text-xs font-extrabold cursor-pointer"
+                className={`px-2.5 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-extrabold cursor-pointer transition-all whitespace-nowrap ${
+                  isDark
+                    ? 'bg-[#1B1F29]/85 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75'
+                }`}
                 title="უკან დაბრუნება"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>უკან</span>
               </button>
-              <div className="text-xs font-black truncate">
-                {currentBook.nameKa} • <span dir="rtl" className="font-serif text-[#6B4226] dark:text-amber-300">{currentBook.nameHe} {numberToHebrewGematria(selectedChapter)}</span>
+              <div className={`text-xs font-black truncate ${isDark ? 'text-slate-100' : 'text-[#202430]'}`}>
+                {currentBook.nameKa} • <span dir="rtl" className={`font-serif ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>{currentBook.nameHe} {numberToHebrewGematria(selectedChapter)}</span>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
               {(sacredZoom !== 100 || sacredPanX !== 0 || sacredPanY !== 0) && (
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => {
                     setSacredZoom(100);
                     setSacredPanX(0);
                     setSacredPanY(0);
                   }}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-500 text-[#1F1209] flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-extrabold bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border border-amber-200/80 flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>100%</span>
@@ -1865,12 +1913,18 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
               )}
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() => {
                   setIsSacredDafFullScreen(false);
                   setIsLineSweepMode(false);
                   lastSweepSentenceIdRef.current = null;
                 }}
-                className="px-3 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition-all ${
+                  isDark
+                    ? 'bg-[#1B1F29]/85 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75'
+                }`}
               >
                 <Minimize2 className="w-3.5 h-3.5" />
                 <span>გამოსვლა</span>
@@ -1904,8 +1958,8 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                   boxShadow: isSacredDafFullScreen
                     ? 'none'
                     : isDark
-                      ? '0 22px 55px rgba(0,0,0,0.78), 0 0 0 2px #8B5A2B, inset 0 0 0 4px #FAF4E4, inset 0 0 0 5px rgba(110,71,43,0.45), inset 0 0 48px rgba(139,90,43,0.14)'
-                      : '0 18px 42px rgba(92,58,33,0.28), 0 0 0 2px #8B5A2B, inset 0 0 0 4px #FAF4E4, inset 0 0 0 5px rgba(110,71,43,0.45), inset 0 0 48px rgba(139,90,43,0.11)',
+                      ? '0 22px 55px rgba(2,10,28,0.72), 0 0 0 1px rgba(218,190,128,0.32), inset 0 1px 0 rgba(255,255,255,0.45)'
+                      : '0 18px 42px rgba(14,45,92,0.16), 0 0 0 1px rgba(232,190,90,0.38), inset 0 1px 0 rgba(255,255,255,0.85)',
                 }
               : {
                   transform:
@@ -1930,25 +1984,25 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
             />
           )}
 
-          {/* CLASSIC VILNA / MIKRAOT GEDOLOT ARCHED CROWN HEADER WITH WINDOWS DAF CONTROLS */}
-          <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b-2 border-[#8B5A2B]/45">
+          {/* CLASSIC VILNA / MIKRAOT GEDOLOT CROWN HEADER WITH WINDOWS DAF CONTROLS */}
+          <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-amber-300/55 crystal-daf-header rounded-xl px-2.5 py-1.5">
             <div className="text-center flex-1 min-w-0">
-              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-3 px-3 sm:px-5 py-1 sm:py-1.5 rounded-2xl border border-[#8B5A2B]/50 bg-[#6B4226]/10 max-w-full">
-                <span className="text-[11px] sm:text-sm font-extrabold truncate">
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-3 px-3 sm:px-4 py-1 rounded-xl border border-amber-300/55 bg-amber-600/8 max-w-full">
+                <span className="text-[11px] sm:text-sm font-extrabold text-[#202430] truncate">
                   {currentBook.nameKa}
                 </span>
-                <span className="opacity-40">•</span>
-                <span dir="rtl" className="font-serif text-sm sm:text-2xl font-black whitespace-nowrap">
+                <span className="text-amber-600/45">•</span>
+                <span dir="rtl" className="font-serif text-sm sm:text-2xl font-black text-[#0A1E3D] whitespace-nowrap">
                   {currentBook.nameHe} — {numberToHebrewGematria(selectedChapter)}
                 </span>
                 {selectedSchoolAccent !== 'classic' && (
-                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-500/25 border border-amber-500/50 text-amber-900 dark:text-amber-200">
+                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-400/20 border border-amber-500/45 text-[#7C3F00]">
                     {selectedSchoolAccent === 'sephardic' ? 'ספרד • სეფარადული აქცენტი' : 'אשכנז • აშკენაზური აქცენტი'}
                   </span>
                 )}
               </div>
               {loadingLiveSefaria && (
-                <div className="mt-1 flex items-center justify-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-[#8B6234]">
+                <div className="mt-1 flex items-center justify-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-amber-700">
                   <Loader2 className="w-3 h-3 animate-spin shrink-0" />
                   <span className="truncate">იტვირთება ორიგინალი ტექსტი Sefaria-დან...</span>
                 </div>
@@ -1987,7 +2041,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                   }
                 >
                   <div
-                    className={`px-2.5 py-2 rounded-xl crystal-daf-header border border-sky-300/65 flex items-center justify-between gap-1.5 font-extrabold text-xs shrink-0 text-[#091326] ${
+                    className={`px-2.5 py-2 rounded-xl crystal-daf-header border border-amber-300/65 flex items-center justify-between gap-1.5 font-extrabold text-xs shrink-0 text-[#091326] ${
                       focusedSacredCol === 'right' ? 'crystal-daf-pane-focused ' : ''
                     }`}
                   >
@@ -2027,7 +2081,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                       focusedSacredCol === 'centerTop' ? 'crystal-daf-pane-focused ' : ''
                     }${isAuthenticPdfMode ? 'flex-1 min-h-0 overflow-hidden' : ''}`}
                   >
-                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-sky-300/60 shrink-0">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-amber-300/60 shrink-0">
                       <span className="text-xs font-extrabold truncate">{colConfig.centerTopHeaderKa}</span>
                       <span dir="rtl" className="font-serif text-xs sm:text-sm font-black">
                         {colConfig.centerTopHeaderHe}
@@ -2087,7 +2141,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                   }
                 >
                   <div
-                    className={`px-2.5 py-2 rounded-xl crystal-daf-header border border-sky-300/65 flex items-center justify-between gap-1.5 font-extrabold text-xs shrink-0 text-[#091326] ${
+                    className={`px-2.5 py-2 rounded-xl crystal-daf-header border border-amber-300/65 flex items-center justify-between gap-1.5 font-extrabold text-xs shrink-0 text-[#091326] ${
                       focusedSacredCol === 'left' ? 'crystal-daf-pane-focused ' : ''
                     }`}
                   >
@@ -2127,7 +2181,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                     focusedSacredCol === 'bottomRight' ? 'crystal-daf-pane-focused ' : ''
                   }${isAuthenticPdfMode ? 'h-full min-h-0 overflow-hidden' : ''}`}
                 >
-                  <div className="flex items-center justify-between gap-2 pb-1 mb-1.5 border-b border-sky-300/60 shrink-0">
+                  <div className="flex items-center justify-between gap-2 pb-1 mb-1.5 border-b border-amber-300/60 shrink-0">
                     <span className="text-xs font-extrabold truncate">{colConfig.bottomRightHeaderKa}</span>
                     <span dir="rtl" className="font-serif text-sm font-black">
                       {colConfig.bottomRightHeaderHe}
@@ -2153,7 +2207,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
                     focusedSacredCol === 'bottomLeft' ? 'crystal-daf-pane-focused ' : ''
                   }${isAuthenticPdfMode ? 'h-full min-h-0 overflow-hidden' : ''}`}
                 >
-                  <div className="flex items-center justify-between gap-2 pb-1 mb-1.5 border-b border-[#8B5A2B]/30 shrink-0">
+                  <div className="flex items-center justify-between gap-2 pb-1 mb-1.5 border-b border-amber-300/40 shrink-0">
                     <span className="text-xs font-extrabold truncate">{colConfig.bottomLeftHeaderKa}</span>
                     <span dir="rtl" className="font-serif text-sm font-black">
                       {colConfig.bottomLeftHeaderHe}
@@ -2182,29 +2236,30 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
       {showBelowDaf && (
         <section
           id="daf-section-sefaria-all"
+          data-crystal-dark={isDark ? 'true' : 'false'}
           className={
             isBelowCardsMaximized
-              ? `fixed inset-2 z-[260] overflow-y-auto p-3.5 sm:p-5 rounded-3xl border-2 shadow-2xl ${
-                  isDark
-                    ? 'bg-[#1D140D] border-[#C49A6C] text-[#FAF5EB]'
-                    : 'bg-[#F5E9D3] border-[#8B5A2B] text-[#1E130A]'
+              ? `${isDark ? 'dark ' : ''}fixed inset-2 z-[260] overflow-y-auto p-3.5 sm:p-5 rounded-3xl crystal-window-shell shadow-2xl ${
+                  isDark ? 'text-slate-100' : 'text-[#202430]'
                 }`
-              : `relative z-20 p-3.5 sm:p-5 pb-20 rounded-3xl border shadow-lg overflow-visible ${
-                  isDark
-                    ? 'bg-[#1D140D]/95 border-[#C49A6C]/45 text-[#FAF5EB]'
-                    : 'bg-[#F5E9D3] border-[#8B5A2B]/45 text-[#1E130A]'
+              : `${isDark ? 'dark ' : ''}relative z-20 p-3.5 sm:p-5 pb-20 rounded-3xl crystal-window-shell overflow-visible ${
+                  isDark ? 'text-slate-100' : 'text-[#202430]'
                 }`
           }
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3.5 border-b border-[#8B5A2B]/35">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 pb-3 mb-3.5 border-b ${
+              isDark ? 'border-amber-300/20' : 'border-amber-300/50'
+            }`}
+          >
             <div>
               <h3 className="text-sm sm:text-base font-extrabold flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                <Sparkles className={`w-4 h-4 shrink-0 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
                 <span>
                   ყველა კომენტატორი ბარათებად • {currentBook.nameKa} ({selectedChapter})
                 </span>
               </h3>
-              <p className="text-[11px] opacity-80">
+              <p className={`text-[11px] ${isDark ? 'text-amber-200/75' : 'text-amber-900/70'}`}>
                 რაში, თოსაფოთი და კლასიკური მეფარშიმი ცალკე ბარათებად, წყაროებზე მყისიერი გადასვლითა და გლუვი გაშლით
               </p>
             </div>
@@ -2212,8 +2267,14 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
               {onToggleBelowDaf && (
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={onToggleBelowDaf}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#C49A6C]/45 bg-[#5C3A21] text-[#FAF5EB] cursor-pointer"
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                    isDark
+                      ? 'bg-[#1B1F29]/85 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                      : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75'
+                  }`}
                 >
                   პანელის დამალვა
                 </button>
@@ -2258,14 +2319,18 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
             ].map(({ sent, badgeHe, badgeKa }) => (
               <div
                 key={`grid-card-${sent.id}`}
-                className={`p-3 rounded-2xl border shadow-md transition-all min-w-0 max-w-full overflow-hidden flex flex-col justify-between ${
+                className={`p-3 rounded-2xl border shadow-sm transition-all min-w-0 max-w-full overflow-hidden flex flex-col justify-between ${
                   isDark
-                    ? 'bg-[#25180F] border-[#C49A6C]/40'
-                    : 'bg-[#FFFDF8] border-[#8B5A2B]/40'
+                    ? 'bg-[#191C25]/90 border-amber-300/25 text-slate-100'
+                    : 'bg-white/95 border-amber-200/85 text-[#202430]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-[#8B5A2B]/25 min-w-0">
-                  <span className="text-[11px] font-extrabold text-[#6B4226] dark:text-amber-300 truncate">
+                <div
+                  className={`flex items-center justify-between gap-2 pb-1.5 mb-2 border-b min-w-0 ${
+                    isDark ? 'border-amber-300/20' : 'border-amber-200/75'
+                  }`}
+                >
+                  <span className={`text-[11px] font-extrabold truncate ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                     {badgeKa}
                   </span>
                   <span dir="rtl" className="font-serif text-xs font-black shrink-0">

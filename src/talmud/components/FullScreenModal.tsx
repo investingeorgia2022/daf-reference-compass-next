@@ -155,7 +155,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
             className="w-full max-w-4xl max-h-[92dvh] rounded-3xl crystal-daf-folio flex flex-col overflow-hidden"
           >
             {/* Clean Single-Line Delicate Crystal Header */}
-            <div className="px-3.5 sm:px-5 py-2.5 crystal-daf-header border-b border-sky-200/80 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-3.5 sm:px-5 py-2.5 crystal-daf-header border-b border-amber-200/80 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0 flex-1">
                 <h3 className="text-xs sm:text-sm font-black text-[#0F1E36] truncate">
                   {title}
@@ -180,7 +180,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
                     className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer transition-all shadow-2xs ${
                       showGeorgian
                         ? 'bg-amber-400/30 border-amber-400 text-[#92400E]'
-                        : 'bg-white/85 hover:bg-sky-50 border-sky-200/90 text-[#1E334C]'
+                        : 'bg-white/85 hover:bg-amber-50 border-amber-200/90 text-[#1E334C]'
                     }`}
                     title={
                       showGeorgian
@@ -197,7 +197,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
                   type="button"
                   data-raw-btn="true"
                   onClick={() => setFontScale((s) => Math.max(80, s - 10))}
-                  className="w-8 h-8 rounded-xl bg-white/85 hover:bg-sky-50 border border-sky-200/90 text-[#1E334C] flex items-center justify-center cursor-pointer transition-all shadow-2xs"
+                  className="w-8 h-8 rounded-xl bg-white/85 hover:bg-amber-50 border border-amber-200/90 text-[#1E334C] flex items-center justify-center cursor-pointer transition-all shadow-2xs"
                   title="შრიფტის დაპატარავება"
                   aria-label="შრიფტის დაპატარავება"
                 >
@@ -208,7 +208,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
                   type="button"
                   data-raw-btn="true"
                   onClick={() => setFontScale((s) => Math.min(175, s + 10))}
-                  className="w-8 h-8 rounded-xl bg-white/85 hover:bg-sky-50 border border-sky-200/90 text-[#1E334C] flex items-center justify-center cursor-pointer transition-all shadow-2xs"
+                  className="w-8 h-8 rounded-xl bg-white/85 hover:bg-amber-50 border border-amber-200/90 text-[#1E334C] flex items-center justify-center cursor-pointer transition-all shadow-2xs"
                   title="შრიფტის გადიდება"
                   aria-label="შრიფტის გადიდება"
                 >
@@ -219,7 +219,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
                   type="button"
                   data-raw-btn="true"
                   onClick={onClose}
-                  className="w-8 h-8 rounded-xl bg-white/90 hover:bg-rose-50 border border-sky-300/80 text-[#0F1E36] hover:text-rose-700 flex items-center justify-center cursor-pointer transition-all shadow-2xs"
+                  className="w-8 h-8 rounded-xl bg-white/90 hover:bg-rose-50 border border-amber-300/80 text-[#0F1E36] hover:text-rose-700 flex items-center justify-center cursor-pointer transition-all shadow-2xs"
                   title="დახურვა"
                   aria-label="დახურვა"
                 >
@@ -241,7 +241,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
                     return (
                       <div
                         key={`fs-para-${idx}`}
-                        className="pb-4 last:pb-0 border-b border-sky-200/60 last:border-b-0"
+                        className="pb-4 last:pb-0 border-b border-amber-200/60 last:border-b-0"
                       >
                         <div
                           dir="rtl"
@@ -267,7 +267,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
                               fontSize: `${Math.round((15 * fontScale) / 100)}px`,
                               lineHeight: 1.65,
                             }}
-                            className="mt-2.5 px-3.5 py-2 rounded-xl bg-sky-50/70 border border-sky-200/80 text-[#0F1E36] font-medium text-left"
+                            className="mt-2.5 px-3.5 py-2 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[#0F1E36] font-medium text-left"
                           >
                             {kaPara}
                           </div>
@@ -284,7 +284,7 @@ export const FullScreenModal: React.FC<FullScreenModalProps> = ({
                     className="whitespace-pre-line font-medium text-[#0F1E36]"
                   >
                     {isTranslatingModalKa && (
-                      <div className="flex items-center gap-2 text-xs font-extrabold text-amber-700 mb-3 pb-2 border-b border-sky-200/70">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-amber-700 mb-3 pb-2 border-b border-amber-200/70">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         <span>მიმდინარეობს ქართული თარგმანის მომზადება...</span>
                       </div>

@@ -9,6 +9,8 @@ interface CitedDafTextViewProps {
   snippetHe?: string;
   loading?: boolean;
   isDark?: boolean;
+  hasScan?: boolean;
+  loadFailed?: boolean;
 }
 
 const plain = (s: string) => (s || '').replace(/[\u0591-\u05C7]/g, '');
@@ -34,8 +36,8 @@ export function bestSnippetMatch(sentences: TalmudSentence[], snippetHe?: string
 }
 
 /**
- * Text view of a cited daf for which no printed scan is bundled. Shows the correct
- * tractate and daf with the cited passage highlighted.
+ * Text view of a cited daf. Shows the authentic tractate and daf text with
+ * the cited passage highlighted.
  */
 export const CitedDafTextView: React.FC<CitedDafTextViewProps> = ({
   dafData,
@@ -44,13 +46,15 @@ export const CitedDafTextView: React.FC<CitedDafTextViewProps> = ({
   snippetHe,
   loading,
   isDark,
+  hasScan = false,
+  loadFailed = false,
 }) => {
   const main = useMemo(() => [...(dafData.mishnah || []), ...(dafData.gemara || [])], [dafData]);
   const hit = useMemo(() => bestSnippetMatch(main, snippetHe), [main, snippetHe]);
   const hitRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
-    hitRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    hitRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, [hit, main]);
 
   const ink = isDark ? 'text-[#F4EAD5]' : 'text-[#2C1A10]';
@@ -75,11 +79,18 @@ export const CitedDafTextView: React.FC<CitedDafTextViewProps> = ({
         <div className={`text-lg font-black ${ink}`}>
           מסכת {tractateNameHe} דף {dafMarkHe}
         </div>
-        <div className={`text-[11px] ${sub}`} dir="ltr">
-          ამ დაფის ორიგინალი გვერდი აპლიკაციაში არ არის — ნაჩვენებია მისი ტექსტი
-        </div>
+        {!hasScan && (
+          <div className={`text-[11px] ${sub}`} dir="ltr">
+            ამ დაფის ორიგინალი გვერდი აპლიკაციაში არ არის — ნაჩვენებია მისი ტექსტი
+          </div>
+        )}
       </header>
       {loading && main.length === 0 && <p className={`text-center text-sm ${sub}`}>იტვირთება…</p>}
+      {!loading && loadFailed && main.length === 0 && (
+        <p className={`text-center text-sm ${sub}`} dir="ltr">
+          ამ დაფის ტექსტის ჩატვირთვა ვერ მოხერხდა
+        </p>
+      )}
       {main.map((s, i) => (
         <p
           key={s.id}

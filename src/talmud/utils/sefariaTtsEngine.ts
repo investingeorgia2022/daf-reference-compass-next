@@ -343,12 +343,16 @@ export function resolvePassageSpeechContent(
     };
   }
 
-  if (choice === 'ka' && passage.georgianText?.trim()) {
-    return {
-      text: prepareTextForSpeech(passage.georgianText, 'ka'),
-      lang: 'ka',
-      actualSource: 'ka',
-    };
+  if (choice === 'ka') {
+    if (passage.georgianText?.trim()) {
+      return {
+        text: prepareTextForSpeech(passage.georgianText, 'ka'),
+        lang: 'ka',
+        actualSource: 'ka',
+      };
+    }
+    // Never silently fall back to Hebrew when the user explicitly chose Georgian!
+    return { text: '', lang: 'ka', actualSource: 'ka' };
   }
 
   if (choice === 'en' && passage.englishText?.trim()) {
@@ -377,14 +381,6 @@ export function resolvePassageSpeechContent(
     }
   }
 
-  // Fallback only to whichever text already exists on the passage (never silently translate!)
-  if (passage.georgianText?.trim() && choice === 'ka') {
-    return {
-      text: prepareTextForSpeech(passage.georgianText, 'ka'),
-      lang: 'ka',
-      actualSource: 'ka',
-    };
-  }
   if (passage.hebrewText?.trim()) {
     return {
       text: prepareTextForSpeech(passage.hebrewText, 'he'),
@@ -494,6 +490,9 @@ class SefariaTtsController {
   private cloudRafId: number | null = null;
 
   private onRequestSectionNav: ((dir: 'prev' | 'next') => void) | null = null;
+  private georgianTranslationResolver:
+    | ((passage: SefariaTtsPassage) => Promise<string | null>)
+    | null = null;
   private voicesBound = false;
 
   constructor() {
@@ -566,6 +565,12 @@ class SefariaTtsController {
 
   setSectionNavCallback(cb: ((dir: 'prev' | 'next') => void) | null) {
     this.onRequestSectionNav = cb;
+  }
+
+  setGeorgianTranslationResolver(
+    resolver: ((passage: SefariaTtsPassage) => Promise<string | null>) | null
+  ) {
+    this.georgianTranslationResolver = resolver;
   }
 
   syncSettings(next: SefariaAudioSettings) {
@@ -926,6 +931,57 @@ class SefariaTtsController {
       };
       this.emit();
       return;
+    }
+
+    let activePassage = passage;
+    if (
+      this.sourceChoice === 'ka' &&
+      this.readingMode !== 'selected' &&
+      !activePassage.georgianText?.trim()
+    ) {
+      if (this.georgianTranslationResolver) {
+        this.error = null;
+        this.activeLanguage = 'ka';
+        this.statusHintKa = 'ითარგმნება ქართულად…';
+        this.status = 'loading';
+        this.emit();
+        let translated: string | null = null;
+        try {
+          translated = await this.georgianTranslationResolver(activePassage);
+        } catch {
+          translated = null;
+        }
+        if (session !== this.playbackSessionId) return;
+        const cleanKa = (translated || '').trim();
+        if (cleanKa) {
+          activePassage = { ...activePassage, georgianText: cleanKa };
+          this.queue = this.queue.map((item, idx) =>
+            idx === this.currentIndex ? activePassage : item
+          );
+        } else {
+          this.status = 'error';
+          this.statusHintKa = null;
+          this.error = {
+            code: 'server_error',
+            messageKa: 'ქართული თარგმანი ვერ ჩაიტვირთა. სცადეთ ხელახლა.',
+            canRetry: true,
+            canFallbackLocal: false,
+          };
+          this.emit();
+          return;
+        }
+      } else {
+        this.status = 'error';
+        this.statusHintKa = null;
+        this.error = {
+          code: 'empty_text',
+          messageKa: 'ქართული თარგმანი ჯერ არ არის ხელმისაწვდომი.',
+          canRetry: true,
+          canFallbackLocal: false,
+        };
+        this.emit();
+        return;
+      }
     }
 
     this.prepareCurrentPassageMetrics(startCharOffset);
@@ -1567,12 +1623,39 @@ class SefariaTtsController {
 
   async setSourceChoice(choice: SefariaAudioSourceChoice): Promise<void> {
     this.sourceChoice = choice;
-    if (this.status === 'playing' || this.status === 'loading') {
+    if (
+      this.status === 'playing' ||
+      this.status === 'loading' ||
+      (choice === 'ka' && this.status === 'error')
+    ) {
       await this.playCurrent(0);
-    } else {
-      this.prepareCurrentPassageMetrics(0);
-      this.emit();
+      return;
     }
+    const passage = this.queue[this.currentIndex];
+    if (
+      choice === 'ka' &&
+      passage &&
+      !passage.georgianText?.trim() &&
+      this.georgianTranslationResolver
+    ) {
+      this.activeLanguage = 'ka';
+      this.statusHintKa = 'ითარგმნება ქართულად…';
+      this.emit();
+      try {
+        const translated = await this.georgianTranslationResolver(passage);
+        if (translated && translated.trim()) {
+          const updated = { ...passage, georgianText: translated.trim() };
+          this.queue = this.queue.map((item, idx) =>
+            idx === this.currentIndex ? updated : item
+          );
+        }
+      } catch {
+        // leave for play/retry
+      }
+      this.statusHintKa = null;
+    }
+    this.prepareCurrentPassageMetrics(0);
+    this.emit();
   }
 
   async retry(): Promise<void> {
@@ -1608,6 +1691,7 @@ class SefariaTtsController {
 
   dispose() {
     this.close();
+    this.georgianTranslationResolver = null;
     this.audioEl = null;
     this.cloudAvailable = null;
     this.audioCache.forEach((entry) => URL.revokeObjectURL(entry.blobUrl));

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Languages, Loader2, Search, X } from 'lucide-react';
+import { BookOpen, ExternalLink, Languages, Loader2, Search, Volume2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { BiblicalCitation, findQuotedVerse } from '../utils/biblicalCitation';
 import { getVerseSources, sourceText, type VerseSource } from '../utils/biblicalStudy';
 import { translateWithTorahTalmudSpecServer } from '../utils/georgianTranslator';
+import { dispatchOpenFullSefariaRef } from './DafSefariaSlideUpDrawer';
+import { sefariaTtsEngine } from '../utils/sefariaTtsEngine';
 
-function SourceExplanation({ source }: { source: VerseSource }) {
+function SourceExplanation({ source, onOpenInAppSefaria }: { source: VerseSource; onOpenInAppSefaria: (ref: string) => void }) {
   const [translation, setTranslation] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -25,7 +27,12 @@ function SourceExplanation({ source }: { source: VerseSource }) {
     {!source.hebrew && <p lang="en">{source.english}</p>}
     {translation ? <p lang="ka" className="verse-translation">{translation}</p> : <Button variant="outline" size="sm" disabled={loading} onClick={translate}>{loading ? <Loader2 className="animate-spin" size={16}/> : <Languages size={16}/>} ქართული თარგმანი</Button>}
     {error && <p role="alert">თარგმანი ვერ ჩაიტვირთა. სცადეთ ხელახლა.</p>}
-    <a href={`https://www.sefaria.org/${encodeURIComponent(source.ref)}`} target="_blank" rel="noopener noreferrer">Sefaria ↗</a>
+    <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+      <Button variant="secondary" size="sm" onClick={() => onOpenInAppSefaria(source.ref)}>
+        <ExternalLink size={14} /> სრულ სეფარიაში
+      </Button>
+      <a href={`https://www.sefaria.org/${encodeURIComponent(source.ref)}`} target="_blank" rel="noopener noreferrer">Sefaria ↗</a>
+    </div>
   </details>;
 }
 
@@ -82,24 +89,87 @@ export function BiblicalVerseWindow({ citation, onClose }: { citation: BiblicalC
     window.addEventListener('keydown',key);
     return () => window.removeEventListener('keydown',key);
   }, [onClose]);
+  const openInAppSefaria = (targetRef: string) => {
+    onClose();
+    dispatchOpenFullSefariaRef(targetRef);
+  };
+  const playVerseGeorgianAudio = async () => {
+    if (!verseRef || !verseText) return;
+    sefariaTtsEngine.setGeorgianTranslationResolver(async () => {
+      if (translation) return translation;
+      try {
+        const ka = await translateWithTorahTalmudSpecServer(verseText, {
+          hebrewOriginal: verseText,
+          sectionType: 'torah',
+          targetLang: 'ka',
+        });
+        if (/[\u10A0-\u10FF]/.test(ka)) {
+          setTranslation(ka);
+          return ka;
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    });
+    await sefariaTtsEngine.startSession({
+      queue: [
+        {
+          id: `pasuk:${verseRef}`,
+          ref: verseRef,
+          heRef: `${citation.bookHe} ${citation.chapter}:${selectedVerse}`,
+          bookTitleKa: citation.bookHe,
+          sectionRef: `${citation.book} ${citation.chapter}`,
+          labelKa: `${citation.bookHe} ${citation.chapter}:${selectedVerse}`,
+          hebrewText: verseText,
+          ...(translation ? { georgianText: translation } : {}),
+          sourceKind: 'verse',
+        },
+      ],
+      startIndex: 0,
+      readingMode: 'paragraph',
+      sourceChoice: 'ka',
+      autoplay: true,
+    });
+  };
   const visibleSources = sources.filter(s => (category === 'all' || (category === 'commentary' ? s.category === 'Commentary' : s.category !== 'Commentary')) && `${s.author} ${s.label} ${s.hebrew} ${s.english}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   return createPortal(<div className="biblical-verse-overlay" onClick={onClose}>
     <section role="dialog" aria-modal="true" aria-label={citation.label} className="biblical-verse-window" onClick={e => e.stopPropagation()}>
-      <header><BookOpen size={20}/><div className="verse-heading"><small>ფასუკი და განმარტებები</small><h2 dir="rtl">{citation.bookHe} {citation.chapter}{selectedVerse ? `:${selectedVerse}` : ''}</h2></div><Button variant="ghost" size="icon" aria-label="დახურვა" onClick={onClose}><X size={18}/></Button></header>
+      <header>
+        <BookOpen size={20}/>
+        <div className="verse-heading"><small>ფასუკი და განმარტებები</small><h2 dir="rtl">{citation.bookHe} {citation.chapter}{selectedVerse ? `:${selectedVerse}` : ''}</h2></div>
+        <Button
+          variant="secondary"
+          size="sm"
+          data-biblical-open-sefaria="true"
+          onClick={() => openInAppSefaria(verseRef || `${citation.book} ${citation.chapter}`)}
+        >
+          <ExternalLink size={14} /> სრულ სეფარიაში
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="დახურვა" onClick={onClose}><X size={18}/></Button>
+      </header>
       {!result && !error && <div role="status"><Loader2 className="animate-spin"/> იტვირთება მუხლი…</div>}
       {error && <div role="alert">მუხლი ვერ ჩაიტვირთა.<Button variant="outline" onClick={() => setRetry(n => n+1)}>ხელახლა ცდა</Button></div>}
       {result && <>
         {!selectedVerse && <div className="verse-chapter"><p>ზუსტი მუხლი ვერ განისაზღვრა. აირჩიეთ მუხლი:</p>{result.verses.map((text, i) => <Button variant="ghost" key={i} onClick={() => setSelectedVerse(i+1)} dir="rtl">{i+1}. {text}</Button>)}</div>}
         {selectedVerse && <>
           <div className="biblical-verse-text" dir="rtl"><p data-verse={selectedVerse}><span>{selectedVerse}.</span> {verseText}</p></div>
-          <div className="verse-translation" lang="ka"><h3>ქართული თარგმანი</h3>{translation ? <p>{translation}</p> : translationError ? <div role="alert">თარგმანი ვერ ჩაიტვირთა.<Button variant="ghost" onClick={() => setTranslationRetry(n => n+1)}>ხელახლა ცდა</Button></div> : <div role="status"><Loader2 className="animate-spin" size={16}/> ითარგმნება…</div>}</div>
+          <div className="verse-translation" lang="ka">
+            <div className="flex items-center justify-between gap-2">
+              <h3>ქართული თარგმანი</h3>
+              <Button variant="outline" size="sm" onClick={() => void playVerseGeorgianAudio()}>
+                <Volume2 size={14} /> აუდიო (ქართ.)
+              </Button>
+            </div>
+            {translation ? <p>{translation}</p> : translationError ? <div role="alert">თარგმანი ვერ ჩაიტვირთა.<Button variant="ghost" onClick={() => setTranslationRetry(n => n+1)}>ხელახლა ცდა</Button></div> : <div role="status"><Loader2 className="animate-spin" size={16}/> ითარგმნება…</div>}
+          </div>
           <div className="verse-connections"><h3>განმარტებები და დაკავშირებული წყაროები <small>({sources.length})</small></h3>
             <div className="verse-filters" role="group" aria-label="წყაროს ტიპი">{[['all','ყველა'],['commentary','კომენტარები'],['related','სხვა წყაროები']].map(([value,label]) => <Button key={value} variant={category === value ? 'secondary' : 'ghost'} size="sm" aria-pressed={category === value} onClick={() => setCategory(value ?? 'all')}>{label}</Button>)}</div>
             <label className="verse-search"><Search size={16}/><input aria-label="განმარტებების ძიება" placeholder="ძიება" value={search} onChange={e => setSearch(e.target.value)}/></label>
             {sourcesLoading && <div role="status"><Loader2 className="animate-spin" size={18}/> იტვირთება განმარტებები…</div>}
             {sourcesError && <div role="alert">განმარტებები ვერ ჩაიტვირთა.<Button variant="outline" onClick={() => setSourcesRetry(n => n+1)}>ხელახლა ცდა</Button></div>}
             {!sourcesLoading && !sourcesError && !visibleSources.length && <p className="verse-empty">{sources.length ? 'ძიების შედეგი არ მოიძებნა.' : 'ამ მუხლთან დაკავშირებული წყაროები არ მოიძებნა.'}</p>}
-            {visibleSources.map(source => <SourceExplanation key={`${verseRef}:${source.ref}`} source={source}/>)}
+            {visibleSources.map(source => <SourceExplanation key={`${verseRef}:${source.ref}`} source={source} onOpenInAppSefaria={openInAppSefaria}/>)}
           </div>
         </>}
       </>}

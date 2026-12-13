@@ -1,0 +1,816 @@
+// @ts-nocheck
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Check,
+  Copy,
+  ExternalLink,
+  Languages,
+  Loader2,
+  Pause,
+  RotateCcw,
+  ScrollText,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  fetchSefariaLinks,
+  fetchSefariaText,
+  SefariaLinkItem,
+  SefariaReaderPage,
+  SefariaTextSegment,
+  translateSefariaSegmentKa,
+} from '../utils/sefariaGeorgianApi';
+import {
+  hasGeorgianScript,
+  localizeRefKa,
+  stripHebrewNikud,
+} from '../utils/sefariaGeorgianCatalog';
+import { getCachedGeorgianTranslation } from '../utils/sefariaGeorgianStorage';
+import { sefariaTtsEngine, SefariaTtsSnapshot } from '../utils/sefariaTtsEngine';
+
+export interface DafSefariaVilnaJump {
+  tractateId: string;
+  dafId: string;
+  citeHe: string;
+  onJumpVilna?: () => void;
+}
+
+export interface DafSefariaDrawerRequest {
+  ref: string;
+  titleKa?: string;
+  titleHe?: string;
+  sourceKindLabelKa?: string;
+  contextSnippetHe?: string;
+  commentaryFilter?: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh';
+  vilnaJump?: DafSefariaVilnaJump;
+}
+
+export const DAF_SEFARIA_DRAWER_EVENT = 'talmud-open-sefaria-drawer';
+export const DAF_SEFARIA_FULL_EVENT = 'talmud-open-sefaria-full';
+
+const SEFARIA_TRACTATE_TITLE_OVERRIDES: Record<string, string> = {
+  berakhot: 'Berakhot',
+  shabbat: 'Shabbat',
+  eruvin: 'Eruvin',
+  pesachim: 'Pesachim',
+  shekalim: 'Shekalim',
+  yoma: 'Yoma',
+  sukkah: 'Sukkah',
+  beitzah: 'Beitzah',
+  rosh_hashanah: 'Rosh Hashanah',
+  taanit: 'Taanit',
+  taanis: 'Taanit',
+  megillah: 'Megillah',
+  moed_katan: 'Moed Katan',
+  chagigah: 'Chagigah',
+  yevamot: 'Yevamot',
+  ketubot: 'Ketubot',
+  nedarim: 'Nedarim',
+  nazir: 'Nazir',
+  sotah: 'Sotah',
+  gittin: 'Gittin',
+  kiddushin: 'Kiddushin',
+  bava_kamma: 'Bava Kamma',
+  bava_metzia: 'Bava Metzia',
+  bava_batra: 'Bava Batra',
+  sanhedrin: 'Sanhedrin',
+  makkot: 'Makkot',
+  shevuot: 'Shevuot',
+  avodah_zarah: 'Avodah Zarah',
+  horayot: 'Horayot',
+  zevachim: 'Zevachim',
+  menachot: 'Menachot',
+  chullin: 'Chullin',
+  bekhorot: 'Bekhorot',
+  arakhin: 'Arakhin',
+  temurah: 'Temurah',
+  keritot: 'Keritot',
+  meilah: 'Meilah',
+  tamid: 'Tamid',
+  niddah: 'Niddah',
+};
+
+export function buildTalmudSefariaRef(tractateId: string, dafId: string): string {
+  const key = (tractateId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const title =
+    SEFARIA_TRACTATE_TITLE_OVERRIDES[key] ||
+    (tractateId || '')
+      .trim()
+      .replace(/[_-]+/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  const cleanDaf = (dafId || '').trim().toLowerCase();
+  return cleanDaf ? `${title} ${cleanDaf}` : title;
+}
+
+export function dispatchOpenDafSefariaDrawer(detail: DafSefariaDrawerRequest): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<DafSefariaDrawerRequest>(DAF_SEFARIA_DRAWER_EVENT, { detail }));
+}
+
+export function dispatchOpenFullSefariaRef(ref: string, returnLabelKa?: string): void {
+  if (typeof window === 'undefined' || !ref.trim()) return;
+  window.dispatchEvent(
+    new CustomEvent<{ ref: string; returnLabelKa?: string }>(DAF_SEFARIA_FULL_EVENT, {
+      detail: { ref: ref.trim(), returnLabelKa },
+    })
+  );
+}
+
+function tokenizeHebrewForMatch(text?: string): string[] {
+  if (!text) return [];
+  return stripHebrewNikud(text)
+    .replace(/["״׳'.,:;!?()[\]{}\-–—]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2);
+}
+
+export function findBestMatchingSegmentIndex(
+  segments: SefariaTextSegment[],
+  snippetHe?: string
+): number {
+  if (!segments.length) return 0;
+  const needle = tokenizeHebrewForMatch(snippetHe);
+  if (needle.length === 0) return 0;
+  const needleSet = new Set(needle.slice(0, 14));
+  let bestIdx = 0;
+  let bestScore = 0;
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const segTokens = tokenizeHebrewForMatch(segments[i]?.hebrewText);
+    if (segTokens.length === 0) continue;
+    const segSet = new Set(segTokens);
+    let hits = 0;
+    for (const tok of needleSet) {
+      if (segSet.has(tok)) hits += 1;
+    }
+    const score = hits / Math.max(1, needleSet.size) + hits * 0.05;
+    if (hits >= 1 && score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+interface DafSefariaSlideUpDrawerProps {
+  request: DafSefariaDrawerRequest | null;
+  isDark: boolean;
+  onClose: () => void;
+  onOpenFullSefaria: (ref: string) => void;
+  onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;
+}
+
+const LINK_FILTER_TABS: Array<{ id: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'; label: string }> = [
+  { id: 'all', label: 'ყველა' },
+  { id: 'Commentary', label: 'კომენტარები' },
+  { id: 'Talmud', label: 'თალმუდი' },
+  { id: 'Halakhah', label: 'ჰალახა' },
+  { id: 'Tanakh', label: 'თანახი' },
+];
+
+export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = ({
+  request,
+  isDark,
+  onClose,
+  onOpenFullSefaria,
+  onJumpToVilnaDaf,
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+  const [navStack, setNavStack] = useState<DafSefariaDrawerRequest[]>([]);
+  const activeReq = navStack.length > 0 ? navStack[navStack.length - 1] : request;
+
+  const [page, setPage] = useState<SefariaReaderPage | null>(null);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const [selectedSegIdx, setSelectedSegIdx] = useState(0);
+  const [translations, setTranslations] = useState<Record<string, string>>({});
+  const [translatingRefs, setTranslatingRefs] = useState<Record<string, boolean>>({});
+  const [translationErrorRef, setTranslationErrorRef] = useState<string | null>(null);
+
+  const [links, setLinks] = useState<SefariaLinkItem[]>([]);
+  const [linksLoading, setLinksLoading] = useState(false);
+  const [linkFilter, setLinkFilter] = useState<'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'>('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [audioSnap, setAudioSnap] = useState<SefariaTtsSnapshot>(() =>
+    sefariaTtsEngine.getSnapshot()
+  );
+
+  // Reset internal stack when a brand-new external request arrives
+  useEffect(() => {
+    setNavStack([]);
+    setLinkFilter(request?.commentaryFilter || 'all');
+  }, [request]);
+
+  // Subscribe to shared TTS snapshot for play/pause feedback
+  useEffect(() => {
+    return sefariaTtsEngine.subscribe((snap) => setAudioSnap(snap));
+  }, []);
+
+  // Close on Escape
+  useEffect(() => {
+    if (!request) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [request, onClose]);
+
+  // Load Sefaria text whenever activeReq changes
+  useEffect(() => {
+    if (!activeReq?.ref) {
+      setPage(null);
+      return;
+    }
+    const controller = new AbortController();
+    setLoadingPage(true);
+    setPageError(null);
+    setLinks([]);
+    setTranslationErrorRef(null);
+
+    fetchSefariaText(activeReq.ref, controller.signal)
+      .then((loaded) => {
+        if (controller.signal.aborted) return;
+        setPage(loaded);
+        const bestIdx = findBestMatchingSegmentIndex(loaded.segments, activeReq.contextSnippetHe);
+        setSelectedSegIdx(bestIdx);
+
+        // Pre-hydrate cached Georgian translations
+        const cached: Record<string, string> = {};
+        for (const seg of loaded.segments) {
+          const hit = getCachedGeorgianTranslation(`sef:${seg.ref}`);
+          if (hit) cached[seg.ref] = hit;
+        }
+        if (Object.keys(cached).length > 0) {
+          setTranslations((prev) => ({ ...prev, ...cached }));
+        }
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setPageError(
+          err instanceof Error ? err.message : 'სეფარიას ტექსტის ჩატვირთვა ვერ მოხერხდა.'
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingPage(false);
+      });
+
+    return () => controller.abort();
+  }, [activeReq?.ref, activeReq?.contextSnippetHe, reloadTick]);
+
+  const activeSegment = useMemo(
+    () => (page?.segments?.[selectedSegIdx] || page?.segments?.[0] || null),
+    [page, selectedSegIdx]
+  );
+
+  // Auto-translate active segment into Georgian
+  const translateRefText = useCallback(
+    async (ref: string, hebrewText: string, englishText: string): Promise<string | null> => {
+      const existing = translations[ref] || getCachedGeorgianTranslation(`sef:${ref}`);
+      if (existing) {
+        setTranslations((prev) => (prev[ref] ? prev : { ...prev, [ref]: existing }));
+        return existing;
+      }
+      setTranslatingRefs((prev) => ({ ...prev, [ref]: true }));
+      setTranslationErrorRef((prev) => (prev === ref ? null : prev));
+      try {
+        const ka = await translateSefariaSegmentKa(ref, hebrewText, englishText);
+        if (ka && hasGeorgianScript(ka)) {
+          setTranslations((prev) => ({ ...prev, [ref]: ka }));
+          return ka;
+        }
+        setTranslationErrorRef(ref);
+        return null;
+      } catch {
+        setTranslationErrorRef(ref);
+        return null;
+      } finally {
+        setTranslatingRefs((prev) => ({ ...prev, [ref]: false }));
+      }
+    },
+    [translations]
+  );
+
+  const autoTranslatedRef = useRef<string>('');
+  useEffect(() => {
+    if (!activeSegment?.ref) return;
+    if (translations[activeSegment.ref]) return;
+    if (autoTranslatedRef.current === activeSegment.ref) return;
+    autoTranslatedRef.current = activeSegment.ref;
+    void translateRefText(activeSegment.ref, activeSegment.hebrewText, activeSegment.englishText);
+  }, [activeSegment, translations, translateRefText]);
+
+  // Load linked commentaries for active segment
+  useEffect(() => {
+    if (!activeSegment?.ref) {
+      setLinks([]);
+      return;
+    }
+    const controller = new AbortController();
+    setLinksLoading(true);
+    fetchSefariaLinks(activeSegment.ref, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setLinks(items);
+        if (activeReq?.commentaryFilter && activeReq.commentaryFilter !== 'all') {
+          const hasMatch = items.some((l) => l.category === activeReq.commentaryFilter);
+          setLinkFilter(hasMatch ? activeReq.commentaryFilter : 'all');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLinks([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLinksLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeSegment?.ref, activeReq?.commentaryFilter]);
+
+  const filteredLinks = useMemo(() => {
+    if (linkFilter === 'all') return links;
+    return links.filter((l) => l.category === linkFilter);
+  }, [links, linkFilter]);
+
+  const activeSegTranslation = activeSegment ? translations[activeSegment.ref] : '';
+  const isPlayingCurrentSeg =
+    Boolean(activeSegment) &&
+    audioSnap.currentPassage?.ref === activeSegment?.ref &&
+    (audioSnap.status === 'playing' || audioSnap.status === 'loading');
+
+  const handlePlayGeorgianAudio = async () => {
+    if (!activeSegment || !page) return;
+    if (isPlayingCurrentSeg) {
+      await sefariaTtsEngine.togglePlayPause();
+      return;
+    }
+    let ka = translations[activeSegment.ref] || getCachedGeorgianTranslation(`sef:${activeSegment.ref}`);
+    if (!ka) {
+      ka =
+        (await translateRefText(
+          activeSegment.ref,
+          activeSegment.hebrewText,
+          activeSegment.englishText
+        )) || '';
+    }
+    sefariaTtsEngine.setGeorgianTranslationResolver(async (p) =>
+      translateRefText(p.ref, p.hebrewText, p.englishText)
+    );
+    await sefariaTtsEngine.startSession({
+      queue: [
+        {
+          id: `drawer:${activeSegment.ref}`,
+          ref: activeSegment.ref,
+          heRef: activeSegment.heRef,
+          bookTitleKa: page.bookTitleKa || localizeRefKa(activeSegment.ref).bookKa,
+          sectionRef: page.sectionRef || activeReq?.ref || activeSegment.ref,
+          labelKa: localizeRefKa(activeSegment.ref).fullKa || activeSegment.ref,
+          hebrewText: activeSegment.hebrewText,
+          georgianText: ka || undefined,
+          englishText: activeSegment.englishText,
+          sourceKind: 'verse',
+        },
+      ],
+      startIndex: 0,
+      readingMode: 'paragraph',
+      sourceChoice: 'ka',
+      autoplay: true,
+    });
+  };
+
+  const handleCopy = (id: string, text: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+  };
+
+  if (typeof document === 'undefined') return null;
+
+  const localizedHeader = activeReq?.ref ? localizeRefKa(activeSegment?.ref || activeReq.ref) : null;
+  const displayTitleKa =
+    activeReq?.titleKa || localizedHeader?.fullKa || page?.bookTitleKa || activeReq?.ref || 'სეფარია';
+  const displayTitleHe = activeSegment?.heRef || page?.heRef || activeReq?.titleHe || '';
+  const openFullTargetRef = activeSegment?.ref || page?.sectionRef || activeReq?.ref || '';
+
+  const surfaceBg = isDark
+    ? 'bg-[#1A1816] text-[#F2EDE6] border-[#35302A]'
+    : 'bg-[#FBF9F5] text-[#1C1917] border-[#E4DDD0]';
+  const cardBg = isDark
+    ? 'bg-[#25221E] border-[#38322C] text-[#F2EDE6]'
+    : 'bg-white border-[#E7E1D6] text-[#1C1917]';
+  const mutedText = isDark ? 'text-[#A8A095]' : 'text-[#6B655E]';
+
+  return createPortal(
+    <AnimatePresence>
+      {activeReq && (
+        <div
+          data-daf-sefaria-drawer-overlay="true"
+          className="fixed inset-0 z-[360] flex flex-col justify-end bg-black/45 backdrop-blur-[2px]"
+          onClick={onClose}
+        >
+          <motion.section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`სეფარია — ${displayTitleKa}`}
+            data-daf-sefaria-drawer="true"
+            initial={prefersReducedMotion ? { opacity: 0 } : { y: '100%', opacity: 0.9 }}
+            animate={prefersReducedMotion ? { opacity: 1 } : { y: 0, opacity: 1 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { y: '100%', opacity: 0.9 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0.01 }
+                : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+            }
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-2xl mx-auto h-[82dvh] max-h-[82dvh] rounded-t-2xl border-t border-x shadow-2xl flex flex-col overflow-hidden ${surfaceBg}`}
+          >
+            {/* Drag Handle */}
+            <div className="flex justify-center pt-2 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-stone-400/50 dark:bg-stone-600/70" />
+            </div>
+
+            {/* Header Bar */}
+            <header className="flex items-start justify-between gap-2 px-4 pb-3 pt-1 border-b border-black/10 dark:border-white/10 shrink-0">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {navStack.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setNavStack((prev) => prev.slice(0, -1))}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#1E4E79]/15 text-[#1E4E79] dark:text-[#7CB8F8] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3 h-3" />
+                      <span>უკან</span>
+                    </button>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1E4E79] dark:text-[#7CB8F8]">
+                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span>{activeReq.sourceKindLabelKa || 'სეფარია დაფზე'}</span>
+                  </span>
+                </div>
+                <h2 className="text-sm sm:text-base font-bold truncate leading-snug">
+                  {displayTitleKa}
+                </h2>
+                {displayTitleHe && (
+                  <p dir="rtl" lang="he" className={`font-serif text-xs truncate text-right ${mutedText}`}>
+                    {displayTitleHe}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activeReq.vilnaJump && (
+                  <button
+                    type="button"
+                    data-daf-sefaria-jump-vilna="true"
+                    onClick={() => {
+                      const jump = activeReq.vilnaJump!;
+                      onClose();
+                      if (jump.onJumpVilna) jump.onJumpVilna();
+                      else onJumpToVilnaDaf?.(jump);
+                    }}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-500/20"
+                    title="ვილნის სკანის დაფზე გადასვლა"
+                  >
+                    <ScrollText className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">ვილნის დაფი</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-daf-sefaria-open-full="true"
+                  onClick={() => {
+                    if (!openFullTargetRef) return;
+                    onClose();
+                    onOpenFullSefaria(openFullTargetRef);
+                  }}
+                  className="min-h-[34px] px-2.5 sm:px-3 rounded-lg bg-[#1E4E79] hover:bg-[#173E61] text-white text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  title="სრულ სეფარიაში გახსნა"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>სრულ სეფარიაში</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="დახურვა"
+                  onClick={onClose}
+                  className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </header>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-3.5 space-y-4">
+              {loadingPage && (
+                <div role="status" className="py-10 flex flex-col items-center justify-center gap-2 text-xs font-semibold opacity-80">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#1E4E79] dark:text-[#7CB8F8]" />
+                  <span>იტვირთება სეფარიას ტექსტი…</span>
+                </div>
+              )}
+
+              {pageError && !loadingPage && (
+                <div role="alert" className={`rounded-xl border p-4 text-center space-y-2.5 ${cardBg}`}>
+                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{pageError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setReloadTick((n) => n + 1)}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#1E4E79] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>ხელახლა ცდა</span>
+                  </button>
+                </div>
+              )}
+
+              {!loadingPage && !pageError && page && activeSegment && (
+                <>
+                  {/* Multi-segment picker for full daf / chapter */}
+                  {page.segments.length > 1 && (
+                    <div className="space-y-1">
+                      <div className={`text-[11px] font-semibold ${mutedText}`}>
+                        მონაკვეთები ({page.segments.length})
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                        {page.segments.map((seg, idx) => {
+                          const isCur = idx === selectedSegIdx;
+                          return (
+                            <button
+                              key={seg.ref}
+                              type="button"
+                              aria-pressed={isCur}
+                              onClick={() => setSelectedSegIdx(idx)}
+                              className={`min-h-[30px] min-w-[32px] px-2 rounded-lg border text-xs font-bold shrink-0 cursor-pointer transition-colors ${
+                                isCur
+                                  ? 'bg-[#1E4E79] text-white border-[#1E4E79]'
+                                  : `${cardBg} hover:border-[#1E4E79]/50`
+                              }`}
+                            >
+                              {seg.displayLabel || seg.segmentNumber}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Active Segment Hebrew + Georgian Card */}
+                  <div className={`rounded-xl border p-3.5 space-y-3 ${cardBg}`}>
+                    {activeSegment.hebrewText && (
+                      <p
+                        dir="rtl"
+                        lang="he"
+                        className="font-serif text-[17px] leading-[1.9] text-right select-text"
+                      >
+                        {activeSegment.hebrewText}
+                      </p>
+                    )}
+
+                    {/* Georgian Translation Box */}
+                    <div className="pt-2.5 border-t border-black/8 dark:border-white/10 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#1E4E79] dark:text-[#7CB8F8]">
+                          ქართული თარგმანი
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handlePlayGeorgianAudio}
+                            className="min-h-[30px] px-2.5 rounded-lg border border-[#1E4E79]/35 bg-[#1E4E79]/10 text-[#1E4E79] dark:text-[#7CB8F8] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            title="ქართული აუდიო კითხვა"
+                          >
+                            {isPlayingCurrentSeg ? (
+                              <Pause className="w-3.5 h-3.5" />
+                            ) : (
+                              <Volume2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isPlayingCurrentSeg ? 'პაუზა' : 'აუდიო (ქართ.)'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(
+                                activeSegment.ref,
+                                [activeSegment.hebrewText, activeSegTranslation].filter(Boolean).join('\n\n')
+                              )
+                            }
+                            className="min-h-[30px] px-2 rounded-lg border border-black/10 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            title="კოპირება"
+                          >
+                            {copiedId === activeSegment.ref ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {activeSegTranslation ? (
+                        <p lang="ka" className="text-[14px] leading-relaxed select-text">
+                          {activeSegTranslation}
+                        </p>
+                      ) : translatingRefs[activeSegment.ref] ? (
+                        <div className="flex items-center gap-1.5 text-xs opacity-75 py-1">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>ითარგმნება ქართულად…</span>
+                        </div>
+                      ) : translationErrorRef === activeSegment.ref ? (
+                        <div className="flex items-center justify-between gap-2 text-xs text-rose-600 dark:text-rose-400">
+                          <span>თარგმანი ვერ ჩაიტვირთა.</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void translateRefText(
+                                activeSegment.ref,
+                                activeSegment.hebrewText,
+                                activeSegment.englishText
+                              )
+                            }
+                            className="underline font-bold cursor-pointer"
+                          >
+                            ხელახლა ცდა
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void translateRefText(
+                              activeSegment.ref,
+                              activeSegment.hebrewText,
+                              activeSegment.englishText
+                            )
+                          }
+                          className="min-h-[32px] px-3 rounded-lg border border-[#1E4E79]/40 text-xs font-bold text-[#1E4E79] dark:text-[#7CB8F8] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Languages className="w-3.5 h-3.5" />
+                          <span>ქართულად თარგმნა</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Linked Commentaries & Sources */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold">
+                        კომენტარები და წყაროები ({links.length})
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                      {LINK_FILTER_TABS.map((tab) => {
+                        const count =
+                          tab.id === 'all'
+                            ? links.length
+                            : links.filter((l) => l.category === tab.id).length;
+                        if (tab.id !== 'all' && count === 0) return null;
+                        const active = linkFilter === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setLinkFilter(tab.id)}
+                            className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+                              active
+                                ? 'bg-[#1E4E79] text-white border-[#1E4E79]'
+                                : `${cardBg} opacity-85 hover:opacity-100`
+                            }`}
+                          >
+                            {tab.label} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {linksLoading ? (
+                      <div className="py-5 flex items-center justify-center gap-2 text-xs opacity-75">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>იტვირთება კომენტარები…</span>
+                      </div>
+                    ) : filteredLinks.length === 0 ? (
+                      <p className={`text-xs py-3 text-center ${mutedText}`}>
+                        ამ მონაკვეთისთვის კავშირები ვერ მოიძებნა.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 pb-4">
+                        {filteredLinks.slice(0, 36).map((item) => {
+                          const itemKa = translations[item.ref];
+                          const isTranslatingItem = Boolean(translatingRefs[item.ref]);
+                          return (
+                            <article
+                              key={item.id}
+                              className={`rounded-xl border p-3 space-y-2 ${cardBg}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold truncate">
+                                    {item.commentatorKa || item.commentatorEn}
+                                  </div>
+                                  <div
+                                    dir="rtl"
+                                    lang="he"
+                                    className={`font-serif text-[11px] truncate ${mutedText}`}
+                                  >
+                                    {item.heRef || item.ref}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setNavStack((prev) => [
+                                        ...prev,
+                                        {
+                                          ref: item.ref,
+                                          titleKa: item.commentatorKa || localizeRefKa(item.ref).fullKa,
+                                          titleHe: item.heRef,
+                                          sourceKindLabelKa: item.categoryKa || 'დაკავშირებული წყარო',
+                                        },
+                                      ])
+                                    }
+                                    className="px-2 py-1 rounded-md border border-black/10 dark:border-white/15 text-[10.5px] font-bold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                                  >
+                                    გახსნა
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onClose();
+                                      onOpenFullSefaria(item.ref);
+                                    }}
+                                    className="px-2 py-1 rounded-md bg-[#1E4E79]/12 text-[#1E4E79] dark:text-[#7CB8F8] text-[10.5px] font-bold cursor-pointer hover:bg-[#1E4E79]/20"
+                                  >
+                                    სეფარია
+                                  </button>
+                                </div>
+                              </div>
+
+                              {item.hebrewText && (
+                                <p
+                                  dir="rtl"
+                                  lang="he"
+                                  className="font-serif text-sm leading-relaxed text-right select-text"
+                                >
+                                  {item.hebrewText}
+                                </p>
+                              )}
+
+                              {itemKa ? (
+                                <p lang="ka" className="text-xs leading-relaxed pt-1 border-t border-black/8 dark:border-white/10">
+                                  {itemKa}
+                                </p>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isTranslatingItem}
+                                  onClick={() =>
+                                    void translateRefText(
+                                      item.ref,
+                                      item.hebrewText,
+                                      item.englishText
+                                    )
+                                  }
+                                  className="min-h-[28px] px-2.5 rounded-md border border-black/12 dark:border-white/15 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  {isTranslatingItem ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Languages className="w-3 h-3" />
+                                  )}
+                                  <span>ქართულად თარგმნა</span>
+                                </button>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </motion.section>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};

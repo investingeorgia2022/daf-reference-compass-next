@@ -99,9 +99,9 @@ export const CrystalMouseJoystick: React.FC<CrystalMouseJoystickProps> = ({
       clearDomHighlight();
       if (!el) return;
       highlightedDomElRef.current = el;
-      el.style.outline = '2px solid rgba(245, 158, 11, 0.9)';
+      el.style.outline = '2px solid rgba(181,137,50, 0.9)';
       el.style.outlineOffset = '2px';
-      el.style.boxShadow = '0 0 14px rgba(245, 158, 11, 0.4)';
+      el.style.boxShadow = '0 0 14px rgba(181,137,50, 0.4)';
     },
     [clearDomHighlight]
   );
@@ -330,7 +330,7 @@ export const CrystalMouseJoystick: React.FC<CrystalMouseJoystickProps> = ({
                   left: `${cursorPos.x - 18}px`,
                   top: `${cursorPos.y - 18}px`,
                 }}
-                className="pointer-events-none fixed w-9 h-9 rounded-full border-2 border-amber-400 shadow-[0_0_18px_rgba(245,158,11,0.9)]"
+                className="pointer-events-none fixed w-9 h-9 rounded-full border-2 border-amber-400 shadow-[0_0_18px_rgba(181,137,50,0.9)]"
               />
             )}
           </AnimatePresence>
@@ -341,14 +341,14 @@ export const CrystalMouseJoystick: React.FC<CrystalMouseJoystickProps> = ({
             }}
             className="pointer-events-none fixed top-0 left-0 z-[265]"
           >
-            <span className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-full bg-amber-300 border-2 border-[#2B1B10] shadow-[0_0_10px_#F59E0B]" />
+            <span className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-full bg-amber-300 border-2 border-[#2B1B10] shadow-[0_0_10px_#B58932]" />
             <svg
               viewBox="0 0 48 48"
               className="w-8 h-8 -ml-0.5 -mt-0.5 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
             >
               <polygon
                 points="3,3 36,16 22,22 31,36 25,40 16,26 9,37"
-                fill="#F59E0B"
+                fill="#B58932"
                 stroke="#FFFBEB"
                 strokeWidth="2.2"
                 strokeLinejoin="round"

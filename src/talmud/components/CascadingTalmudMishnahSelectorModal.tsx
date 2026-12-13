@@ -513,17 +513,17 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
   const isDafModeActive = hasBavliGemara && selectorMode === 'talmud';
 
   const activeRowClass = isDark
-    ? 'bg-gradient-to-r from-amber-500/28 via-sky-500/22 to-amber-500/22 text-amber-100 border-amber-300/75 shadow-[0_3px_12px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] font-black'
-    : 'bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7] to-[#E0F2FE] text-[#0F294A] border-amber-500/80 shadow-[0_3px_10px_rgba(180,83,9,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] font-black';
+    ? 'bg-gradient-to-r from-amber-500/28 via-amber-600/22 to-amber-500/22 text-amber-100 border-amber-300/75 shadow-[0_3px_12px_rgba(181,137,50,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] font-black'
+    : 'bg-gradient-to-r from-[#FBF8F1] via-[#F3EAD6] to-[#E8DEC8] text-[#202430] border-amber-500/80 shadow-[0_3px_10px_rgba(152,111,29,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] font-black';
 
   const inactiveRowClass = isDark
     ? 'bg-[#0F223D]/60 hover:bg-[#19355E]/85 text-slate-100 border-transparent'
-    : 'bg-white/60 hover:bg-white/90 text-[#0F294A] border-transparent';
+    : 'bg-white/60 hover:bg-white/90 text-[#202430] border-transparent';
 
-  const dividerColorClass = isDark ? 'divide-sky-300/15' : 'divide-sky-900/10';
+  const dividerColorClass = isDark ? 'divide-amber-300/15' : 'divide-zinc-700/10';
   const colHeaderClass = isDark
     ? 'bg-[#102646]/90 text-amber-200 border-b border-amber-400/20'
-    : 'bg-[#E5F1FC]/90 text-[#0F294A] border-b border-amber-500/25';
+    : 'bg-[#E5F1FC]/90 text-[#202430] border-b border-amber-500/25';
 
   const maxDafNum = bavliMeta?.lastDaf || 64;
 
@@ -562,13 +562,13 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
               <div
                 aria-hidden="true"
                 className={`sm:hidden w-8 h-1 rounded-full mx-auto mb-1.5 ${
-                  isDark ? 'bg-sky-200/35' : 'bg-[#0F294A]/20'
+                  isDark ? 'bg-amber-200/35' : 'bg-[#202430]/20'
                 }`}
               />
               <div className="flex items-center justify-between gap-2">
                 <h2
                   className={`min-w-0 flex-1 text-[13px] sm:text-base font-black tracking-tight whitespace-nowrap truncate ${
-                    isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                    isDark ? 'text-slate-100' : 'text-[#202430]'
                   }`}
                 >
                   {selectorMode === 'mishnah' ? 'მიშნის არჩევა' : 'თალმუდის არჩევა'}
@@ -589,10 +589,10 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                           selectorMode === 'mishnah'
                             ? isDark
                               ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#0B1D36] shadow-xs'
-                              : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                              : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs'
                             : isDark
                               ? 'text-slate-300 hover:text-white'
-                              : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                              : 'text-[#202430]/75 hover:text-[#202430]'
                         }`}
                       >
                         მიშნა
@@ -605,10 +605,10 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                           selectorMode === 'talmud'
                             ? isDark
                               ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#0B1D36] shadow-xs'
-                              : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                              : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs'
                             : isDark
                               ? 'text-slate-300 hover:text-white'
-                              : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                              : 'text-[#202430]/75 hover:text-[#202430]'
                         }`}
                       >
                         დაფი
@@ -642,12 +642,12 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                   <div className="flex items-center gap-1.5 min-w-0">
                     <History
                       className={`w-3 h-3 shrink-0 ${
-                        isDark ? 'text-amber-300' : 'text-sky-700'
+                        isDark ? 'text-amber-300' : 'text-amber-700'
                       }`}
                     />
                     <span
                       className={`text-[11px] font-extrabold tracking-tight truncate ${
-                        isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                        isDark ? 'text-slate-100' : 'text-[#202430]'
                       }`}
                     >
                       ბოლო დაფების ისტორია
@@ -655,7 +655,7 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                     {historyList.length > 0 && (
                       <span
                         className={`text-[11px] font-bold tabular-nums shrink-0 ${
-                          isDark ? 'text-amber-300/90' : 'text-[#0F294A]/65'
+                          isDark ? 'text-amber-300/90' : 'text-[#202430]/65'
                         }`}
                       >
                         · {historyList.length}
@@ -695,8 +695,8 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                             isCurrent
                               ? activeRowClass
                               : isDark
-                                ? 'bg-[#0F223D]/75 hover:bg-[#19355E]/90 text-slate-100 border-sky-300/20'
-                                : 'bg-white/80 hover:bg-white text-[#0F294A] border-sky-200/85'
+                                ? 'bg-[#0F223D]/75 hover:bg-[#19355E]/90 text-slate-100 border-amber-300/20'
+                                : 'bg-white/80 hover:bg-white text-[#202430] border-amber-200/85'
                           }`}
                           title={`${item.tractateNameKa} (${item.tractateNameHe}) ${item.dafId} — დააჭირეთ გადასასვლელად`}
                         >
@@ -708,10 +708,10 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                               isCurrent
                                 ? isDark
                                   ? 'text-amber-200'
-                                  : 'text-sky-800'
+                                  : 'text-amber-800'
                                 : isDark
                                   ? 'text-amber-300/90'
-                                  : 'text-sky-700'
+                                  : 'text-amber-700'
                             }`}
                           >
                             {item.dafId}
@@ -721,10 +721,10 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                               isCurrent
                                 ? isDark
                                   ? 'text-amber-200'
-                                  : 'text-sky-800'
+                                  : 'text-amber-800'
                                 : isDark
-                                  ? 'text-sky-300'
-                                  : 'text-sky-600'
+                                  ? 'text-amber-300'
+                                  : 'text-amber-600'
                             }`}
                           />
                         </button>
@@ -734,7 +734,7 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                 ) : (
                   <div
                     className={`text-[10.5px] italic ${
-                      isDark ? 'text-slate-300/80' : 'text-[#0F294A]/65'
+                      isDark ? 'text-slate-300/80' : 'text-[#202430]/65'
                     }`}
                   >
                     ისტორია ჯერ ცარიელია — მონახულებული დაფები აქ გამოჩნდება.
@@ -752,12 +752,12 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                     <div className="flex items-center gap-1.5 min-w-0">
                       <Sliders
                         className={`w-3 h-3 shrink-0 ${
-                          isDark ? 'text-amber-300' : 'text-sky-700'
+                          isDark ? 'text-amber-300' : 'text-amber-700'
                         }`}
                       />
                       <span
                         className={`text-[11px] font-extrabold truncate ${
-                          isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                          isDark ? 'text-slate-100' : 'text-[#202430]'
                         }`}
                       >
                         დაფზე სწრაფი გადასვლა
@@ -765,7 +765,7 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                     </div>
                     <span
                       className={`font-mono tabular-nums text-[11px] font-black shrink-0 ${
-                        isDark ? 'text-amber-200' : 'text-sky-800'
+                        isDark ? 'text-amber-200' : 'text-amber-800'
                       }`}
                     >
                       {selectedDafNum}-{toCleanHebrewLetter(selectedDafNum)} ·{' '}
@@ -833,8 +833,8 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                       <div
                         className={`flex items-center rounded-lg p-0.5 border gap-0.5 ${
                           isDark
-                            ? 'bg-[#091830]/80 border-sky-300/20'
-                            : 'bg-white/65 border-sky-200/80'
+                            ? 'bg-[#091830]/80 border-amber-300/20'
+                            : 'bg-white/65 border-amber-200/80'
                         }`}
                       >
                         <button
@@ -845,10 +845,10 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                             selectedAmud === 'a'
                               ? isDark
                                 ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#0B1D36] shadow-xs'
-                                : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                                : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs'
                               : isDark
                                 ? 'text-slate-300 hover:text-white'
-                                : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                                : 'text-[#202430]/75 hover:text-[#202430]'
                           }`}
                         >
                           1-א
@@ -861,10 +861,10 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                             selectedAmud === 'b'
                               ? isDark
                                 ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#0B1D36] shadow-xs'
-                                : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                                : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white shadow-xs'
                               : isDark
                                 ? 'text-slate-300 hover:text-white'
-                                : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                                : 'text-[#202430]/75 hover:text-[#202430]'
                           }`}
                         >
                           2-ב
@@ -920,7 +920,7 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                                     : 'text-amber-900'
                                   : isDark
                                     ? 'text-amber-300/85'
-                                    : 'text-sky-700'
+                                    : 'text-amber-700'
                               }`}
                             >
                               {s.nameHe}
@@ -968,7 +968,7 @@ export const CascadingTalmudMishnahSelectorModal: React.FC<CascadingTalmudMishna
                                     : 'text-amber-900'
                                   : isDark
                                     ? 'text-amber-300/85'
-                                    : 'text-sky-700'
+                                    : 'text-amber-700'
                               }`}
                             >
                               {tr.nameHe}

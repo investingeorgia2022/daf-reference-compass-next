@@ -80,18 +80,27 @@ export function assignPrintedSections<T extends StreamRun>(runs: T[]): void {
       if (before === 'comm' && after === 'comm') return 'comm';
       return 'main';
     }
+    // A small marker sitting between an enlarged opening word (tall) and the main text it leads
+    // (e.g. Shabbat 2a "יציאות" [tall] → "א)" [small] → "השבת..." [main]) belongs to main text.
+    if (k === 'small' && after === 'main') {
+      let p = i - 1;
+      while (p >= 0 && kinds[p] === 'small') p--;
+      if (p >= 0 && kinds[p] === 'tall') return 'main';
+    }
     return before ?? after ?? 'comm';
   });
 
   // A chapter's first Rashi opens with one word in square (main-text) type, followed at once by
   // Rashi script: a lone main-type word that leads straight into commentary belongs to it.
+  // Never steal an enlarged decorative opening box (tall, pdfH >= MAIN_MAX_H) into commentary.
   for (let i = 0; i < resolved.length; ) {
     if (resolved[i] !== 'main') { i++; continue; }
     let j = i;
     while (j < resolved.length && resolved[j] === 'main') j++;
+    const hasTall = kinds.slice(i, j).some((k) => k === 'tall');
     const words = text.slice(i, j).map((r) => r.str).join(' ').split(/\s+/).filter((w) => letterCount(w) > 0);
     const prev = i > 0 ? resolved[i - 1] : undefined;
-    if (words.length === 1 && resolved[j] === 'comm' && prev !== 'main') {
+    if (!hasTall && words.length === 1 && resolved[j] === 'comm' && prev !== 'main') {
       for (let k = i; k < j; k++) resolved[k] = 'comm';
     }
     i = j;

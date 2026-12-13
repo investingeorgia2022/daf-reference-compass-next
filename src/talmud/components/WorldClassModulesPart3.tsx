@@ -190,8 +190,8 @@ export const LiveBeitMidrashDebatePanel: React.FC<SharedPart3Props> = ({
       ? 'border-amber-500/50 bg-amber-950/25 text-amber-200'
       : 'border-amber-700/45 bg-amber-50 text-amber-950',
     tosafot: isDark
-      ? 'border-sky-500/50 bg-sky-950/25 text-sky-200'
-      : 'border-sky-700/45 bg-sky-50 text-sky-950',
+      ? 'border-amber-500/50 bg-zinc-950/25 text-amber-200'
+      : 'border-amber-700/45 bg-amber-50 text-amber-950',
   };
 
   return (
@@ -607,7 +607,7 @@ export const HistoricalGeographicalAtlasPanel: React.FC<SharedPart3Props> = ({
             <path
               d="M 10,10 Q 15,40 12,75"
               fill="none"
-              stroke="#3B82F6"
+              stroke="#D4A44A"
               strokeWidth="1.2"
               strokeDasharray="2 1"
               opacity="0.55"
@@ -615,7 +615,7 @@ export const HistoricalGeographicalAtlasPanel: React.FC<SharedPart3Props> = ({
             <path
               d="M 28,22 L 28,68"
               fill="none"
-              stroke="#38BDF8"
+              stroke="#C69E4B"
               strokeWidth="1.1"
               opacity="0.65"
             />
@@ -623,14 +623,14 @@ export const HistoricalGeographicalAtlasPanel: React.FC<SharedPart3Props> = ({
             <path
               d="M 58,15 Q 68,45 78,74"
               fill="none"
-              stroke="#0EA5E9"
+              stroke="#D4A44A"
               strokeWidth="1.4"
               opacity="0.7"
             />
             <path
               d="M 70,14 Q 80,44 86,74"
               fill="none"
-              stroke="#0284C7"
+              stroke="#B88624"
               strokeWidth="1.4"
               opacity="0.7"
             />
@@ -1055,8 +1055,8 @@ const MARKER_COLORS = [
   {
     key: 'halacha' as const,
     labelKa: 'ჰალახა / დასკვნა',
-    badgeClass: 'bg-sky-500/25 border-sky-400 text-sky-200',
-    dotClass: 'bg-sky-400',
+    badgeClass: 'bg-amber-600/25 border-amber-400 text-amber-200',
+    dotClass: 'bg-amber-400',
   },
   {
     key: 'rashi-link' as const,

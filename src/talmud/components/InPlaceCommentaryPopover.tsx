@@ -51,6 +51,7 @@ export interface InPlaceCommentaryPopupData {
     height: number;
   };
   onJumpToLocation: () => void;
+  onOpenSefaria?: () => void;
 }
 
 interface InPlaceCommentaryPopoverProps {
@@ -251,7 +252,7 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
 
       // Subtle warm highlight over exact entry boxes inside the crop
       if (data.highlightBoxesPct && data.highlightBoxesPct.length > 0) {
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+        ctx.fillStyle = 'rgba(181,137,50, 0.16)';
         for (const box of data.highlightBoxesPct) {
           const rx = ((box.leftPct / 100 - fx) / fw) * outCanvas.width;
           const ry = ((box.topPct / 100 - fy) / fh) * outCanvas.height;
@@ -313,7 +314,7 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
         outCtx.drawImage(tile, 0, 0, tileW, tileH, 0, 0, outCanvas.width, outCanvas.height);
 
         if (data.highlightBoxesPct && data.highlightBoxesPct.length > 0) {
-          outCtx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+          outCtx.fillStyle = 'rgba(181,137,50, 0.16)';
           for (const box of data.highlightBoxesPct) {
             const rx = ((box.leftPct / 100 - fx) / fw) * outCanvas.width;
             const ry = ((box.topPct / 100 - fy) / fh) * outCanvas.height;
@@ -387,7 +388,7 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
         ? 'rose'
         : 'sky';
 
-  const borderColorHex = isDark ? 'rgba(251, 191, 36, 0.45)' : 'rgba(180, 120, 48, 0.52)';
+  const borderColorHex = isDark ? 'rgba(198,158,75, 0.45)' : 'rgba(180, 120, 48, 0.52)';
   const bgColorHex = isDark ? 'rgba(17, 34, 60, 0.97)' : 'rgba(255, 252, 245, 0.98)';
 
   return createPortal(
@@ -505,6 +506,22 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {data.onOpenSefaria && (
+              <button
+                type="button"
+                data-raw-btn="true"
+                data-tone="sky"
+                onClick={() => {
+                  onClose();
+                  data.onOpenSefaria?.();
+                }}
+                title="გახსნა სეფარიას პანელში"
+                className="crystal-action-orb h-7 px-2 rounded-full! text-[10.5px] font-extrabold cursor-pointer flex items-center gap-1"
+              >
+                <BookOpen className="w-3 h-3" />
+                <span>სეფარია</span>
+              </button>
+            )}
             <button
               type="button"
               data-raw-btn="true"
@@ -549,7 +566,7 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
                 activeTab === 'text'
                   ? 'crystal-action-orb'
                   : isDark
-                    ? 'text-sky-100/75 hover:text-white'
+                    ? 'text-amber-100/75 hover:text-white'
                     : 'text-[#2C1A10]/75 hover:text-[#2C1A10]'
               }`}
             >
@@ -566,7 +583,7 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
                 activeTab === 'scan'
                   ? 'crystal-action-orb'
                   : isDark
-                    ? 'text-sky-100/75 hover:text-white'
+                    ? 'text-amber-100/75 hover:text-white'
                     : 'text-[#2C1A10]/75 hover:text-[#2C1A10]'
               }`}
             >

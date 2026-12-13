@@ -115,42 +115,43 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
 
   return (
     <div
-      className={`${
+      data-crystal-dark={isDark ? 'true' : 'false'}
+      className={`${isDark ? 'dark ' : ''}${
         isSmartHubMaximized ? 'fixed inset-2 z-[165] overflow-y-auto' : 'w-full'
-      } rounded-2xl border transition-all duration-300 shadow-lg overflow-hidden ${
-        isDark
-          ? 'bg-gradient-to-b from-[#291B12] via-[#21150E] to-[#1A100A] border-amber-500/40 text-[#FAF5EB]'
-          : 'bg-gradient-to-b from-[#F9F1E1] via-[#F2E5CE] to-[#EAD7B7] border-[#8B5A2B]/45 text-[#23150C]'
+      } rounded-2xl crystal-window-shell transition-all duration-300 overflow-hidden ${
+        isDark ? 'text-slate-100' : 'text-[#202430]'
       }`}
     >
-      {/* TOP ROYAL BANNER FOR YALKUT YOSEF - KITZUR SHULCHAN ARUCH */}
-      <div
-        className={`px-3.5 py-3 border-b flex flex-wrap items-center justify-between gap-2.5 ${
-          isDark
-            ? 'bg-gradient-to-r from-[#3B2313] via-[#4D2E18] to-[#2E1B0E] border-amber-500/35'
-            : 'bg-gradient-to-r from-[#5C3A21] via-[#704628] to-[#4A2E19] border-[#8B5A2B]/40 text-[#FAF5EB]'
-        }`}
-      >
+      {/* TOP ROYAL HEADER FOR YALKUT YOSEF - KITZUR SHULCHAN ARUCH */}
+      <div className="px-3.5 py-3 crystal-window-header flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-orange-600 text-[#1E1209] flex items-center justify-center font-serif font-black text-base shadow-md shrink-0 border border-amber-200">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-[#161921] flex items-center justify-center font-serif font-black text-base shadow-sm shrink-0 border border-amber-200/80">
             י״י
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span
                 dir="rtl"
-                className="font-serif text-base sm:text-lg font-black text-amber-300 tracking-wide"
+                className={`font-serif text-base sm:text-lg font-black tracking-wide ${
+                  isDark ? 'text-amber-300' : 'text-amber-800'
+                }`}
               >
                 ילקוט יוסף - קיצור שולחן ערוך
               </span>
-              <span className="text-xs sm:text-sm font-extrabold text-[#FAF5EB]">
+              <span className={`text-xs sm:text-sm font-extrabold ${isDark ? 'text-slate-100' : 'text-[#202430]'}`}>
                 • იალკუტ იოსეფი - კიცურ შულხან არუხი
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400/20 border border-amber-300/50 text-amber-200">
+              <span
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-black border ${
+                  isDark
+                    ? 'bg-amber-400/15 border-amber-300/40 text-amber-200'
+                    : 'bg-amber-600/10 border-amber-400/40 text-amber-800'
+                }`}
+              >
                 ჭკვიანი ნავიგაცია
               </span>
             </div>
-            <p className="text-[11px] text-[#E8D8BE] truncate">
+            <p className={`text-[11px] truncate ${isDark ? 'text-amber-200/75' : 'text-amber-900/70'}`}>
               მარან რაბი ოვადია იოსეფისა (זצוק״ל) და რიშონ ლეციონ რაბი იცხაკ იოსეფის (שליט״א) პრაქტიკული ჰალახის კოდექსი
             </p>
           </div>
@@ -161,8 +162,10 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
           {onOpenDailyTwoHalakhot && (
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={onOpenDailyTwoHalakhot}
-              className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-gradient-to-r from-emerald-500 to-teal-600 text-white border border-emerald-300 shadow-sm hover:brightness-105 flex items-center gap-1.5 cursor-pointer transition-all"
+              className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/60 flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
               title="ყოველდღიური ორი ჰალახის ეკრანზე გადასვლა (שתי הלכות בכל יום)"
             >
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -175,8 +178,10 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
 
           <button
             type="button"
+            data-raw-btn="true"
+            data-flat-btn="true"
             onClick={() => handleJumpToCuratedSiman(recommendedSiman)}
-            className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-gradient-to-r from-amber-400 to-orange-500 text-[#1F1209] border border-amber-200 shadow-sm hover:brightness-105 flex items-center gap-1.5 cursor-pointer transition-all"
+            className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-[#161921] border border-amber-200/80 flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
             title="დღისა და საათის შესაბამისი ჰალახის მყისიერი გახსნა"
           >
             <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -188,11 +193,17 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
 
           <button
             type="button"
+            data-raw-btn="true"
+            data-flat-btn="true"
             onClick={() => onToggleShowClassicDafBelow(!showClassicDafBelow)}
-            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer transition-all ${
+            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
               showClassicDafBelow
-                ? 'bg-emerald-700/90 text-white border-emerald-400/60'
-                : 'bg-[#2B1B10]/80 text-[#FAF5EB] border-[#C49A6C]/50 hover:bg-[#3A2416]'
+                ? isDark
+                  ? 'bg-amber-600/25 text-amber-100 border-amber-300/50'
+                  : 'bg-amber-600 text-white border-amber-500'
+                : isDark
+                  ? 'bg-[#1B1F29]/80 text-amber-100 border-amber-300/30 hover:bg-amber-400/20'
+                  : 'bg-white/90 text-[#202430] border-amber-300/75 hover:bg-amber-100'
             }`}
             title="კლასიკური დაფის (צורת הדף) ჩვენება ან დამალვა ჭკვიანი ნავიგატორის ქვემოთ"
           >
@@ -207,7 +218,7 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
             onToggleMaximize={() => setIsSmartHubMaximized((v) => !v)}
             isFullScreen={isSmartHubMaximized}
             onToggleFullScreen={() => setIsSmartHubMaximized((v) => !v)}
-            isDark={true}
+            isDark={isDark}
             size="sm"
           />
         </div>
@@ -231,6 +242,8 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                     <button
                       key={tab.id}
                       type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
                       onClick={() => {
                         setSelectedChelek(tab.id);
                         setSelectedTopicId('all');
@@ -244,22 +257,26 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                           );
                         }
                       }}
-                      className={`px-3 py-2 rounded-xl text-xs font-extrabold border flex items-center gap-2 cursor-pointer transition-all ${
+                      className={`px-3 py-2 rounded-xl text-xs font-extrabold border flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
                         isActive
-                          ? 'bg-gradient-to-b from-amber-400 via-amber-500 to-orange-500 text-[#1E1209] border-amber-200 shadow-md scale-[1.01]'
+                          ? isDark
+                            ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 shadow-xs'
+                            : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 shadow-xs'
                           : isDark
-                            ? 'bg-[#2C1D13] hover:bg-[#3A271A] border-[#C49A6C]/35 text-[#FAF5EB]'
-                            : 'bg-[#FAF4E8] hover:bg-[#EFE2C9] border-[#8B5A2B]/35 text-[#2C1A10]'
+                            ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/25 text-amber-100'
+                            : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
                       }`}
                     >
                       <span
                         dir="rtl"
                         className={`font-serif text-xs sm:text-sm font-black px-1.5 py-0.5 rounded ${
                           isActive
-                            ? 'bg-[#1E1209]/15 text-[#1E1209]'
+                            ? isDark
+                              ? 'bg-[#161921]/15 text-[#161921]'
+                              : 'bg-white/20 text-white'
                             : isDark
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-[#E5D3B3] text-[#4A2C17]'
+                              ? 'bg-amber-400/15 text-amber-300'
+                              : 'bg-amber-100 text-amber-800'
                         }`}
                       >
                         {tab.labelHe}
@@ -274,23 +291,33 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
                 {/* Search Input */}
                 <div className="lg:col-span-6 relative">
-                  <Search className="w-4 h-4 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search
+                    className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      isDark ? 'text-amber-300' : 'text-amber-600'
+                    }`}
+                  />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="ჭკვიანი ძიება იალკუტ იოსეფში: სიმანი (89, 263), თემა (ხორცი და რძე, თფილინი, შაბათი, מוקצה)..."
-                    className={`w-full pl-9 pr-20 py-2.5 rounded-xl text-xs sm:text-sm font-bold border outline-none transition-all ${
+                    className={`w-full pl-9 pr-20 py-2.5 rounded-xl text-xs sm:text-sm font-bold crystal-window-trough outline-none transition-all ${
                       isDark
-                        ? 'bg-[#170F0A] border-[#C49A6C]/45 text-[#FAF5EB] placeholder-[#C49A6C]/60 focus:border-amber-400'
-                        : 'bg-[#FFFDF9] border-[#8B5A2B]/45 text-[#1E1209] placeholder-[#6E472B]/65 focus:border-[#5C3A21]'
+                        ? 'text-slate-100 placeholder:text-amber-200/45 focus:ring-2 focus:ring-amber-400/35'
+                        : 'text-[#202430] placeholder:text-amber-900/45 focus:ring-2 focus:ring-amber-500/25'
                     }`}
                   />
                   {searchQuery && (
                     <button
                       type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
                       onClick={() => setSearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 cursor-pointer"
+                      className={`absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg text-[10px] font-extrabold cursor-pointer ${
+                        isDark
+                          ? 'bg-amber-400/20 text-amber-300 hover:bg-amber-400/30'
+                          : 'bg-amber-600/15 text-amber-800 hover:bg-amber-600/25'
+                      }`}
                     >
                       გასუფთავება
                     </button>
@@ -307,6 +334,9 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                       badgeHe: b.nameHe,
                       label: `${b.nameHe} — ${b.subGroupKa}`,
                     }))}
+                    variant="crystal"
+                    inlineDropdown
+                    compact
                     isDark={isDark}
                     searchPlaceholder="აირჩიეთ ტომი..."
                   />
@@ -317,13 +347,7 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                   onSubmit={handleDirectSimanSubmit}
                   className="lg:col-span-3 flex items-center gap-1.5"
                 >
-                  <div
-                    className={`flex-1 flex items-center rounded-xl border px-2.5 py-1.5 ${
-                      isDark
-                        ? 'bg-[#170F0A] border-[#C49A6C]/45'
-                        : 'bg-[#FFFDF9] border-[#8B5A2B]/45'
-                    }`}
-                  >
+                  <div className="flex-1 flex items-center rounded-xl crystal-window-trough px-2.5 py-1.5">
                     <span className="text-[11px] font-extrabold opacity-75 mr-1.5 shrink-0">
                       სიმანი (סימן):
                     </span>
@@ -337,14 +361,22 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                     />
                     <span
                       dir="rtl"
-                      className="font-serif text-xs font-black text-amber-500 shrink-0 ml-1"
+                      className={`font-serif text-xs font-black shrink-0 ml-1 ${
+                        isDark ? 'text-amber-300' : 'text-amber-700'
+                      }`}
                     >
                       {numberToHebrewGematria(parseInt(directSimanInput, 10) || selectedChapter)}
                     </span>
                   </div>
                   <button
                     type="submit"
-                    className="px-3 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-b from-[#6B4226] to-[#4A2C17] text-[#FAF5EB] border border-amber-400/60 hover:brightness-110 cursor-pointer shrink-0 shadow-sm"
+                    data-raw-btn="true"
+                    data-flat-btn="true"
+                    className={`px-3 py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer shrink-0 transition-all ${
+                      isDark
+                        ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                        : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
+                    }`}
                   >
                     გადასვლა
                   </button>
@@ -354,7 +386,7 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
               {/* 3) SMART QUICK HALAKHA QUESTION PILLS */}
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-extrabold opacity-85">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <Sparkles className={`w-3.5 h-3.5 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
                   <span>სწრაფი ჰალახური კითხვები და ყველაზე ხშირი სიმანები:</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -365,16 +397,20 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                       <button
                         key={qItem.id}
                         type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
                         onClick={() => {
                           setDirectSimanInput(String(qItem.simanNum));
                           onSelectBookAndSiman(qItem.bookId, qItem.simanNum);
                         }}
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border flex items-center gap-1.5 cursor-pointer transition-all ${
                           isCurrent
-                            ? 'bg-amber-500 text-[#1E1209] border-amber-300 shadow-sm'
+                            ? isDark
+                              ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                              : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
                             : isDark
-                              ? 'bg-[#25180F] hover:bg-[#352216] border-[#C49A6C]/35 text-[#FAF5EB]'
-                              : 'bg-[#FFFDF8] hover:bg-[#F3E5CE] border-[#8B5A2B]/35 text-[#2C1A10]'
+                              ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/25 text-amber-100'
+                              : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
                         }`}
                       >
                         <span>{qItem.icon}</span>
@@ -383,8 +419,12 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                           dir="rtl"
                           className={`font-serif text-[10px] font-black px-1.5 py-0.2 rounded ${
                             isCurrent
-                              ? 'bg-[#1E1209]/15 text-[#1E1209]'
-                              : 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                              ? isDark
+                                ? 'bg-[#161921]/15 text-[#161921]'
+                                : 'bg-white/20 text-white'
+                              : isDark
+                                ? 'bg-amber-400/15 text-amber-300'
+                                : 'bg-amber-100 text-amber-800'
                           }`}
                         >
                           {qItem.labelHe.split('•')[0].trim()}
@@ -403,6 +443,8 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                     <button
                       key={cat.id}
                       type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
                       onClick={() => {
                         setSelectedTopicId(cat.id);
                         if (cat.chelekId !== 'all') {
@@ -417,10 +459,12 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                       }}
                       className={`p-2 rounded-xl border text-left flex flex-col justify-between gap-1 cursor-pointer transition-all ${
                         isSelected
-                          ? 'bg-gradient-to-b from-[#6B4226] to-[#3E2412] text-[#FAF5EB] border-amber-400 shadow-md ring-1 ring-amber-400/50'
+                          ? isDark
+                            ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 shadow-sm'
+                            : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 shadow-sm'
                           : isDark
-                            ? 'bg-[#1E140D]/90 hover:bg-[#2C1D13] border-[#C49A6C]/30 text-[#FAF5EB]'
-                            : 'bg-[#FBF6EC] hover:bg-[#F1E4CE] border-[#8B5A2B]/30 text-[#23150C]'
+                            ? 'bg-[#1B1F29]/75 hover:bg-amber-400/20 border-amber-300/25 text-amber-100'
+                            : 'bg-white/90 hover:bg-amber-100 border-amber-200/85 text-[#202430]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -429,8 +473,12 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                           dir="rtl"
                           className={`font-serif text-[10px] font-black px-1.5 py-0.2 rounded ${
                             isSelected
-                              ? 'bg-amber-400/25 text-amber-200'
-                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              ? isDark
+                                ? 'bg-[#161921]/15 text-[#161921]'
+                                : 'bg-white/20 text-white'
+                              : isDark
+                                ? 'bg-amber-400/15 text-amber-300'
+                                : 'bg-amber-100 text-amber-800'
                           }`}
                         >
                           {cat.simanimRangeHe}
@@ -450,16 +498,23 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                 <div
                   className={`lg:col-span-4 rounded-2xl border p-2.5 flex flex-col gap-2 max-h-[430px] overflow-y-auto ${
                     isDark
-                      ? 'bg-[#170F0A]/90 border-[#C49A6C]/35'
-                      : 'bg-[#FFFDF8] border-[#8B5A2B]/35'
+                      ? 'bg-[#081733]/90 border-amber-300/25'
+                      : 'bg-white/95 border-amber-200/85'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#8B5A2B]/25">
+                  <div
+                    className={`flex items-center justify-between gap-2 pb-1.5 border-b ${
+                      isDark ? 'border-amber-300/20' : 'border-amber-200/75'
+                    }`}
+                  >
                     <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                      <Compass className="w-4 h-4 text-amber-500" />
+                      <Compass className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
                       <span>სიმანების ჭკვიანი სარჩევი ({filteredCuratedSimanim.length})</span>
                     </div>
-                    <span dir="rtl" className="font-serif text-xs font-bold text-amber-500">
+                    <span
+                      dir="rtl"
+                      className={`font-serif text-xs font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}
+                    >
                       סימנים נבחרים
                     </span>
                   </div>
@@ -478,26 +533,36 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                           <button
                             key={simItem.id}
                             type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
                             onClick={() => handleJumpToCuratedSiman(simItem)}
                             className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start justify-between gap-2 ${
                               isSelected
-                                ? 'bg-gradient-to-r from-amber-500/25 via-amber-500/15 to-transparent border-amber-400 shadow-sm'
+                                ? isDark
+                                  ? 'bg-amber-400/15 border-amber-300/70 shadow-xs'
+                                  : 'bg-amber-50 border-amber-500/75 shadow-xs'
                                 : isDark
-                                  ? 'bg-[#22160F] hover:bg-[#2F1F15] border-[#5C3A21]/50'
-                                  : 'bg-[#F8F1E3] hover:bg-[#EFE2C8] border-[#D5C3A1]'
+                                  ? 'bg-[#1B1F29]/75 hover:bg-amber-400/15 border-amber-300/20'
+                                  : 'bg-slate-50/90 hover:bg-amber-50/80 border-amber-200/75'
                             }`}
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span
                                   dir="rtl"
-                                  className="font-serif text-xs font-black px-2 py-0.5 rounded bg-amber-500 text-[#1E1209]"
+                                  className={`font-serif text-xs font-black px-2 py-0.5 rounded ${
+                                    isDark
+                                      ? 'bg-amber-400 text-[#161921]'
+                                      : 'bg-amber-600 text-white'
+                                  }`}
                                 >
                                   {simItem.simanHe}
                                 </span>
                                 <span
                                   dir="rtl"
-                                  className="font-serif text-xs font-bold text-amber-600 dark:text-amber-300 truncate"
+                                  className={`font-serif text-xs font-bold truncate ${
+                                    isDark ? 'text-amber-300' : 'text-amber-700'
+                                  }`}
                                 >
                                   {simItem.titleHe}
                                 </span>
@@ -509,7 +574,11 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                                 {simItem.summaryKa}
                               </p>
                             </div>
-                            <ChevronRight className="w-4 h-4 text-amber-500 shrink-0 mt-1" />
+                            <ChevronRight
+                              className={`w-4 h-4 shrink-0 mt-1 ${
+                                isDark ? 'text-amber-400' : 'text-amber-600'
+                              }`}
+                            />
                           </button>
                         );
                       })}
@@ -523,34 +592,50 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                     isSimanCardMaximized ? 'fixed inset-2 z-[170] overflow-y-auto' : 'lg:col-span-8'
                   } rounded-2xl border p-3 sm:p-4 flex flex-col gap-3 ${
                     isDark
-                      ? 'bg-[#1D130C]/95 border-amber-500/40'
-                      : 'bg-[#FFFDF9] border-[#8B5A2B]/40'
+                      ? 'bg-[#081733]/95 border-amber-300/25'
+                      : 'bg-white/95 border-amber-200/85'
                   }`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-[#8B5A2B]/30">
+                  <div
+                    className={`flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b ${
+                      isDark ? 'border-amber-300/20' : 'border-amber-200/75'
+                    }`}
+                  >
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <button
                           type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
                           onClick={() => {
                             const prevSim = Math.max(1, selectedChapter - 1);
                             setDirectSimanInput(String(prevSim));
                             onSelectBookAndSiman(currentBook.id, prevSim);
                           }}
-                          className="h-7 px-2 rounded-lg border border-[#C49A6C]/45 hover:bg-amber-500/20 text-[10.5px] font-extrabold flex items-center gap-0.5 cursor-pointer"
+                          className={`h-7 px-2 rounded-lg border text-[10.5px] font-extrabold flex items-center gap-0.5 cursor-pointer transition-all ${
+                            isDark
+                              ? 'bg-[#1B1F29]/80 border-amber-300/30 hover:bg-amber-400/20 text-amber-100'
+                              : 'bg-white border-amber-300/75 hover:bg-amber-100 text-[#202430]'
+                          }`}
                           title="წინა სიმანი"
                         >
-                          <ChevronRight className="w-3.5 h-3.5 text-amber-500" />
+                          <ChevronRight className={`w-3.5 h-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
                           <span>წინა</span>
                         </button>
                         <span
                           dir="rtl"
-                          className="font-serif text-sm sm:text-base font-black px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[#1E1209] shadow-sm"
+                          className={`font-serif text-sm sm:text-base font-black px-2.5 py-0.5 rounded-lg shadow-xs ${
+                            isDark
+                              ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921]'
+                              : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white'
+                          }`}
                         >
                           {activeSimanData.simanHe}
                         </span>
                         <button
                           type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
                           onClick={() => {
                             const nextSim = Math.min(
                               currentBook.chaptersCount || 697,
@@ -559,15 +644,21 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                             setDirectSimanInput(String(nextSim));
                             onSelectBookAndSiman(currentBook.id, nextSim);
                           }}
-                          className="h-7 px-2 rounded-lg border border-[#C49A6C]/45 hover:bg-amber-500/20 text-[10.5px] font-extrabold flex items-center gap-0.5 cursor-pointer"
+                          className={`h-7 px-2 rounded-lg border text-[10.5px] font-extrabold flex items-center gap-0.5 cursor-pointer transition-all ${
+                            isDark
+                              ? 'bg-[#1B1F29]/80 border-amber-300/30 hover:bg-amber-400/20 text-amber-100'
+                              : 'bg-white border-amber-300/75 hover:bg-amber-100 text-[#202430]'
+                          }`}
                           title="შემდეგი სიმანი"
                         >
                           <span>შემდეგი</span>
-                          <ChevronLeft className="w-3.5 h-3.5 text-amber-500" />
+                          <ChevronLeft className={`w-3.5 h-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
                         </button>
                         <h3
                           dir="rtl"
-                          className="font-serif text-base sm:text-lg font-black text-amber-600 dark:text-amber-300"
+                          className={`font-serif text-base sm:text-lg font-black ${
+                            isDark ? 'text-amber-300' : 'text-amber-800'
+                          }`}
                         >
                           {activeSimanData.titleHe}
                         </h3>
@@ -608,8 +699,8 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                           key={`${activeSimanData.id}-seif-${seif.seifNum}`}
                           className={`rounded-xl border p-3 transition-all ${
                             isDark
-                              ? 'bg-[#261910] border-[#C49A6C]/35'
-                              : 'bg-[#FBF6EB] border-[#C9B38C]'
+                              ? 'bg-[#1B1F29]/80 border-amber-300/25'
+                              : 'bg-amber-50/55 border-amber-200/85'
                           }`}
                         >
                           <div
@@ -621,7 +712,11 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                             <div className="flex items-center gap-2 flex-wrap">
                               <span
                                 dir="rtl"
-                                className="font-serif text-xs font-black px-2 py-0.5 rounded bg-[#5C3A21] text-amber-300"
+                                className={`font-serif text-xs font-black px-2 py-0.5 rounded ${
+                                  isDark
+                                    ? 'bg-amber-400/20 text-amber-300 border border-amber-300/30'
+                                    : 'bg-amber-600 text-white'
+                                }`}
                               >
                                 {seif.seifHe}
                               </span>
@@ -629,7 +724,11 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                                 {seif.titleKa}
                               </span>
                             </div>
-                            <span className="text-[11px] font-bold text-amber-500">
+                            <span
+                              className={`text-[11px] font-bold ${
+                                isDark ? 'text-amber-300' : 'text-amber-700'
+                              }`}
+                            >
                               {isExpanded ? 'სრულად ჩანს' : 'გაშლა'}
                             </span>
                           </div>
@@ -641,8 +740,8 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                                 dir="rtl"
                                 className={`p-2.5 rounded-xl font-serif text-base sm:text-lg leading-relaxed border ${
                                   isDark
-                                    ? 'bg-[#19100A] border-[#5C3A21]/60 text-[#FAF5EB]'
-                                    : 'bg-[#FFFDF9] border-[#D5C3A1] text-[#181009]'
+                                    ? 'bg-[#061229] border-amber-300/20 text-slate-100'
+                                    : 'bg-white border-amber-200/85 text-[#0B1324]'
                                 }`}
                               >
                                 {seif.hebrewText}
@@ -650,7 +749,11 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
 
                               {/* Georgian Translation */}
                               <div className="text-xs sm:text-sm leading-relaxed font-medium">
-                                <span className="font-extrabold text-amber-600 dark:text-amber-400">
+                                <span
+                                  className={`font-extrabold ${
+                                    isDark ? 'text-amber-300' : 'text-amber-700'
+                                  }`}
+                                >
                                   ქართული განმარტება:{' '}
                                 </span>
                                 {seif.translationKa}
@@ -676,8 +779,8 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                                 <div
                                   className={`p-2.5 rounded-xl border text-xs leading-relaxed ${
                                     isDark
-                                      ? 'bg-amber-950/30 border-amber-500/35 text-amber-100'
-                                      : 'bg-amber-50/90 border-amber-600/35 text-[#3B2313]'
+                                      ? 'bg-amber-950/25 border-amber-400/35 text-amber-100'
+                                      : 'bg-amber-50/85 border-amber-500/35 text-[#3B2313]'
                                   }`}
                                 >
                                   <span className="font-extrabold text-amber-600 dark:text-amber-300">
@@ -688,11 +791,20 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                               )}
 
                               {/* Footer Row: Maran Sources & Direct Talmud Daf Jump */}
-                              <div className="pt-1.5 border-t border-[#8B5A2B]/25 flex flex-wrap items-center justify-between gap-2">
+                              <div
+                                className={`pt-1.5 border-t flex flex-wrap items-center justify-between gap-2 ${
+                                  isDark ? 'border-amber-300/20' : 'border-amber-200/75'
+                                }`}
+                              >
                                 <div className="text-[11px] opacity-85 flex items-center gap-1.5 flex-wrap">
-                                  <BookOpen className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                  <BookOpen className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
                                   <span className="font-extrabold">წყარო:</span>
-                                  <span dir="rtl" className="font-serif font-bold text-amber-600 dark:text-amber-300">
+                                  <span
+                                    dir="rtl"
+                                    className={`font-serif font-bold ${
+                                      isDark ? 'text-amber-300' : 'text-amber-700'
+                                    }`}
+                                  >
                                     {seif.maranSourceHe}
                                   </span>
                                   <span>({seif.maranSourceKa})</span>
@@ -701,6 +813,8 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                                 {seif.talmudLink && onNavigateToTalmudDaf && (
                                   <button
                                     type="button"
+                                    data-raw-btn="true"
+                                    data-flat-btn="true"
                                     onClick={() =>
                                       onNavigateToTalmudDaf(
                                         seif.talmudLink!.tractateId,
@@ -708,10 +822,14 @@ export const YalkutYosefKitzurSmartHub: React.FC<YalkutYosefKitzurSmartHubProps>
                                         'daf-section-gemara'
                                       )
                                     }
-                                    className="px-2.5 py-1 rounded-xl text-[11px] font-extrabold bg-gradient-to-r from-[#6B4226] to-[#4A2C17] text-[#FAF5EB] border border-amber-400/60 hover:brightness-110 flex items-center gap-1 cursor-pointer shadow-sm"
+                                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer transition-all ${
+                                      isDark
+                                        ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                                        : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
+                                    }`}
                                   >
                                     <span>📖 გემარის წყარო: {seif.talmudLink.labelKa}</span>
-                                    <ArrowUpRight className="w-3.5 h-3.5 text-amber-300" />
+                                    <ArrowUpRight className="w-3.5 h-3.5" />
                                   </button>
                                 )}
                               </div>

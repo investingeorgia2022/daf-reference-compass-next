@@ -47,7 +47,7 @@ export const SynapticConstellationBridgePanel: React.FC<SharedPart3Props> = ({
         titleHe: 'מתניתין',
         x: 18,
         y: 22,
-        color: '#F59E0B',
+        color: '#B58932',
         hebrew: linkedMishnah?.hebrewText || 'מֵאֵימָתַי מַזְכִּירִין גְּבוּרוֹת גְּשָׁמִים',
         georgian: sanitizeGeorgianText(
           linkedMishnah?.translationKa || linkedMishnah?.explanationKa || 'საწყისი მიშნის კანონი'
@@ -73,7 +73,7 @@ export const SynapticConstellationBridgePanel: React.FC<SharedPart3Props> = ({
         titleHe: linkedTosafot?.dibburHamatchil || 'בעלי התוספות',
         x: 18,
         y: 78,
-        color: '#38BDF8',
+        color: '#C69E4B',
         hebrew: linkedTosafot?.hebrewText || 'וְאִם תֹּאמַר... וְיֵשׁ לוֹמַר',
         georgian: sanitizeGeorgianText(
           linkedTosafot?.translationKa ||
@@ -990,10 +990,10 @@ export const AramaicRootMorphologyScannerPanel: React.FC<SharedPart3Props> = ({ 
             {/* Prefix */}
             <div
               className={`p-3 rounded-xl border text-center space-y-1 ${
-                isDark ? 'bg-[#241810] border-sky-500/40' : 'bg-[#F5EBD6] border-sky-700/40'
+                isDark ? 'bg-[#241810] border-amber-500/40' : 'bg-[#F5EBD6] border-amber-700/40'
               }`}
             >
-              <div className="text-[11px] font-extrabold text-sky-400">
+              <div className="text-[11px] font-extrabold text-amber-400">
                 1. თავსართი (תחילית)
               </div>
               <div dir="rtl" className="font-serif text-xl font-black">

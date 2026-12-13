@@ -26,11 +26,13 @@ import {
   Bold,
   Crosshair,
   Volume2,
+  Languages,
 } from 'lucide-react';
 import { AppSettings, AppTheme, RecentlyViewedDaf, UILang } from '../types/talmud';
 import { TRACTATES } from '../data/tractates';
 import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { writePreference } from '../utils/appPreferences';
+import { getTranslationEngine, setTranslationEngine } from '../utils/georgianTranslator';
 import { GeminiSettingsSection } from './GeminiSettingsSection';
 import sourceArchive from '@/assets/talmud-source.zip.asset.json';
 import projectArchive from '@/assets/talmud-project.zip.asset.json';
@@ -246,27 +248,114 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
 
+            {/* COLOR PALETTE VERSION SELECTOR: Graphite & Gold vs Previous Version (Classic Sapphire) */}
+            {(() => {
+              const activePalette = settings.colorPalette === 'classic-sapphire' ? 'classic-sapphire' : 'graphite-gold';
+              const selectPalette = (nextPalette: 'graphite-gold' | 'classic-sapphire') => {
+                writePreference('talmud_color_palette_v1', nextPalette);
+                if (typeof document !== 'undefined') {
+                  document.documentElement.setAttribute('data-color-palette', nextPalette);
+                }
+                onUpdateSettings({
+                  ...settings,
+                  colorPalette: nextPalette,
+                });
+              };
+              return (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider opacity-85">
+                    ფერების ვერსია • Color Palette Version
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
+                    <button
+                      type="button"
+                      data-palette-option="graphite-gold"
+                      aria-pressed={activePalette === 'graphite-gold'}
+                      onClick={() => selectPalette('graphite-gold')}
+                      className={`w-full p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                        activePalette === 'graphite-gold'
+                          ? 'bg-[#1D1F26] text-[#F5EFE1] border-[#C69E4B] shadow-md ring-2 ring-[#C69E4B]/35'
+                          : isDark
+                            ? 'bg-[#171920] border-[#383B46] text-[#E6E0D4] hover:border-[#C69E4B]/60'
+                            : 'bg-[#FAF8F4] border-[#CFC6B4] text-[#1A1C22] hover:border-[#B58932]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-8 h-8 rounded-lg border border-[#D4AF37]/70 shrink-0 shadow-inner"
+                          style={{
+                            background: 'linear-gradient(135deg, #272A33 0%, #14161B 52%, #C69E4B 100%)',
+                          }}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-black truncate">გრაფიტი და ოქრო</div>
+                          <div className="text-[10px] opacity-80 truncate">
+                            მუქი გრაფიტი და მეტალის ოქრო (ახალი)
+                          </div>
+                        </div>
+                      </div>
+                      {activePalette === 'graphite-gold' && (
+                        <Check className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-palette-option="classic-sapphire"
+                      aria-pressed={activePalette === 'classic-sapphire'}
+                      onClick={() => selectPalette('classic-sapphire')}
+                      className={`w-full p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                        activePalette === 'classic-sapphire'
+                          ? 'bg-[#0B2147] text-[#F0F9FF] border-[#38BDF8] shadow-md ring-2 ring-[#38BDF8]/35'
+                          : isDark
+                            ? 'bg-[#171920] border-[#383B46] text-[#E6E0D4] hover:border-[#38BDF8]/60'
+                            : 'bg-[#FAF8F4] border-[#CFC6B4] text-[#1A1C22] hover:border-[#0284C7]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-8 h-8 rounded-lg border border-[#7DD3FC]/70 shrink-0 shadow-inner"
+                          style={{
+                            background: 'linear-gradient(135deg, #0B224B 0%, #061538 52%, #38BDF8 100%)',
+                          }}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-black truncate">წინა ვერსიის ფერები</div>
+                          <div className="text-[10px] opacity-80 truncate">
+                            კლასიკური საფირონი და კრისტალის ცისფერი
+                          </div>
+                        </div>
+                      </div>
+                      {activePalette === 'classic-sapphire' && (
+                        <Check className="w-4 h-4 text-[#7DD3FC] shrink-0" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* FEATURED: ნაზი ცისფერი / სერი დიზაინის სწრაფი ჩართვა */}
             <div
               onClick={() => onSelectTheme?.('celestial-slate')}
               className={`p-3 sm:p-3.5 rounded-xl border-2 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                 theme === 'celestial-slate'
-                  ? 'bg-gradient-to-r from-sky-900/40 via-sky-800/30 to-slate-900/40 border-sky-400 shadow-md ring-2 ring-sky-400/30'
+                  ? 'bg-gradient-to-r from-zinc-900/40 via-zinc-800/30 to-slate-900/40 border-amber-400 shadow-md ring-2 ring-amber-400/30'
                   : isDark
-                    ? 'bg-[#1C140E] border-[#5C3A21] hover:border-sky-400/60'
-                    : 'bg-[#FDFBF7] border-[#CBB89D] hover:border-sky-500/70'
+                    ? 'bg-[#1C140E] border-[#5C3A21] hover:border-amber-400/60'
+                    : 'bg-[#FDFBF7] border-[#CBB89D] hover:border-amber-500/70'
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#E0F2FE] via-[#BAE6FD] to-[#475569] border border-white/60 shadow-inner shrink-0 flex items-center justify-center text-sky-950 font-black text-xs">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#E0F2FE] via-[#E4CFA3] to-[#475569] border border-white/60 shadow-inner shrink-0 flex items-center justify-center text-amber-950 font-black text-xs">
                   ✦
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs sm:text-[13px] font-black text-sky-400 dark:text-sky-300">
+                    <span className="text-xs sm:text-[13px] font-black text-amber-400 dark:text-amber-300">
                       ნაზი ცისფერი / სერი დიზაინი
                     </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-600/20 text-amber-300 border border-amber-400/30">
                       ახალი დიზაინი
                     </span>
                   </div>
@@ -278,7 +367,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="flex items-center justify-end shrink-0">
                 {theme === 'celestial-slate' ? (
-                  <span className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm">
+                  <span className="px-3 py-1.5 rounded-lg bg-amber-600 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm">
                     <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>არჩეულია ✓</span>
                   </span>
@@ -291,7 +380,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       e.stopPropagation();
                       onSelectTheme?.('celestial-slate');
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-xs cursor-pointer shadow-sm transition-transform active:scale-95"
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-600 text-white font-black text-xs cursor-pointer shadow-sm transition-transform active:scale-95"
                   >
                     დიზაინის არჩევა
                   </button>
@@ -307,7 +396,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     id: 'celestial-slate' as AppTheme,
                     titleKa: '1. ნაზი ცისფერი / სერი',
                     subKa: 'ნაზი ცისფერი, ელეგანტური სერი და რბილი კონტრასტი',
-                    swatch: 'from-[#E0F2FE] via-[#BAE6FD] to-[#475569]',
+                    swatch: 'from-[#E0F2FE] via-[#E4CFA3] to-[#475569]',
                   },
                   {
                     id: 'parchment-day' as AppTheme,
@@ -727,6 +816,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           <GeminiSettingsSection isDark={isDark} />
+
+          {/* 3a. Google Translate Global Engine Switch */}
+          {(() => {
+            const isGoogleTranslate =
+              (settings.translationEngine ?? getTranslationEngine()) === 'google';
+            return (
+              <div
+                className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full ${
+                  isDark ? 'bg-[#2A1D14] border-[#5C3A21]' : 'bg-[#EFE5D0] border-[#CBB89D]'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Languages className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold">
+                      Google Translate (ყველა თარგმანში)
+                    </div>
+                    <div className="text-[11px] opacity-80 leading-snug">
+                      ჩართვისას აპლიკაციის ყველა თარგმანი (დაფი, რაში, თოსაფოთი, სეფარია, თორა, ფოსკიმები) გამოიყენებს Google Translate-ს AI-ის ნაცვლად
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isGoogleTranslate}
+                  aria-label="Google Translate თარგმანის გადამრთველი"
+                  onClick={() => {
+                    const nextEngine = isGoogleTranslate ? 'ai' : 'google';
+                    setTranslationEngine(nextEngine);
+                    onUpdateSettings({
+                      ...settings,
+                      translationEngine: nextEngine,
+                    });
+                  }}
+                  className={`w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2.5 cursor-pointer transition-colors shadow-sm shrink-0 ${
+                    isGoogleTranslate
+                      ? 'bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FBF7F0]'
+                      : isDark
+                        ? 'bg-[#362519] hover:bg-[#463021] text-[#EED9B9] border border-[#5C3A21]'
+                        : 'bg-[#D6C5A9] hover:bg-[#C6B394] text-[#2C1A10]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      isGoogleTranslate
+                        ? 'bg-amber-400'
+                        : isDark
+                          ? 'bg-[#1D130D] border border-[#5C3A21]'
+                          : 'bg-[#B9A484]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                        isGoogleTranslate ? 'translate-x-4.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </span>
+                  <span>
+                    {isGoogleTranslate ? 'Google Translate ✓' : 'AI თარგმანი'}
+                  </span>
+                </button>
+              </div>
+            );
+          })()}
 
           {/* 3b. Project & Android APK Export & Direct Download Card */}
           <div

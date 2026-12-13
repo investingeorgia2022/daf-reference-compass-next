@@ -168,6 +168,53 @@ function isTalmudicVariant(a: string, b: string): boolean {
   return Boolean(ca && ca === TALMUDIC_VARIANT_CANON.get(b));
 }
 
+/** Curated Hebrew numeral letters (with geresh, e.g. ד' ↔ ארבע) for DH quotation matching. */
+const HEBREW_NUMERAL_WORDS: Record<string, string[]> = {
+  א: ['אחד', 'אחת'],
+  ב: ['שתים', 'שתימ', 'שנים', 'שנימ', 'שתי', 'שני'],
+  ג: ['שלש', 'שלוש', 'שלשה', 'שלושה'],
+  ד: ['ארבע', 'ארבעה'],
+  ה: ['חמש', 'חמשה', 'חמישה'],
+  ו: ['שש', 'ששה', 'שישה'],
+  ז: ['שבע', 'שבעה'],
+  ח: ['שמנה', 'שמונה'],
+  ט: ['תשע', 'תשעה'],
+  י: ['עשר', 'עשרה'],
+};
+
+function isNumeralMatch(rawA: string, rawB: string): boolean {
+  const check = (numRaw: string, wordRaw: string): boolean => {
+    if (!isTruncated(numRaw)) return false;
+    const pNum = plainWord(numRaw);
+    const pWord = plainWord(wordRaw);
+    if (!pNum || !pWord) return false;
+    const forms = HEBREW_NUMERAL_WORDS[pNum];
+    if (forms && forms.includes(pWord)) return true;
+    if (pNum.length === 2 && PREFIXES.includes(pNum[0])) {
+      const pForms = HEBREW_NUMERAL_WORDS[pNum[1]];
+      if (
+        pForms &&
+        (pForms.includes(pWord) || (pWord.startsWith(pNum[0]) && pForms.includes(pWord.slice(1))))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return check(rawA, rawB) || check(rawB, rawA);
+}
+
+/** Clause-initial proclitic particles that commentaries freely swap when quoting (והאמר ↔ דאמר, וכדאמר ↔ דאמר). */
+const CLAUSE_PREFIXES = new Set(['ו', 'ה', 'ד', 'ש', 'כ']);
+
+function stripClausePrefixes(w: string): string {
+  let cur = w;
+  for (let i = 0; i < 3 && cur.length > 3 && CLAUSE_PREFIXES.has(cur[0]); i++) {
+    cur = cur.slice(1);
+  }
+  return cur;
+}
+
 /** Exact single-word comparison without prefix stripping (used for strict duplicate detection). */
 function wordsMatchStrict(a: string, b: string): boolean {
   const pa = plainWord(a);
@@ -193,6 +240,7 @@ export function wordsMatch(a: string, b: string): boolean {
   // Restricted strictly to 'ו' so other prefixes never merge unrelated 2-letter stems (דבר ≠ בר, שבת ≠ בת).
   if (pa.length >= 3 && pb.length >= 2 && pa.length === pb.length + 1 && pa[0] === 'ו' && pa.slice(1) === pb) return true;
   if (pb.length >= 3 && pa.length >= 2 && pb.length === pa.length + 1 && pb[0] === 'ו' && pb.slice(1) === pa) return true;
+  if (isNumeralMatch(a, b)) return true;
   // ר' = רבי, דר' = דרבי: a geresh-shortened word matches the full word it begins.
   if (isTruncated(a) && !isTruncated(b) && !isAbbreviation(b) && pb.length > pa.length && pb.startsWith(pa)) return true;
   if (isTruncated(b) && !isTruncated(a) && !isAbbreviation(a) && pa.length > pb.length && pa.startsWith(pb)) return true;
@@ -215,7 +263,12 @@ export function wordsMatch(a: string, b: string): boolean {
     return matchInternalMatres(stem, full);
   };
   if (va.some((x) => stemMatches(x, pb))) return true;
-  return vb.some((y) => stemMatches(y, pa));
+  if (vb.some((y) => stemMatches(y, pa))) return true;
+  // Clause-initial proclitic swap (ו/ה/ד/ש/כ only, never ב/ל/מ): matches והאמר ↔ דאמר, וכדאמר ↔ דאמר,
+  // דכתיב ↔ וכתיב while keeping verbal/prepositional prefixes distinct (מזכיר ≠ להזכיר).
+  const ca = stripClausePrefixes(pa);
+  const cb = stripClausePrefixes(pb);
+  return (ca !== pa || cb !== pb) && ca.length >= 3 && cb.length >= 3 && stemMatches(ca, cb);
 }
 
 /** Collapses letters the scans' OCR confuses (ש/ס, א/ל, ב/כ, ה/ח/ת, ד/ר/ו, י/ז/נ, מ/ם, ע/צ). */
@@ -547,7 +600,10 @@ function extractDibburimInternal<T extends DhHotspotLike>(hotspots: T[], include
       }
       const p = plainWord(w.word);
       const colon = colonMark;
-      const dot = w.stopAfter === '.' || endsWith(w.word, '.');
+      const dot =
+        w.stopAfter === '.' ||
+        endsWith(w.word, '.') ||
+        /\.\s*['"״׳]$/.test(String(w.word || '').trim());
       if (open && !HEADINGS.has(p)) {
         if (!cur) {
           cur = includeBody ? { commentator: sec, words: [], bodyWords: [] } : { commentator: sec, words: [] };
@@ -555,7 +611,8 @@ function extractDibburimInternal<T extends DhHotspotLike>(hotspots: T[], include
         }
         cur.words.push(w);
         const wordLimit = startsWithHachiGarsinan(cur.words) ? MAX_HG_DH_WORDS : MAX_DH_WORDS;
-        if (dot || ETC.has(p)) {
+        // Strictly require a printed period "." to close a dibbur hamatchil (never bare וגו'/וכו').
+        if (dot) {
           open = false;
           lastClosed = cur;
           cur = null;
@@ -662,19 +719,28 @@ function pickCandidateByContextOrChronology<T>(
 
   const hasValidBracket =
     (prevBound >= 0 || nextBound < mainTokens.length) && prevBound < nextBound;
-  const bracketSplits =
-    hasValidBracket &&
-    candidates.some((c) => (prevBound < 0 || c.start > prevBound) && (nextBound >= mainTokens.length || c.end < nextBound)) &&
-    candidates.some((c) => !((prevBound < 0 || c.start > prevBound) && (nextBound >= mainTokens.length || c.end < nextBound)));
+  // Chronological bracket enforcement: when a DH sits between resolved prevBound and unique
+  // nextBound and at least one candidate lies strictly inside that bracket, restrict selection
+  // to in-bracket candidates so commentary body mentions of later lines never jump past nextBound.
+  const inBracketCandidates = hasValidBracket
+    ? candidates.filter(
+        (c) =>
+          (prevBound < 0 || c.start > prevBound) &&
+          (nextBound >= mainTokens.length || c.end < nextBound)
+      )
+    : [];
+  const activeCandidates = inBracketCandidates.length > 0 ? inBracketCandidates : candidates;
+  if (activeCandidates.length === 1) return activeCandidates[0];
 
   // Immediate-phrase context only: +/-5 tokens, never crossing "." or ":" sentence boundaries.
   const IMMEDIATE_RADIUS = 5;
   const MIN_CONTEXT_SCORE = 1.5;
 
-  const lexicalScores = candidates.map((c, cIdx) => {
+  const lexicalScores = activeCandidates.map((c, cIdx) => {
     if (uniqueBody.length === 0) return 0;
-    const prevCandEnd = cIdx > 0 ? candidates[cIdx - 1].end : -1;
-    const nextCandStart = cIdx + 1 < candidates.length ? candidates[cIdx + 1].start : mainTokens.length;
+    const prevCandEnd = cIdx > 0 ? activeCandidates[cIdx - 1].end : -1;
+    const nextCandStart =
+      cIdx + 1 < activeCandidates.length ? activeCandidates[cIdx + 1].start : mainTokens.length;
     const immediatePositions: number[] = [];
 
     const bMin = Math.max(0, prevCandEnd + 1, c.start - IMMEDIATE_RADIUS);
@@ -710,16 +776,9 @@ function pickCandidateByContextOrChronology<T>(
 
   const bestLexical = Math.max(...lexicalScores);
   if (bestLexical >= MIN_CONTEXT_SCORE) {
-    const combinedScores = lexicalScores.map((lexical, idx) => {
-      const c = candidates[idx];
-      const insideBracket =
-        bracketSplits &&
-        (prevBound < 0 || c.start > prevBound) &&
-        (nextBound >= mainTokens.length || c.end < nextBound);
-      return lexical + (insideBracket ? 0.5 : 0);
-    });
-    const bestCombined = Math.max(...combinedScores);
-    const topCandidates = candidates.filter((_, idx) => Math.abs(combinedScores[idx] - bestCombined) < 0.01);
+    const topCandidates = activeCandidates.filter(
+      (_, idx) => Math.abs(lexicalScores[idx] - bestLexical) < 0.01
+    );
     if (topCandidates.length === 1) return topCandidates[0];
     // Multiple candidates tied on contextual score -> chronological order among tied winners.
     const fromCursor = Math.max(0, cursor - 3);
@@ -728,7 +787,7 @@ function pickCandidateByContextOrChronology<T>(
 
   // Context inconclusive -> chronological fallback from current cursor (first free occurrence).
   const fromCursor = Math.max(0, cursor - 3);
-  return candidates.find((c) => c.start >= fromCursor) || candidates[0];
+  return activeCandidates.find((c) => c.start >= fromCursor) || activeCandidates[0];
 }
 
 /**
@@ -985,6 +1044,7 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
   // so Tosafot can join (split half/half) but never steal its own earlier claims.
   const claimed: Record<DhCommentator, Set<number>> = { rashi: new Set(), tosafot: new Set() };
   const spans: Array<{ key: string; start: number; end: number }> = [];
+  const subPhraseLinkKeys = new Set<string>();
   const duplicateCandidateSpans: Array<{ start: number; end: number }> = [];
   const pieces = extractDibburimInternal(hotspots, true);
   const emptyClaimed = new Set<number>();
@@ -999,6 +1059,7 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
       hg: { isHg: boolean; positive: Token<T>[]; negative: Token<T>[] };
       uniqueAnchorStart: number | null;
       found: { start: number; end: number } | null;
+      isSubPhrase?: boolean;
     }
     const prepared: PreparedPiece[] = [];
     let counter = 0;
@@ -1037,13 +1098,51 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
     }
 
     // Pass 1: Resolve all standard (non-הכי גרסינן) openings.
-    // When multiple free occurrences exist in Gemara, apply contextual matching first, then chronological fallback.
+    // When multiple free occurrences exist in Gemara, apply strict chronological bracketing,
+    // then contextual matching, then chronological fallback.
+    // A strict sub-phrase drill-down DH (e.g. "שהן ארבע." right after "שתים שהן ארבע בפנים.")
+    // binds directly to those words inside the immediately preceding matched DH of the same commentator.
     let cursor = 0;
+    let prevParent: PreparedPiece | null = null;
+    let prevParentSubClaimed = new Set<number>();
     for (let idx = 0; idx < prepared.length; idx++) {
       const item = prepared[idx];
       if (item.hg.isHg) continue;
       const { piece, key, hasEtc, toks } = item;
       const bodyWords = piece.bodyWords || [];
+
+      if (
+        prevParent?.found &&
+        prevParent.found.end > prevParent.found.start &&
+        toks.length >= 1 &&
+        (toks.length > 1 || plainWord(toks[0].text).length >= 2)
+      ) {
+        const fullSlice = toks.map((t) => t.text);
+        const pStart = prevParent.found.start;
+        const pEnd = prevParent.found.end;
+        let subHit: { start: number; end: number } | null = null;
+        for (let s = pStart; s <= pEnd; s++) {
+          if (prevParentSubClaimed.has(s)) continue;
+          const endExcl = alignAt(fullSlice, mainWords, s, false);
+          if (
+            endExcl > s &&
+            endExcl - 1 <= pEnd &&
+            free(s, endExcl - 1, prevParentSubClaimed) &&
+            (s > pStart || endExcl - 1 < pEnd)
+          ) {
+            subHit = { start: s, end: endExcl - 1 };
+            break;
+          }
+        }
+        if (subHit) {
+          for (let i = subHit.start; i <= subHit.end; i++) prevParentSubClaimed.add(i);
+          item.found = subHit;
+          item.isSubPhrase = true;
+          subPhraseLinkKeys.add(key);
+          if (commentator === 'rashi') spans.push({ key, start: subHit.start, end: subHit.end });
+          continue;
+        }
+      }
 
       let candidates: Array<{ start: number; end: number }> = [];
       let matchedTokens: string[] = [];
@@ -1117,6 +1216,8 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
       for (let i = found.start; i <= found.end; i++) claimed[commentator].add(i);
       if (commentator === 'rashi') spans.push({ key, start: found.start, end: found.end });
       item.found = found;
+      prevParent = item;
+      prevParentSubClaimed = new Set<number>();
     }
 
     // Pass 1.5: Chronological framed-anchor bridge for unmatched >=3-word standard openings
@@ -1269,10 +1370,13 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
   }
 
   // Main-text roles: Rashi green, Tosafot bordeaux, הכי גרסינן / ה"ג purple, shared words split in half.
+  // A strict sub-phrase DH inside the immediately preceding DH of the same commentator owns tap
+  // navigation on its own narrower sub-span while outer words keep pointing to the parent DH.
   for (const l of links) {
+    const isSubPhrase = subPhraseLinkKeys.has(l.key);
     for (const id of l.mainIds) {
       const r: DhHotspotRole = { ...(roles.get(id) || {}) };
-      if (!r[l.commentator]) r[l.commentator] = l.key;
+      if (!r[l.commentator] || isSubPhrase) r[l.commentator] = l.key;
       if (l.hachiGarsinan) {
         r.hachiGarsinan = true;
         if (l.commentator === 'rashi') r.rashiHachi = true;

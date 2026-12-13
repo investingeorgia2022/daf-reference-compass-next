@@ -296,7 +296,7 @@ export const SefariaSourceSheetsView: React.FC<SefariaSourceSheetsViewProps> = (
                   data-sefaria-audio-heref={block.heRef || ''}
                   data-sefaria-audio-kind="sheet"
                   className={`rounded-xl border p-4 space-y-2.5 ${cardClass} ${
-                    isAudioActive ? 'ring-1 ring-cyan-400/75' : ''
+                    isAudioActive ? 'ring-1 ring-amber-400/75' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -342,7 +342,7 @@ export const SefariaSourceSheetsView: React.FC<SefariaSourceSheetsViewProps> = (
                           }}
                           aria-label="ბლოკის აუდიო კითხვა"
                           className={`min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer ${
-                            isAudioActive ? 'text-cyan-500' : accentText
+                            isAudioActive ? 'text-amber-500' : accentText
                           }`}
                         >
                           <Volume2 className="w-3.5 h-3.5" />

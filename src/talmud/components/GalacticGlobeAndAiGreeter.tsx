@@ -272,9 +272,9 @@ export const LifelikeGlassOrbKacunaAvatar: React.FC<{
         cy,
         r
       );
-      sphereGrad.addColorStop(0, 'rgba(74, 46, 27, 0.72)');
-      sphereGrad.addColorStop(0.38, 'rgba(30, 27, 75, 0.68)');
-      sphereGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.76)');
+      sphereGrad.addColorStop(0, 'rgba(74, 46, 27, 0.76)');
+      sphereGrad.addColorStop(0.38, 'rgba(30, 27, 75, 0.74)');
+      sphereGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.84)');
       sphereGrad.addColorStop(1, 'rgba(217, 119, 6, 0.82)');
 
       bCtx.beginPath();
@@ -422,7 +422,7 @@ export const LifelikeGlassOrbKacunaAvatar: React.FC<{
         }`}
         style={{
           background:
-            'radial-gradient(circle, rgba(245,158,11,0.52) 0%, rgba(56,189,248,0.34) 55%, rgba(0,0,0,0) 100%)',
+            'radial-gradient(circle, rgba(212,164,74,0.52) 0%, rgba(168,124,42,0.28) 55%, rgba(0,0,0,0) 100%)',
         }}
       />
 
@@ -459,21 +459,21 @@ export const LifelikeGlassOrbKacunaAvatar: React.FC<{
             <ellipse cx="50" cy="84" rx="28" ry="8" fill="#F59E0B" opacity="0.82" />
             <ellipse cx="50" cy="82" rx="23" ry="5.5" fill="#FEF08A" opacity="0.92" />
 
-            {/* Seated Body & White-Gold Tallit Robe */}
+            {/* Seated Body & White-Blue Tallit Robe */}
             <path
               d="M26 79 C28 58 38 53 50 53 C62 53 72 58 74 79 Z"
               fill="#FFFFFF"
-              stroke="#38BDF8"
+              stroke="#93C5FD"
               strokeWidth="1.6"
             />
-            <path d="M35 56 L32 77 M65 56 L68 77" stroke="#0284C7" strokeWidth="2.4" />
-            <path d="M39 55 L50 66 L61 55" fill="none" stroke="#F59E0B" strokeWidth="1.8" />
+            <path d="M35 56 L32 77 M65 56 L68 77" stroke="#1D4ED8" strokeWidth="2.4" />
+            <path d="M39 55 L50 66 L61 55" fill="none" stroke="#3B82F6" strokeWidth="1.8" />
 
             {/* Crossed Legs in Seated Posture */}
             <path
               d="M28 79 Q50 88 72 79"
               fill="none"
-              stroke="#1E3A8A"
+              stroke="#1E293B"
               strokeWidth="5"
               strokeLinecap="round"
             />
@@ -676,7 +676,7 @@ const KacunaGeminiResultPanel: React.FC<{
           type="button"
           data-raw-btn="true"
           onClick={() => onExecuteShortcut(result.directNavShortcut!)}
-          className="w-full px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-700 hover:brightness-105 text-white text-[11px] font-black flex items-center justify-between gap-2 shadow cursor-pointer"
+          className="w-full px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#2A2D36] to-[#17191F] border border-[#D4A44A]/70 hover:brightness-110 text-[#F6DC8C] text-[11px] font-black flex items-center justify-between gap-2 shadow cursor-pointer"
         >
           <span className="flex items-center gap-1.5 truncate">
             <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -794,8 +794,8 @@ const KacunaGeminiResultPanel: React.FC<{
       {/* 5. Grounded Web Sources from Gemini Google Search */}
       {result.webSources && result.webSources.length > 0 && (
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
-          <div className="text-[10px] font-black uppercase tracking-wider text-slate-700 mb-1.5 flex items-center gap-1">
-            <ExternalLink className="w-3 h-3 text-sky-600" />
+          <div className="text-[10px] font-black uppercase tracking-wider text-stone-700 mb-1.5 flex items-center gap-1">
+            <ExternalLink className="w-3 h-3 text-[#9A6D14]" />
             <span>5. Gemini Google Search ვებ-წყაროები</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -805,7 +805,7 @@ const KacunaGeminiResultPanel: React.FC<{
                 href={ws.uri}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-2 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-300 text-[10px] font-extrabold text-sky-800 flex items-center gap-1 max-w-full truncate"
+                className="px-2 py-1 rounded-lg bg-[#FAF8F4] hover:bg-[#EFECE5] border border-[#C89B3C]/50 text-[10px] font-extrabold text-[#1A1C22] flex items-center gap-1 max-w-full truncate"
               >
                 <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                 <span className="truncate">{ws.title}</span>
@@ -1539,7 +1539,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       twinkleSpeed: number;
       phase: number;
     }[] = [];
-    const palette = ['#FFFBEB', '#FDE68A', '#93C5FD', '#C4B5FD', '#F59E0B', '#E0F2FE'];
+    const palette = ['#FFFBEB', '#FDE68A', '#93C5FD', '#C4B5FD', '#67E8F9', '#FBCFE8'];
     for (let i = 0; i < 120; i++) {
       const arm = i % 3;
       const distRatio = Math.pow((i + 1) / 120, 0.72);
@@ -1905,10 +1905,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
 
     // 1. Deep Cosmic Spiral Galaxy Nebula Glow
     const bgNebula = ctx.createRadialGradient(cx, cy, globeRadius * 0.15, cx, cy, galaxyMaxR);
-    bgNebula.addColorStop(0, 'rgba(245, 158, 11, 0.34)');
-    bgNebula.addColorStop(0.28, 'rgba(59, 130, 246, 0.22)');
-    bgNebula.addColorStop(0.58, 'rgba(139, 92, 246, 0.14)');
-    bgNebula.addColorStop(0.85, 'rgba(15, 23, 42, 0.06)');
+    bgNebula.addColorStop(0, 'rgba(217, 119, 6, 0.28)');
+    bgNebula.addColorStop(0.28, 'rgba(79, 70, 229, 0.24)');
+    bgNebula.addColorStop(0.58, 'rgba(30, 58, 138, 0.20)');
+    bgNebula.addColorStop(0.85, 'rgba(15, 23, 42, 0.10)');
     bgNebula.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = bgNebula;
     ctx.fillRect(0, 0, w, h);
@@ -2282,6 +2282,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         {isGlobeOpen ? (
           <motion.div
             id="galactic-globe-portal"
+            data-galactic-home="true"
             ref={portalRootRef}
             key="galactic-globe-portal"
             initial={{ opacity: 0 }}
@@ -2974,7 +2975,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                                     ? burstingOrbState.orb.accentColor
                                     : pIdx % 5 === 3
                                       ? '#F59E0B'
-                                      : '#38BDF8';
+                                      : '#E5B84B';
                             return (
                               <motion.div
                                 key={`burst-shard-${pIdx}`}
@@ -3115,9 +3116,9 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                             data-raw-btn="true"
                             onClick={() => setIsOrbsModalOpen(true)}
                             title="ბურთულების დამატება / გამოკლება"
-                            className="px-2 py-0.5 rounded-full text-[10px] font-black border border-amber-500/40 bg-[#2B1B11]/85 hover:bg-[#3D2719] text-sky-200 flex items-center gap-0.5 cursor-pointer shadow-xs shrink-0"
+                            className="px-2 py-0.5 rounded-full text-[10px] font-black border border-[#D4A44A]/45 bg-[#1C1E25]/88 hover:bg-[#2A2D36] text-[#F6DC8C] flex items-center gap-0.5 cursor-pointer shadow-xs shrink-0"
                           >
-                            <Plus className="w-3 h-3 text-sky-400 shrink-0" />
+                            <Plus className="w-3 h-3 text-[#E5B84B] shrink-0" />
                             <span className="hidden sm:inline">სფეროები</span>
                           </button>
                           <button
@@ -3579,87 +3580,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
               )}
             </AnimatePresence>
 
-            {/* Single Horizontal Row: Kacuna on the LEFT, Round Translucent Crystal Return-to-Top Button on the RIGHT (only for Torah; integrated in bottom panel on Talmud/Sefaria) */}
-            {activeRealm === 'torah' && (
-              <div className="w-full flex items-center justify-between pointer-events-none">
-                {/* LEFT: Floating Kacuna Avatar Orb — Pure Orb, completely without title or text badge */}
-                <motion.button
-                  type="button"
-                  data-raw-btn="true"
-                  data-flat-btn="true"
-                  data-kacuna-toggle="true"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => {
-                  setKacunaExpanded((prev) => !prev);
-                }}
-                aria-label="AI ასისტენტი"
-                className="pointer-events-auto relative w-9 h-9 sm:w-12 sm:h-12 cursor-pointer rounded-full focus:outline-none group shrink-0 shadow-[0_6px_18px_rgba(14,116,144,0.16)] flex items-center justify-center opacity-90 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-              >
-                <LifelikeGlassOrbKacunaAvatar
-                  speaking={kacunaSpeaking}
-                  stopped={kacunaStopped}
-                  sizeClass="w-9 h-9 sm:w-12 sm:h-12"
-                />
-              </motion.button>
-
-              {/* RIGHT: Round, Delicate, Crystal-Transparent Return-to-Top Button (მრგვალი, ნაზი და კრისტალური გამჭვირვალე) */}
-              <motion.button
-                type="button"
-                data-raw-btn="true"
-                data-flat-btn="true"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent('talmud-reset-zoom'));
-                  window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                  document.documentElement.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                  document.documentElement.scrollTop = 0;
-                  document.body.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                  document.body.scrollTop = 0;
-                  if (document.scrollingElement) {
-                    document.scrollingElement.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                    document.scrollingElement.scrollTop = 0;
-                  }
-                  const dafFolio = document.getElementById('talmud-daf-folio-anchor');
-                  if (dafFolio) {
-                    dafFolio.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                    dafFolio.scrollTop = 0;
-                  }
-                  document
-                    .querySelectorAll('[data-daf-scroll-pane="true"], .overflow-y-auto')
-                    .forEach((el) => {
-                      try {
-                        (el as HTMLElement).scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                        (el as HTMLElement).scrollTop = 0;
-                      } catch {
-                        // ignore
-                      }
-                    });
-                  window.dispatchEvent(new CustomEvent('torah-reveal-top-panel'));
-                  window.dispatchEvent(new CustomEvent('torah-scroll-to-top'));
-                }}
-                title="თავში დაბრუნება (Return to Top)"
-                aria-label="თავში დაბრუნება"
-                className="pointer-events-auto relative w-9 h-9 sm:w-12 sm:h-12 cursor-pointer rounded-full focus:outline-none group shrink-0 shadow-[0_6px_18px_rgba(14,116,144,0.16)] flex items-center justify-center opacity-90 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-1.5 rounded-full blur-[5px] opacity-75"
-                  style={{
-                    background:
-                      'radial-gradient(circle, rgba(245,158,11,0.52) 0%, rgba(56,189,248,0.34) 55%, rgba(0,0,0,0) 100%)',
-                  }}
-                />
-                <span className="crystal-orb relative z-10 w-full h-full rounded-full flex flex-col items-center justify-center gap-0.5">
-                  <ArrowUp className="w-4 h-4 stroke-[2.2] shrink-0" />
-                  <span className="text-[8px] font-bold tracking-tight leading-none">
-                    თავში
-                  </span>
-                </span>
-              </motion.button>
-              </div>
-            )}
+            {/* Kacuna & Return-to-Top spheres live exclusively on the unified bottom dock panel */}
           </motion.div>
         </>
       )}

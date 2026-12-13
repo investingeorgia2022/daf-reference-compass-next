@@ -361,15 +361,28 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
     // Gemara↔commentary navigation saves and restores the exact view (zoom + pan).
     const onViewSnapshot = (e: Event) => {
       const out = (e as CustomEvent<{ out?: Record<string, number> }>).detail?.out;
-      if (out) Object.assign(out, viewStateRef.current);
+      if (out) {
+        Object.assign(out, {
+          scale: viewStateRef.current.scale,
+          panX: livePanRef.current ? livePanRef.current.x : viewStateRef.current.panX,
+          panY: livePanRef.current ? livePanRef.current.y : viewStateRef.current.panY,
+        });
+      }
     };
     const onViewRestore = (e: Event) => {
       const d = (e as CustomEvent<{ scale: number; panX: number; panY: number }>).detail;
       if (!d) return;
+      livePanRef.current = null;
+      if (transformElRef.current) {
+        transformElRef.current.style.transition = '';
+      }
+      viewStateRef.current = { scale: d.scale, panX: d.panX, panY: d.panY };
       setScale(d.scale);
       setPanX(d.panX);
       setPanY(d.panY);
-      if (d.scale > 1.02) setShowResetAfterRelease(true);
+      setShowResetAfterRelease(
+        d.scale > 1.02 || Math.abs(d.panX) > 4 || Math.abs(d.panY) > 4
+      );
     };
     window.addEventListener('talmud-view-snapshot', onViewSnapshot);
     window.addEventListener('talmud-view-restore', onViewRestore);

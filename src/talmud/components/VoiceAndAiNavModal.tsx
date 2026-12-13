@@ -2503,7 +2503,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                 {/* GOOGLE SEARCH GROUNDING WEB SOURCES */}
                 {geminiResponse.webSources && geminiResponse.webSources.length > 0 && (
                   <div className="pt-2 border-t border-[#8C6239]/25 space-y-1.5">
-                    <div className="text-[11px] font-extrabold flex items-center gap-1.5 text-sky-600 dark:text-sky-300">
+                    <div className="text-[11px] font-extrabold flex items-center gap-1.5 text-amber-600 dark:text-amber-300">
                       <Globe className="w-3.5 h-3.5" />
                       <span>🌐 Gemini Google Search-ის ვებ-წყაროები ({geminiResponse.webSources.length}):</span>
                     </div>
@@ -2516,8 +2516,8 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                           rel="noopener noreferrer"
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 border transition-all ${
                             isDark
-                              ? 'bg-[#1A2636] hover:bg-[#23354C] border-sky-400/40 text-sky-100'
-                              : 'bg-sky-50 hover:bg-sky-100 border-sky-600/40 text-sky-950'
+                              ? 'bg-[#1A2636] hover:bg-[#23354C] border-amber-400/40 text-amber-100'
+                              : 'bg-amber-50 hover:bg-amber-100 border-amber-600/40 text-amber-950'
                           }`}
                         >
                           <span className="truncate max-w-[240px]">{ws.title}</span>

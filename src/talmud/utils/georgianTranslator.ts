@@ -1,11 +1,131 @@
 // @ts-nocheck
-import { UILang } from '../types/talmud';
+import { TranslationEngine, UILang } from '../types/talmud';
 import {
   lookupSiddurLineTranslationKa,
   repairSiddurOcrLine,
   repairSiddurOcrWord,
   SIDDUR_WORD_LEXICON,
 } from './siddurPdfCanonicalFixer';
+
+export const TRANSLATION_ENGINE_STORAGE_KEY = 'talmud_translation_engine_v1';
+
+export function getTranslationEngine(): TranslationEngine {
+  try {
+    if (typeof window === 'undefined') return 'ai';
+    const direct = localStorage.getItem(TRANSLATION_ENGINE_STORAGE_KEY);
+    if (direct === 'google') return 'google';
+    if (direct === 'ai') return 'ai';
+    const rawSettings = localStorage.getItem('talmud_app_settings_v2');
+    if (rawSettings) {
+      const parsed = JSON.parse(rawSettings);
+      if (parsed?.translationEngine === 'google') return 'google';
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'ai';
+}
+
+export function setTranslationEngine(engine: TranslationEngine): void {
+  const normalized: TranslationEngine = engine === 'google' ? 'google' : 'ai';
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(TRANSLATION_ENGINE_STORAGE_KEY, normalized);
+      window.dispatchEvent(
+        new CustomEvent('talmud-translation-engine-changed', { detail: normalized })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function splitForGoogleTranslate(text: string, maxLen = 1350): string[] {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxLen) return [trimmed];
+
+  const chunks: string[] = [];
+  let cursor = 0;
+  while (cursor < trimmed.length) {
+    let end = Math.min(cursor + maxLen, trimmed.length);
+    if (end < trimmed.length) {
+      const slice = trimmed.slice(cursor, end);
+      const breakIdx = Math.max(
+        slice.lastIndexOf('\n'),
+        slice.lastIndexOf('. '),
+        slice.lastIndexOf(': '),
+        slice.lastIndexOf(' ')
+      );
+      if (breakIdx > Math.floor(maxLen * 0.5)) {
+        end = cursor + breakIdx + 1;
+      }
+    }
+    const piece = trimmed.slice(cursor, end).trim();
+    if (piece) chunks.push(piece);
+    cursor = end;
+  }
+  return chunks;
+}
+
+async function fetchGoogleTranslateText(
+  text: string,
+  sourceLang: 'iw' | 'he' | 'en' | 'ka' | 'auto' = 'auto',
+  targetLang: string = 'ka'
+): Promise<string> {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return '';
+  const sl = sourceLang === 'he' ? 'iw' : sourceLang;
+  const tl = targetLang === 'he' ? 'iw' : targetLang;
+
+  // 1) Direct browser request to Google Translate (uses user's network IP and avoids datacenter 429 rate-limits)
+  try {
+    const chunks = splitForGoogleTranslate(trimmed.slice(0, 6000), 1350);
+    const parts: string[] = [];
+    for (const chunk of chunks) {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+        sl
+      )}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(chunk)}`;
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data) && Array.isArray(data[0])) {
+        const joined = data[0]
+          .map((part: unknown) => (Array.isArray(part) ? String(part[0] || '') : ''))
+          .join('');
+        if (joined) parts.push(joined);
+      }
+    }
+    const directResult = parts.join(' ').replace(/\s{2,}/g, ' ').trim();
+    if (directResult) return directResult;
+  } catch {
+    // Fall back to same-origin server proxy
+  }
+
+  // 2) Same-origin server proxy fallback
+  try {
+    const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'google',
+        text: trimmed.slice(0, 6000),
+        sourceLang: sl,
+        targetLang: tl,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (typeof data?.translation === 'string' && data.translation.trim()) {
+        return data.translation.trim();
+      }
+    }
+  } catch {
+    // ignore network failure
+  }
+
+  return '';
+}
 
 const CLOUD_BACKEND_ORIGIN =
   'https://ais-pre-kreqvqjknxvke7ewnhj4hz-717879045090.europe-west2.run.app';
@@ -481,6 +601,46 @@ export async function translateWithTorahTalmudSpecServer(
 
   const targetLang = options?.targetLang || 'ka';
   const secType = options?.sectionType || 'gemara';
+  const engine = getTranslationEngine();
+
+  if (engine === 'google') {
+    const sourceText = raw || heOrig;
+    const isEnglishSource = Boolean(raw && /[A-Za-z]{4,}/.test(raw));
+    const effectiveSl: 'iw' | 'en' | 'auto' = isEnglishSource
+      ? 'en'
+      : /[\u0590-\u05FF]/.test(sourceText)
+        ? 'iw'
+        : 'auto';
+    const prepared =
+      effectiveSl === 'en'
+        ? prepareEnglishTalmudForScholarlyTranslation(sourceText) || sourceText
+        : effectiveSl === 'iw'
+          ? expandHebrewAbbreviations(repairSiddurOcrLine(sourceText))
+          : sourceText;
+    const gtCacheKey = `gt-spec:${targetLang}:${secType}:${effectiveSl}:${prepared.slice(0, 500)}`;
+    if (translationCache.has(gtCacheKey)) {
+      return translationCache.get(gtCacheKey)!;
+    }
+    const rawTranslated = await fetchGoogleTranslateText(prepared, effectiveSl, targetLang);
+    if (rawTranslated) {
+      const cleaned =
+        targetLang === 'ka'
+          ? normalizeGeorgianJewishTerms(rawTranslated)
+              .replace(/[A-Za-z]{3,}/g, '')
+              .replace(/\s{2,}/g, ' ')
+              .trim()
+          : rawTranslated.trim();
+      if (cleaned) {
+        translationCache.set(gtCacheKey, cleaned);
+        persistCacheEntry(gtCacheKey, cleaned);
+        return cleaned;
+      }
+    }
+    return targetLang === 'ka'
+      ? translateToGeorgianLive(sourceText, effectiveSl)
+      : translateTextToLangLive(sourceText, targetLang, effectiveSl);
+  }
+
   const cacheKey = `prof-spec:${targetLang}:${secType}:${(heOrig || raw).slice(0, 500)}`;
 
   if (translationCache.has(cacheKey)) {
@@ -563,8 +723,10 @@ export async function translateToGeorgianLive(
     return normalizeGeorgianJewishTerms(raw);
   }
 
-  // 1. TOP TIER: Call backend Gemini AI Translation module (specialized in combined Talmudic Hebrew + Jewish Babylonian Aramaic)
-  if (/[\u0590-\u05FF]/.test(raw)) {
+  const engine = getTranslationEngine();
+
+  // 1. TOP TIER (when AI engine is active): Call backend Gemini AI Translation module
+  if (engine !== 'google' && /[\u0590-\u05FF]/.test(raw)) {
     const aiCacheKey = `ka:gemini-v1:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${raw.slice(0, 400)}`;
     if (translationCache.has(aiCacheKey)) {
       return translationCache.get(aiCacheKey)!;
@@ -597,7 +759,7 @@ export async function translateToGeorgianLive(
         }
       }
     } catch {
-      // Backend not reached or offline; fall through to local pipeline
+      // Backend not reached or offline; fall through to Google Translate pipeline
     }
   }
 
@@ -619,34 +781,28 @@ export async function translateToGeorgianLive(
     cleanSource = expandHebrewAbbreviations(repairedHe);
   }
 
-  const cacheKey = `ka:scholarly-v3:${effectiveSl}:${cleanSource.slice(0, 600)}`;
+  const cachePrefix = engine === 'google' ? 'gt:ka-v1' : 'ka:scholarly-v3';
+  const cacheKey = `${cachePrefix}:${effectiveSl}:${cleanSource.slice(0, 600)}`;
   if (translationCache.has(cacheKey)) {
     return translationCache.get(cacheKey)!;
   }
 
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${effectiveSl}&tl=ka&dt=t&q=${encodeURIComponent(
-      cleanSource.slice(0, 1350)
-    )}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && Array.isArray(data[0])) {
-        const rawKa = data[0]
-          .map((part: unknown) => (Array.isArray(part) ? String(part[0] || '') : ''))
-          .join('');
-        const finalKa = normalizeGeorgianJewishTerms(rawKa).replace(/[A-Za-z]{3,}/g, '').replace(/\s{2,}/g, ' ').trim();
-        if (finalKa && /[\u10A0-\u10FF]/.test(finalKa)) {
-          persistCacheEntry(cacheKey, finalKa);
-          return finalKa;
-        }
-      }
+  const rawKa = await fetchGoogleTranslateText(cleanSource, effectiveSl, 'ka');
+  if (rawKa) {
+    const finalKa = normalizeGeorgianJewishTerms(rawKa)
+      .replace(/[A-Za-z]{3,}/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (finalKa && /[\u10A0-\u10FF]/.test(finalKa)) {
+      persistCacheEntry(cacheKey, finalKa);
+      return finalKa;
     }
-  } catch {
-    // ignore network failure
   }
 
-  const fallbackNormalized = normalizeGeorgianJewishTerms(raw).replace(/[A-Za-z]{3,}/g, '').replace(/\s{2,}/g, ' ').trim();
+  const fallbackNormalized = normalizeGeorgianJewishTerms(raw)
+    .replace(/[A-Za-z]{3,}/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
   return /[\u10A0-\u10FF]/.test(fallbackNormalized) ? fallbackNormalized : '';
 }
 
@@ -698,28 +854,17 @@ export async function translateTextToLangLive(
     return translationCache.get(cacheKey)!;
   }
 
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t&q=${encodeURIComponent(
-      cleanSource.slice(0, 1200)
-    )}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && Array.isArray(data[0])) {
-        const translated = data[0]
-          .map((part: unknown) => (Array.isArray(part) ? String(part[0] || '') : ''))
-          .join('')
-          .replace(/[\u0590-\u05FF\uFB1D-\uFB4F]+/g, ' ')
-          .replace(/\s{2,}/g, ' ')
-          .trim();
-        if (translated) {
-          persistCacheEntry(cacheKey, translated);
-          return translated;
-        }
-      }
+  const rawTranslated = await fetchGoogleTranslateText(cleanSource, sourceLang, targetLang);
+  if (rawTranslated) {
+    const translated = rawTranslated
+      .replace(/[\u0590-\u05FF\uFB1D-\uFB4F]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (translated) {
+      translationCache.set(cacheKey, translated);
+      persistCacheEntry(cacheKey, translated);
+      return translated;
     }
-  } catch {
-    // ignore
   }
 
   return cleanSource;
@@ -740,25 +885,10 @@ export async function translateToModernHebrewLive(text: string): Promise<string>
     return translationCache.get(cacheKey)!;
   }
 
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=iw&dt=t&q=${encodeURIComponent(
-      clean.slice(0, 1000)
-    )}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && Array.isArray(data[0])) {
-        const rawHe = data[0]
-          .map((part: unknown) => (Array.isArray(part) ? String(part[0] || '') : ''))
-          .join('');
-        if (rawHe) {
-          persistCacheEntry(cacheKey, rawHe);
-          return rawHe;
-        }
-      }
-    }
-  } catch {
-    // ignore
+  const rawHe = await fetchGoogleTranslateText(clean, 'auto', 'iw');
+  if (rawHe) {
+    persistCacheEntry(cacheKey, rawHe);
+    return rawHe;
   }
 
   return clean;

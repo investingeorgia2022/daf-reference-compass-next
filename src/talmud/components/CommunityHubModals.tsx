@@ -38,7 +38,7 @@ import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { WindowsWindowControls } from './WindowsWindowControls';
 import { VoiceSearchMicButton } from './VoiceSearchMicButton';
 import { Button } from '@/components/ui/button';
-import { UILang, AppCurrency } from '../types/talmud';
+import { UILang, AppCurrency, AppTheme, ColorPaletteMode } from '../types/talmud';
 
 export interface RegisteredScholarUser {
   id: string;
@@ -703,6 +703,10 @@ interface TopLeftLogoInterfacesMenuProps {
   onOpenAuthModal: () => void;
   onOpenDedicationModal: () => void;
   onOpenSettings?: () => void;
+  colorPalette?: ColorPaletteMode;
+  onSelectColorPalette?: (palette: ColorPaletteMode) => void;
+  theme?: AppTheme;
+  onSelectTheme?: (theme: AppTheme) => void;
   isDark: boolean;
 }
 
@@ -715,6 +719,10 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
   onOpenAuthModal,
   onOpenDedicationModal,
   onOpenSettings,
+  colorPalette = 'graphite-gold',
+  onSelectColorPalette,
+  theme,
+  onSelectTheme,
   isDark,
 }) => {
   return (
@@ -806,6 +814,134 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
               </button>
             )}
 
+            {(onSelectColorPalette || onSelectTheme) && (
+              <div
+                data-menu-color-picker="true"
+                className="crystal-window-trough rounded-2xl px-2.5 py-2 mb-2.5 flex items-center justify-between gap-1.5"
+              >
+                {onSelectColorPalette && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(
+                      [
+                        {
+                          id: 'graphite-gold' as ColorPaletteMode,
+                          ariaLabel: 'გრაფიტი და ოქრო',
+                          bg: 'linear-gradient(135deg, #272A33 0%, #14161B 50%, #C69E4B 100%)',
+                          ring: 'ring-[#C69E4B] border-[#E4CFA3]',
+                        },
+                        {
+                          id: 'classic-sapphire' as ColorPaletteMode,
+                          ariaLabel: 'წინა ვერსიის ფერები',
+                          bg: 'linear-gradient(135deg, #0B224B 0%, #061538 50%, #38BDF8 100%)',
+                          ring: 'ring-[#38BDF8] border-[#BAE6FD]',
+                        },
+                      ] as const
+                    ).map((p) => {
+                      const active = colorPalette === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          data-menu-palette-swatch={p.id}
+                          aria-label={p.ariaLabel}
+                          aria-pressed={active}
+                          title={p.ariaLabel}
+                          onClick={() => onSelectColorPalette(p.id)}
+                          style={{ background: p.bg }}
+                          className={`w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer transition-all active:scale-90 shrink-0 ${
+                            active
+                              ? `${p.ring} ring-2 scale-105 shadow-md`
+                              : 'border-white/30 opacity-80 hover:opacity-100 hover:scale-105'
+                          }`}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] stroke-[3]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {onSelectColorPalette && onSelectTheme && (
+                  <span
+                    aria-hidden="true"
+                    className={`h-5 w-px shrink-0 ${isDark ? 'bg-white/15' : 'bg-slate-400/35'}`}
+                  />
+                )}
+
+                {onSelectTheme && (
+                  <div className="flex items-center justify-end gap-1.5 flex-1">
+                    {(
+                      [
+                        {
+                          id: 'celestial-slate' as AppTheme,
+                          ariaLabel: 'ნაზი ცისფერი / სერი',
+                          bg: 'linear-gradient(135deg, #E0F2FE 0%, #CBD5E1 52%, #475569 100%)',
+                          darkIcon: true,
+                        },
+                        {
+                          id: 'parchment-day' as AppTheme,
+                          ariaLabel: 'ვილნის პერგამენტი',
+                          bg: 'linear-gradient(135deg, #FBF5E8 0%, #E5D4B7 55%, #5C3A21 100%)',
+                          darkIcon: true,
+                        },
+                        {
+                          id: 'sanctuary-3d' as AppTheme,
+                          ariaLabel: 'მუქი კაკლის ხე',
+                          bg: 'linear-gradient(135deg, #2A1A10 0%, #1B110B 55%, #C49A6C 100%)',
+                          darkIcon: false,
+                        },
+                        {
+                          id: 'jerusalem-stone' as AppTheme,
+                          ariaLabel: 'იერუსალიმის ოქროს ქვა',
+                          bg: 'linear-gradient(135deg, #F5E6C8 0%, #D8B884 55%, #7C4D25 100%)',
+                          darkIcon: true,
+                        },
+                        {
+                          id: 'royal-sapphire' as AppTheme,
+                          ariaLabel: 'სამეფო საფირონი',
+                          bg: 'linear-gradient(135deg, #101C33 0%, #1B2D4F 55%, #C69E4B 100%)',
+                          darkIcon: false,
+                        },
+                      ] as const
+                    ).map((t) => {
+                      const active = theme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          data-menu-theme-swatch={t.id}
+                          aria-label={t.ariaLabel}
+                          aria-pressed={active}
+                          title={t.ariaLabel}
+                          onClick={() => onSelectTheme(t.id)}
+                          style={{ background: t.bg }}
+                          className={`w-7 h-7 rounded-full border-2 flex items-center justify-center cursor-pointer transition-all active:scale-90 shrink-0 ${
+                            active
+                              ? 'border-amber-300 ring-2 ring-amber-400/75 scale-105 shadow-md'
+                              : 'border-white/30 opacity-80 hover:opacity-100 hover:scale-105'
+                          }`}
+                        >
+                          {active && (
+                            <Check
+                              className={`w-3 h-3 stroke-[3] ${
+                                t.darkIcon
+                                  ? 'text-slate-900 drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)]'
+                                  : 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                              }`}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 2. All Sacred Study Interfaces inside recessed crystal trough */}
             <div className="crystal-window-trough rounded-2xl p-1.5 space-y-1.5">
               {SACRED_REALMS.map((realm) => {
@@ -822,11 +958,11 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
                     className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer active:scale-[0.985] ${
                       isActive
                         ? isDark
-                          ? 'bg-gradient-to-r from-amber-500/30 via-sky-500/20 to-amber-500/25 text-amber-100 border-amber-300/80 shadow-[0_4px_14px_rgba(245,158,11,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] font-black'
-                          : 'bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7] to-[#E0F2FE] text-[#0F294A] border-amber-500/80 shadow-[0_4px_12px_rgba(180,83,9,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] font-black'
+                          ? 'bg-gradient-to-r from-amber-500/30 via-amber-600/20 to-amber-500/25 text-amber-100 border-amber-300/80 shadow-[0_4px_14px_rgba(181,137,50,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] font-black'
+                          : 'bg-gradient-to-r from-[#FBF8F1] via-[#F3EAD6] to-[#E8DEC8] text-[#202430] border-amber-500/80 shadow-[0_4px_12px_rgba(152,111,29,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] font-black'
                         : isDark
-                          ? 'bg-[#0F223D]/70 hover:bg-[#19355E]/90 border-sky-300/18 text-slate-100'
-                          : 'bg-white/75 hover:bg-white border-sky-200/80 text-[#0F294A]'
+                          ? 'bg-[#0F223D]/70 hover:bg-[#19355E]/90 border-amber-300/18 text-slate-100'
+                          : 'bg-white/75 hover:bg-white border-amber-200/80 text-[#202430]'
                     }`}
                   >
                     <div className="min-w-0 flex-1">
@@ -839,10 +975,10 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
                         isActive
                           ? isDark
                             ? 'bg-amber-400 text-[#0B1D36] border-amber-200'
-                            : 'bg-[#0F294A] text-amber-200 border-amber-400/70'
+                            : 'bg-[#202430] text-amber-200 border-amber-400/70'
                           : isDark
-                            ? 'bg-sky-950/80 text-amber-300 border-sky-300/25'
-                            : 'bg-sky-50 text-sky-900 border-sky-200'
+                            ? 'bg-zinc-950/80 text-amber-300 border-amber-300/25'
+                            : 'bg-amber-50 text-amber-900 border-amber-200'
                       }`}
                     >
                       {realm.badgeHe}
@@ -1448,7 +1584,7 @@ export const CommunityModalsManager: React.FC<CommunityModalsManagerProps> = ({
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>უკან დაბრუნება</span>
                   </button>
-                  <div className="w-8 h-8 rounded-xl bg-sky-600 text-white hidden sm:flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-600 text-white hidden sm:flex items-center justify-center shrink-0">
                     <UserPlus className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">

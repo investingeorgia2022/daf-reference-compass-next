@@ -63,6 +63,8 @@ import {
   Copy,
   Check,
   Headphones,
+  Bot,
+  MessageSquareText,
 } from 'lucide-react';
 import {
   AnalysisMode,
@@ -111,13 +113,21 @@ import { ExportProjectModal } from './components/ExportProjectModal';
 import { CascadingTalmudMishnahSelectorModal } from './components/CascadingTalmudMishnahSelectorModal';
 import { MishnahMapModal, MishnahGuideModal, useMishnahChapter } from './components/MishnahGuide';
 import { OfflineLibraryPanel } from './components/OfflineLibraryPanel';
-import { SACRED_REALMS, SacredRealmId, TUR_BOOKS, numberToHebrewGematria } from './data/tanakhAndHalakhaData';
+import { SACRED_REALMS, SacredRealmId, TORAH_BOOKS, TUR_BOOKS, numberToHebrewGematria } from './data/tanakhAndHalakhaData';
 import { ClassicSacredDafView } from './components/ClassicSacredDafView';
 import { TurDafInterface } from './components/TurDafInterface';
 import { DailyBlessingsView } from './components/DailyBlessingsView';
 import { SiddurInteractiveView } from './components/SiddurInteractiveView';
 import { DailyTwoHalakhotView } from './components/DailyTwoHalakhotView';
 import { SefariaGeorgiaView } from './components/SefariaGeorgiaView';
+import {
+  buildTalmudSefariaRef,
+  DAF_SEFARIA_DRAWER_EVENT,
+  DAF_SEFARIA_FULL_EVENT,
+  DafSefariaSlideUpDrawer,
+  type DafSefariaDrawerRequest,
+} from './components/DafSefariaSlideUpDrawer';
+import { parseBiblicalCitation } from './utils/biblicalCitation';
 import {
   FloatingSourceDafNoteWindow,
   FloatingSourceDafRequest,
@@ -154,7 +164,9 @@ import {
 import {
   containsLatinButNoGeorgian,
   getBackendUrl,
+  getTranslationEngine,
   normalizeGeorgianJewishTerms,
+  setTranslationEngine,
   translateToGeorgianLive,
   translateToModernHebrewLive,
   translateWithTorahTalmudSpecServer,
@@ -581,37 +593,12 @@ function classifyDafSegments(
 
 const cascadingMenuContainerVariants: Variants = {
   hidden: {
-    height: 0,
-    opacity: 0,
+    opacity: 0.2,
+    y: '100%',
+    scale: 1,
     transition: {
-      duration: 0.38,
-      ease: [0.32, 0.72, 0, 1] as const,
-      when: 'afterChildren',
-      staggerChildren: 0.045,
-      staggerDirection: -1, // Folds back in exact reverse order before container closes
-    },
-  },
-  visible: {
-    height: 'auto',
-    opacity: 1,
-    transition: {
-      duration: 0.42,
-      ease: [0.16, 1, 0.3, 1] as const,
-      when: 'beforeChildren',
-      staggerChildren: 0.055, // Sequentially appears one by one
-      delayChildren: 0.04,
-    },
-  },
-};
-
-const cascadingMenuItemVariants: Variants = {
-  hidden: {
-    opacity: 0,
-    y: 16,
-    scale: 0.98,
-    transition: {
-      duration: 0.22,
-      ease: [0.32, 0.72, 0, 1] as const,
+      duration: 1.0,
+      ease: [0.37, 0, 0.63, 1] as const,
     },
   },
   visible: {
@@ -619,9 +606,22 @@ const cascadingMenuItemVariants: Variants = {
     y: 0,
     scale: 1,
     transition: {
-      duration: 0.32,
-      ease: [0.16, 1, 0.3, 1] as const,
+      duration: 1.15,
+      ease: [0.37, 0, 0.63, 1] as const,
     },
+  },
+};
+
+const cascadingMenuItemVariants: Variants = {
+  hidden: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+  },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
   },
 };
 
@@ -880,6 +880,133 @@ export function App() {
   const [searchHighlightQuery, setSearchHighlightQuery] = useState<string>('');
   const [workspaceTab, setWorkspaceTab] = useState<'daf' | 'controls' | 'study-hub'>('daf');
   const [isGlobalBottomSheetOpen, setIsGlobalBottomSheetOpen] = useState<boolean>(false);
+  const [sheetDragOffsetY, setSheetDragOffsetY] = useState<number>(0);
+  const sheetScrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const sheetSwipeRef = useRef<{
+    startY: number;
+    startX: number;
+    lastY: number;
+    startTime: number;
+    source: 'pointer' | 'touch';
+    origin: 'handle' | 'scroll';
+    didSwipe: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isGlobalBottomSheetOpen) {
+      sheetSwipeRef.current = null;
+      setSheetDragOffsetY(0);
+    }
+  }, [isGlobalBottomSheetOpen]);
+
+  const startSheetSwipe = useCallback(
+    (
+      y: number,
+      x: number,
+      source: 'pointer' | 'touch',
+      origin: 'handle' | 'scroll',
+      target: EventTarget | null
+    ) => {
+      if (target instanceof HTMLElement) {
+        if (origin === 'handle' && target.closest('button, input, textarea, select')) {
+          return;
+        }
+        if (origin === 'scroll' && target.closest('[role="listbox"], input, textarea, select')) {
+          return;
+        }
+      }
+      if (origin === 'scroll' && (sheetScrollBodyRef.current?.scrollTop ?? 0) > 1) {
+        return;
+      }
+      sheetSwipeRef.current = {
+        startY: y,
+        startX: x,
+        lastY: y,
+        startTime: Date.now(),
+        source,
+        origin,
+        didSwipe: false,
+      };
+    },
+    []
+  );
+
+  const moveSheetSwipe = useCallback((y: number, x: number, source: 'pointer' | 'touch') => {
+    const st = sheetSwipeRef.current;
+    if (!st || st.source !== source) return;
+    st.lastY = y;
+    const dy = y - st.startY;
+    const dx = x - st.startX;
+
+    if (st.origin === 'scroll') {
+      if (!st.didSwipe) {
+        if ((sheetScrollBodyRef.current?.scrollTop ?? 0) > 1 || dy < -4) {
+          sheetSwipeRef.current = null;
+          setSheetDragOffsetY(0);
+          return;
+        }
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) {
+          sheetSwipeRef.current = null;
+          return;
+        }
+        if (dy > 8 && dy > Math.abs(dx) * 1.15) {
+          st.didSwipe = true;
+        }
+      }
+    } else if (!st.didSwipe && dy > 6 && dy >= Math.abs(dx)) {
+      st.didSwipe = true;
+    }
+
+    if (st.didSwipe) {
+      setSheetDragOffsetY(dy > 0 ? Math.min(280, dy) : 0);
+    }
+  }, []);
+
+  const endSheetSwipe = useCallback((y: number | undefined, source: 'pointer' | 'touch') => {
+    const st = sheetSwipeRef.current;
+    if (!st || st.source !== source) return;
+    const finalY = typeof y === 'number' && !Number.isNaN(y) ? y : st.lastY;
+    const dy = finalY - st.startY;
+    const elapsed = Math.max(1, Date.now() - st.startTime);
+    const velocity = dy / elapsed;
+    const shouldDismiss =
+      (st.didSwipe || st.origin === 'handle') &&
+      (dy >= 56 || (dy >= 28 && velocity >= 0.38));
+
+    sheetSwipeRef.current = null;
+    if (shouldDismiss) {
+      setIsGlobalBottomSheetOpen(false);
+    }
+    setSheetDragOffsetY(0);
+  }, []);
+
+  useEffect(() => {
+    if (!isGlobalBottomSheetOpen) return;
+    const onWinSheetPointerMove = (e: PointerEvent) => {
+      if (sheetSwipeRef.current?.source === 'pointer') {
+        moveSheetSwipe(e.clientY, e.clientX, 'pointer');
+      }
+    };
+    const onWinSheetPointerUp = (e: PointerEvent) => {
+      if (sheetSwipeRef.current?.source === 'pointer') {
+        endSheetSwipe(e.clientY, 'pointer');
+      }
+    };
+    const onWinSheetPointerCancel = () => {
+      if (sheetSwipeRef.current?.source === 'pointer') {
+        sheetSwipeRef.current = null;
+        setSheetDragOffsetY(0);
+      }
+    };
+    window.addEventListener('pointermove', onWinSheetPointerMove);
+    window.addEventListener('pointerup', onWinSheetPointerUp);
+    window.addEventListener('pointercancel', onWinSheetPointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', onWinSheetPointerMove);
+      window.removeEventListener('pointerup', onWinSheetPointerUp);
+      window.removeEventListener('pointercancel', onWinSheetPointerCancel);
+    };
+  }, [isGlobalBottomSheetOpen, moveSheetSwipe, endSheetSwipe]);
   const [isCascadingSelectorOpen, setIsCascadingSelectorOpen] = useState<boolean>(false);
   const [navDragOffsetY, setNavDragOffsetY] = useState<number>(0);
   const navSwipeRef = useRef<{
@@ -916,14 +1043,14 @@ export function App() {
     const W = Math.max(316, talmudNavWidth);
     const isNarrow = W < 420;
     const isWide = W >= 560;
-    const H = isWide ? 102 : 90;
-    const topY = isWide ? 28 : 24;
+    const H = isNarrow ? 92 : isWide ? 108 : 98;
+    const topY = isNarrow ? 20 : isWide ? 24 : 22;
 
     // Symmetrical upper-left (AI Assistant) & upper-right ("თავში") circular pockets
-    const orbD = isNarrow ? 38 : isWide ? 46 : 42;
+    const orbD = isNarrow ? 34 : isWide ? 42 : 38;
     const orbR = orbD / 2;
-    const orbCy = topY - 4;
-    const pGap = isWide ? 4.5 : 3.5;
+    const orbCy = topY - (isWide ? 5 : 4);
+    const pGap = isWide ? 4 : 3;
     const pR = orbR + pGap;
     const outerX = 1.5;
     const lipW = isWide ? 6 : 4.5;
@@ -941,14 +1068,14 @@ export function App() {
     const tRx = W - tLx;
     const tRy = tLy;
 
-    const rBot = Math.min(isWide ? 24 : 20, (H - orbCy) * 0.44);
+    const rBot = Math.min(isWide ? 22 : 18, (H - orbCy) * 0.42);
 
     // Enlarged, slightly raised central Search sphere with curved upper pocket beneath golden crescent
-    const searchD = isNarrow ? 66 : isWide ? 76 : 70;
-    const searchTop = topY + (isWide ? 15 : 13) - searchD * 0.85;
+    const searchD = isNarrow ? 58 : isWide ? 68 : 62;
+    const searchTop = topY + (isWide ? 7 : 6) - searchD * 0.85;
     const cxM = W / 2;
-    const sW = isNarrow ? 36 : isWide ? 48 : 40;
-    const pD = isWide ? 18 : 15;
+    const sW = isNarrow ? 32 : isWide ? 44 : 36;
+    const pD = isNarrow ? 12 : isWide ? 15 : 13;
     const sShoulderL = cxM - sW;
     const sShoulderR = cxM + sW;
     const sJ1x = cxM - sW * 0.62;
@@ -978,12 +1105,15 @@ export function App() {
 
     const isSm = W >= 608;
     const barInset = isSm ? 16 : 8;
-    const pageD = isSm ? 40 : 36;
+    const pageD = isSm ? 38 : isNarrow ? 32 : 34;
     const socketD = pageD + 10;
-    const pageTopExpanded = Math.round((topY + 14 + H - 6 - socketD) / 2);
+    // Compact vertical clearance below upper corner pocket arcs and central search dip
+    const rowTop = Math.ceil(Math.max(orbCy + pR, topY + pD) + 4);
+    const rowBottomPad = isWide ? 6 : 5;
+    const pageTopExpanded = Math.round((rowTop + (H - rowBottomPad) - socketD) / 2);
     const pageTopCollapsed = H - socketD - 2;
     const pageDyCollapsed = pageTopCollapsed - pageTopExpanded;
-    const orbDyCollapsed = pageTopCollapsed - 2 - orbD - (orbCy - orbR);
+    const orbDyCollapsed = pageTopCollapsed - 6 - orbD - (orbCy - orbR);
     const pageDxLeftCollapsed = Math.round(cxL - socketD / 2) - barInset;
     const pageDxRightCollapsed = -pageDxLeftCollapsed;
 
@@ -991,6 +1121,7 @@ export function App() {
       W,
       H,
       topY,
+      rowTop,
       orbD,
       orbR,
       orbCy,
@@ -1160,6 +1291,88 @@ export function App() {
   const [turBookId, setTurBookId] = useState<string>('Tur,_Orach_Chaim');
   const [turSiman, setTurSiman] = useState<number>(1);
   const [turPageDirection, setTurPageDirection] = useState<1 | -1>(1);
+  const [torahDockState, setTorahDockState] = useState<{
+    bookId: string;
+    bookShortKa: string;
+    bookNameKa: string;
+    bookNameHe: string;
+    chaptersCount: number;
+    chapter: number;
+    pasuk: number;
+    verseCount: number;
+    parashaId: string;
+    parashaNameKa: string;
+    parashaNameHe: string;
+    displayMode: 'chumash' | 'bilingual' | 'hebrew' | 'georgian' | 'shnayim-mikra';
+    translationMode: 'both' | 'ai' | 'google';
+    showOnkelos: boolean;
+    showNikud: boolean;
+    showTaamim: boolean;
+    linksCount: number;
+    isTranslatingChapter: boolean;
+    isTranslationSheetOpen: boolean;
+    parashaOptions: SelectOption[];
+    pasukOptions: SelectOption[];
+  }>({
+    bookId: 'Genesis',
+    bookShortKa: 'ბერეშით',
+    bookNameKa: 'ბერეშითი (დაბადება)',
+    bookNameHe: 'בראשית',
+    chaptersCount: 50,
+    chapter: 1,
+    pasuk: 1,
+    verseCount: 31,
+    parashaId: 'bereshit',
+    parashaNameKa: 'ბერეშითი',
+    parashaNameHe: 'בראשית',
+    displayMode: 'chumash',
+    translationMode: 'both',
+    showOnkelos: true,
+    showNikud: true,
+    showTaamim: true,
+    linksCount: 0,
+    isTranslatingChapter: false,
+    isTranslationSheetOpen: false,
+    parashaOptions: [],
+    pasukOptions: [{ value: '1', badgeHe: 'א', label: 'მუხლი 1' }],
+  });
+
+  const dispatchTorahCmd = useCallback((detail: Record<string, unknown>) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('torah-command', { detail }));
+    }
+  }, []);
+
+  useEffect(() => {
+    const onTorahSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<Partial<typeof torahDockState>>).detail;
+      if (detail && typeof detail === 'object') {
+        setTorahDockState((prev) => ({ ...prev, ...detail }));
+      }
+    };
+    window.addEventListener('torah-state-sync', onTorahSync);
+    return () => window.removeEventListener('torah-state-sync', onTorahSync);
+  }, []);
+
+  useEffect(() => {
+    if (activeRealm === 'torah') {
+      window.dispatchEvent(new CustomEvent('torah-request-state'));
+    }
+  }, [activeRealm]);
+
+  const torahChapterOptions = useMemo<SelectOption[]>(
+    () =>
+      Array.from({ length: Math.max(1, torahDockState.chaptersCount || 50) }, (_, idx) => {
+        const ch = idx + 1;
+        return {
+          value: String(ch),
+          badgeHe: `פרק ${numberToHebrewGematria(ch)}`,
+          label: `თავი ${ch} • פרק ${numberToHebrewGematria(ch)}`,
+        };
+      }),
+    [torahDockState.chaptersCount]
+  );
+
   const [citationReturnStack, setCitationReturnStack] = useState<CitationReturnPoint[]>([]);
   const [globalFocusedPane, setGlobalFocusedPane] = useState<{
     paneId: string;
@@ -1330,6 +1543,14 @@ export function App() {
   const [isGlobeOpen, setIsGlobeOpen] = useState<boolean>(true);
   const [floatingSourceDafRequest, setFloatingSourceDafRequest] =
     useState<FloatingSourceDafRequest | null>(null);
+  const [dafSefariaDrawerRequest, setDafSefariaDrawerRequest] =
+    useState<DafSefariaDrawerRequest | null>(null);
+  const [sefariaFullDeepLink, setSefariaFullDeepLink] = useState<{
+    ref: string;
+    seq: number;
+    returnRealm: SacredRealmId;
+    returnLabelKa: string;
+  } | null>(null);
   const [isLogoMenuOpen, setIsLogoMenuOpen] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isDedicationModalOpen, setIsDedicationModalOpen] = useState<boolean>(false);
@@ -1356,6 +1577,7 @@ export function App() {
   );
   const [offlineCachedCount, setOfflineCachedCount] = useState<number>(0);
   const [globalBottomSearchQuery, setGlobalBottomSearchQuery] = useState<string>('');
+  const [bottomSearchMatchIndex, setBottomSearchMatchIndex] = useState<number>(0);
   const [topTractates30Days, setTopTractates30Days] = useState<TopTractateStat[]>(() =>
     getTopSearchedTractates30Days(5)
   );
@@ -1448,6 +1670,99 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleToggleRealtimeVoiceSearch]);
 
+  const parseDirectBottomDafQuery = useCallback(
+    (rawQuery: string): { tractate: (typeof TRACTATES)[number]; dafId: string } | null => {
+      const cleaned = rawQuery.trim().replace(/\s+/g, ' ');
+      if (!cleaned) return null;
+
+      // Match bare daf like "24b", "5a", "12" on the currently open tractate
+      const bareMatch = cleaned.match(/^(\d{1,3})\s*([abAB]|[:.])?$/);
+      if (bareMatch) {
+        const dafNum = parseInt(bareMatch[1], 10);
+        const rawSide = (bareMatch[2] || 'a').toLowerCase();
+        const side = rawSide === 'b' || rawSide === ':' ? 'b' : 'a';
+        const activeTr = TRACTATES.find((tr) => tr.id === selectedTractateId) || TRACTATES[0];
+        if (activeTr && dafNum >= 2 && dafNum <= activeTr.lastDaf) {
+          return { tractate: activeTr, dafId: `${dafNum}${side}` };
+        }
+      }
+
+      // Match "tractate daf" like "შაბათი 21b", "ברכות 5a", "berakhot 12:"
+      const combinedMatch = cleaned.match(/^(.+?)\s+(\d{1,3})\s*([abAB]|[:.])?$/);
+      if (combinedMatch) {
+        const trPart = combinedMatch[1].trim().toLowerCase();
+        const trPartRaw = combinedMatch[1].trim();
+        const dafNum = parseInt(combinedMatch[2], 10);
+        const rawSide = (combinedMatch[3] || 'a').toLowerCase();
+        const side = rawSide === 'b' || rawSide === ':' ? 'b' : 'a';
+        const matchedTr = TRACTATES.find(
+          (tr) =>
+            tr.nameKa.toLowerCase().includes(trPart) ||
+            tr.nameEn.toLowerCase().includes(trPart) ||
+            tr.nameHe.includes(trPartRaw)
+        );
+        if (matchedTr && dafNum >= 2 && dafNum <= matchedTr.lastDaf) {
+          return { tractate: matchedTr, dafId: `${dafNum}${side}` };
+        }
+      }
+      return null;
+    },
+    [selectedTractateId]
+  );
+
+  const bottomSearchInstantData = useMemo(() => {
+    const qRaw = globalBottomSearchQuery.trim();
+    if (!qRaw) {
+      return {
+        directDafTarget: null as { tractate: (typeof TRACTATES)[number]; dafId: string } | null,
+        matchedTractates: [] as (typeof TRACTATES)[number][],
+        matchedSentences: [] as TalmudSentence[],
+      };
+    }
+    const qLower = qRaw.toLowerCase();
+    const directDafTarget = parseDirectBottomDafQuery(qRaw);
+    const matchedTractates = TRACTATES.filter(
+      (tr) =>
+        tr.nameKa.toLowerCase().includes(qLower) ||
+        tr.nameHe.includes(qRaw) ||
+        tr.nameEn.toLowerCase().includes(qLower)
+    ).slice(0, 5);
+    const matchedSentences = [
+      ...(dafData.mishnah || []),
+      ...(dafData.gemara || []),
+      ...(dafData.rashi || []),
+      ...(dafData.tosafot || []),
+    ]
+      .filter(
+        (s) =>
+          (s.translationKa || '').toLowerCase().includes(qLower) ||
+          (s.hebrewText || '').includes(qRaw)
+      )
+      .slice(0, 20);
+    return { directDafTarget, matchedTractates, matchedSentences };
+  }, [globalBottomSearchQuery, dafData, parseDirectBottomDafQuery]);
+
+  const handleStepBottomSearchMatch = useCallback(
+    (dir: 'prev' | 'next') => {
+      const list = bottomSearchInstantData.matchedSentences;
+      if (!list.length) return;
+      const nextIdx =
+        dir === 'next'
+          ? (bottomSearchMatchIndex + 1) % list.length
+          : (bottomSearchMatchIndex - 1 + list.length) % list.length;
+      setBottomSearchMatchIndex(nextIdx);
+      const target = list[nextIdx];
+      if (target) {
+        setHighlightedSentenceId(target.id);
+        const anchorEl = document.getElementById('talmud-daf-folio-anchor');
+        if (anchorEl) {
+          anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    },
+    [bottomSearchInstantData.matchedSentences, bottomSearchMatchIndex]
+  );
+
   const handleExecuteSearch = useCallback(() => {
     const q = globalBottomSearchQuery.trim();
     if (!q) {
@@ -1456,7 +1771,27 @@ export function App() {
     }
     setSearchHighlightQuery(q);
 
-    // 1. Check if matching any tractate name
+    if (activeRealm === 'torah') {
+      setIsGlobalBottomSheetOpen(false);
+      dispatchTorahCmd({ type: 'open-search', query: q });
+      return;
+    }
+
+    // 1. Direct daf or "tractate + daf" query (e.g. "24b", "შაბათი 21b", "ברכות 5a")
+    const directTarget = parseDirectBottomDafQuery(q);
+    if (directTarget) {
+      recordTractateSearch(directTarget.tractate.id);
+      setTopTractates30Days(getTopSearchedTractates30Days(5));
+      if (activeRealm !== 'talmud') setActiveRealm('talmud');
+      setSelectedTractateId(directTarget.tractate.id);
+      setSelectedDafId(directTarget.dafId);
+      setGlobalBottomSearchQuery('');
+      setBottomSearchMatchIndex(0);
+      setIsGlobalBottomSheetOpen(false);
+      return;
+    }
+
+    // 2. Check if matching any tractate name
     const matchTr = TRACTATES.find(
       (tr) =>
         tr.nameKa.toLowerCase().includes(q.toLowerCase()) ||
@@ -1471,23 +1806,16 @@ export function App() {
         setSelectedTractateId(matchTr.id);
         setSelectedDafId('2a');
       }
+      setGlobalBottomSearchQuery('');
+      setBottomSearchMatchIndex(0);
       setIsGlobalBottomSheetOpen(false);
       return;
     }
 
-    // 2. Check if matching any sentence on current daf
-    const allSentences = [
-      ...(dafData.mishnah || []),
-      ...(dafData.gemara || []),
-      ...(dafData.rashi || []),
-      ...(dafData.tosafot || []),
-    ];
-    const matchSent = allSentences.find(
-      (s) =>
-        (s.translationKa || '').toLowerCase().includes(q.toLowerCase()) ||
-        (s.hebrewText || '').includes(q)
-    );
+    // 3. Check if matching any sentence on current daf
+    const matchSent = bottomSearchInstantData.matchedSentences[0];
     if (matchSent) {
+      setBottomSearchMatchIndex(0);
       setHighlightedSentenceId(matchSent.id);
       setIsGlobalBottomSheetOpen(false);
       const anchorEl = document.getElementById('talmud-daf-folio-anchor');
@@ -1497,10 +1825,19 @@ export function App() {
       return;
     }
 
-    // 3. If no local match, open AI & global search modal with the query
-    setVoiceAiModalState({ isOpen: true, initialTab: 'ai' });
+    // 4. If no local match, forward the query directly to full Shas search
     setIsGlobalBottomSheetOpen(false);
-  }, [globalBottomSearchQuery, selectedTractateId, activeRealm, dafData]);
+    window.dispatchEvent(
+      new CustomEvent('talmud-open-shas-search', { detail: { query: q } })
+    );
+  }, [
+    globalBottomSearchQuery,
+    selectedTractateId,
+    activeRealm,
+    dispatchTorahCmd,
+    parseDirectBottomDafQuery,
+    bottomSearchInstantData.matchedSentences,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -1538,6 +1875,8 @@ export function App() {
   const activeMishnahByDafRef = useRef<Record<string, TalmudSentence[]>>({});
 
   const isDark = theme === 'sanctuary-3d' || theme === 'royal-sapphire';
+  const colorPalette = settings.colorPalette === 'classic-sapphire' ? 'classic-sapphire' : 'graphite-gold';
+  const isClassicPalette = colorPalette === 'classic-sapphire';
   const t = UI_STRINGS[uiLang] || UI_STRINGS.ka;
 
   const cycleNextTheme = useCallback(() => {
@@ -1554,6 +1893,9 @@ export function App() {
     }
     if (next.uiLang !== uiLang) {
       setUiLang(next.uiLang);
+    }
+    if (next.translationEngine === 'google' || next.translationEngine === 'ai') {
+      setTranslationEngine(next.translationEngine);
     }
     try {
       localStorage.setItem('talmud_app_settings_v2', JSON.stringify(next));
@@ -1624,28 +1966,37 @@ export function App() {
   }, []);
 
   const handleStepZoomIn = useCallback(() => {
+    if (activeRealm === 'torah') {
+      dispatchTorahCmd({ type: 'zoom-step', delta: 0.15 });
+    }
     window.dispatchEvent(
       new CustomEvent('talmud-zoom-step', {
         detail: { delta: 0.15 },
       })
     );
     handleChangeDafFontSizeScale(dafFontSizeScale + 6);
-  }, [dafFontSizeScale, handleChangeDafFontSizeScale]);
+  }, [activeRealm, dispatchTorahCmd, dafFontSizeScale, handleChangeDafFontSizeScale]);
 
   const handleStepZoomOut = useCallback(() => {
+    if (activeRealm === 'torah') {
+      dispatchTorahCmd({ type: 'zoom-step', delta: -0.15 });
+    }
     window.dispatchEvent(
       new CustomEvent('talmud-zoom-step', {
         detail: { delta: -0.15 },
       })
     );
     handleChangeDafFontSizeScale(dafFontSizeScale - 6);
-  }, [dafFontSizeScale, handleChangeDafFontSizeScale]);
+  }, [activeRealm, dispatchTorahCmd, dafFontSizeScale, handleChangeDafFontSizeScale]);
 
   const handleResetZoomScale = useCallback(() => {
+    if (activeRealm === 'torah') {
+      dispatchTorahCmd({ type: 'zoom-reset' });
+    }
     window.dispatchEvent(new CustomEvent('talmud-reset-zoom'));
     handleChangeDafFontSizeScale(100);
     setLiveTalmudZoomScale(1);
-  }, [handleChangeDafFontSizeScale]);
+  }, [activeRealm, dispatchTorahCmd, handleChangeDafFontSizeScale]);
 
   useEffect(() => {
     writePreference('talmud_theme_3d', theme);
@@ -1993,12 +2344,20 @@ export function App() {
     };
   }, [handleRevealBothBars]);
 
-  // Synchronize documentElement dark mode class with current theme
+  // Synchronize documentElement dark mode class & selectable color palette attribute
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.setAttribute('data-color-palette', colorPalette);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute(
+          'content',
+          isClassicPalette ? (isDark ? '#061538' : '#0B224B') : '#13151A'
+        );
+      }
     }
-  }, [isDark]);
+  }, [isDark, colorPalette, isClassicPalette]);
 
   // Fullscreen Daf on Mobile & Desktop (დაფის გაშლა მთლიან მობილურის ეკრანზე — In-App Pure Viewport Fullscreen)
   const handleToggleDafFullscreen = useCallback(() => {
@@ -2234,6 +2593,48 @@ export function App() {
     [selectedTractateId]
   );
 
+  const openFullSefariaFromDaf = useCallback(
+    (targetRef: string, customReturnLabelKa?: string) => {
+      const cleanRef = (targetRef || '').trim();
+      if (!cleanRef) return;
+      const returnRealm: SacredRealmId = activeRealm === 'sefaria-ka' ? 'talmud' : activeRealm;
+      const returnLabelKa =
+        customReturnLabelKa || `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`;
+      setDafSefariaDrawerRequest(null);
+      setSefariaFullDeepLink({
+        ref: cleanRef,
+        seq: Date.now(),
+        returnRealm,
+        returnLabelKa,
+      });
+      setIsGlobeOpen(false);
+      setActiveRealm('sefaria-ka');
+    },
+    [activeRealm, currentTractate.nameKa, selectedDafId]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOpenDrawer = (e: Event) => {
+      const detail = (e as CustomEvent<DafSefariaDrawerRequest>).detail;
+      if (detail?.ref) {
+        setDafSefariaDrawerRequest({ ...detail });
+      }
+    };
+    const onOpenFull = (e: Event) => {
+      const detail = (e as CustomEvent<{ ref?: string; returnLabelKa?: string }>).detail;
+      if (detail?.ref) {
+        openFullSefariaFromDaf(detail.ref, detail.returnLabelKa);
+      }
+    };
+    window.addEventListener(DAF_SEFARIA_DRAWER_EVENT, onOpenDrawer);
+    window.addEventListener(DAF_SEFARIA_FULL_EVENT, onOpenFull);
+    return () => {
+      window.removeEventListener(DAF_SEFARIA_DRAWER_EVENT, onOpenDrawer);
+      window.removeEventListener(DAF_SEFARIA_FULL_EVENT, onOpenFull);
+    };
+  }, [openFullSefariaFromDaf]);
+
   const [isMishnahMapOpen, setIsMishnahMapOpen] = useState(false);
   const [isMishnahGuideOpen, setIsMishnahGuideOpen] = useState(false);
   const dafMishnahHe = useMemo(
@@ -2335,7 +2736,7 @@ export function App() {
         value: s.id,
         badgeHe: s.nameHe,
         label: `${s.nameKa} (${s.nameEn})`,
-        sublabel: `სედერი ${s.nameKa}`,
+        sublabel: `${TRACTATES.filter((tr) => tr.sederId === s.id).length} ტრაქტატი • ${s.nameEn}`,
       })),
     ];
   }, []);
@@ -2368,7 +2769,7 @@ export function App() {
       return {
         value: dafId,
         badgeHe: `דף ${dafHe}${amudSign}`,
-        label: `დაფი ${dafId} (${currentTractate.nameKa} ${dafHe} ${isB ? 'ע״ב' : 'ע״א'})`,
+        label: `დაფი ${dafId} • ${currentTractate.nameKa.split(' (')[0]}`,
         sublabel: isB ? 'უკანა გვერდი — ამუდ ბეთი (עמוד ב׳)' : 'წინა გვერდი — ამუდ ალეფი (עמוד א׳)',
       };
     });
@@ -3229,9 +3630,11 @@ export function App() {
       }
 
       const lex = findLexiconEntry(word);
+      const safeHeb = sentence.hebrewText || sentence.hebrew || '';
+      const safeSource = (sentence.source || 'torah').toString();
       const builtinSource: SourceLookupResult | undefined =
         sentence.sourceDetails ||
-        findBuiltinSourceForText(`${word} ${sentence.hebrewText}`) ||
+        findBuiltinSourceForText(`${word} ${safeHeb}`) ||
         undefined;
 
       // Ensure sentence Georgian translation is truly Georgian (never raw English)
@@ -3242,7 +3645,7 @@ export function App() {
 
       const instantResult: WordSentenceAnalysisResult = {
         wordTranslationHebrew:
-          lex?.translationHe || `משמעות המילה "${word}" בהקשר הסוגיה: ${sentence.translationHe || sentence.hebrewText}`,
+          lex?.translationHe || `משמעות המילה "${word}" בהקשר הסוגיה: ${sentence.translationHe || safeHeb}`,
         wordTranslationGeorgian:
           lex?.translationKa ||
           `სიტყვა „${word}“ (${transliterateHebrewToGeorgian(word)})`,
@@ -3251,14 +3654,14 @@ export function App() {
           lex?.rootAndGrammar || 'ებრაულ-არამეული კანონიკური ლექსიკური ერთეული',
         wordExplanationGeorgian:
           lex?.explanationKa || sentence.explanationKa || initialSentenceKa,
-        wordExplanationHebrew: lex?.explanationHe || sentence.explanationHe || sentence.hebrewText,
-        sentenceTranslationHebrew: sentence.translationHe || sentence.hebrewText,
+        wordExplanationHebrew: lex?.explanationHe || sentence.explanationHe || safeHeb,
+        sentenceTranslationHebrew: sentence.translationHe || safeHeb,
         sentenceTranslationGeorgian: initialSentenceKa,
         sentenceExplanationGeorgian: sentence.explanationKa || initialSentenceKa,
-        sentenceExplanationHebrew: sentence.explanationHe || sentence.hebrewText,
+        sentenceExplanationHebrew: sentence.explanationHe || safeHeb,
         sugyaRole: sentence.sugyaStage
           ? `${sentence.sugyaStage.labelKa} (${sentence.sugyaStage.labelHe})`
-          : `წყარო: ${sentence.source.toUpperCase()}`,
+          : `წყარო: ${safeSource.toUpperCase()}`,
         sourceDetails: builtinSource,
       };
 
@@ -3287,7 +3690,7 @@ export function App() {
               ? translateToGeorgianLive(
                   containsLatinButNoGeorgian(sentence.translationKa)
                     ? sentence.translationKa
-                    : sentence.hebrewText,
+                    : safeHeb,
                   containsLatinButNoGeorgian(sentence.translationKa) ? 'en' : 'iw'
                 )
               : Promise.resolve(sentence.translationKa),
@@ -3295,7 +3698,7 @@ export function App() {
               ? translateToGeorgianLive(
                   containsLatinButNoGeorgian(sentence.explanationKa)
                     ? sentence.explanationKa
-                    : sentence.hebrewText,
+                    : safeHeb,
                   containsLatinButNoGeorgian(sentence.explanationKa) ? 'en' : 'iw'
                 )
               : Promise.resolve(sentence.explanationKa),
@@ -3328,14 +3731,19 @@ export function App() {
 
           setAnalysisResult(updatedWithLive);
 
+          // If user chose Google Translate mode, keep Google Translate results without AI overwrite
+          if (getTranslationEngine() === 'google') {
+            return;
+          }
+
           // 2) Also query Gemini backend (works in both Web and Android APK via getBackendUrl)
           const res = await fetch(getBackendUrl('/api/talmud/analyze'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               word,
-              sentence: sentence.hebrewText,
-              sourceType: sentence.source,
+              sentence: safeHeb,
+              sourceType: safeSource,
               tractate: activeRealm === 'siddur' ? 'სიდური כוונת הלב' : currentTractate.nameKa,
               daf: selectedDafId,
             }),
@@ -3971,27 +4379,37 @@ export function App() {
       className={`min-h-screen w-full max-w-[100vw] overflow-x-clip ${
         isDafMobileFullscreen || activeRealm === 'sefaria-ka'
           ? 'pt-0 pb-0'
-          : `${barsHidden ? 'pt-0' : 'pt-[54px] sm:pt-[58px]'} ${isDockCollapsed ? 'pb-0' : 'pb-28'}`
+          : `${barsHidden ? 'pt-0' : 'pt-[60px] sm:pt-[64px]'} ${isDockCollapsed ? 'pb-0' : 'pb-28'}`
       } transition-all duration-300 ${
-        theme === 'celestial-slate'
-          ? 'bg-[#EBF3FB] text-[#1E293B]'
-          : isDark
-            ? 'bg-[#0B1524] text-[#E2E8F0]'
-            : 'bg-[#EBF4FF] text-[#12241A]'
+        isClassicPalette
+          ? theme === 'celestial-slate'
+            ? 'bg-[#EEF5FC] text-[#0B2147]'
+            : isDark
+              ? 'bg-[#051029] text-[#E6F2FF]'
+              : 'bg-[#EEF5FC] text-[#0B2147]'
+          : theme === 'celestial-slate'
+            ? 'bg-[#F2F0EB] text-[#1A1C22]'
+            : isDark
+              ? 'bg-[#111216] text-[#F5F2EB]'
+              : 'bg-[#F2F0EB] text-[#1A1C22]'
       }`}
     >
-      {/* FIXED DYNAMIC TOP HEADER — DAY (SOFT SKY BLUE / LIGHT WOOD) & NIGHT (CELESTIAL NAVY) */}
+      {/* FIXED CRYSTAL TOP HEADER — UNIFIED WITH BOTTOM CRYSTAL DOCK (GRAPHITE & GOLD / CLASSIC SAPPHIRE) */}
       <header
         data-crystal-bar="true"
-        className={`fixed top-0 left-0 right-0 z-[95] w-full max-w-[100vw] box-border px-2 sm:px-4 lg:px-6 ${
-          isScrolledCompact ? 'py-1 sm:py-1.5' : 'py-1.5 sm:py-2'
+        style={{
+          background: isClassicPalette
+            ? 'linear-gradient(180deg, rgba(12, 37, 84, 0.96) 0%, rgba(7, 24, 59, 0.97) 54%, rgba(3, 11, 30, 0.98) 100%)'
+            : 'linear-gradient(180deg, rgba(35, 37, 44, 0.96) 0%, rgba(22, 24, 30, 0.97) 54%, rgba(14, 15, 19, 0.98) 100%)',
+          boxShadow: isClassicPalette
+            ? '0 4px 22px rgba(56, 189, 248, 0.28), 0 2px 10px rgba(2, 8, 25, 0.62), inset 0 -1px 0 rgba(186, 230, 253, 0.56)'
+            : '0 4px 22px rgba(198, 158, 75, 0.22), 0 2px 10px rgba(0, 0, 0, 0.58), inset 0 -1px 0 rgba(212, 180, 106, 0.52)',
+        }}
+        className={`fixed top-0 left-0 right-0 z-[95] w-full max-w-[100vw] box-border px-2 sm:px-4 lg:px-6 rounded-b-[20px] sm:rounded-b-[24px] border-b-[1.5px] ${
+          isClassicPalette ? 'border-[#38BDF8]/80 text-[#F0F9FF]' : 'border-[#C69E4B]/80 text-[#F5F2EB]'
         } ${
-          theme === 'celestial-slate'
-            ? 'bg-[#EBF3FB]/98 border-b border-[#BED4EB] shadow-[0_2px_14px_rgba(30,58,95,0.08)] text-[#1E293B]'
-            : isDark
-              ? 'bg-[#0F1E33]/98 border-b border-[#1E3352] shadow-[0_4px_24px_rgba(0,0,0,0.5)]'
-              : 'bg-[#F2F7FC]/98 border-b border-[#CFE1F4] shadow-[0_2px_14px_rgba(15,35,60,0.06)]'
-        } backdrop-blur-xl flex items-center justify-between gap-2 transition-all duration-500 ease-in-out ${
+          isScrolledCompact ? 'py-1.5 sm:py-1.5' : 'py-1.5 sm:py-2'
+        } backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-3 transition-all duration-500 ease-in-out ${
           barsHidden ||
           isDafMobileFullscreen ||
           activeRealm === 'sefaria-ka' ||
@@ -4012,7 +4430,7 @@ export function App() {
             aria-label="აპლიკაციის მენიუ"
             className="crystal-orb relative w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none"
           >
-            <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={0} />
+            <AxialRotatingSphereCanvas accentColor={isClassicPalette ? '#38BDF8' : '#C69E4B'} idx={0} />
             <motion.span
               animate={{ rotateY: [0, 360] }}
               transition={{ duration: 6, repeat: Infinity, ease: 'linear' }}
@@ -4024,30 +4442,57 @@ export function App() {
           </button>
         </div>
 
-        {/* Center-Right Workspace Tab Concept Switcher + Quick Controls (Smooth scroll, never overlaps brand) */}
-        <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap scroll-smooth crystal-pocket py-1">
-          {/* Tab Concept Switcher with Light Wood styling */}
+        {/* Center Recessed Groove — Mirrors Bottom Dock Pill Groove */}
+        <div
+          className={`flex-1 min-w-0 rounded-full p-[3px] shadow-[inset_0_2px_6px_rgba(0,0,0,0.88)] overflow-hidden ${
+            isClassicPalette
+              ? 'bg-gradient-to-b from-[#030B1E]/95 to-[#0B224B]/72 border border-[#38BDF8]/30'
+              : 'bg-gradient-to-b from-[#0B0C0F]/95 to-[#1E2028]/68 border border-[#C69E4B]/28'
+          }`}
+        >
+          <div className="w-full flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap scroll-smooth rounded-full px-1 py-0.5">
+          {/* Tab Concept Switcher styled to match bottom dock pills */}
           <div
-            className={`inline-flex items-center p-0.5 rounded-xl border shrink-0 shadow-xs ${
-              isDark
-                ? 'bg-[#152338] border-[#253D63]'
-                : 'bg-[#EFE3D3] border-[#DECAB3]'
+            className={`inline-flex items-center gap-1 p-0.5 rounded-full shrink-0 ${
+              isClassicPalette
+                ? 'border border-[#38BDF8]/28 bg-[#051029]/82'
+                : 'border border-[#C69E4B]/26 bg-[#111318]/80'
             }`}
           >
             {(
-              [
-                { id: 'daf', icon: '📜', labelKa: 'დაფი', title: 'წმინდა დაფის მთავარი ეკრანი' },
-                { id: 'controls', icon: '🧭', labelKa: 'ტრაქტატი', title: 'კასკადური სარჩევი (სედერი • ტრაქტატი • ფერეკი • მიშნა)' },
-                { id: 'study-hub', icon: '🏛️', labelKa: 'ცენტრი 30+', title: '30+ სასწავლო მოდული და მეფორშიმი' },
-              ] as const
+              activeRealm === 'torah'
+                ? ([
+                    { id: 'daf', icon: '📜', labelKa: 'ხუმაში', title: 'რეალური ხუმაშის ფურცელი' },
+                    { id: 'controls', icon: '🧭', labelKa: 'ფარაშა', title: 'წიგნი, 54 ფარაშა, თავი და პარამეტრები' },
+                    { id: 'study-hub', icon: '🏛️', labelKa: 'მეფორშიმები', title: 'სეფარიას მეფორშიმები (რაში, რამბანი, იბნ ყეზრა...)' },
+                  ] as const)
+                : ([
+                    { id: 'daf', icon: '📜', labelKa: 'დაფი', title: 'წმინდა დაფის მთავარი ეკრანი' },
+                    { id: 'controls', icon: '🧭', labelKa: 'ტრაქტატი', title: 'კასკადური სარჩევი (სედერი • ტრაქტატი • ფერეკი • მიშნა)' },
+                    { id: 'study-hub', icon: '🏛️', labelKa: 'ცენტრი', title: '30+ სასწავლო მოდული და მეფორშიმი' },
+                  ] as const)
             ).map((tab) => {
               const active = workspaceTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => {
                     setWorkspaceTab(tab.id);
+                    if (activeRealm === 'torah') {
+                      if (tab.id === 'daf') {
+                        setIsGlobalBottomSheetOpen(false);
+                        dispatchTorahCmd({ type: 'set-display-mode', mode: 'chumash' });
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      } else if (tab.id === 'controls') {
+                        setIsGlobalBottomSheetOpen((v) => !v);
+                      } else if (tab.id === 'study-hub') {
+                        dispatchTorahCmd({ type: 'open-comments' });
+                      }
+                      return;
+                    }
                     if (tab.id === 'daf') {
                       setShowAboveDaf(false);
                       document
@@ -4066,17 +4511,23 @@ export function App() {
                     }
                   }}
                   title={tab.title}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+                  style={
                     active
-                      ? isDark
-                        ? 'bg-[#E6A64C] text-[#140A02] shadow-xs'
-                        : 'bg-[#D49B45] text-[#140A02] shadow-xs'
-                      : isDark
-                        ? 'text-[#CBD5E1] hover:text-white hover:bg-white/10'
-                        : 'text-[#4A2E1B] hover:text-black hover:bg-white/60'
+                      ? {
+                          background:
+                            'linear-gradient(180deg, rgba(58, 40, 20, 0.94) 0%, rgba(34, 22, 10, 0.97) 55%, rgba(22, 14, 6, 0.99) 100%)',
+                          boxShadow:
+                            'inset 0 1px 1.5px rgba(228,207,163, 0.30), inset 0 -3px 6px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45)',
+                        }
+                      : undefined
+                  }
+                  className={`h-[30px] sm:h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap border ${
+                    active
+                      ? 'border-[#C69E4B]/90 text-[#E4CFA3]'
+                      : 'border-transparent text-[#E6DFD1]/90 hover:text-white hover:bg-[#D4A44A]/15'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1 truncate">
+                  <span className="inline-flex items-center gap-1">
                     <AnimatedGlobeIconWrapper duration={6}>
                       <span className="text-xs select-none">{tab.icon}</span>
                     </AnimatedGlobeIconWrapper>
@@ -4095,11 +4546,7 @@ export function App() {
               setIsRecentDropdownOpen(false);
               setIsLangDropdownOpen(false);
             }}
-            className={`h-8 sm:h-9 px-2.5 rounded-xl border text-[11px] sm:text-xs font-black flex items-center gap-1.5 transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
-              isDark
-                ? 'bg-[#152338] hover:bg-[#203656] border-[#253D63] text-[#FAF5EB]'
-                : 'bg-white hover:bg-[#FAF4EC] border-[#DECAB3] text-[#1A0F07]'
-            }`}
+            className="h-8 sm:h-9 px-2.5 rounded-full border border-[#D4A44A]/32 bg-[#1C1E25]/88 hover:bg-[#2A2D37] text-[#F5F2EB] text-[11px] sm:text-xs font-black flex items-center gap-1.5 transition-all duration-300 cursor-pointer shrink-0 shadow-xs"
             title="პარამეტრების მენიუ"
           >
             <AnimatedGlobeIconWrapper duration={6.5}>
@@ -4412,6 +4859,7 @@ export function App() {
               <Search className="w-4 h-4 stroke-[2.2]" />
             </AnimatedGlobeIconWrapper>
           </button>
+          </div>
         </div>
 
         {/* Fixed day/night switch — seated inside deep recessed 3D golden-rimmed glass sphere socket */}
@@ -4424,7 +4872,7 @@ export function App() {
             title={isDark ? 'დღის რეჟიმი' : 'ღამის რეჟიმი'}
             aria-label={isDark ? 'დღის რეჟიმზე გადასვლა' : 'ღამის რეჟიმზე გადასვლა'}
           >
-            <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={1} />
+            <AxialRotatingSphereCanvas accentColor="#B58932" idx={1} />
             <AnimatedGlobeIconWrapper duration={6}>
               {isDark ? <Sun className="w-4 h-4 stroke-[2.25]" /> : <Moon className="w-4 h-4 stroke-[2.25]" />}
             </AnimatedGlobeIconWrapper>
@@ -4640,6 +5088,18 @@ export function App() {
             isDark={isDark}
             onBackToGlobe={() => setIsGlobeOpen(true)}
             onOpenMainMenu={() => setIsLogoMenuOpen((v) => !v)}
+            initialRef={sefariaFullDeepLink?.ref ?? null}
+            initialRefSeq={sefariaFullDeepLink?.seq ?? 0}
+            returnToDafLabel={sefariaFullDeepLink?.returnLabelKa ?? null}
+            onReturnToDaf={
+              sefariaFullDeepLink
+                ? () => {
+                    const targetRealm = sefariaFullDeepLink.returnRealm;
+                    setSefariaFullDeepLink(null);
+                    setActiveRealm(targetRealm);
+                  }
+                : undefined
+            }
           />
         ) : activeRealm === 'calendar' ? (
           <HebrewHalakhicCalendarView
@@ -4780,6 +5240,8 @@ export function App() {
             onOpenAiNav={() =>
               setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })
             }
+            externalFullViewport={isDafMobileFullscreen}
+            onExternalToggleFullViewport={handleToggleDafFullscreen}
           />
         ) : (
           <ClassicTalmudDaf
@@ -4898,6 +5360,19 @@ export function App() {
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onOpenDedicationModal={() => setIsDedicationModalOpen(true)}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
+        colorPalette={colorPalette}
+        onSelectColorPalette={(nextPalette) => {
+          writePreference('talmud_color_palette_v1', nextPalette);
+          if (typeof document !== 'undefined') {
+            document.documentElement.setAttribute('data-color-palette', nextPalette);
+          }
+          handleUpdateSettings({
+            ...settings,
+            colorPalette: nextPalette,
+          });
+        }}
+        theme={theme}
+        onSelectTheme={(nextTheme) => setTheme(nextTheme)}
         isDark={isDark}
       />
 
@@ -4973,7 +5448,7 @@ export function App() {
       />
 
       {/* UNIFIED STRETCHING BOTTOM NAVIGATION PANEL — SPRING PHYSICS & SLEEK MODERN FILTERING */}
-      {!isGlobeOpen && activeRealm !== 'torah' && activeRealm !== 'sefaria-ka' && (
+      {!isGlobeOpen && activeRealm !== 'sefaria-ka' && (
         <>
           <AnimatePresence>
             {isGlobalBottomSheetOpen && (
@@ -4982,7 +5457,7 @@ export function App() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.25, ease: 'easeOut' }}
+                transition={{ duration: 0.95, ease: [0.37, 0, 0.63, 1] }}
                 onClick={() => setIsGlobalBottomSheetOpen(false)}
                 className="fixed inset-0 z-[205] bg-slate-950/45 backdrop-blur-xs"
               />
@@ -4997,909 +5472,1140 @@ export function App() {
             animate={{ opacity: 1 }}
             className="fixed bottom-0 left-0 right-0 z-[290] pointer-events-none flex flex-col items-center px-1.5 sm:px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] w-full transition-opacity"
           >
-            {/* EXPANDABLE DRAWER (Opens cleanly above the floating panel on swipe-up or secondary menu trigger) */}
-            <AnimatePresence initial={false}>
-              {isGlobalBottomSheetOpen && (
-                <motion.div
-                  key="global-panel-expanded-body"
-                  variants={cascadingMenuContainerVariants}
-                  initial="hidden"
-                  animate="visible"
-                  exit="hidden"
-                  className={`pointer-events-auto w-full max-w-[760px] mb-2 max-h-[calc(100dvh-132px)] overflow-y-auto overscroll-contain no-scrollbar rounded-2xl border shadow-2xl transition-colors ${
-                    theme === 'celestial-slate'
-                      ? 'bg-[#EBF3FB]/98 text-[#1E293B] border-[#94B8DC]'
-                      : isDark
-                        ? 'bg-[#071636]/98 text-[#FAF5EB] border-cyan-400/35'
-                        : 'bg-[#FAF5EC]/98 text-[#2C180B] border-[#D8C7B0]'
-                  }`}
-                >
-                  <div className="px-3 sm:px-4 py-2.5 flex flex-col gap-2.5">
-                    {/* PRESERVED SECONDARY DAF CONTROLS STRIP */}
+            {/* EXPANDABLE DRAWER (Glides slowly out from behind the bottom dock with zero jump) */}
+            <div
+              data-global-bottom-sheet-stage="true"
+              className="w-full max-w-[760px] overflow-hidden mb-3 pointer-events-none"
+            >
+              <AnimatePresence initial={false}>
+                {isGlobalBottomSheetOpen && (
+                  <motion.div
+                    key="global-panel-expanded-body"
+                    data-global-bottom-sheet="true"
+                    data-crystal-dark={isDark ? 'true' : 'false'}
+                    role="dialog"
+                    aria-label="სწრაფი ნავიგაციის და ძიების პანელი"
+                    variants={cascadingMenuContainerVariants}
+                    initial="hidden"
+                    animate={
+                      sheetDragOffsetY > 0
+                        ? {
+                            opacity: Math.max(0.45, 1 - sheetDragOffsetY / 360),
+                            y: sheetDragOffsetY,
+                            scale: 1,
+                            transition: { duration: 0 },
+                          }
+                        : 'visible'
+                    }
+                    exit="hidden"
+                    style={{ willChange: 'transform, opacity' }}
+                    className={`${
+                      isDark ? 'dark ' : ''
+                    }crystal-window-shell pointer-events-auto w-full max-h-[min(74dvh,calc(100dvh-148px))] flex flex-col overflow-hidden rounded-[24px] transition-colors`}
+                  >
+                  {/* FIXED CRYSTAL HEADER: SWIPE HANDLE + ACTIVE LOCATION + CLOSE + SEARCH INPUT */}
+                  <div className="crystal-window-header shrink-0 px-3 sm:px-4 pt-1.5 pb-2.5 flex flex-col gap-2">
                     <div
-                      onWheel={(e) => {
-                        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                          e.currentTarget.scrollLeft += e.deltaY;
+                      data-global-bottom-sheet-handle="true"
+                      aria-label="ჩამოწიეთ დასახურად"
+                      onPointerDown={(e) => {
+                        if (e.pointerType !== 'touch') {
+                          startSheetSwipe(e.clientY, e.clientX, 'pointer', 'handle', e.target);
                         }
                       }}
-                      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-stone-400/25 dark:border-cyan-400/20 touch-pan-x scroll-smooth"
+                      onTouchStart={(e) => {
+                        const touch = e.touches[0];
+                        if (touch) {
+                          startSheetSwipe(touch.clientY, touch.clientX, 'touch', 'handle', e.target);
+                        }
+                      }}
+                      onTouchMove={(e) => {
+                        const touch = e.touches[0];
+                        if (touch) {
+                          moveSheetSwipe(touch.clientY, touch.clientX, 'touch');
+                        }
+                      }}
+                      onTouchEnd={(e) => {
+                        const touch = e.changedTouches[0];
+                        endSheetSwipe(touch?.clientY, 'touch');
+                      }}
+                      onTouchCancel={() => {
+                        sheetSwipeRef.current = null;
+                        setSheetDragOffsetY(0);
+                      }}
+                      className="flex flex-col gap-1.5 cursor-grab active:cursor-grabbing select-none"
                     >
-                      {/* Toggle Daf / Siman Completed */}
-                      {(() => {
-                        const completionKey =
-                          activeRealm === 'tur'
-                            ? `${currentTurBook.id}:${turSiman}`
-                            : `${currentTractate.id}:${selectedDafId}`;
-                        const isDone = completedDapim.includes(completionKey);
-                        return (
-                          <button
-                            type="button"
-                            data-raw-btn="true"
-                            data-flat-btn="true"
-                            onClick={() => handleToggleDafComplete(completionKey)}
-                            className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                              isDone
-                                ? 'bg-emerald-500/25 border-emerald-500 text-emerald-800 dark:text-emerald-300 font-bold'
-                                : 'bg-white/90 dark:bg-stone-800/85 hover:bg-emerald-500/15 border-stone-300/70 dark:border-white/10 text-stone-800 dark:text-stone-200'
-                            }`}
-                            title={
-                              isDone
-                                ? activeRealm === 'tur'
-                                  ? 'სიმანი შესწავლილია ✓'
-                                  : 'დაფი შესწავლილია ✓'
-                                : activeRealm === 'tur'
-                                  ? 'მონიშნე სიმანი შესწავლილად (Completed)'
-                                  : 'მონიშნე დაფი შესწავლილად (Completed)'
-                            }
-                            aria-label="მონიშნე შესწავლილად"
-                          >
-                            <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          </button>
-                        );
-                      })()}
-
-                      {/* Bookmark / Jump to Stopped Line */}
-                      <button
-                        type="button"
-                        data-raw-btn="true"
-                        data-flat-btn="true"
-                        onClick={() => {
-                          window.dispatchEvent(
-                            new CustomEvent('global-talmud-bookmark-step', {
-                              detail: { dir: 'jump' },
-                            })
-                          );
-                        }}
-                        className="w-9 h-9 rounded-xl bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border border-stone-300/70 dark:border-white/10 flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95"
-                        title="სანიშნე — ბოლოს შეჩერებულ სტრიქონზე გადასვლა (Bookmark Jump)"
-                        aria-label="სანიშნე"
-                      >
-                        <Bookmark className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      </button>
-
-                      {/* Stopped Line Stepper */}
-                      <div className="flex items-center gap-0.5 rounded-xl border border-stone-300/70 dark:border-white/10 bg-white/90 dark:bg-stone-800/85 p-0.5 shrink-0 shadow-xs">
-                        <button
-                          type="button"
-                          data-raw-btn="true"
-                          data-flat-btn="true"
-                          onClick={() => {
-                            window.dispatchEvent(
-                              new CustomEvent('global-talmud-bookmark-step', {
-                                detail: { dir: 'prev' },
-                              })
-                            );
-                          }}
-                          className="w-7 h-8 rounded-lg hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
-                          title="წინა სტრიქონზე გადასვლა"
-                          aria-label="წინა სტრიქონი"
-                        >
-                          <ChevronUp className="w-3.5 h-3.5 stroke-[2.5]" />
-                        </button>
-                        <div className="w-[1px] h-4 bg-stone-300 dark:bg-white/15" />
-                        <button
-                          type="button"
-                          data-raw-btn="true"
-                          data-flat-btn="true"
-                          onClick={() => {
-                            window.dispatchEvent(
-                              new CustomEvent('global-talmud-bookmark-step', {
-                                detail: { dir: 'next' },
-                              })
-                            );
-                          }}
-                          className="w-7 h-8 rounded-lg hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
-                          title="შემდეგ სტრიქონზე გადასვლა"
-                          aria-label="შემდეგი სტრიქონი"
-                        >
-                          <ChevronDown className="w-3.5 h-3.5 stroke-[2.5]" />
-                        </button>
-                      </div>
-
-                      {/* Line Translation Mode Toggle */}
-                      <button
-                        type="button"
-                        data-raw-btn="true"
-                        data-flat-btn="true"
-                        onClick={() => {
-                          window.dispatchEvent(new CustomEvent('talmud-toggle-line-translate'));
-                        }}
-                        className="w-9 h-9 rounded-xl bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border border-stone-300/70 dark:border-white/10 flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95"
-                        title="სტრიქონის ავტო-თარგმანი / ახსნა (ქართულად)"
-                        aria-label="ხაზის თარგმანი"
-                      >
-                        <Languages className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                      </button>
-
-                      {/* Interactive Zoom Controls */}
-                      <div className="flex items-center gap-0.5 rounded-xl border border-stone-300/80 dark:border-amber-400/25 bg-white/95 dark:bg-stone-900/90 p-0.5 shrink-0 shadow-sm">
-                        <button
-                          type="button"
-                          data-raw-btn="true"
-                          data-flat-btn="true"
-                          onClick={handleStepZoomOut}
-                          className="w-7 h-8 rounded-lg hover:bg-amber-500/15 dark:hover:bg-white/10 text-stone-700 dark:text-amber-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
-                          title="ზუმის დაპატარავება (-15%)"
-                          aria-label="დაპატარავება"
-                        >
-                          <ZoomOut className="w-3.5 h-3.5 stroke-[2.2]" />
-                        </button>
-                        <button
-                          type="button"
-                          data-raw-btn="true"
-                          data-flat-btn="true"
-                          onClick={handleResetZoomScale}
-                          className="px-2 h-8 rounded-lg hover:bg-amber-500/20 text-stone-900 dark:text-amber-300 flex items-center gap-1 justify-center cursor-pointer text-[11px] font-black font-mono tracking-tight transition-colors group active:scale-95"
-                          title="საწყის ზომაზე დაბრუნება (100%)"
-                          aria-label="100% ზომა"
-                        >
-                          <span>{Math.round(liveTalmudZoomScale * 100)}%</span>
-                          {Math.round(liveTalmudZoomScale * 100) !== 100 && (
-                            <RotateCcw className="w-2.5 h-2.5 opacity-70 group-hover:rotate-180 transition-transform duration-300 text-amber-600 dark:text-amber-400" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          data-raw-btn="true"
-                          data-flat-btn="true"
-                          onClick={handleStepZoomIn}
-                          className="w-7 h-8 rounded-lg hover:bg-amber-500/15 dark:hover:bg-white/10 text-stone-700 dark:text-amber-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
-                          title="ზუმის გადიდება (+15%)"
-                          aria-label="გადიდება"
-                        >
-                          <ZoomIn className="w-3.5 h-3.5 stroke-[2.2]" />
-                        </button>
-                      </div>
-
-                      {/* Expand Daf to Full Screen */}
-                      <button
-                        type="button"
-                        data-raw-btn="true"
-                        data-flat-btn="true"
-                        onClick={handleToggleDafFullscreen}
-                        className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                          isDafMobileFullscreen
-                            ? 'bg-amber-500 text-stone-950 font-black border-amber-400 shadow-sm ring-2 ring-amber-400/40'
-                            : 'bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border-stone-300/70 dark:border-white/10'
-                        }`}
-                        title={
-                          isDafMobileFullscreen
-                            ? 'მთლიანი ეკრანიდან გამოსვლა'
-                            : 'დაფის გაშლა მთლიან ეკრანზე (Fullscreen)'
-                        }
-                        aria-label="მთლიან ეკრანზე გაშლა"
-                      >
-                        {isDafMobileFullscreen ? (
-                          <Minimize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
-                        ) : (
-                          <Maximize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
-                        )}
-                      </button>
-
-                      {/* Active-Field Collapse / Expand */}
-                      {globalFocusedPane && (
-                        <>
-                          <button
-                            type="button"
-                            data-raw-btn="true"
-                            data-flat-btn="true"
-                            onClick={() =>
-                              window.dispatchEvent(
-                                new CustomEvent('global-daf-pane-action', {
-                                  detail: { paneId: globalFocusedPane.paneId, action: 'minimize' },
-                                })
-                              )
-                            }
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-all border shrink-0 relative active:scale-95 ${
-                              globalFocusedPane.isMinimized
-                                ? 'bg-amber-500 text-stone-950 border-amber-400 font-bold'
-                                : 'bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border-stone-300/70 dark:border-white/10'
-                            }`}
-                            title={
-                              globalFocusedPane.isMinimized
-                                ? `${globalFocusedPane.titleKa} — ჩაკეცილი ველის აღდგენა`
-                                : `${globalFocusedPane.titleKa} — ამ ველის ჩაკეცვა (Minimize)`
-                            }
-                            aria-label="ველის ჩაკეცვა"
-                          >
-                            <Minus className="w-4 h-4 stroke-[2.5]" />
-                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-500" />
-                          </button>
-                          <button
-                            type="button"
-                            data-raw-btn="true"
-                            data-flat-btn="true"
-                            onClick={() =>
-                              window.dispatchEvent(
-                                new CustomEvent('global-daf-pane-action', {
-                                  detail: { paneId: globalFocusedPane.paneId, action: 'maximize' },
-                                })
-                              )
-                            }
-                            className="w-9 h-9 rounded-xl bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border border-stone-300/70 dark:border-white/10 flex items-center justify-center cursor-pointer transition-all shrink-0 relative shadow-xs active:scale-95"
-                            title={`${globalFocusedPane.titleKa} — ამ ველის გაშლა (Expand)`}
-                            aria-label="ველის გაშლა"
-                          >
-                            <Square className="w-3.5 h-3.5 stroke-[2.2]" />
-                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-500" />
-                          </button>
-                        </>
-                      )}
-
-                      {/* Fast Voice Search */}
-                      <button
-                        type="button"
-                        data-raw-btn="true"
-                        data-flat-btn="true"
-                        onClick={handleToggleRealtimeVoiceSearch}
-                        className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 relative ${
-                          isRealtimeVoiceActive
-                            ? 'bg-rose-600 text-white border-rose-500 shadow-md ring-2 ring-rose-400/60 animate-pulse'
-                            : 'bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 border-stone-300/70 dark:border-white/10 text-stone-800 dark:text-stone-200'
-                        }`}
-                        title={
-                          isRealtimeVoiceActive
-                            ? 'ქართული ხმოვანი ჩაწერის შეჩერება (Ctrl+Shift+S)'
-                            : 'ქართული ხმოვანი ძიება დაფზე (Ctrl+Shift+S)'
-                        }
-                        aria-label="ქართული ხმოვანი ძიება"
-                      >
-                        <Mic
-                          className={`w-4 h-4 shrink-0 transition-colors ${
-                            isRealtimeVoiceActive ? 'text-white' : 'text-amber-600 dark:text-amber-400'
+                      <div className="flex justify-center pt-0.5 pb-0.5" aria-hidden="true">
+                        <span
+                          className={`w-11 h-1.5 rounded-full transition-colors ${
+                            isDark ? 'bg-[#D4A44A]/40' : 'bg-[#1A1C22]/25'
                           }`}
                         />
-                      </button>
+                      </div>
 
-                      {/* AI Analysis */}
-                      <button
-                        type="button"
-                        data-raw-btn="true"
-                        data-flat-btn="true"
-                        onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })}
-                        className="w-9 h-9 rounded-xl bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 border border-stone-300/70 dark:border-white/10 text-stone-800 dark:text-stone-200 flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95"
-                        title="AI ანალიზი და ჭკვიანი ძიება"
-                        aria-label="AI ანალიზი"
-                      >
-                        <Sparkles className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      </button>
-
-                      {/* Shas Search */}
-                      <button
-                        type="button"
-                        data-raw-btn="true"
-                        data-flat-btn="true"
-                        onClick={() => window.dispatchEvent(new CustomEvent('talmud-open-shas-search'))}
-                        className="w-9 h-9 rounded-xl bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 border border-stone-300/70 dark:border-white/10 text-stone-800 dark:text-stone-200 flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95"
-                        title="მთელ შასში ძიება — მიშნა, გემარა, რაში, თოსაფოთი (Ctrl+Shift+F)"
-                        aria-label="მთელ შასში ძიება"
-                      >
-                        <Search className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      </button>
-
-                      {activeRealm === 'talmud' && (
-                        <>
-                          <button
-                            type="button"
-                            data-raw-btn="true"
-                            data-flat-btn="true"
-                            aria-pressed={isAudioSyncOpen}
-                            onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-audio-sync'))}
-                            className={`h-9 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                              isAudioSyncOpen
-                                ? 'bg-amber-500 text-stone-950 font-black border-amber-400 shadow-sm ring-2 ring-amber-400/40'
-                                : 'bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border-stone-300/70 dark:border-white/10'
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            aria-hidden="true"
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isDark
+                                ? 'bg-[#C69E4B] shadow-[0_0_8px_rgba(229,184,75,0.75)]'
+                                : 'bg-[#B5842B] shadow-[0_0_6px_rgba(181,132,43,0.45)]'
                             }`}
-                            title="აუდიო სინქი — აუდიო გაკვეთილის სინქრონიზაცია დაფის ტექსტთან"
-                            aria-label="აუდიო სინქი"
-                          >
-                            <Headphones className="w-4 h-4 shrink-0" />
-                            <span className="text-[11px] font-black whitespace-nowrap">აუდიო სინქი</span>
-                          </button>
+                          />
+                          <div className="min-w-0 flex items-baseline gap-1.5 truncate">
+                            <span
+                              className={`text-xs sm:text-[13px] font-black tracking-tight truncate ${
+                                isDark ? 'text-[#F5F2EB]' : 'text-[#1A1C22]'
+                              }`}
+                            >
+                              {activeRealm === 'torah'
+                                ? `${torahDockState.bookShortKa} • თავი ${torahDockState.chapter}:${torahDockState.pasuk}`
+                                : activeRealm === 'tur'
+                                  ? `${currentTurBook.nameKa.split(' (')[0]} • სიმანი ${turSiman}`
+                                  : `${currentTractate.nameKa} • ${selectedDafId}`}
+                            </span>
+                            <span
+                              dir="rtl"
+                              className={`font-serif text-xs font-bold shrink-0 ${
+                                isDark ? 'text-[#DFC27C]/90' : 'text-[#9A6D14]'
+                              }`}
+                            >
+                              {activeRealm === 'torah'
+                                ? `${torahDockState.bookNameHe} ${numberToHebrewGematria(torahDockState.chapter)} · ${torahDockState.parashaNameHe}`
+                                : activeRealm === 'tur'
+                                  ? currentTurBook.subGroupHe
+                                  : currentTractate.nameHe}
+                            </span>
+                          </div>
+                        </div>
 
-                          <button
-                            type="button"
-                            data-raw-btn="true"
-                            data-flat-btn="true"
-                            aria-pressed={isGazeHudOpen}
-                            onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-gaze-hud'))}
-                            className={`h-9 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                              isGazeHudOpen
-                                ? 'bg-amber-500 text-stone-950 font-black border-amber-400 shadow-sm ring-2 ring-amber-400/40'
-                                : 'bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border-stone-300/70 dark:border-white/10'
-                            }`}
-                            title="თვალით ნავიგაცია — თვალის მოძრაობით ინტერაქცია"
-                            aria-label="თვალით ნავიგაცია"
-                          >
-                            <Eye className="w-4 h-4 shrink-0" />
-                            <span className="text-[11px] font-black whitespace-nowrap">თვალით ნავიგაცია</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-raw-btn="true"
-                            data-flat-btn="true"
-                            role="switch"
-                            aria-checked={Boolean(settings.enableDhInteractionDimming)}
-                            onClick={() => handleToggleSettingFlag('enableDhInteractionDimming')}
-                            className={`h-9 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                              settings.enableDhInteractionDimming
-                                ? 'bg-amber-500 text-stone-950 font-black border-amber-400 shadow-sm ring-2 ring-amber-400/40'
-                                : 'bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 text-stone-800 dark:text-stone-200 border-stone-300/70 dark:border-white/10'
-                            }`}
-                            title="რაშისა და თოსაფოთის დიბურ ჰამათხილის ინტერაქცია"
-                            aria-label="დიბურ ჰამათხილის ინტერაქცია"
-                          >
-                            <Eye className="w-4 h-4 shrink-0" />
-                            <span className="text-[11px] font-black whitespace-nowrap">დიბურ ჰამათხილი</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-raw-btn="true"
-                            data-flat-btn="true"
-                            role="switch"
-                            aria-checked={Boolean(settings.enableInPlaceCommentaryPopup)}
-                            onClick={() => handleToggleSettingFlag('enableInPlaceCommentaryPopup')}
-                            className={`h-9 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                              settings.enableInPlaceCommentaryPopup
-                                ? 'bg-sky-600 text-white font-black border-sky-400 shadow-sm ring-2 ring-sky-400/40'
-                                : 'bg-white/90 dark:bg-stone-800/85 hover:bg-sky-500/15 text-stone-800 dark:text-stone-200 border-stone-300/70 dark:border-white/10'
-                            }`}
-                            title="კომენტარის ადგილზე ფანჯარა (გადასვლის გარეშე რაში/თოსაფოთი/ნიშნულები)"
-                            aria-label="ადგილზე ფანჯარა"
-                          >
-                            <BookOpen className="w-4 h-4 shrink-0" />
-                            <span className="text-[11px] font-black whitespace-nowrap">ადგილზე ფანჯარა</span>
-                          </button>
-                        </>
-                      )}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          onClick={() => setIsGlobalBottomSheetOpen(false)}
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-all shrink-0 active:scale-95 ${
+                            isDark
+                              ? 'bg-[#1C1E25]/88 hover:bg-[#D4A44A]/20 border-[#D4A44A]/32 text-[#F5EFE0]'
+                              : 'bg-[#FAF8F4]/90 hover:bg-[#EDE6D6] border-[#C89B3C]/65 text-[#1A1C22]'
+                          }`}
+                          title="პანელის დახურვა"
+                          aria-label="პანელის დახურვა"
+                        >
+                          <X className="w-4 h-4 stroke-[2.4]" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex flex-col gap-3">
-                      {/* ROW 1: INSTANT TEXT SEARCH WITH CONTINUOUS RUNNING TICKER (STICKY AT TOP SO KEYBOARD NEVER HIDES IT) */}
-                      <motion.div
-                        variants={cascadingMenuItemVariants}
-                        className={`sticky top-0 z-30 pb-1 pt-0.5 flex flex-col gap-2 transition-colors ${
-                          theme === 'celestial-slate'
-                            ? 'bg-[#EBF3FB]'
-                            : isDark
-                              ? 'bg-[#071636]'
-                              : 'bg-[#FAF5EC]'
+                    {/* CRYSTAL SEARCH BAR (STAYS PINNED WITHOUT BLOCKING SCROLLABLE BODY) */}
+                    <div
+                      onClick={() => {
+                        bottomSearchInputRef.current?.focus();
+                        setIsBottomSearchFocused(true);
+                      }}
+                      className={`crystal-window-trough relative flex items-center gap-2 rounded-xl px-2.5 sm:px-3 min-h-[44px] py-1 transition-all cursor-text overflow-hidden ${
+                        isDark
+                          ? 'focus-within:ring-2 focus-within:ring-[#D4A44A]/45'
+                          : 'focus-within:ring-2 focus-within:ring-[#B5842B]/35'
+                      }`}
+                    >
+                      <Search
+                        className={`w-4 h-4 shrink-0 z-20 ${
+                          isDark ? 'text-[#DFC27C]' : 'text-[#9A6D14]'
                         }`}
-                      >
-                        <div
-                          onClick={() => {
-                            bottomSearchInputRef.current?.focus();
-                            setIsBottomSearchFocused(true);
-                          }}
-                          className={`relative flex items-center gap-2 border rounded-xl px-3 py-2 transition-all cursor-text overflow-hidden ${
-                            theme === 'celestial-slate'
-                              ? 'bg-white/95 border-[#94B8DC] text-[#1E293B] focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-400/20'
-                              : isDark
-                                ? 'bg-[#261A11] border-[#4A3322] text-[#FAF5EB] focus-within:border-amber-500/80 focus-within:ring-2 focus-within:ring-amber-400/20'
-                                : 'bg-white border-[#D6C4AD] text-[#2C180B] focus-within:border-[#8B5A2B] focus-within:ring-2 focus-within:ring-[#8B5A2B]/15 shadow-xs'
-                          }`}
-                        >
-                          <Search
-                            className={`w-4 h-4 shrink-0 z-20 ${
-                              theme === 'celestial-slate' ? 'text-sky-600' : 'text-amber-500/90'
-                            }`}
-                          />
-                          
-                          {/* Continuous Running Marquee Ticker (მორბენალი სტრიქონი) when search field is empty & idle */}
-                          {!globalBottomSearchQuery && !isBottomSearchFocused && (
-                            <div className="absolute inset-y-0 left-9 right-32 pointer-events-none flex items-center overflow-hidden">
-                              <div
-                                className={`search-marquee-track text-xs font-medium select-none ${
-                                  theme === 'celestial-slate'
-                                    ? 'text-slate-500'
-                                    : 'text-amber-200/70'
-                                }`}
-                              >
-                                <span className="mr-8">ძიება ტექსტში, ტრაქტატში ან დაფზე (ქართულად / ებრაულად)...</span>
-                                <span className="mr-8 font-serif" dir="rtl">חיפוש בטקסט, במסכת או בדף (עברית / גיאורגית)...</span>
-                                <span className="mr-8">ძიება ტექსტში, ტრაქტატში ან დაფზე (ქართულად / ებრაულად)...</span>
-                                <span className="mr-8 font-serif" dir="rtl">חיפוש בטקסט, במסכת או בדף (עברית / גיאורגית)...</span>
-                              </div>
-                            </div>
-                          )}
+                      />
 
-                          <input
-                            ref={bottomSearchInputRef}
-                            type="text"
-                            value={globalBottomSearchQuery}
-                            onFocus={() => {
-                              setIsBottomSearchFocused(true);
-                              setHideBarsOnScroll(false);
-                              setTimeout(() => {
-                                bottomSearchInputRef.current?.scrollIntoView({
-                                  block: 'nearest',
-                                  behavior: 'smooth',
-                                });
-                              }, 100);
-                            }}
-                            onBlur={() => setIsBottomSearchFocused(false)}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setGlobalBottomSearchQuery(val);
-                              setSearchHighlightQuery(val.trim());
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleExecuteSearch();
-                              }
-                            }}
-                            placeholder={isBottomSearchFocused ? "ჩაწერეთ საძიებო სიტყვა..." : ""}
-                            className={`flex-1 min-w-0 bg-transparent text-xs font-medium outline-none z-10 ${
-                              theme === 'celestial-slate'
-                                ? 'text-[#0F172A] placeholder:text-slate-400'
-                                : 'text-[#FAF5EB] placeholder:text-stone-400'
-                            }`}
-                          />
-                          {globalBottomSearchQuery && (
-                            <div className="flex items-center gap-0.5 z-20 shrink-0 bg-stone-200/90 dark:bg-stone-800/90 rounded-lg p-0.5 border border-stone-300 dark:border-stone-700">
-                              <button
-                                type="button"
-                                data-raw-btn="true"
-                                data-flat-btn="true"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  window.dispatchEvent(
-                                    new CustomEvent('global-talmud-bookmark-step', {
-                                      detail: { dir: 'prev' },
-                                    })
-                                  );
-                                }}
-                                className="w-5 h-6 rounded flex items-center justify-center hover:bg-amber-500/25 text-stone-700 dark:text-stone-300 cursor-pointer text-[9px] font-black active:scale-95"
-                                title="წინა დამთხვევაზე გადასვლა"
-                              >
-                                ▲
-                              </button>
-                              <button
-                                type="button"
-                                data-raw-btn="true"
-                                data-flat-btn="true"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  window.dispatchEvent(
-                                    new CustomEvent('global-talmud-bookmark-step', {
-                                      detail: { dir: 'next' },
-                                    })
-                                  );
-                                }}
-                                className="w-5 h-6 rounded flex items-center justify-center hover:bg-amber-500/25 text-stone-700 dark:text-stone-300 cursor-pointer text-[9px] font-black active:scale-95"
-                                title="შემდეგ დამთხვევაზე გადასვლა"
-                              >
-                                ▼
-                              </button>
+                      {/* Dedicated flex-1 slot so running marquee never overlaps left icon or right mic/search controls */}
+                      <div className="relative flex-1 min-w-0 flex items-center overflow-hidden min-h-[30px]">
+                        {!globalBottomSearchQuery && !isBottomSearchFocused && (
+                          <div className="absolute inset-0 pointer-events-none flex items-center overflow-hidden z-0">
+                            <div
+                              className={`search-marquee-track text-xs font-semibold select-none ${
+                                isDark ? 'text-[#D6CBB8]/75' : 'text-[#1A1C22]/65'
+                              }`}
+                            >
+                              {activeRealm === 'torah' ? (
+                                <>
+                                  <span className="mr-8">ძიება თორაში სეფარიას მეშვეობით (ქართულად, ებრაულად ან ინგლისურად)...</span>
+                                  <span className="mr-8 font-serif" dir="rtl">חיפוש בחומש ובתורה דרך ספריא (עברית / גיאורגית)...</span>
+                                  <span className="mr-8">ძიება თორაში სეფარიას მეშვეობით (ქართულად, ებრაულად ან ინგლისურად)...</span>
+                                  <span className="mr-8 font-serif" dir="rtl">חיפוש בחומש ובתורה דרך ספריא (עברית / גיאורגית)...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="mr-8">ძიება ტექსტში, ტრაქტატში ან დაფზე (მაგ. შაბათი 21b)...</span>
+                                  <span className="mr-8 font-serif" dir="rtl">חיפוש בטקסט, במסכת או בדף (עברית / גיאורגית)...</span>
+                                  <span className="mr-8">ძიება ტექსტში, ტრაქტატში ან დაფზე (მაგ. შაბათი 21b)...</span>
+                                  <span className="mr-8 font-serif" dir="rtl">חיפוש בטקסט, במסכת או בדף (עברית / גיאורגית)...</span>
+                                </>
+                              )}
                             </div>
-                          )}
-                          {globalBottomSearchQuery && (
-                            <button
-                              type="button"
-                              data-raw-btn="true"
-                              data-flat-btn="true"
-                              onClick={(e) => {
-                                e.stopPropagation();
+                          </div>
+                        )}
+
+                        <input
+                          ref={bottomSearchInputRef}
+                          type="text"
+                          data-crystal-input="true"
+                          value={globalBottomSearchQuery}
+                          onFocus={() => {
+                            setIsBottomSearchFocused(true);
+                            setHideBarsOnScroll(false);
+                          }}
+                          onBlur={() => setIsBottomSearchFocused(false)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setGlobalBottomSearchQuery(val);
+                            setBottomSearchMatchIndex(0);
+                            setSearchHighlightQuery(val.trim());
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleExecuteSearch();
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              if (globalBottomSearchQuery) {
                                 setGlobalBottomSearchQuery('');
                                 setSearchHighlightQuery('');
-                              }}
-                              className={`p-1 rounded-full cursor-pointer z-20 ${
-                                theme === 'celestial-slate'
-                                  ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-                                  : 'text-stone-400 hover:text-white hover:bg-white/10'
-                              }`}
-                              title="ძიების გასუფთავება"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <div className="z-20 shrink-0" onClick={(e) => e.stopPropagation()}>
-                            <VoiceSearchMicButton
-                              onTranscript={(spoken) => {
-                                setGlobalBottomSearchQuery(spoken);
-                                setSearchHighlightQuery(spoken.trim());
-                              }}
-                              size="sm"
-                            />
-                          </div>
+                              } else {
+                                setIsGlobalBottomSheetOpen(false);
+                              }
+                            }
+                          }}
+                          placeholder={
+                            isBottomSearchFocused
+                              ? activeRealm === 'torah'
+                                ? 'ჩაწერეთ სიტყვა ან მუხლი თორაში ძიებისთვის...'
+                                : 'ჩაწერეთ სიტყვა, ტრაქტატი ან დაფი...'
+                              : ''
+                          }
+                          aria-label={
+                            activeRealm === 'torah'
+                              ? 'ძიება თორაში (Sefaria)'
+                              : 'ძიება ტექსტში, ტრაქტატში ან დაფზე'
+                          }
+                          className={`w-full min-w-0 bg-transparent text-sm sm:text-xs font-semibold outline-none z-10 ${
+                            isDark
+                              ? 'text-[#F5F2EB] placeholder:text-[#D6CBB8]/55'
+                              : 'text-[#1A1C22] placeholder:text-[#575B66]'
+                          }`}
+                        />
+                      </div>
 
-                          {/* DEDICATED SEARCH EXECUTION BUTTON (ძიების გაშვება) */}
+                      {globalBottomSearchQuery && bottomSearchInstantData.matchedSentences.length > 0 && (
+                        <div
+                          className={`flex items-center gap-0.5 z-20 shrink-0 rounded-lg px-1 py-0.5 border tabular-nums ${
+                            isDark
+                              ? 'bg-[#16181E]/92 border-[#D4A44A]/30 text-[#F5EFE0]'
+                              : 'bg-[#FAF8F4]/92 border-[#C89B3C]/65 text-[#1A1C22]'
+                          }`}
+                        >
+                          <span className="text-[10px] font-bold px-1 opacity-85">
+                            {Math.min(bottomSearchMatchIndex + 1, bottomSearchInstantData.matchedSentences.length)}/
+                            {bottomSearchInstantData.matchedSentences.length}
+                          </span>
                           <button
                             type="button"
                             data-raw-btn="true"
                             data-flat-btn="true"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleExecuteSearch();
+                              handleStepBottomSearchMatch('prev');
                             }}
-                            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95 shrink-0 z-20 ${
-                              theme === 'celestial-slate'
-                                ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/30'
-                                : 'bg-amber-500 hover:bg-amber-400 text-stone-950'
-                            }`}
-                            title="ძიების გაშვება • Execute Search"
-                            aria-label="ძიება"
+                            className="w-6 h-7 rounded flex items-center justify-center hover:bg-amber-400/20 cursor-pointer text-[10px] font-black active:scale-95"
+                            title="წინა დამთხვევაზე გადასვლა"
+                            aria-label="წინა დამთხვევა"
                           >
-                            <Search className="w-3.5 h-3.5 stroke-[2.5]" />
-                            <span className="font-bold">ძიება</span>
+                            ▲
+                          </button>
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleStepBottomSearchMatch('next');
+                            }}
+                            className="w-6 h-7 rounded flex items-center justify-center hover:bg-amber-400/20 cursor-pointer text-[10px] font-black active:scale-95"
+                            title="შემდეგ დამთხვევაზე გადასვლა"
+                            aria-label="შემდეგი დამთხვევა"
+                          >
+                            ▼
                           </button>
                         </div>
+                      )}
 
-                        {/* Top 5 Searched Tractates D3 Bubble Visualization (when query is empty) */}
-                        {globalBottomSearchQuery.trim().length === 0 && (
-                          <PopularTractatesD3Chart
-                            stats={topTractates30Days}
-                            theme={theme}
-                            isDark={isDark}
-                            onSelectTractate={(tractateId) => {
-                              recordTractateSearch(tractateId);
-                              setTopTractates30Days(getTopSearchedTractates30Days(5));
-                              setActiveRealm('talmud');
-                              setSelectedTractateId(tractateId);
-                              setSelectedDafId('2a');
-                              setGlobalBottomSearchQuery('');
-                              setIsGlobalBottomSheetOpen(false);
-                            }}
-                          />
-                        )}
-
-                        {/* Instant Search Results Strip with Cascading Framer Motion Reveal */}
-                        <AnimatePresence mode="wait">
-                          {globalBottomSearchQuery.trim().length > 0 && (() => {
-                            const qLower = globalBottomSearchQuery.trim().toLowerCase();
-                            const qRaw = globalBottomSearchQuery.trim();
-                            const matchedTractates = TRACTATES.filter(
-                              (tr) =>
-                                tr.nameKa.toLowerCase().includes(qLower) ||
-                                tr.nameHe.includes(qRaw) ||
-                                tr.nameEn.toLowerCase().includes(qLower)
-                            ).slice(0, 5);
-                            const matchedSentences = [
-                              ...(dafData.mishnah || []),
-                              ...(dafData.gemara || []),
-                              ...(dafData.rashi || []),
-                              ...(dafData.tosafot || []),
-                            ]
-                              .filter(
-                                (s) =>
-                                  (s.translationKa || '').toLowerCase().includes(qLower) ||
-                                  (s.hebrewText || '').includes(qRaw)
-                              )
-                              .slice(0, 6);
-
-                            return (
-                              <motion.div
-                                key={`bottom-search-results-${qRaw}`}
-                                data-bottom-search-results="true"
-                                variants={searchResultsCascadeVariants}
-                                initial="hidden"
-                                animate="visible"
-                                exit="hidden"
-                                className="bg-[#241912] border border-[#4A3322] rounded-xl p-2 max-h-40 overflow-y-auto flex flex-col gap-1"
-                              >
-                                {matchedTractates.map((tr) => (
-                                  <motion.button
-                                    key={`bottom-search-tr-${tr.id}`}
-                                    variants={searchResultItemVariants}
-                                    type="button"
-                                    data-raw-btn="true"
-                                    data-flat-btn="true"
-                                    onClick={() => {
-                                      recordTractateSearch(tr.id);
-                                      setTopTractates30Days(getTopSearchedTractates30Days(5));
-                                      setActiveRealm('talmud');
-                                      setSelectedTractateId(tr.id);
-                                      setSelectedDafId('2a');
-                                      setGlobalBottomSearchQuery('');
-                                      setIsGlobalBottomSheetOpen(false);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-amber-500/20 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer text-[#FAF5EB]"
-                                  >
-                                    <span className="font-bold text-[#FAF5EB] truncate">
-                                      ტრაქტატი: {tr.nameKa}
-                                    </span>
-                                    <span dir="rtl" className="font-serif font-bold text-amber-400 shrink-0">
-                                      {tr.nameHe}
-                                    </span>
-                                  </motion.button>
-                                ))}
-                                {matchedSentences.map((s) => (
-                                  <motion.button
-                                    key={`bottom-search-sent-${s.id}`}
-                                    variants={searchResultItemVariants}
-                                    type="button"
-                                    data-raw-btn="true"
-                                    data-flat-btn="true"
-                                    onClick={() => {
-                                      setHighlightedSentenceId(s.id);
-                                      setIsGlobalBottomSheetOpen(false);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-amber-500/20 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer text-[#FAF5EB]"
-                                  >
-                                    <span className="font-semibold text-stone-200 truncate flex-1">
-                                      {s.translationKa}
-                                    </span>
-                                    <span
-                                      dir="rtl"
-                                      className="font-serif text-[11px] font-bold text-amber-300 truncate max-w-[40%]"
-                                    >
-                                      {s.hebrewText}
-                                    </span>
-                                  </motion.button>
-                                ))}
-                                {matchedTractates.length === 0 && matchedSentences.length === 0 && (
-                                  <motion.div
-                                    variants={searchResultItemVariants}
-                                    className="px-2.5 py-2 text-center text-[11px] text-amber-200/70"
-                                  >
-                                    დაფზე და ტრაქტატებში დამთხვევა ვერ მოიძებნა — დააჭირეთ „ძიებას“ AI პასუხისთვის
-                                  </motion.div>
-                                )}
-                              </motion.div>
-                            );
-                          })()}
-                        </AnimatePresence>
-                      </motion.div>
-
-                      {/* ROW 2: ALL SACRED REALMS ICON-ONLY BUTTONS (WRAPPED IN STAGGERED ITEM VARIANT) */}
-                      <motion.div
-                        variants={cascadingMenuItemVariants}
-                        className="w-full"
-                      >
-                        <div
-                          onWheel={(e) => {
-                            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                              e.currentTarget.scrollLeft += e.deltaY;
-                            }
+                      {globalBottomSearchQuery && (
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setGlobalBottomSearchQuery('');
+                            setBottomSearchMatchIndex(0);
+                            setSearchHighlightQuery('');
                           }}
-                          className={`flex items-center gap-2 p-2 rounded-2xl border overflow-x-auto no-scrollbar touch-pan-x transition-colors ${
-                            theme === 'celestial-slate'
-                              ? 'bg-[#E2EDF8] border-[#BED4EB]'
-                              : 'bg-[#251A13] border-[#3E2B1E]'
+                          className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer z-20 transition-colors ${
+                            isDark
+                              ? 'text-[#D6CBB8]/75 hover:text-white hover:bg-white/10'
+                              : 'text-[#575B66] hover:text-[#1A1C22] hover:bg-[#EDE6D6]'
                           }`}
+                          title="ძიების გასუფთავება"
+                          aria-label="ძიების გასუფთავება"
                         >
-                          {[
-                            { id: 'sefaria-ka' as SacredRealmId, icon: <Library className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'ספריא • ספרייה', ka: 'სეფარია (ქართული)' },
-                            { id: 'talmud' as SacredRealmId, icon: <Scroll className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'תלמוד בבלי', ka: 'თალმუდი' },
-                            { id: 'torah' as SacredRealmId, icon: <BookOpen className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'חומש • תורה', ka: 'თორა (ხუმაში)' },
-                            { id: 'neviim' as SacredRealmId, icon: <Compass className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'נביאים', ka: 'ნევიიმ (წინასწარმეტყველნი)' },
-                            { id: 'ketuvim' as SacredRealmId, icon: <BookMarked className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'כתובים', ka: 'ქეთუვიმ (წმინდა წერილები)' },
-                            { id: 'mishnayot' as SacredRealmId, icon: <Layers className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'משניות', ka: 'მიშნაიოთ (შქვსი სედერი)' },
-                            { id: 'siddur' as SacredRealmId, icon: <Flame className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'סידור כוונת הלב', ka: 'სიდური (ლოცვები)' },
-                            { id: 'rambam' as SacredRealmId, icon: <Crown className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'משנה תורה לרמב"ם', ka: 'რამბამი' },
-                            { id: 'tur' as SacredRealmId, icon: <Library className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'ארבעה טורים', ka: 'არბაა ტურიმი' },
-                            { id: 'shulchan-aruch' as SacredRealmId, icon: <BookKey className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'שולחן ערוך', ka: 'შულხან არუხი' },
-                            { id: 'mishnah-berurah' as SacredRealmId, icon: <SunMedium className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'משנה ברורה', ka: 'მიშნა ბრურა' },
-                            { id: 'yalkut-yosef' as SacredRealmId, icon: <Scale className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'ילקוט יוסף', ka: 'იალკუტ იოსები' },
-                            { id: 'daily-halakhot' as SacredRealmId, icon: <CalendarCheck className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'שתי הלכות ביום', ka: 'ყოველდღიური ჰალახა' },
-                            { id: 'sephardic-halakha' as SacredRealmId, icon: <Award className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'הלכה ספרדית', ka: 'სეფარდული ჰალახა' },
-                            { id: 'calendar' as SacredRealmId, icon: <Calendar className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'לוח שנה עברי וזמנים', ka: 'ებრაული კალენდარი და ზმანიმები' },
-                            { id: 'blessings' as SacredRealmId, icon: <HeartHandshake className="w-4.5 h-4.5 stroke-[2.2]" />, he: 'מאה ברכות', ka: 'ყოველდღიური კურთხევები' },
-                          ].map((realmItem, rIdx) => {
-                            const isActive = activeRealm === realmItem.id;
-                            return (
-                              <button
-                                key={realmItem.id}
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      <div className="z-20 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <VoiceSearchMicButton
+                          onTranscript={(spoken) => {
+                            setGlobalBottomSearchQuery(spoken);
+                            setBottomSearchMatchIndex(0);
+                            setSearchHighlightQuery(spoken.trim());
+                          }}
+                          size="sm"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleExecuteSearch();
+                        }}
+                        className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95 shrink-0 z-20 ${
+                          isDark
+                            ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] hover:from-[#F2CE74] hover:to-[#C9962E] text-[#111215] border border-[#DFC27C]/75'
+                            : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] hover:from-[#343844] hover:to-[#1E2028] text-[#DFC27C] border border-[#C89B3C]/75'
+                        }`}
+                        title="ძიების გაშვება • Execute Search"
+                        aria-label="ძიება"
+                      >
+                        <Search className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span className="font-black">ძიება</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* DEDICATED SCROLLABLE SHEET BODY (BLOCK FLOW SO OVERFLOW-X STRIPS NEVER FLEX-SQUISH VERTICALLY) */}
+                  <div
+                    ref={sheetScrollBodyRef}
+                    data-global-bottom-sheet-scroll="true"
+                    onTouchStart={(e) => {
+                      const touch = e.touches[0];
+                      if (touch) {
+                        startSheetSwipe(touch.clientY, touch.clientX, 'touch', 'scroll', e.target);
+                      }
+                    }}
+                    onTouchMove={(e) => {
+                      const touch = e.touches[0];
+                      if (touch) {
+                        moveSheetSwipe(touch.clientY, touch.clientX, 'touch');
+                      }
+                    }}
+                    onTouchEnd={(e) => {
+                      const touch = e.changedTouches[0];
+                      endSheetSwipe(touch?.clientY, 'touch');
+                    }}
+                    onTouchCancel={() => {
+                      sheetSwipeRef.current = null;
+                      setSheetDragOffsetY(0);
+                    }}
+                    className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-4 pt-3 pb-7 space-y-3"
+                  >
+                    {/* INSTANT SEARCH RESULTS (WHEN QUERY IS ACTIVE) */}
+                    <AnimatePresence mode="wait">
+                      {globalBottomSearchQuery.trim().length > 0 && activeRealm === 'torah' && (
+                        <motion.div
+                          key={`bottom-torah-search-${globalBottomSearchQuery.trim()}`}
+                          variants={searchResultsCascadeVariants}
+                          initial="hidden"
+                          animate="visible"
+                          exit="hidden"
+                          className="crystal-window-trough rounded-2xl p-2 flex flex-col gap-1.5"
+                        >
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            onClick={handleExecuteSearch}
+                            className={`w-full text-left px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-black cursor-pointer transition-all active:scale-[0.99] ${
+                              isDark
+                                ? 'bg-[#D4A44A]/18 hover:bg-[#D4A44A]/28 border-[#DFC27C]/60 text-[#DFC27C]'
+                                : 'bg-[#D4A44A]/15 hover:bg-[#D4A44A]/25 border-[#C89B3C]/55 text-[#1A1C22]'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 truncate">
+                              <Search className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">
+                                ძიება თორაში (Sefaria): &ldquo;{globalBottomSearchQuery.trim()}&rdquo;
+                              </span>
+                            </span>
+                            <span className="text-[11px] font-extrabold opacity-80 shrink-0">Enter ↵</span>
+                          </button>
+                        </motion.div>
+                      )}
+                      {globalBottomSearchQuery.trim().length > 0 && activeRealm !== 'torah' && (() => {
+                        const qRaw = globalBottomSearchQuery.trim();
+                        const { directDafTarget, matchedTractates, matchedSentences } =
+                          bottomSearchInstantData;
+
+                        return (
+                          <motion.div
+                            key={`bottom-search-results-${qRaw}`}
+                            data-bottom-search-results="true"
+                            variants={searchResultsCascadeVariants}
+                            initial="hidden"
+                            animate="visible"
+                            exit="hidden"
+                            className="crystal-window-trough rounded-2xl p-2 max-h-56 overflow-y-auto overscroll-contain flex flex-col gap-1.5"
+                          >
+                            {directDafTarget && (
+                              <motion.button
+                                key={`bottom-search-direct-${directDafTarget.tractate.id}-${directDafTarget.dafId}`}
+                                variants={searchResultItemVariants}
                                 type="button"
                                 data-raw-btn="true"
                                 data-flat-btn="true"
                                 onClick={() => {
-                                  setActiveRealm(realmItem.id);
+                                  recordTractateSearch(directDafTarget.tractate.id);
+                                  setTopTractates30Days(getTopSearchedTractates30Days(5));
+                                  setActiveRealm('talmud');
+                                  setSelectedTractateId(directDafTarget.tractate.id);
+                                  setSelectedDafId(directDafTarget.dafId);
+                                  setGlobalBottomSearchQuery('');
+                                  setBottomSearchMatchIndex(0);
                                   setIsGlobalBottomSheetOpen(false);
                                 }}
-                                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-95 border select-none ${
-                                  isActive
-                                    ? 'bg-[#4F6832] text-white border-[#64843F] font-bold shadow-sm ring-1 ring-white/20'
-                                    : theme === 'celestial-slate'
-                                      ? 'bg-white hover:bg-slate-100 text-slate-700 border-[#BED4EB]'
-                                      : 'bg-[#2E2017] hover:bg-[#3D2C20] text-stone-300 hover:text-white border-[#4A3425]'
+                                className={`w-full text-left px-3 py-2 min-h-[40px] rounded-xl border flex items-center justify-between gap-2 text-xs font-black cursor-pointer transition-all active:scale-[0.99] ${
+                                  isDark
+                                    ? 'bg-[#D4A44A]/18 hover:bg-[#D4A44A]/28 border-[#DFC27C]/60 text-[#DFC27C]'
+                                    : 'bg-[#D4A44A]/15 hover:bg-[#D4A44A]/25 border-[#C89B3C]/55 text-[#1A1C22]'
                                 }`}
-                                title={`${realmItem.ka} • ${realmItem.he}`}
-                                aria-label={realmItem.ka}
                               >
-                                <AnimatedGlobeIconWrapper duration={5 + (rIdx % 4) * 0.4}>
-                                  {realmItem.icon}
-                                </AnimatedGlobeIconWrapper>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </motion.div>
+                                <span className="truncate">
+                                  პირდაპირი გადასვლა: {directDafTarget.tractate.nameKa} {directDafTarget.dafId}
+                                </span>
+                                <span dir="rtl" className="font-serif font-black shrink-0 text-[#C69E4B]">
+                                  {directDafTarget.tractate.nameHe} {directDafTarget.dafId}
+                                </span>
+                              </motion.button>
+                            )}
 
-                      {/* ROW 3 & 4: CONTEXTUAL REALM NAVIGATION INSIDE THE SHARED CRYSTAL PANEL */}
-                      {activeRealm === 'tur' ? (
-                        <>
-                          <motion.div
-                            variants={cascadingMenuItemVariants}
-                            className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                            {matchedTractates.map((tr) => (
+                              <motion.button
+                                key={`bottom-search-tr-${tr.id}`}
+                                variants={searchResultItemVariants}
+                                type="button"
+                                data-raw-btn="true"
+                                data-flat-btn="true"
+                                onClick={() => {
+                                  recordTractateSearch(tr.id);
+                                  setTopTractates30Days(getTopSearchedTractates30Days(5));
+                                  setActiveRealm('talmud');
+                                  setSelectedTractateId(tr.id);
+                                  setSelectedDafId('2a');
+                                  setGlobalBottomSearchQuery('');
+                                  setBottomSearchMatchIndex(0);
+                                  setIsGlobalBottomSheetOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-2 min-h-[40px] rounded-xl flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                  isDark
+                                    ? 'hover:bg-[#D4A44A]/15 text-[#F5F2EB]'
+                                    : 'hover:bg-[#D4A44A]/15 text-[#1A1C22]'
+                                }`}
+                              >
+                                <span className="font-bold truncate">
+                                  ტრაქტატი: {tr.nameKa}
+                                </span>
+                                <span
+                                  dir="rtl"
+                                  className={`font-serif font-black shrink-0 ${
+                                    isDark ? 'text-[#DFC27C]' : 'text-[#9A6D14]'
+                                  }`}
+                                >
+                                  {tr.nameHe}
+                                </span>
+                              </motion.button>
+                            ))}
+
+                            {matchedSentences.slice(0, 6).map((s, sIdx) => (
+                              <motion.button
+                                key={`bottom-search-sent-${s.id}`}
+                                variants={searchResultItemVariants}
+                                type="button"
+                                data-raw-btn="true"
+                                data-flat-btn="true"
+                                onClick={() => {
+                                  setBottomSearchMatchIndex(sIdx);
+                                  setHighlightedSentenceId(s.id);
+                                  setIsGlobalBottomSheetOpen(false);
+                                  const anchorEl = document.getElementById('talmud-daf-folio-anchor');
+                                  if (anchorEl) {
+                                    anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                  }
+                                }}
+                                className={`w-full text-left px-3 py-2 min-h-[40px] rounded-xl flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                  isDark
+                                    ? 'hover:bg-[#D4A44A]/15 text-[#F5F2EB]'
+                                    : 'hover:bg-[#D4A44A]/15 text-[#1A1C22]'
+                                }`}
+                              >
+                                <span className="font-semibold truncate flex-1">
+                                  {s.translationKa || s.hebrewText}
+                                </span>
+                                <span
+                                  dir="rtl"
+                                  className={`font-serif text-[11px] font-bold truncate max-w-[42%] ${
+                                    isDark ? 'text-[#DFC27C]' : 'text-[#9A6D14]'
+                                  }`}
+                                >
+                                  {s.hebrewText}
+                                </span>
+                              </motion.button>
+                            ))}
+
+                            {!directDafTarget &&
+                              matchedTractates.length === 0 &&
+                              matchedSentences.length === 0 && (
+                                <motion.div
+                                  variants={searchResultItemVariants}
+                                  className={`px-2.5 py-2 text-center text-[11px] font-semibold ${
+                                    isDark ? 'text-[#D6CBB8]/80' : 'text-[#575B66]'
+                                  }`}
+                                >
+                                  მიმდინარე დაფზე დამთხვევა ვერ მოიძებნა — მოძებნეთ მთელ შასში ან AI-ით
+                                </motion.div>
+                              )}
+
+                            <div
+                              className={`flex items-center gap-2 pt-1.5 mt-0.5 border-t ${
+                                isDark ? 'border-[#D4A44A]/18' : 'border-[#C89B3C]/40'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                data-raw-btn="true"
+                                data-flat-btn="true"
+                                onClick={() => {
+                                  setIsGlobalBottomSheetOpen(false);
+                                  window.dispatchEvent(
+                                    new CustomEvent('talmud-open-shas-search', {
+                                      detail: { query: qRaw },
+                                    })
+                                  );
+                                }}
+                                className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer border transition-all active:scale-95 ${
+                                  isDark
+                                    ? 'bg-[#23252C]/90 hover:bg-[#2F323C] border-[#D4A44A]/45 text-[#F5EFE0]'
+                                    : 'bg-[#F5EFE2] hover:bg-[#ECE2CE] border-[#C89B3C]/60 text-[#1A1C22]'
+                                }`}
+                              >
+                                <Search className="w-3.5 h-3.5 shrink-0" />
+                                <span>მთელ შასში ძიება</span>
+                              </button>
+                              <button
+                                type="button"
+                                data-raw-btn="true"
+                                data-flat-btn="true"
+                                onClick={() => {
+                                  setIsGlobalBottomSheetOpen(false);
+                                  setVoiceAiModalState({ isOpen: true, initialTab: 'ai' });
+                                }}
+                                className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer border transition-all active:scale-95 ${
+                                  isDark
+                                    ? 'bg-amber-400/18 hover:bg-amber-400/28 border-amber-300/50 text-amber-200'
+                                    : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
+                                }`}
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>AI ანალიზი</span>
+                              </button>
+                            </div>
+                          </motion.div>
+                        );
+                      })()}
+                    </AnimatePresence>
+
+                    {/* TOP 5 SEARCHED TRACTATES D3 BUBBLE VISUALIZATION (SCROLLS NATURALLY — NEVER STICKY) */}
+                    {globalBottomSearchQuery.trim().length === 0 && activeRealm !== 'torah' && (
+                      <PopularTractatesD3Chart
+                        stats={topTractates30Days}
+                        theme={theme}
+                        isDark={isDark}
+                        onSelectTractate={(tractateId) => {
+                          recordTractateSearch(tractateId);
+                          setTopTractates30Days(getTopSearchedTractates30Days(5));
+                          setActiveRealm('talmud');
+                          setSelectedTractateId(tractateId);
+                          setSelectedDafId('2a');
+                          setGlobalBottomSearchQuery('');
+                          setBottomSearchMatchIndex(0);
+                          setIsGlobalBottomSheetOpen(false);
+                        }}
+                      />
+                    )}
+
+                    {/* SACRED REALMS SELECTOR (CLEAR LABELS + UNIFIED CRYSTAL NAVY/GOLD PALETTE) */}
+                    <motion.div variants={cascadingMenuItemVariants} className="w-full flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between px-0.5">
+                        <span
+                          className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                            isDark ? 'text-[#E6DFD1]/80' : 'text-[#1A1C22]/75'
+                          }`}
+                        >
+                          წმინდა წიგნები და სფეროები
+                        </span>
+                      </div>
+                      <div
+                        data-global-bottom-sheet-hscroll="true"
+                        onWheel={(e) => {
+                          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                            e.currentTarget.scrollLeft += e.deltaY;
+                          }
+                        }}
+                        className="crystal-window-trough flex items-stretch gap-2 p-2 rounded-2xl overflow-x-auto no-scrollbar transition-colors"
+                      >
+                        {[
+                          { id: 'sefaria-ka' as SacredRealmId, icon: <Library className="w-4 h-4 stroke-[2.2]" />, he: 'ספריא • ספרייה', ka: 'სეფარია (ქართული)', shortKa: 'სეფარია' },
+                          { id: 'talmud' as SacredRealmId, icon: <Scroll className="w-4 h-4 stroke-[2.2]" />, he: 'תלמוד בבלי', ka: 'თალმუდი', shortKa: 'თალმუდი' },
+                          { id: 'torah' as SacredRealmId, icon: <BookOpen className="w-4 h-4 stroke-[2.2]" />, he: 'חומש • תורה', ka: 'თორა (ხუმაში)', shortKa: 'თორა' },
+                          { id: 'neviim' as SacredRealmId, icon: <Compass className="w-4 h-4 stroke-[2.2]" />, he: 'נביאים', ka: 'ნევიიმ (წინასწარმეტყველნი)', shortKa: 'ნევიიმ' },
+                          { id: 'ketuvim' as SacredRealmId, icon: <BookMarked className="w-4 h-4 stroke-[2.2]" />, he: 'כתובים', ka: 'ქეთუვიმ (წმინდა წერილები)', shortKa: 'ქეთუვიმ' },
+                          { id: 'mishnayot' as SacredRealmId, icon: <Layers className="w-4 h-4 stroke-[2.2]" />, he: 'משניות', ka: 'მიშნაიოთ (ექვსი სედერი)', shortKa: 'მიშნაიოთ' },
+                          { id: 'siddur' as SacredRealmId, icon: <Flame className="w-4 h-4 stroke-[2.2]" />, he: 'סידור כוונת הלב', ka: 'სიდური (ლოცვები)', shortKa: 'სიდური' },
+                          { id: 'rambam' as SacredRealmId, icon: <Crown className="w-4 h-4 stroke-[2.2]" />, he: 'משנה תורה לרמב"ם', ka: 'რამბამი', shortKa: 'რამბამი' },
+                          { id: 'tur' as SacredRealmId, icon: <Library className="w-4 h-4 stroke-[2.2]" />, he: 'ארבעה טורים', ka: 'არბაა ტურიმი', shortKa: 'ტური' },
+                          { id: 'shulchan-aruch' as SacredRealmId, icon: <BookKey className="w-4 h-4 stroke-[2.2]" />, he: 'שולחן ערוך', ka: 'შულხან არუხი', shortKa: 'შულხან არუხი' },
+                          { id: 'mishnah-berurah' as SacredRealmId, icon: <SunMedium className="w-4 h-4 stroke-[2.2]" />, he: 'משנה ברורה', ka: 'მიშნა ბრურა', shortKa: 'მიშნა ბრურა' },
+                          { id: 'yalkut-yosef' as SacredRealmId, icon: <Scale className="w-4 h-4 stroke-[2.2]" />, he: 'ילקוט יוסף', ka: 'იალკუტ იოსები', shortKa: 'იალკუტ იოსები' },
+                          { id: 'daily-halakhot' as SacredRealmId, icon: <CalendarCheck className="w-4 h-4 stroke-[2.2]" />, he: 'שתי הלכות ביום', ka: 'ყოველდღიური ჰალახა', shortKa: '2 ჰალახა' },
+                          { id: 'sephardic-halakha' as SacredRealmId, icon: <Award className="w-4 h-4 stroke-[2.2]" />, he: 'הלכה ספרדית', ka: 'სეფარდული ჰალახა', shortKa: 'სეფარდული' },
+                          { id: 'calendar' as SacredRealmId, icon: <Calendar className="w-4 h-4 stroke-[2.2]" />, he: 'לוח שנה עברי וזמנים', ka: 'ებრაული კალენდარი და ზმანიმები', shortKa: 'კალენდარი' },
+                          { id: 'blessings' as SacredRealmId, icon: <HeartHandshake className="w-4 h-4 stroke-[2.2]" />, he: 'מאה ברכות', ka: 'ყოველდღიური კურთხევები', shortKa: 'კურთხევები' },
+                        ].map((realmItem, rIdx) => {
+                          const isActive = activeRealm === realmItem.id;
+                          return (
+                            <button
+                              key={realmItem.id}
+                              type="button"
+                              data-raw-btn="true"
+                              data-flat-btn="true"
+                              aria-pressed={isActive}
+                              onClick={() => {
+                                setActiveRealm(realmItem.id);
+                                setIsGlobalBottomSheetOpen(false);
+                              }}
+                              className={`min-w-[68px] min-h-[54px] px-2 py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer transition-all active:scale-95 border select-none ${
+                                isActive
+                                  ? isDark
+                                    ? 'bg-gradient-to-b from-[#C69E4B]/28 to-[#B88624]/25 text-[#DFC27C] border-[#DFC27C]/80 font-black shadow-[0_0_16px_rgba(212,164,74,0.25)]'
+                                    : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C] font-black shadow-sm'
+                                  : isDark
+                                    ? 'bg-[#1A1C23]/85 hover:bg-[#D4A44A]/15 text-[#E6DFD1]/90 hover:text-white border-[#D4A44A]/22'
+                                    : 'bg-[#FAF8F4]/90 hover:bg-[#EFECE5] text-[#1A1C22] border-[#D6CEBE]'
+                              }`}
+                              title={`${realmItem.ka} • ${realmItem.he}`}
+                              aria-label={realmItem.ka}
+                            >
+                              <AnimatedGlobeIconWrapper duration={5 + (rIdx % 4) * 0.4}>
+                                {realmItem.icon}
+                              </AnimatedGlobeIconWrapper>
+                              <span className="text-[10px] font-bold leading-none whitespace-nowrap max-w-[74px] truncate">
+                                {realmItem.shortKa}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+
+                    {/* CONTEXTUAL REALM NAVIGATION INSIDE THE SHARED CRYSTAL PANEL */}
+                    {activeRealm === 'torah' ? (
+                      <div className="space-y-3" data-torah-bottom-sheet-controls="true">
+                        {/* 1) 5 CHUMASH BOOKS STRIP */}
+                        <motion.div variants={cascadingMenuItemVariants} className="w-full space-y-1.5">
+                          <div className="flex items-center justify-between px-0.5">
+                            <span
+                              className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                                isDark ? 'text-[#E6DFD1]/80' : 'text-[#1A1C22]/75'
+                              }`}
+                            >
+                              ხუმაშის ხუთი წიგნი (חמשה חומשי תורה)
+                            </span>
+                            <span className="text-[10.5px] font-bold opacity-75">
+                              ფარაშა: {torahDockState.parashaNameKa}
+                            </span>
+                          </div>
+                          <div
+                            data-global-bottom-sheet-hscroll="true"
+                            onWheel={(e) => {
+                              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                                e.currentTarget.scrollLeft += e.deltaY;
+                              }
+                            }}
+                            className="crystal-window-trough rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
                           >
-                            {TUR_BOOKS.map((vol) => {
-                              const isActiveVol = vol.id === currentTurBook.id;
+                            {TORAH_BOOKS.map((book) => {
+                              const isBookActive = book.id === torahDockState.bookId;
+                              const shortKa = book.nameKa.split(' ')[0];
                               return (
                                 <button
-                                  key={vol.id}
+                                  key={book.id}
                                   type="button"
                                   data-raw-btn="true"
                                   data-flat-btn="true"
-                                  onClick={() => {
-                                    setTurBookId(vol.id);
-                                    setTurSiman(1);
-                                  }}
-                                  className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-0.5 active:scale-95 ${
-                                    isActiveVol
-                                      ? 'bg-amber-500 text-stone-950 border-amber-400 font-black shadow-sm'
-                                      : theme === 'celestial-slate'
-                                        ? 'bg-white hover:bg-slate-100 border-[#BED4EB] text-[#0F172A]'
-                                        : isDark
-                                          ? 'bg-[#281D15] hover:bg-[#33251B] border-[#4A3425] text-[#FAF5EB]'
-                                          : 'bg-white hover:bg-[#F3E9D8] border-[#D6C4AD] text-[#2C180B]'
+                                  onClick={() => dispatchTorahCmd({ type: 'select-book', bookId: book.id })}
+                                  className={`flex-1 min-w-[104px] py-2 px-2.5 rounded-xl border text-center cursor-pointer transition-all shrink-0 whitespace-nowrap active:scale-95 ${
+                                    isBookActive
+                                      ? isDark
+                                        ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] border-[#DFC27C]/80 font-black shadow-sm'
+                                        : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C]/80 font-black shadow-sm'
+                                      : isDark
+                                        ? 'bg-[#1A1C23]/80 border-[#D4A44A]/22 text-[#E6DFD1] hover:bg-[#D4A44A]/15 font-bold'
+                                        : 'bg-[#FAF8F4]/90 border-[#D6CEBE] text-[#1A1C22] hover:bg-[#EFECE5] font-bold'
                                   }`}
                                 >
-                                  <span dir="rtl" className="font-serif text-sm font-black leading-tight">
-                                    {vol.subGroupHe}
-                                  </span>
-                                  <span className="text-[11px] font-bold opacity-85 truncate">
-                                    {vol.nameKa.split(' (')[0]}
-                                  </span>
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <span dir="rtl" className="font-serif text-sm font-black">
+                                      {book.nameHe}
+                                    </span>
+                                    <span className="text-[11px]">{shortKa}</span>
+                                  </div>
                                 </button>
                               );
                             })}
-                          </motion.div>
+                          </div>
+                        </motion.div>
 
-                          <motion.div
-                            variants={cascadingMenuItemVariants}
-                            className="grid grid-cols-1 sm:grid-cols-2 gap-2"
-                          >
-                            <SearchableSelect
-                              label="ტურის ტომი (ארבעה טורים)"
-                              options={turBookOptions}
-                              value={currentTurBook.id}
-                              onChange={(val) => {
-                                setTurBookId(val);
-                                setTurSiman(1);
-                              }}
-                              placeholder="აირჩიეთ ტური..."
-                              variant="modern"
-                              compact
-                              theme={theme}
-                              isDark={isDark}
-                            />
+                        {/* 2) 3 SYMMETRICAL CRYSTAL SELECTORS: PARASHA, CHAPTER, VERSE */}
+                        <motion.div
+                          variants={cascadingMenuItemVariants}
+                          className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                        >
+                          <SearchableSelect
+                            label="ფარაშა (פרשת השבוע)"
+                            options={torahDockState.parashaOptions}
+                            value={torahDockState.parashaId}
+                            onChange={(val) => {
+                              dispatchTorahCmd({ type: 'select-parasha', parashaId: val });
+                              setIsGlobalBottomSheetOpen(false);
+                            }}
+                            placeholder="54 ფარაშა..."
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
 
-                            <SearchableSelect
-                              label="სიმანი (סימן)"
-                              options={turSimanOptions}
-                              value={String(turSiman)}
-                              onChange={(val) => {
-                                const parsed = parseInt(val, 10);
-                                if (Number.isFinite(parsed) && parsed >= 1) {
-                                  setTurPageDirection(parsed >= turSiman ? 1 : -1);
-                                  setTurSiman(parsed);
-                                  setIsGlobalBottomSheetOpen(false);
-                                }
-                              }}
-                              placeholder="ძიება სიმანით..."
-                              variant="modern"
-                              compact
-                              theme={theme}
-                              isDark={isDark}
-                            />
-                          </motion.div>
-                        </>
-                      ) : (
-                        <>
-                          {/* ROW 3: CASCADING FILTER MODAL QUICK LAUNCHER (WRAPPED IN STAGGERED ITEM VARIANT + SOFT CALM PALETTE) */}
-                          <motion.div
-                            variants={cascadingMenuItemVariants}
-                            className="w-full"
+                          <SearchableSelect
+                            label="თავი (פרק)"
+                            options={torahChapterOptions}
+                            value={String(torahDockState.chapter)}
+                            onChange={(val) => {
+                              const parsed = parseInt(val, 10);
+                              if (Number.isFinite(parsed) && parsed >= 1) {
+                                dispatchTorahCmd({ type: 'select-chapter', chapter: parsed });
+                                setIsGlobalBottomSheetOpen(false);
+                              }
+                            }}
+                            placeholder="აირჩიეთ თავი..."
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
+
+                          <SearchableSelect
+                            label="მუხლი (פסוק)"
+                            options={torahDockState.pasukOptions}
+                            value={String(torahDockState.pasuk)}
+                            onChange={(val) => {
+                              const parsed = parseInt(val, 10);
+                              if (Number.isFinite(parsed) && parsed >= 1) {
+                                dispatchTorahCmd({ type: 'select-verse', verse: parsed });
+                                setIsGlobalBottomSheetOpen(false);
+                              }
+                            }}
+                            placeholder="აირჩიეთ მუხლი..."
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
+                        </motion.div>
+
+                        {/* 3) DISPLAY MODE + PARALLEL AI / GOOGLE TRANSLATE ENGINE */}
+                        <motion.div
+                          variants={cascadingMenuItemVariants}
+                          className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                        >
+                          <div className="crystal-window-trough rounded-xl p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                            {(
+                              [
+                                { id: 'chumash', label: 'חומש · ფურცელი' },
+                                { id: 'bilingual', label: 'ებრ + ქარ' },
+                                { id: 'hebrew', label: 'עברית' },
+                                { id: 'georgian', label: 'ქართული' },
+                                { id: 'shnayim-mikra', label: '2×+1×' },
+                              ] as const
+                            ).map((m) => {
+                              const active = torahDockState.displayMode === m.id;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  data-raw-btn="true"
+                                  data-flat-btn="true"
+                                  onClick={() => dispatchTorahCmd({ type: 'set-display-mode', mode: m.id })}
+                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                                    active
+                                      ? isDark
+                                        ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] border-[#DFC27C]/80'
+                                        : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C]'
+                                      : isDark
+                                        ? 'bg-transparent border-transparent text-[#E5E0D5] hover:bg-[#D4A44A]/15'
+                                        : 'bg-transparent border-transparent text-[#1A1C22] hover:bg-[#EFECE5]'
+                                  }`}
+                                >
+                                  {m.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div
+                            className="crystal-window-trough rounded-xl p-1 flex items-center gap-1 overflow-x-auto no-scrollbar"
+                            aria-label="თორის თარგმნის ძრავა"
                           >
+                            {(
+                              [
+                                { id: 'both', label: 'AI + Google', icon: Languages },
+                                { id: 'ai', label: 'AI', icon: Bot },
+                                { id: 'google', label: 'Google', icon: Globe },
+                              ] as const
+                            ).map((eng) => {
+                              const Icon = eng.icon;
+                              const active = torahDockState.translationMode === eng.id;
+                              return (
+                                <button
+                                  key={eng.id}
+                                  type="button"
+                                  data-raw-btn="true"
+                                  data-flat-btn="true"
+                                  onClick={() => dispatchTorahCmd({ type: 'set-translation-mode', mode: eng.id })}
+                                  className={`flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border flex items-center justify-center gap-1 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                                    active
+                                      ? isDark
+                                        ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] border-[#DFC27C]/80'
+                                        : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C]'
+                                      : isDark
+                                        ? 'bg-transparent border-transparent text-[#E5E0D5] hover:bg-[#D4A44A]/15'
+                                        : 'bg-transparent border-transparent text-[#1A1C22] hover:bg-[#EFECE5]'
+                                  }`}
+                                >
+                                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{eng.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+
+                        {/* 4) QUICK CHUMASH READING CONTROLS & ACTIONS */}
+                        <motion.div
+                          variants={cascadingMenuItemVariants}
+                          className="flex flex-wrap items-center gap-1.5"
+                        >
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            onClick={() => dispatchTorahCmd({ type: 'toggle-onkelos' })}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-all ${
+                              torahDockState.showOnkelos
+                                ? isDark
+                                  ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] border-[#DFC27C]/80'
+                                  : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C]'
+                                : isDark
+                                  ? 'bg-[#1C1E25]/85 border-[#D4A44A]/30 text-[#E5E0D5]'
+                                  : 'bg-[#FAF8F4] border-[#C89B3C]/55 text-[#1A1C22]'
+                            }`}
+                          >
+                            אונקלוס
+                          </button>
+
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            onClick={() => dispatchTorahCmd({ type: 'toggle-nikud' })}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-all ${
+                              torahDockState.showNikud
+                                ? isDark
+                                  ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] border-[#DFC27C]/80'
+                                  : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C]'
+                                : isDark
+                                  ? 'bg-[#1C1E25]/85 border-[#D4A44A]/30 text-[#E5E0D5]'
+                                  : 'bg-[#FAF8F4] border-[#C89B3C]/55 text-[#1A1C22]'
+                            }`}
+                          >
+                            ניקוד
+                          </button>
+
+                          {torahDockState.showNikud && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setIsGlobalBottomSheetOpen(false);
-                                setIsCascadingSelectorOpen(true);
-                              }}
-                              className={`w-full py-2.5 px-3.5 rounded-xl border font-bold text-xs sm:text-[13px] flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-all active:scale-[0.99] ${
-                                theme === 'celestial-slate'
-                                  ? 'bg-[#E0EFFC] hover:bg-[#D5E9FA] border-[#94B8DC] text-[#0F172A]'
-                                  : 'bg-[#281D15] hover:bg-[#33251B] border-[#4A3425] text-[#FAF5EB]'
+                              data-raw-btn="true"
+                              data-flat-btn="true"
+                              onClick={() => dispatchTorahCmd({ type: 'toggle-taamim' })}
+                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-all ${
+                                torahDockState.showTaamim
+                                  ? isDark
+                                    ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] border-[#DFC27C]/80'
+                                    : 'bg-gradient-to-b from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C]'
+                                  : isDark
+                                    ? 'bg-[#1C1E25]/85 border-[#D4A44A]/30 text-[#E5E0D5]'
+                                    : 'bg-[#FAF8F4] border-[#C89B3C]/55 text-[#1A1C22]'
                               }`}
                             >
-                              <Layers className={`w-4 h-4 shrink-0 ${theme === 'celestial-slate' ? 'text-sky-600' : 'text-[#E5B87E]'}`} />
-                              <span className="truncate">კასკადური სარჩევი • 4 სვეტიანი ფილტრაცია (სედერი • ტრაქტატი • ფერეკი • მიშნა)</span>
+                              טעמים
                             </button>
-                          </motion.div>
+                          )}
 
-                          {/* ROW 4: 3 SYMMETRICAL MODERN FILTER SELECTORS FOR SHAS (WRAPPED IN STAGGERED ITEM VARIANT) */}
-                          <motion.div
-                            variants={cascadingMenuItemVariants}
-                            className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            disabled={torahDockState.isTranslatingChapter}
+                            onClick={() => {
+                              dispatchTorahCmd({ type: 'translate-chapter' });
+                              setIsGlobalBottomSheetOpen(false);
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                              isDark
+                                ? 'bg-[#D4A44A]/20 hover:bg-[#D4A44A]/30 border-[#C69E4B]/60 text-[#DFC27C]'
+                                : 'bg-[#F5EFE0] hover:bg-[#EBE1C9] border-[#C89B3C] text-[#1A1C22]'
+                            }`}
                           >
-                            <SearchableSelect
-                              label={t.sederLabel}
-                              options={sederOptions}
-                              value={selectedSederId}
-                              onChange={(val) => {
-                                setSelectedSederId(val);
-                                if (val !== 'all') {
-                                  const firstInSeder = TRACTATES.find((tr) => tr.sederId === val);
-                                  if (firstInSeder) {
-                                    setSelectedTractateId(firstInSeder.id);
-                                    setSelectedDafId('2a');
-                                  }
-                                }
-                              }}
-                              placeholder={t.searchPlaceholder}
-                              variant="modern"
-                              compact
-                              theme={theme}
-                              isDark={isDark}
-                            />
+                            {torahDockState.isTranslatingChapter ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <Languages className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>მთელი თავის თარგმნა</span>
+                          </button>
 
-                            <SearchableSelect
-                              label={t.tractateLabel}
-                              options={tractateOptions}
-                              value={selectedTractateId}
-                              onChange={(val) => {
-                                if (activeRealm !== 'talmud') setActiveRealm('talmud');
-                                setSelectedTractateId(val);
-                                setSelectedDafId('2a');
-                              }}
-                              placeholder={t.searchPlaceholder}
-                              variant="modern"
-                              compact
-                              theme={theme}
-                              isDark={isDark}
-                            />
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            onClick={() => {
+                              setIsGlobalBottomSheetOpen(false);
+                              dispatchTorahCmd({ type: 'open-comments' });
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                              isDark
+                                ? 'bg-[#1C1E25]/90 hover:bg-[#D4A44A]/20 border-[#D4A44A]/35 text-[#F4F1EA]'
+                                : 'bg-[#FAF8F4] hover:bg-[#EFECE5] border-[#C89B3C]/65 text-[#1A1C22]'
+                            }`}
+                          >
+                            <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                            <span>მეფორშიმები ({torahDockState.linksCount})</span>
+                          </button>
+                        </motion.div>
+                      </div>
+                    ) : activeRealm === 'tur' ? (
+                      <>
+                        <motion.div
+                          variants={cascadingMenuItemVariants}
+                          className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                        >
+                          {TUR_BOOKS.map((vol) => {
+                            const isActiveVol = vol.id === currentTurBook.id;
+                            return (
+                              <button
+                                key={vol.id}
+                                type="button"
+                                data-raw-btn="true"
+                                data-flat-btn="true"
+                                onClick={() => {
+                                  setTurBookId(vol.id);
+                                  setTurSiman(1);
+                                }}
+                                className={`px-3 py-2 min-h-[48px] rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-0.5 active:scale-95 ${
+                                  isActiveVol
+                                    ? isDark
+                                      ? 'bg-gradient-to-r from-[#C69E4B] to-[#B88624] text-[#111215] border-[#DFC27C] font-black shadow-sm'
+                                      : 'bg-gradient-to-r from-[#2A2D36] to-[#16181E] text-[#DFC27C] border-[#C89B3C] font-black shadow-sm'
+                                    : isDark
+                                      ? 'crystal-window-trough text-[#F4F1EA] hover:brightness-110'
+                                      : 'crystal-window-trough text-[#1A1C22] hover:brightness-[0.98]'
+                                }`}
+                              >
+                                <span dir="rtl" className="font-serif text-sm font-black leading-tight">
+                                  {vol.subGroupHe}
+                                </span>
+                                <span className="text-[11px] font-bold opacity-85 truncate">
+                                  {vol.nameKa.split(' (')[0]}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </motion.div>
 
-                            <SearchableSelect
-                              label={t.dafLabel}
-                              options={dafOptions}
-                              value={selectedDafId}
-                              onChange={(val) => {
-                                if (activeRealm !== 'talmud') setActiveRealm('talmud');
-                                const curIdx = dafList.indexOf(selectedDafId);
-                                const nextIdx = dafList.indexOf(val);
-                                setPageTurnDirection(nextIdx >= curIdx ? 1 : -1);
-                                setSelectedDafId(val);
+                        <motion.div
+                          variants={cascadingMenuItemVariants}
+                          className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                        >
+                          <SearchableSelect
+                            label="ტურის ტომი (ארבעה טורים)"
+                            options={turBookOptions}
+                            value={currentTurBook.id}
+                            onChange={(val) => {
+                              setTurBookId(val);
+                              setTurSiman(1);
+                            }}
+                            placeholder="აირჩიეთ ტური..."
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
+
+                          <SearchableSelect
+                            label="სიმანი (סימן)"
+                            options={turSimanOptions}
+                            value={String(turSiman)}
+                            onChange={(val) => {
+                              const parsed = parseInt(val, 10);
+                              if (Number.isFinite(parsed) && parsed >= 1) {
+                                setTurPageDirection(parsed >= turSiman ? 1 : -1);
+                                setTurSiman(parsed);
                                 setIsGlobalBottomSheetOpen(false);
-                              }}
-                              placeholder={t.searchPlaceholder}
-                              variant="modern"
-                              compact
-                              theme={theme}
-                              isDark={isDark}
+                              }
+                            }}
+                            placeholder="ძიება სიმანით..."
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
+                        </motion.div>
+                      </>
+                    ) : (
+                      <>
+                        {/* CASCADING 4-COLUMN SELECTOR QUICK LAUNCHER */}
+                        <motion.div variants={cascadingMenuItemVariants} className="w-full">
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            onClick={() => {
+                              setIsGlobalBottomSheetOpen(false);
+                              setIsCascadingSelectorOpen(true);
+                            }}
+                            className={`crystal-window-trough w-full min-h-[44px] py-2.5 px-3.5 rounded-xl font-extrabold text-xs sm:text-[13px] flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99] ${
+                              isDark
+                                ? 'text-[#DFC27C] hover:brightness-110'
+                                : 'text-[#1A1C22] hover:brightness-[0.98]'
+                            }`}
+                          >
+                            <Layers
+                              className={`w-4 h-4 shrink-0 ${
+                                isDark ? 'text-[#C69E4B]' : 'text-[#9A6D14]'
+                              }`}
                             />
-                          </motion.div>
-                        </>
-                      )}
-                    </div>
+                            <span className="truncate">
+                              კასკადური სარჩევი • 4 სვეტიანი ფილტრაცია (სედერი • ტრაქტატი • ფერეკი • მიშნა)
+                            </span>
+                          </button>
+                        </motion.div>
+
+                        {/* 3 SYMMETRICAL CRYSTAL FILTER SELECTORS FOR SHAS */}
+                        <motion.div
+                          variants={cascadingMenuItemVariants}
+                          className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                        >
+                          <SearchableSelect
+                            label={t.sederLabel}
+                            options={sederOptions}
+                            value={selectedSederId}
+                            onChange={(val) => {
+                              setSelectedSederId(val);
+                              if (val !== 'all') {
+                                const firstInSeder = TRACTATES.find((tr) => tr.sederId === val);
+                                if (firstInSeder) {
+                                  setSelectedTractateId(firstInSeder.id);
+                                  setSelectedDafId('2a');
+                                }
+                              }
+                            }}
+                            placeholder={t.searchPlaceholder}
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
+
+                          <SearchableSelect
+                            label={t.tractateLabel}
+                            options={tractateOptions}
+                            value={selectedTractateId}
+                            onChange={(val) => {
+                              recordTractateSearch(val);
+                              setTopTractates30Days(getTopSearchedTractates30Days(5));
+                              if (activeRealm !== 'talmud') setActiveRealm('talmud');
+                              setSelectedTractateId(val);
+                              setSelectedDafId('2a');
+                            }}
+                            placeholder={t.searchPlaceholder}
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
+
+                          <SearchableSelect
+                            label={t.dafLabel}
+                            options={dafOptions}
+                            value={selectedDafId}
+                            onChange={(val) => {
+                              if (activeRealm !== 'talmud') setActiveRealm('talmud');
+                              const curIdx = dafList.indexOf(selectedDafId);
+                              const nextIdx = dafList.indexOf(val);
+                              setPageTurnDirection(nextIdx >= curIdx ? 1 : -1);
+                              setSelectedDafId(val);
+                              setIsGlobalBottomSheetOpen(false);
+                            }}
+                            placeholder={t.searchPlaceholder}
+                            variant="crystal"
+                            compact
+                            inlineDropdown
+                            theme={theme}
+                            isDark={isDark}
+                          />
+                        </motion.div>
+                      </>
+                    )}
                   </div>
                 </motion.div>
               )}
-            </AnimatePresence>
+              </AnimatePresence>
+            </div>
 
             {/* FLOATING FUTURISTIC SVG-CONTOURED NAVIGATION PANEL */}
             <div
@@ -5937,7 +6643,7 @@ export function App() {
                   suppressNavClickRef.current = false;
                 }
               }}
-              className={`relative w-full max-w-[760px] mx-auto select-none touch-pan-x ${
+              className={`relative z-10 w-full max-w-[760px] mx-auto select-none touch-pan-x ${
                 isDockCollapsed && !isGlobalBottomSheetOpen ? 'pointer-events-none' : 'pointer-events-auto'
               }`}
             >
@@ -5989,21 +6695,21 @@ export function App() {
                 >
                   <defs>
                     <linearGradient id="talmud-bnav-fill" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <stop offset="0%" stopColor="#091D48" stopOpacity="0.94" />
-                      <stop offset="52%" stopColor="#061538" stopOpacity="0.95" />
-                      <stop offset="100%" stopColor="#020819" stopOpacity="0.97" />
+                      <stop offset="0%" stopColor={isClassicPalette ? '#0C2554' : '#23262E'} stopOpacity="0.96" />
+                      <stop offset="52%" stopColor={isClassicPalette ? '#07183B' : '#16181E'} stopOpacity="0.97" />
+                      <stop offset="100%" stopColor={isClassicPalette ? '#030B1E' : '#0B0C0F'} stopOpacity="0.99" />
                     </linearGradient>
                     <radialGradient id="talmud-bnav-glow-center" cx="50%" cy="100%" r="58%">
-                      <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.30" />
-                      <stop offset="45%" stopColor="#1D4ED8" stopOpacity="0.15" />
-                      <stop offset="100%" stopColor="#020617" stopOpacity="0" />
+                      <stop offset="0%" stopColor={isClassicPalette ? '#38BDF8' : '#C69E4B'} stopOpacity="0.26" />
+                      <stop offset="45%" stopColor={isClassicPalette ? '#0284C7' : '#986F1D'} stopOpacity="0.11" />
+                      <stop offset="100%" stopColor={isClassicPalette ? '#030B1E' : '#0A0B0E'} stopOpacity="0" />
                     </radialGradient>
                     <linearGradient id="talmud-bnav-border" x1="0%" y1="0%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.9" />
-                      <stop offset="22%" stopColor="#38BDF8" stopOpacity="0.98" />
-                      <stop offset="50%" stopColor="#67E8F9" stopOpacity="1" />
-                      <stop offset="78%" stopColor="#38BDF8" stopOpacity="0.98" />
-                      <stop offset="100%" stopColor="#22D3EE" stopOpacity="0.9" />
+                      <stop offset="0%" stopColor={isClassicPalette ? '#0EA5E9' : '#986F1D'} stopOpacity="0.90" />
+                      <stop offset="22%" stopColor={isClassicPalette ? '#38BDF8' : '#C69E4B'} stopOpacity="0.96" />
+                      <stop offset="50%" stopColor={isClassicPalette ? '#BAE6FD' : '#E4CFA3'} stopOpacity="1" />
+                      <stop offset="78%" stopColor={isClassicPalette ? '#38BDF8' : '#C69E4B'} stopOpacity="0.96" />
+                      <stop offset="100%" stopColor={isClassicPalette ? '#0EA5E9' : '#986F1D'} stopOpacity="0.90" />
                     </linearGradient>
                     <filter id="talmud-bnav-neon" x="-15%" y="-35%" width="130%" height="170%">
                       <feGaussianBlur stdDeviation="3.4" result="blur" />
@@ -6013,8 +6719,8 @@ export function App() {
                   <path
                     d={talmudNavGeo.path}
                     fill="none"
-                    stroke="#0EA5E9"
-                    strokeOpacity="0.58"
+                    stroke={isClassicPalette ? '#38BDF8' : '#C69E4B'}
+                    strokeOpacity="0.46"
                     strokeWidth="4.4"
                     filter="url(#talmud-bnav-neon)"
                   />
@@ -6049,10 +6755,15 @@ export function App() {
                       ? talmudNavGeo.orbDyCollapsed + Math.round(navDragOffsetY * 0.4)
                       : Math.round(navDragOffsetY * 0.42)
                   }px)`,
-                  boxShadow:
-                    '0 0 14px rgba(251, 191, 36, 0.45), 0 0 22px rgba(56, 189, 248, 0.28), inset 0 1px 2px rgba(254, 240, 138, 0.65)',
+                  boxShadow: isClassicPalette
+                    ? '0 0 14px rgba(56, 189, 248, 0.52), 0 0 22px rgba(14, 165, 233, 0.28), inset 0 1px 2px rgba(224, 242, 254, 0.70)'
+                    : '0 0 14px rgba(198, 158, 75, 0.46), 0 0 22px rgba(181, 137, 50, 0.22), inset 0 1px 2px rgba(228, 207, 163, 0.62)',
                 }}
-                className={`pointer-events-auto touch-none absolute z-20 rounded-full border-[1.5px] border-amber-300/95 bg-[#051029] flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                className={`pointer-events-auto touch-none absolute z-20 rounded-full border-[1.5px] ${
+                  isClassicPalette
+                    ? 'border-[#7DD3FC]/95 bg-[#07183B] focus-visible:ring-[#38BDF8]'
+                    : 'border-[#C69E4B]/95 bg-[#121419] focus-visible:ring-[#C69E4B]'
+                } flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 ${
                   navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
                 }`}
               >
@@ -6078,7 +6789,11 @@ export function App() {
                       : Math.round(navDragOffsetY * 0.42)
                   }px)`,
                 }}
-                className={`pointer-events-auto touch-none absolute z-20 rounded-full flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 bg-[#051029] ${
+                className={`pointer-events-auto touch-none absolute z-20 rounded-full flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 ${
+                  isClassicPalette
+                    ? 'bg-[#07183B] focus-visible:ring-[#38BDF8]'
+                    : 'bg-[#121419] focus-visible:ring-[#C69E4B]'
+                } ${
                   navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
                 }`}
               >
@@ -6086,12 +6801,13 @@ export function App() {
                   aria-hidden="true"
                   className="pointer-events-none absolute -inset-1.5 rounded-full blur-[5px] opacity-75"
                   style={{
-                    background:
-                      'radial-gradient(circle, rgba(245,158,11,0.52) 0%, rgba(56,189,248,0.34) 55%, rgba(0,0,0,0) 100%)',
+                    background: isClassicPalette
+                      ? 'radial-gradient(circle, rgba(56,189,248,0.54) 0%, rgba(14,165,233,0.28) 55%, rgba(0,0,0,0) 100%)'
+                      : 'radial-gradient(circle, rgba(198,158,75,0.48) 0%, rgba(152,111,29,0.26) 55%, rgba(0,0,0,0) 100%)',
                   }}
                 />
                 <span className="crystal-orb relative overflow-hidden z-10 w-full h-full rounded-full flex flex-col items-center justify-center">
-                  <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={1} />
+                  <AxialRotatingSphereCanvas accentColor={isClassicPalette ? '#38BDF8' : '#C69E4B'} idx={1} />
                   <AnimatedGlobeIconWrapper duration={5}>
                     <span className="flex flex-col items-center justify-center gap-0.5">
                       <ArrowUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.2] shrink-0" />
@@ -6149,32 +6865,47 @@ export function App() {
                       setIsDockCollapsed(false);
                       return;
                     }
+                    if (activeRealm === 'torah') {
+                      dispatchTorahCmd({ type: 'open-search' });
+                      return;
+                    }
                     window.dispatchEvent(new CustomEvent('talmud-open-daf-search'));
                   }}
                   whileTap={{ scale: 0.92 }}
-                  aria-label="ძებნა დაფზე (ზემოთ/ქვემოთ გაწევით — პანელის გაშლა/ჩაკეცვა)"
-                  title="ძებნა დაფზე"
+                  aria-label={
+                    activeRealm === 'torah'
+                      ? 'ძებნა თორაში სეფარიას მეშვეობით (ზემოთ/ქვემოთ გაწევით — პანელის გაშლა/ჩაკეცვა)'
+                      : 'ძებნა დაფზე (ზემოთ/ქვემოთ გაწევით — პანელის გაშლა/ჩაკეცვა)'
+                  }
+                  title={activeRealm === 'torah' ? 'ძებნა თორაში (Sefaria)' : 'ძებნა დაფზე'}
                   style={{ pointerEvents: 'auto' }}
-                  className="relative w-full h-full flex items-center justify-center cursor-pointer select-none focus:outline-none drop-shadow-[0_4px_14px_rgba(14,165,233,0.42)]"
+                  className={`relative w-full h-full flex items-center justify-center cursor-pointer select-none focus:outline-none ${
+                    isClassicPalette
+                      ? 'drop-shadow-[0_4px_14px_rgba(56,189,248,0.48)]'
+                      : 'drop-shadow-[0_4px_14px_rgba(198,158,75,0.42)]'
+                  }`}
                 >
                   <span className="relative block w-full aspect-[1268/1218] pointer-events-none select-none">
-                    {/* Rotating 3D blue globe inside the stationary golden cradle */}
+                    {/* Rotating 3D globe inside the stationary golden cradle */}
                     <span
                       className="absolute left-[15.6%] top-[7.0%] w-[67.8%] h-[70.6%] rounded-full overflow-hidden z-10 pointer-events-none"
                       style={{
-                        background:
-                          'radial-gradient(circle at 31% 24%, #E0F2FE 0%, #60A5FA 17%, #2563EB 44%, #1E40AF 72%, #091D4A 100%)',
-                        boxShadow:
-                          'inset 0 0 0 1.4px rgba(246, 211, 101, 0.92), inset 0 2px 4px rgba(255,255,255,0.55), inset 0 -6px 10px rgba(7,20,58,0.68)',
+                        background: isClassicPalette
+                          ? 'radial-gradient(circle at 31% 24%, #93C5FD 0%, #3B82F6 24%, #1D4ED8 52%, #1E3A8A 76%, #0B193D 100%)'
+                          : 'radial-gradient(circle at 31% 24%, #616575 0%, #373A46 22%, #22242D 48%, #15171D 74%, #08090C 100%)',
+                        boxShadow: isClassicPalette
+                          ? 'inset 0 0 0 1.4px rgba(186, 230, 253, 0.92), inset 0 2px 4px rgba(255,255,255,0.52), inset 0 -6px 10px rgba(3,11,30,0.68)'
+                          : 'inset 0 0 0 1.4px rgba(212, 180, 106, 0.92), inset 0 2px 4px rgba(255,255,255,0.42), inset 0 -6px 10px rgba(0,0,0,0.72)',
                       }}
                     >
-                      <AxialRotatingSphereCanvas accentColor="#FCD34D" idx={0} />
+                      <AxialRotatingSphereCanvas accentColor={isClassicPalette ? '#BAE6FD' : '#D4B46A'} idx={0} />
                       <span
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-0 rounded-full"
                         style={{
-                          background:
-                            'radial-gradient(ellipse at 28% 22%, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.16) 24%, transparent 54%), radial-gradient(ellipse at 65% 86%, rgba(251,191,36,0.22) 0%, transparent 45%)',
+                          background: isClassicPalette
+                            ? 'radial-gradient(ellipse at 28% 22%, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.18) 24%, transparent 54%), radial-gradient(ellipse at 65% 86%, rgba(56,189,248,0.28) 0%, transparent 45%)'
+                            : 'radial-gradient(ellipse at 28% 22%, rgba(255,255,255,0.58) 0%, rgba(255,255,255,0.14) 24%, transparent 54%), radial-gradient(ellipse at 65% 86%, rgba(198,158,75,0.24) 0%, transparent 45%)',
                         }}
                       />
                       <svg
@@ -6184,10 +6915,10 @@ export function App() {
                       >
                         <defs>
                           <linearGradient id="dock-search-3d-loupe-gold" x1="15%" y1="10%" x2="85%" y2="90%">
-                            <stop offset="0%" stopColor="#FFFBEB" />
-                            <stop offset="28%" stopColor="#FDE047" />
-                            <stop offset="68%" stopColor="#D97706" />
-                            <stop offset="100%" stopColor="#92400E" />
+                            <stop offset="0%" stopColor="#F6EFE0" />
+                            <stop offset="28%" stopColor="#DEC078" />
+                            <stop offset="68%" stopColor="#B58932" />
+                            <stop offset="100%" stopColor="#7C5814" />
                           </linearGradient>
                         </defs>
                         <circle
@@ -6271,10 +7002,22 @@ export function App() {
                       }
                     }}
                     className="crystal-orb relative overflow-hidden rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none touch-none"
-                    title={activeRealm === 'tur' ? 'წინა სიმანზე გადაფურცვლა' : 'წინა დაფზე გადაფურცვლა'}
-                    aria-label={activeRealm === 'tur' ? 'წინა სიმანი' : 'წინა დაფი'}
+                    title={
+                      activeRealm === 'torah'
+                        ? 'წინა თავზე გადასვლა'
+                        : activeRealm === 'tur'
+                          ? 'წინა სიმანზე გადაფურცვლა'
+                          : 'წინა დაფზე გადაფურცვლა'
+                    }
+                    aria-label={
+                      activeRealm === 'torah'
+                        ? 'წინა თავი'
+                        : activeRealm === 'tur'
+                          ? 'წინა სიმანი'
+                          : 'წინა დაფი'
+                    }
                   >
-                    <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={2} />
+                    <AxialRotatingSphereCanvas accentColor="#B58932" idx={2} />
                     <AnimatedGlobeIconWrapper duration={5}>
                       <ArrowRight className="w-4 h-4 stroke-[2.25] shrink-0" />
                     </AnimatedGlobeIconWrapper>
@@ -6324,10 +7067,22 @@ export function App() {
                       }
                     }}
                     className="crystal-orb relative overflow-hidden rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none touch-none"
-                    title={activeRealm === 'tur' ? 'შემდეგ სიმანზე გადაფურცვლა' : 'შემდეგ დაფზე გადაფურცვლა'}
-                    aria-label={activeRealm === 'tur' ? 'შემდეგი სიმანი' : 'შემდეგი დაფი'}
+                    title={
+                      activeRealm === 'torah'
+                        ? 'შემდეგ თავზე გადასვლა'
+                        : activeRealm === 'tur'
+                          ? 'შემდეგ სიმანზე გადაფურცვლა'
+                          : 'შემდეგ დაფზე გადაფურცვლა'
+                    }
+                    aria-label={
+                      activeRealm === 'torah'
+                        ? 'შემდეგი თავი'
+                        : activeRealm === 'tur'
+                          ? 'შემდეგი სიმანი'
+                          : 'შემდეგი დაფი'
+                    }
                   >
-                    <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={3} />
+                    <AxialRotatingSphereCanvas accentColor="#B58932" idx={3} />
                     <AnimatedGlobeIconWrapper duration={5}>
                       <ArrowLeft className="w-4 h-4 stroke-[2.25] shrink-0" />
                     </AnimatedGlobeIconWrapper>
@@ -6342,7 +7097,7 @@ export function App() {
                 style={{
                   left: `${talmudNavGeo.barInset}px`,
                   right: `${talmudNavGeo.barInset}px`,
-                  top: `${talmudNavGeo.topY + 14}px`,
+                  top: `${talmudNavGeo.rowTop}px`,
                   bottom: '6px',
                   transform: `translateY(${
                     isDockCollapsed && !isGlobalBottomSheetOpen ? talmudNavGeo.H + 34 : navDragOffsetY
@@ -6363,7 +7118,13 @@ export function App() {
                 />
 
                 {/* SCROLLABLE RECESSED GROOVE: PRIMARY SYMMETRICAL PILLS + ALL PRESERVED DAF GROOVE CONTROLS */}
-                <div className="flex-1 min-w-0 rounded-full p-[2.5px] bg-gradient-to-b from-[#030B1E]/92 to-[#0C2554]/58 border border-sky-400/20 shadow-[inset_0_2px_6px_rgba(0,0,0,0.88)] overflow-hidden">
+                <div
+                  className={`flex-1 min-w-0 rounded-full p-[2.5px] shadow-[inset_0_2px_6px_rgba(0,0,0,0.88)] overflow-hidden ${
+                    isClassicPalette
+                      ? 'bg-gradient-to-b from-[#030B1E]/95 to-[#0B224B]/74 border border-[#38BDF8]/30'
+                      : 'bg-gradient-to-b from-[#0A0B0E]/94 to-[#1A1C24]/72 border border-[#C69E4B]/28'
+                  }`}
+                >
                   <div
                     data-talmud-groove-scroll="true"
                     onWheel={(e) => {
@@ -6373,7 +7134,7 @@ export function App() {
                     }}
                     className="w-full flex items-center gap-2.5 min-[400px]:gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap touch-pan-x scroll-smooth rounded-full"
                   >
-                    {/* LEFT PRIMARY CONTENT BUTTON: მიშნა (משנה) / სარჩევი */}
+                    {/* LEFT PRIMARY CONTENT BUTTON: მიშნა (משנה) / მეფორშიმები (מפרשים) / სარჩევი */}
                     {activeRealm === 'talmud' ? (
                       <button
                         type="button"
@@ -6383,11 +7144,11 @@ export function App() {
                         onClick={() => setIsMishnahMapOpen(true)}
                         style={{
                           background:
-                            'linear-gradient(180deg, rgba(58, 40, 20, 0.92) 0%, rgba(34, 22, 10, 0.96) 55%, rgba(22, 14, 6, 0.98) 100%)',
+                            'linear-gradient(180deg, rgba(40, 43, 52, 0.94) 0%, rgba(23, 25, 31, 0.97) 55%, rgba(13, 14, 18, 0.99) 100%)',
                           boxShadow:
-                            'inset 0 1px 1.5px rgba(254, 240, 138, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45)',
+                            'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
                         }}
-                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300"
+                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
                         title="მიმდინარე ტრაქტატის მიშნები"
                         aria-label="მიშნა"
                       >
@@ -6395,27 +7156,77 @@ export function App() {
                           aria-hidden="true"
                           style={{
                             background:
-                              'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.65) 0%, rgba(125,211,252,0.22) 32%, rgba(16,42,86,0.88) 76%, rgba(6,18,44,0.98) 100%)',
+                              'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.52) 0%, rgba(212,164,74,0.24) 32%, rgba(34,37,46,0.92) 76%, rgba(12,13,17,0.99) 100%)',
                             boxShadow:
-                              '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(255,255,255,0.65)',
+                              '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(228,207,163,0.55)',
                           }}
-                          className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-sky-300/45"
+                          className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-[#D4A44A]/55"
                         >
-                          <AxialRotatingSphereCanvas accentColor="#FCD34D" idx={4} />
+                          <AxialRotatingSphereCanvas accentColor="#DFC27C" idx={4} />
                           <AnimatedGlobeIconWrapper duration={5.5}>
-                            <ScrollText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCD34D] shrink-0" />
+                            <ScrollText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#DFC27C] shrink-0" />
                           </AnimatedGlobeIconWrapper>
                         </span>
                         <span className="flex-1 min-w-0 flex items-baseline justify-center gap-1 sm:gap-1.5 overflow-hidden">
-                          <span className="text-[11px] sm:text-[13px] font-bold text-[#F8FAFC] leading-none whitespace-nowrap">
+                          <span className="text-[11px] sm:text-[13px] font-bold text-[#F4F1EA] leading-none whitespace-nowrap">
                             მიშნა
                           </span>
                           <span
-                            className="font-serif text-[10px] sm:text-[11.5px] font-bold text-[#FCD34D] leading-none whitespace-nowrap"
+                            className="font-serif text-[10px] sm:text-[11.5px] font-bold text-[#DFC27C] leading-none whitespace-nowrap"
                             dir="rtl"
                           >
                             משנה
                           </span>
+                        </span>
+                      </button>
+                    ) : activeRealm === 'torah' ? (
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
+                        tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                        onClick={() => dispatchTorahCmd({ type: 'open-comments' })}
+                        style={{
+                          background:
+                            'linear-gradient(180deg, rgba(40, 43, 52, 0.94) 0%, rgba(23, 25, 31, 0.97) 55%, rgba(13, 14, 18, 0.99) 100%)',
+                          boxShadow:
+                            'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
+                        }}
+                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
+                        title="სეფარიას მეფორშიმები მიმდინარე მუხლზე"
+                        aria-label="მეფორშიმები"
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            background:
+                              'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.52) 0%, rgba(212,164,74,0.24) 32%, rgba(34,37,46,0.92) 76%, rgba(12,13,17,0.99) 100%)',
+                            boxShadow:
+                              '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(228,207,163,0.55)',
+                          }}
+                          className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-[#D4A44A]/55"
+                        >
+                          <AxialRotatingSphereCanvas accentColor="#DFC27C" idx={4} />
+                          <AnimatedGlobeIconWrapper duration={5.5}>
+                            <MessageSquareText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#DFC27C] shrink-0" />
+                          </AnimatedGlobeIconWrapper>
+                        </span>
+                        <span className="flex-1 min-w-0 flex items-baseline justify-center gap-1 overflow-hidden">
+                          <span className="text-[10.5px] sm:text-[12.5px] font-bold text-[#F4F1EA] leading-none truncate">
+                            მეფორშიმები
+                          </span>
+                          {torahDockState.linksCount > 0 ? (
+                            <span className="text-[9.5px] sm:text-[10.5px] font-black text-[#DFC27C] tabular-nums leading-none shrink-0">
+                              ({torahDockState.linksCount})
+                            </span>
+                          ) : (
+                            <span
+                              className="font-serif text-[10px] sm:text-[11px] font-bold text-[#DFC27C] leading-none whitespace-nowrap"
+                              dir="rtl"
+                            >
+                              מפרשים
+                            </span>
+                          )}
                         </span>
                       </button>
                     ) : (
@@ -6427,11 +7238,11 @@ export function App() {
                         onClick={() => setIsGlobalBottomSheetOpen((v) => !v)}
                         style={{
                           background:
-                            'linear-gradient(180deg, rgba(58, 40, 20, 0.92) 0%, rgba(34, 22, 10, 0.96) 55%, rgba(22, 14, 6, 0.98) 100%)',
+                            'linear-gradient(180deg, rgba(40, 43, 52, 0.94) 0%, rgba(23, 25, 31, 0.97) 55%, rgba(13, 14, 18, 0.99) 100%)',
                           boxShadow:
-                            'inset 0 1px 1.5px rgba(254, 240, 138, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45)',
+                            'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
                         }}
-                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300"
+                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
                         title="ინსტრუმენტებისა და წიგნების პანელი"
                         aria-label="პანელი"
                       >
@@ -6439,24 +7250,24 @@ export function App() {
                           aria-hidden="true"
                           style={{
                             background:
-                              'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.65) 0%, rgba(125,211,252,0.22) 32%, rgba(16,42,86,0.88) 76%, rgba(6,18,44,0.98) 100%)',
+                              'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.52) 0%, rgba(212,164,74,0.24) 32%, rgba(34,37,46,0.92) 76%, rgba(12,13,17,0.99) 100%)',
                             boxShadow:
-                              '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(255,255,255,0.65)',
+                              '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(228,207,163,0.55)',
                           }}
-                          className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-sky-300/45"
+                          className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-[#D4A44A]/55"
                         >
-                          <AxialRotatingSphereCanvas accentColor="#FCD34D" idx={4} />
+                          <AxialRotatingSphereCanvas accentColor="#DFC27C" idx={4} />
                           <AnimatedGlobeIconWrapper duration={5.5}>
-                            <ScrollText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCD34D] shrink-0" />
+                            <ScrollText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#DFC27C] shrink-0" />
                           </AnimatedGlobeIconWrapper>
                         </span>
-                        <span className="flex-1 min-w-0 text-center text-[11px] sm:text-[13px] font-bold text-[#F8FAFC] leading-none truncate">
+                        <span className="flex-1 min-w-0 text-center text-[11px] sm:text-[13px] font-bold text-[#F4F1EA] leading-none truncate">
                           სარჩევი
                         </span>
                       </button>
                     )}
 
-                    {/* RIGHT PRIMARY CONTENT BUTTON: CURRENT TRACTATE + DAF / BOOK */}
+                    {/* RIGHT PRIMARY CONTENT BUTTON: CURRENT TRACTATE + DAF / CHUMASH BOOK + CHAPTER / REALM */}
                     <button
                       type="button"
                       data-raw-btn="true"
@@ -6471,46 +7282,439 @@ export function App() {
                       }}
                       style={{
                         background:
-                          'linear-gradient(180deg, rgba(58, 40, 20, 0.92) 0%, rgba(34, 22, 10, 0.96) 55%, rgba(22, 14, 6, 0.98) 100%)',
+                          'linear-gradient(180deg, rgba(40, 43, 52, 0.94) 0%, rgba(23, 25, 31, 0.97) 55%, rgba(13, 14, 18, 0.99) 100%)',
                         boxShadow:
-                          'inset 0 1px 1.5px rgba(254, 240, 138, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45)',
+                          'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
                       }}
-                      className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300"
+                      className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
                       title={
-                        activeRealm === 'tur'
-                          ? 'არბაა ტურიმის ტომისა და სიმანის არჩევა'
-                          : activeRealm === 'talmud'
-                            ? 'კასკადური სარჩევი • 4 სვეტიანი არჩევა (სედერი • ტრაქტატი • ფერეკი • მიშნა)'
-                            : 'წიგნისა და თავის არჩევა'
+                        activeRealm === 'torah'
+                          ? 'ხუმაშის წიგნი, 54 ფარაშა, თავი და პარამეტრები'
+                          : activeRealm === 'tur'
+                            ? 'არბაა ტურიმის ტომისა და სიმანის არჩევა'
+                            : activeRealm === 'talmud'
+                              ? 'კასკადური სარჩევი • 4 სვეტიანი არჩევა (სედერი • ტრაქტატი • ფერეკი • მიშნა)'
+                              : 'წიგნისა და თავის არჩევა'
                       }
                     >
                       <span
                         aria-hidden="true"
                         style={{
                           background:
-                            'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.65) 0%, rgba(125,211,252,0.22) 32%, rgba(16,42,86,0.88) 76%, rgba(6,18,44,0.98) 100%)',
+                            'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.52) 0%, rgba(212,164,74,0.24) 32%, rgba(34,37,46,0.92) 76%, rgba(12,13,17,0.99) 100%)',
                           boxShadow:
-                            '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(255,255,255,0.65)',
+                            '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(228,207,163,0.55)',
                         }}
-                        className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-sky-300/45"
+                        className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-[#D4A44A]/55"
                       >
-                        <AxialRotatingSphereCanvas accentColor="#FCD34D" idx={5} />
+                        <AxialRotatingSphereCanvas accentColor="#DFC27C" idx={5} />
                         <AnimatedGlobeIconWrapper duration={5.8}>
-                          <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCD34D] shrink-0" />
+                          <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#DFC27C] shrink-0" />
                         </AnimatedGlobeIconWrapper>
                       </span>
-                      <span className="flex-1 min-w-0 text-center text-[11px] sm:text-[13px] font-bold text-[#F8FAFC] leading-none truncate">
-                        {activeRealm === 'talmud'
-                          ? `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`
-                          : activeRealm === 'tur'
-                            ? `ტური • ${currentTurBook.subGroupHe} ${turSiman}`
-                            : SACRED_REALMS.find((r) => r.id === activeRealm)?.titleKa || 'თალმუდი'}
+                      <span className="flex-1 min-w-0 flex items-baseline justify-center gap-1 overflow-hidden">
+                        {activeRealm === 'torah' ? (
+                          <>
+                            <span className="text-[11px] sm:text-[13px] font-bold text-[#F4F1EA] leading-none truncate">
+                              {torahDockState.bookShortKa} {torahDockState.chapter}
+                            </span>
+                            <span
+                              dir="rtl"
+                              className="hidden min-[390px]:inline font-serif text-[10px] sm:text-[11.5px] font-bold text-[#DFC27C] leading-none whitespace-nowrap"
+                            >
+                              {numberToHebrewGematria(torahDockState.chapter)}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-center text-[11px] sm:text-[13px] font-bold text-[#F4F1EA] leading-none truncate">
+                            {activeRealm === 'talmud'
+                              ? `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`
+                              : activeRealm === 'tur'
+                                ? `ტური • ${currentTurBook.subGroupHe} ${turSiman}`
+                                : SACRED_REALMS.find((r) => r.id === activeRealm)?.titleKa || 'თალმუდი'}
+                          </span>
+                        )}
                       </span>
                     </button>
 
-                    {/* ALL GROOVE DAF CONTROL BUTTONS (Rotating sphere crystal-orb effect on every icon) */}
+                    {/* ALL GROOVE CONTROL BUTTONS — CHUMASH-TAILORED WHEN IN TORAH REALM, TALMUD CONTROLS OTHERWISE */}
+                    {activeRealm === 'torah' ? (
+                      <div className="flex items-center gap-1.5 pr-1.5 shrink-0" data-torah-groove-controls="true">
+                        <span aria-hidden="true" className="w-px h-5 bg-[#D4A44A]/28 mx-0.5 shrink-0" />
+
+                        {/* 1. Mark Chumash Chapter Completed */}
+                        {(() => {
+                          const completionKey = `torah:${torahDockState.bookId}:${torahDockState.chapter}`;
+                          const isDone = completedDapim.includes(completionKey);
+                          return (
+                            <button
+                              type="button"
+                              data-raw-btn="true"
+                              data-flat-btn="true"
+                              tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                              onClick={() => handleToggleDafComplete(completionKey)}
+                              className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full border flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                                isDone
+                                  ? 'ring-2 ring-emerald-400/80 text-emerald-200 font-bold'
+                                  : 'text-[#F4F1EA]'
+                              }`}
+                              title={isDone ? 'თავი შესწავლილია ✓' : 'მონიშნე თავი შესწავლილად'}
+                              aria-label="მონიშნე თავი შესწავლილად"
+                            >
+                              <AxialRotatingSphereCanvas accentColor={isDone ? '#34D399' : '#C69E4B'} idx={6} />
+                              <AnimatedGlobeIconWrapper duration={5.2}>
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              </AnimatedGlobeIconWrapper>
+                            </button>
+                          );
+                        })()}
+
+                        {/* 2. Pasuk (Verse) Stepper */}
+                        <div className="flex items-center gap-0.5 rounded-full border border-[#D4A44A]/35 bg-[#15171E]/95 px-1 h-[34px] sm:h-[38px] shrink-0 shadow-xs">
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                            onClick={() => dispatchTorahCmd({ type: 'step-verse', dir: 'prev' })}
+                            className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                            title="წინა მუხლი (פסוק)"
+                            aria-label="წინა მუხლი"
+                          >
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={8} />
+                            <AnimatedGlobeIconWrapper duration={5}>
+                              <ChevronUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                            </AnimatedGlobeIconWrapper>
+                          </button>
+                          <span className="px-1 text-[10.5px] font-black text-[#DFC27C] tabular-nums">
+                            :{torahDockState.pasuk}
+                          </span>
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                            onClick={() => dispatchTorahCmd({ type: 'step-verse', dir: 'next' })}
+                            className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                            title="შემდეგი მუხლი (פסוק)"
+                            aria-label="შემდეგი მუხლი"
+                          >
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={9} />
+                            <AnimatedGlobeIconWrapper duration={5}>
+                              <ChevronDown className="w-3.5 h-3.5 stroke-[2.5]" />
+                            </AnimatedGlobeIconWrapper>
+                          </button>
+                        </div>
+
+                        {/* 3. Parallel AI + Google Translation Drawer Toggle */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          aria-pressed={torahDockState.isTranslationSheetOpen}
+                          onClick={() => dispatchTorahCmd({ type: 'toggle-translation-sheet' })}
+                          className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                            torahDockState.isTranslationSheetOpen
+                              ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C] ring-1 ring-[#DFC27C]/60'
+                              : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
+                          }`}
+                          title="მუხლის / კომენტარის პარალელური თარგმანი (AI + Google Translate)"
+                          aria-label="თარგმანი"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
+                          >
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={10} />
+                            <AnimatedGlobeIconWrapper duration={5.6}>
+                              <Languages className="w-3.5 h-3.5 shrink-0" />
+                            </AnimatedGlobeIconWrapper>
+                          </span>
+                          <span className="text-[11px] font-bold whitespace-nowrap">თარგმანი</span>
+                        </button>
+
+                        {/* 4. Display Mode Cycle Pill */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          onClick={() => dispatchTorahCmd({ type: 'cycle-display-mode' })}
+                          className="h-[34px] sm:h-[38px] px-2.5 rounded-full border bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#DFC27C] border-[#D4A44A]/45 flex items-center gap-1 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 text-[11px] font-extrabold whitespace-nowrap"
+                          title="ჩვენების რეჟიმის შეცვლა (ხუმაში / ებრ+ქარ / ებრაული / ქართული / 2×+1×)"
+                          aria-label="ჩვენების რეჟიმი"
+                        >
+                          <span>
+                            {torahDockState.displayMode === 'chumash'
+                              ? 'חומש'
+                              : torahDockState.displayMode === 'bilingual'
+                                ? 'ებრ+ქარ'
+                                : torahDockState.displayMode === 'hebrew'
+                                  ? 'עברית'
+                                  : torahDockState.displayMode === 'georgian'
+                                    ? 'ქართული'
+                                    : '2×+1×'}
+                          </span>
+                        </button>
+
+                        {/* 5. Parallel Translation Engine Cycle (AI+G / AI / Google) */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          onClick={() => dispatchTorahCmd({ type: 'cycle-translation-mode' })}
+                          className="h-[34px] sm:h-[38px] px-2.5 rounded-full border bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/40 flex items-center gap-1 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 text-[11px] font-extrabold whitespace-nowrap"
+                          title="თარგმნის ძრავა: AI + Google / AI / Google"
+                          aria-label="თარგმნის ძრავა"
+                        >
+                          {torahDockState.translationMode === 'google' ? (
+                            <Globe className="w-3.5 h-3.5 text-[#C69E4B] shrink-0" />
+                          ) : torahDockState.translationMode === 'ai' ? (
+                            <Bot className="w-3.5 h-3.5 text-[#DFC27C] shrink-0" />
+                          ) : (
+                            <Languages className="w-3.5 h-3.5 text-[#DFC27C] shrink-0" />
+                          )}
+                          <span>
+                            {torahDockState.translationMode === 'both'
+                              ? 'AI+G'
+                              : torahDockState.translationMode === 'ai'
+                                ? 'AI'
+                                : 'Google'}
+                          </span>
+                        </button>
+
+                        {/* 6. Onkelos Toggle */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          aria-pressed={torahDockState.showOnkelos}
+                          onClick={() => dispatchTorahCmd({ type: 'toggle-onkelos' })}
+                          className={`h-[34px] sm:h-[38px] px-2.5 rounded-full border cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 text-[11px] font-extrabold whitespace-nowrap ${
+                            torahDockState.showOnkelos
+                              ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C]'
+                              : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
+                          }`}
+                          title="თარგუმ ონკელოსი"
+                          aria-label="ონკელოსი"
+                        >
+                          אונקלוס
+                        </button>
+
+                        {/* 7. Nikud Toggle */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          aria-pressed={torahDockState.showNikud}
+                          onClick={() => dispatchTorahCmd({ type: 'toggle-nikud' })}
+                          className={`h-[34px] sm:h-[38px] px-2.5 rounded-full border cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 text-[11px] font-extrabold whitespace-nowrap ${
+                            torahDockState.showNikud
+                              ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C]'
+                              : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
+                          }`}
+                          title="ნიკუდი (ხმოვნები)"
+                          aria-label="ნიკუდი"
+                        >
+                          ניקוד
+                        </button>
+
+                        {/* 8. Taamim Toggle */}
+                        {torahDockState.showNikud && (
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                            aria-pressed={torahDockState.showTaamim}
+                            onClick={() => dispatchTorahCmd({ type: 'toggle-taamim' })}
+                            className={`h-[34px] sm:h-[38px] px-2.5 rounded-full border cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 text-[11px] font-extrabold whitespace-nowrap ${
+                              torahDockState.showTaamim
+                                ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C]'
+                                : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
+                            }`}
+                            title="ტაყამიმი (კანტილაცია)"
+                            aria-label="ტაყამიმი"
+                          >
+                            טעמים
+                          </button>
+                        )}
+
+                        {/* 9. Chumash Zoom Controls */}
+                        <div className="flex items-center gap-0.5 rounded-full border border-[#D4A44A]/35 bg-[#15171E]/95 px-1 h-[34px] sm:h-[38px] shrink-0 shadow-xs">
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                            onClick={handleStepZoomOut}
+                            className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                            title="შრიფტის დაპატარავება"
+                            aria-label="დაპატარავება"
+                          >
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={11} />
+                            <AnimatedGlobeIconWrapper duration={5.4}>
+                              <ZoomOut className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </AnimatedGlobeIconWrapper>
+                          </button>
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                            onClick={handleResetZoomScale}
+                            className="px-1.5 h-6 sm:h-7 rounded-full hover:bg-[#D4A44A]/20 text-[#DFC27C] flex items-center gap-1 justify-center cursor-pointer text-[11px] font-black font-mono tracking-tight transition-colors active:scale-95"
+                            title="საწყის ზომაზე დაბრუნება (100%)"
+                            aria-label="100% ზომა"
+                          >
+                            <span>{Math.round(dafFontSizeScale)}%</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                            onClick={handleStepZoomIn}
+                            className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                            title="შრიფტის გადიდება"
+                            aria-label="გადიდება"
+                          >
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={12} />
+                            <AnimatedGlobeIconWrapper duration={5.4}>
+                              <ZoomIn className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </AnimatedGlobeIconWrapper>
+                          </button>
+                        </div>
+
+                        {/* 10. Fullscreen Toggle */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          onClick={handleToggleDafFullscreen}
+                          className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                            isDafMobileFullscreen ? 'ring-2 ring-[#DFC27C]/85' : ''
+                          }`}
+                          title={isDafMobileFullscreen ? 'მთლიანი ეკრანიდან გამოსვლა' : 'მთლიან ეკრანზე გაშლა'}
+                          aria-label="მთლიან ეკრანზე გაშლა"
+                        >
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={13} />
+                          <AnimatedGlobeIconWrapper duration={5.6}>
+                            {isDafMobileFullscreen ? (
+                              <Minimize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
+                            ) : (
+                              <Maximize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
+                            )}
+                          </AnimatedGlobeIconWrapper>
+                        </button>
+
+                        {/* 11. Translate Whole Chapter */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          disabled={torahDockState.isTranslatingChapter}
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          onClick={() => dispatchTorahCmd({ type: 'translate-chapter' })}
+                          className="h-[34px] sm:h-[38px] px-2.5 rounded-full border bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#DFC27C] border-[#D4A44A]/40 flex items-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 text-[11px] font-bold whitespace-nowrap"
+                          title="მთელი თავის თარგმნა (AI + Google)"
+                          aria-label="მთელი თავის თარგმნა"
+                        >
+                          {torahDockState.isTranslatingChapter ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Languages className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>მთელი თავი</span>
+                        </button>
+
+                        {/* 12. Voice & AI & Torah Search */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          onClick={handleToggleRealtimeVoiceSearch}
+                          className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                            isRealtimeVoiceActive ? 'ring-2 ring-rose-400/90 animate-pulse' : ''
+                          }`}
+                          title="ხმოვანი ნავიგაცია"
+                          aria-label="ხმოვანი ნავიგაცია"
+                        >
+                          <AxialRotatingSphereCanvas accentColor={isRealtimeVoiceActive ? '#FB7185' : '#C69E4B'} idx={16} />
+                          <AnimatedGlobeIconWrapper duration={5}>
+                            <Mic className="w-4 h-4 shrink-0" />
+                          </AnimatedGlobeIconWrapper>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })}
+                          className="crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95"
+                          title="AI ანალიზი"
+                          aria-label="AI ანალიზი"
+                        >
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={17} />
+                          <AnimatedGlobeIconWrapper duration={5.5}>
+                            <Sparkles className="w-4 h-4 shrink-0" />
+                          </AnimatedGlobeIconWrapper>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          onClick={() => dispatchTorahCmd({ type: 'open-search' })}
+                          className="crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95"
+                          title="ძიება თორაში (Sefaria)"
+                          aria-label="ძიება თორაში"
+                        >
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={18} />
+                          <AnimatedGlobeIconWrapper duration={5.7}>
+                            <Search className="w-4 h-4 shrink-0" />
+                          </AnimatedGlobeIconWrapper>
+                        </button>
+
+                        {/* 13. Expandable Bottom Sheet Trigger */}
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          aria-expanded={isGlobalBottomSheetOpen}
+                          onClick={() => setIsGlobalBottomSheetOpen((v) => !v)}
+                          className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                            isGlobalBottomSheetOpen
+                              ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C]'
+                              : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#DFC27C] border-[#D4A44A]/45'
+                          }`}
+                          title="სრული პანელი — წიგნი, 54 ფარაშა და წმინდა წიგნები"
+                          aria-label="სრული პანელი"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
+                          >
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={23} />
+                            <AnimatedGlobeIconWrapper duration={5.5}>
+                              <Layers className="w-3.5 h-3.5 shrink-0" />
+                            </AnimatedGlobeIconWrapper>
+                          </span>
+                          <span className="text-[11px] font-bold whitespace-nowrap">მეტი</span>
+                        </button>
+                      </div>
+                    ) : (
                     <div className="flex items-center gap-1.5 pr-1.5 shrink-0">
-                      <span aria-hidden="true" className="w-px h-5 bg-cyan-400/25 mx-0.5 shrink-0" />
+                      <span aria-hidden="true" className="w-px h-5 bg-[#D4A44A]/28 mx-0.5 shrink-0" />
 
                       {/* Toggle Daf / Siman Completed */}
                       {(() => {
@@ -6529,7 +7733,7 @@ export function App() {
                             className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full border flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
                               isDone
                                 ? 'ring-2 ring-emerald-400/80 text-emerald-200 font-bold'
-                                : 'text-sky-100'
+                                : 'text-[#F4F1EA]'
                             }`}
                             title={
                               isDone
@@ -6542,7 +7746,7 @@ export function App() {
                             }
                             aria-label="მონიშნე შესწავლილად"
                           >
-                            <AxialRotatingSphereCanvas accentColor={isDone ? '#34D399' : '#F59E0B'} idx={6} />
+                            <AxialRotatingSphereCanvas accentColor={isDone ? '#34D399' : '#C69E4B'} idx={6} />
                             <AnimatedGlobeIconWrapper duration={5.2}>
                               <CheckCircle2 className="w-4 h-4 shrink-0" />
                             </AnimatedGlobeIconWrapper>
@@ -6567,14 +7771,14 @@ export function App() {
                         title="სანიშნე — ბოლოს შეჩერებულ სტრიქონზე გადასვლა (Bookmark Jump)"
                         aria-label="სანიშნე"
                       >
-                        <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={7} />
+                        <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={7} />
                         <AnimatedGlobeIconWrapper duration={5.6}>
                           <Bookmark className="w-4 h-4 shrink-0" />
                         </AnimatedGlobeIconWrapper>
                       </button>
 
                       {/* Stopped Line Stepper */}
-                      <div className="flex items-center gap-0.5 rounded-full border border-amber-400/35 bg-[#07183B]/90 px-1 h-[34px] sm:h-[38px] shrink-0 shadow-xs">
+                      <div className="flex items-center gap-0.5 rounded-full border border-[#D4A44A]/35 bg-[#15171E]/95 px-1 h-[34px] sm:h-[38px] shrink-0 shadow-xs">
                         <button
                           type="button"
                           data-raw-btn="true"
@@ -6591,12 +7795,12 @@ export function App() {
                           title="წინა სტრიქონზე გადასვლა"
                           aria-label="წინა სტრიქონი"
                         >
-                          <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={8} />
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={8} />
                           <AnimatedGlobeIconWrapper duration={5}>
                             <ChevronUp className="w-3.5 h-3.5 stroke-[2.5]" />
                           </AnimatedGlobeIconWrapper>
                         </button>
-                        <div className="w-[1px] h-3.5 bg-sky-400/25" />
+                        <div className="w-[1px] h-3.5 bg-[#D4A44A]/28" />
                         <button
                           type="button"
                           data-raw-btn="true"
@@ -6613,7 +7817,7 @@ export function App() {
                           title="შემდეგ სტრიქონზე გადასვლა"
                           aria-label="შემდეგი სტრიქონი"
                         >
-                          <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={9} />
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={9} />
                           <AnimatedGlobeIconWrapper duration={5}>
                             <ChevronDown className="w-3.5 h-3.5 stroke-[2.5]" />
                           </AnimatedGlobeIconWrapper>
@@ -6633,14 +7837,14 @@ export function App() {
                         title="სტრიქონის ავტო-თარგმანი / ახსნა (ქართულად)"
                         aria-label="ხაზის თარგმანი"
                       >
-                        <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={10} />
+                        <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={10} />
                         <AnimatedGlobeIconWrapper duration={5.8}>
                           <Languages className="w-4 h-4 shrink-0" />
                         </AnimatedGlobeIconWrapper>
                       </button>
 
                       {/* Interactive Zoom Controls */}
-                      <div className="flex items-center gap-0.5 rounded-full border border-amber-400/35 bg-[#07183B]/95 px-1 h-[34px] sm:h-[38px] shrink-0 shadow-xs">
+                      <div className="flex items-center gap-0.5 rounded-full border border-[#D4A44A]/35 bg-[#15171E]/95 px-1 h-[34px] sm:h-[38px] shrink-0 shadow-xs">
                         <button
                           type="button"
                           data-raw-btn="true"
@@ -6651,7 +7855,7 @@ export function App() {
                           title="ზუმის დაპატარავება (-15%)"
                           aria-label="დაპატარავება"
                         >
-                          <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={11} />
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={11} />
                           <AnimatedGlobeIconWrapper duration={5.4}>
                             <ZoomOut className="w-3.5 h-3.5 stroke-[2.2]" />
                           </AnimatedGlobeIconWrapper>
@@ -6662,14 +7866,14 @@ export function App() {
                           data-flat-btn="true"
                           tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
                           onClick={handleResetZoomScale}
-                          className="px-1.5 h-6 sm:h-7 rounded-full hover:bg-amber-500/20 text-amber-200 flex items-center gap-1 justify-center cursor-pointer text-[11px] font-black font-mono tracking-tight transition-colors group active:scale-95"
+                          className="px-1.5 h-6 sm:h-7 rounded-full hover:bg-[#D4A44A]/20 text-[#DFC27C] flex items-center gap-1 justify-center cursor-pointer text-[11px] font-black font-mono tracking-tight transition-colors group active:scale-95"
                           title="საწყის ზომაზე დაბრუნება (100%)"
                           aria-label="100% ზომა"
                         >
                           <span>{Math.round(liveTalmudZoomScale * 100)}%</span>
                           {Math.round(liveTalmudZoomScale * 100) !== 100 && (
                             <AnimatedGlobeIconWrapper duration={4.5}>
-                              <RotateCcw className="w-2.5 h-2.5 opacity-80 text-amber-300" />
+                              <RotateCcw className="w-2.5 h-2.5 opacity-80 text-[#C69E4B]" />
                             </AnimatedGlobeIconWrapper>
                           )}
                         </button>
@@ -6683,7 +7887,7 @@ export function App() {
                           title="ზუმის გადიდება (+15%)"
                           aria-label="გადიდება"
                         >
-                          <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={12} />
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={12} />
                           <AnimatedGlobeIconWrapper duration={5.4}>
                             <ZoomIn className="w-3.5 h-3.5 stroke-[2.2]" />
                           </AnimatedGlobeIconWrapper>
@@ -6698,7 +7902,7 @@ export function App() {
                         tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
                         onClick={handleToggleDafFullscreen}
                         className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                          isDafMobileFullscreen ? 'ring-2 ring-amber-300/80' : ''
+                          isDafMobileFullscreen ? 'ring-2 ring-[#DFC27C]/85' : ''
                         }`}
                         title={
                           isDafMobileFullscreen
@@ -6707,7 +7911,7 @@ export function App() {
                         }
                         aria-label="მთლიან ეკრანზე გაშლა"
                       >
-                        <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={13} />
+                        <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={13} />
                         <AnimatedGlobeIconWrapper duration={5.6}>
                           {isDafMobileFullscreen ? (
                             <Minimize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
@@ -6733,7 +7937,7 @@ export function App() {
                               )
                             }
                             className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 active:scale-95 ${
-                              globalFocusedPane.isMinimized ? 'ring-2 ring-amber-300/80' : ''
+                              globalFocusedPane.isMinimized ? 'ring-2 ring-[#DFC27C]/85' : ''
                             }`}
                             title={
                               globalFocusedPane.isMinimized
@@ -6742,11 +7946,11 @@ export function App() {
                             }
                             aria-label="ველის ჩაკეცვა"
                           >
-                            <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={14} />
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={14} />
                             <AnimatedGlobeIconWrapper duration={5.2}>
                               <Minus className="w-4 h-4 stroke-[2.5]" />
                             </AnimatedGlobeIconWrapper>
-                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400 z-20" />
+                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#C69E4B] z-20" />
                           </button>
                           <button
                             type="button"
@@ -6764,11 +7968,11 @@ export function App() {
                             title={`${globalFocusedPane.titleKa} — ამ ველის გაშლა (Expand)`}
                             aria-label="ველის გაშლა"
                           >
-                            <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={15} />
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={15} />
                             <AnimatedGlobeIconWrapper duration={5.2}>
                               <Square className="w-3.5 h-3.5 stroke-[2.2]" />
                             </AnimatedGlobeIconWrapper>
-                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400 z-20" />
+                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#C69E4B] z-20" />
                           </button>
                         </>
                       )}
@@ -6790,7 +7994,7 @@ export function App() {
                         }
                         aria-label="ქართული ხმოვანი ძიება"
                       >
-                        <AxialRotatingSphereCanvas accentColor={isRealtimeVoiceActive ? '#FB7185' : '#F59E0B'} idx={16} />
+                        <AxialRotatingSphereCanvas accentColor={isRealtimeVoiceActive ? '#FB7185' : '#C69E4B'} idx={16} />
                         <AnimatedGlobeIconWrapper duration={5}>
                           <Mic className="w-4 h-4 shrink-0" />
                         </AnimatedGlobeIconWrapper>
@@ -6807,7 +8011,7 @@ export function App() {
                         title="AI ანალიზი და ჭკვიანი ძიება"
                         aria-label="AI ანალიზი"
                       >
-                        <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={17} />
+                        <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={17} />
                         <AnimatedGlobeIconWrapper duration={5.5}>
                           <Sparkles className="w-4 h-4 shrink-0" />
                         </AnimatedGlobeIconWrapper>
@@ -6824,7 +8028,7 @@ export function App() {
                         title="მთელ შასში ძიება — მიშნა, გემარა, რაში, თოსაფოთი (Ctrl+Shift+F)"
                         aria-label="მთელ შასში ძიება"
                       >
-                        <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={18} />
+                        <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={18} />
                         <AnimatedGlobeIconWrapper duration={5.7}>
                           <Search className="w-4 h-4 shrink-0" />
                         </AnimatedGlobeIconWrapper>
@@ -6841,8 +8045,8 @@ export function App() {
                             onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-audio-sync'))}
                             className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
                               isAudioSyncOpen
-                                ? 'bg-amber-500/95 text-stone-950 font-black border-amber-300 ring-1 ring-amber-300/60'
-                                : 'bg-[#0B224B]/90 hover:bg-[#13336A] text-sky-100 border-sky-400/35'
+                                ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C] ring-1 ring-[#DFC27C]/60'
+                                : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
                             }`}
                             title="აუდიო სინქი — აუდიო გაკვეთილის სინქრონიზაცია დაფის ტექსტთან"
                             aria-label="აუდიო სინქი"
@@ -6851,7 +8055,7 @@ export function App() {
                               aria-hidden="true"
                               className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
                             >
-                              <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={19} />
+                              <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={19} />
                               <AnimatedGlobeIconWrapper duration={5.4}>
                                 <Headphones className="w-3.5 h-3.5 shrink-0" />
                               </AnimatedGlobeIconWrapper>
@@ -6868,8 +8072,8 @@ export function App() {
                             onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-gaze-hud'))}
                             className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
                               isGazeHudOpen
-                                ? 'bg-amber-500/95 text-stone-950 font-black border-amber-300 ring-1 ring-amber-300/60'
-                                : 'bg-[#0B224B]/90 hover:bg-[#13336A] text-sky-100 border-sky-400/35'
+                                ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C] ring-1 ring-[#DFC27C]/60'
+                                : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
                             }`}
                             title="თვალით ნავიგაცია — თვალის მოძრაობით ინტერაქცია"
                             aria-label="თვალით ნავიგაცია"
@@ -6878,7 +8082,7 @@ export function App() {
                               aria-hidden="true"
                               className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
                             >
-                              <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={20} />
+                              <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={20} />
                               <AnimatedGlobeIconWrapper duration={5.6}>
                                 <Eye className="w-3.5 h-3.5 shrink-0" />
                               </AnimatedGlobeIconWrapper>
@@ -6896,8 +8100,8 @@ export function App() {
                             onClick={() => handleToggleSettingFlag('enableDhInteractionDimming')}
                             className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
                               settings.enableDhInteractionDimming
-                                ? 'bg-amber-500/95 text-stone-950 font-black border-amber-300 ring-1 ring-amber-300/60'
-                                : 'bg-[#0B224B]/90 hover:bg-[#13336A] text-sky-100 border-sky-400/35'
+                                ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C] ring-1 ring-[#DFC27C]/60'
+                                : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
                             }`}
                             title="რაშისა და თოსაფოთის დიბურ ჰამათხილის ინტერაქცია"
                             aria-label="დიბურ ჰამათხილის ინტერაქცია"
@@ -6906,7 +8110,7 @@ export function App() {
                               aria-hidden="true"
                               className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
                             >
-                              <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={21} />
+                              <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={21} />
                               <AnimatedGlobeIconWrapper duration={5.8}>
                                 <Eye className="w-3.5 h-3.5 shrink-0" />
                               </AnimatedGlobeIconWrapper>
@@ -6924,8 +8128,8 @@ export function App() {
                             onClick={() => handleToggleSettingFlag('enableInPlaceCommentaryPopup')}
                             className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
                               settings.enableInPlaceCommentaryPopup
-                                ? 'bg-sky-500 text-white font-black border-cyan-300 ring-1 ring-cyan-300/60'
-                                : 'bg-[#0B224B]/90 hover:bg-[#13336A] text-sky-100 border-sky-400/35'
+                                ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C] ring-1 ring-[#DFC27C]/60'
+                                : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
                             }`}
                             title="კომენტარის ადგილზე ფანჯარა (გადასვლის გარეშე რაში/თოსაფოთი/ნიშნულები)"
                             aria-label="ადგილზე ფანჯარა"
@@ -6934,7 +8138,7 @@ export function App() {
                               aria-hidden="true"
                               className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
                             >
-                              <AxialRotatingSphereCanvas accentColor="#38BDF8" idx={22} />
+                              <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={22} />
                               <AnimatedGlobeIconWrapper duration={6}>
                                 <BookOpen className="w-3.5 h-3.5 shrink-0" />
                               </AnimatedGlobeIconWrapper>
@@ -6954,8 +8158,8 @@ export function App() {
                         onClick={() => setIsGlobalBottomSheetOpen((v) => !v)}
                         className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
                           isGlobalBottomSheetOpen
-                            ? 'bg-cyan-500 text-slate-950 font-black border-cyan-300'
-                            : 'bg-[#0B224B]/90 hover:bg-[#13336A] text-cyan-200 border-cyan-400/40'
+                            ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C]'
+                            : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#DFC27C] border-[#D4A44A]/45'
                         }`}
                         title="სრული პანელი — ძიება, სეფარია და წმინდა წიგნები"
                         aria-label="სრული პანელი"
@@ -6964,7 +8168,7 @@ export function App() {
                           aria-hidden="true"
                           className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
                         >
-                          <AxialRotatingSphereCanvas accentColor="#22D3EE" idx={23} />
+                          <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={23} />
                           <AnimatedGlobeIconWrapper duration={5.5}>
                             <Layers className="w-3.5 h-3.5 shrink-0" />
                           </AnimatedGlobeIconWrapper>
@@ -6972,6 +8176,7 @@ export function App() {
                         <span className="text-[11px] font-bold whitespace-nowrap">მეტი</span>
                       </button>
                     </div>
+                    )}
                   </div>
                 </div>
 
@@ -7104,6 +8309,56 @@ export function App() {
                       </span>
                       <span>ახსნა</span>
                     </button>
+
+                    {activeRealm === 'talmud' && (
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        data-floating-open-sefaria="true"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const snippet =
+                            selectedTarget.sentence.hebrewText || selectedTarget.word || '';
+                          const bib = parseBiblicalCitation(selectedTarget.word || '');
+                          const src = selectedTarget.sentence.source;
+                          setSelectedTarget(null);
+                          setWordExplainStage('none');
+                          setDafSefariaDrawerRequest(
+                            bib
+                              ? {
+                                  ref: bib.verse
+                                    ? `${bib.book} ${bib.chapter}:${bib.verse}`
+                                    : `${bib.book} ${bib.chapter}`,
+                                  titleHe: `${bib.bookHe} ${bib.chapter}${bib.verse ? `:${bib.verse}` : ''}`,
+                                  sourceKindLabelKa: 'ფასუკი · სეფარია',
+                                  contextSnippetHe: bib.quote || selectedTarget.word,
+                                  commentaryFilter: 'Commentary',
+                                }
+                              : {
+                                  ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+                                  sourceKindLabelKa:
+                                    src === 'rashi'
+                                      ? 'რაში · სეფარია'
+                                      : src === 'tosafot'
+                                        ? 'თოსაფოთი · სეფარია'
+                                        : src === 'mishnah'
+                                          ? 'მიშნა · სეფარია'
+                                          : 'გემარის მონაკვეთი · სეფარია',
+                                  contextSnippetHe: snippet,
+                                  commentaryFilter:
+                                    src === 'rashi' || src === 'tosafot' ? 'Commentary' : 'all',
+                                }
+                          );
+                        }}
+                        className="crystal-selection-action-pill flex-1 justify-center cursor-pointer"
+                        title="გახსნა სეფარიას პანელში"
+                      >
+                        <span className="crystal-selection-orb-badge" data-tone="emerald">
+                          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                        </span>
+                        <span>სეფარია</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="crystal-selection-close-socket">
@@ -7157,6 +8412,16 @@ export function App() {
           />
         )}
       </AnimatePresence>
+
+      <DafSefariaSlideUpDrawer
+        request={dafSefariaDrawerRequest}
+        isDark={isDark}
+        onClose={() => setDafSefariaDrawerRequest(null)}
+        onOpenFullSefaria={(targetRef) => openFullSefariaFromDaf(targetRef)}
+        onJumpToVilnaDaf={(jump) => {
+          handleNavigateFromVoiceOrAi(jump.tractateId, jump.dafId, 'daf-section-gemara', jump.citeHe);
+        }}
+      />
 
       {/* SETTINGS MODAL (Font Size + Recently Viewed + 7 Languages + 4 Themes + Nikud) */}
       <SettingsModal

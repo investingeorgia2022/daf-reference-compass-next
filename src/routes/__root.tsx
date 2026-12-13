@@ -75,12 +75,16 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+const DEV_ENTRY_RELOAD_KEY = "talmud_client_entry_reload_ts";
+
+const CLIENT_ENTRY_RECOVERY_SCRIPT = `(function(){try{var K=${JSON.stringify(DEV_ENTRY_RELOAD_KEY)};function recover(msg){if(!msg||(!msg.includes("Failed to fetch dynamically imported module")&&!msg.includes("Importing a module script failed")&&!msg.includes("Loading chunk")))return;var now=Date.now();var last=Number(sessionStorage.getItem(K)||"0");if(now-last<15000)return;sessionStorage.setItem(K,String(now));window.location.reload();}window.addEventListener("vite:preloadError",function(e){e.preventDefault();recover("Failed to fetch dynamically imported module");});window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;var m=typeof r==="string"?r:(r&&r.message)||"";if(m&&(m.includes("Failed to fetch dynamically imported module")||m.includes("Importing a module script failed"))){e.preventDefault();recover(m);}});window.addEventListener("error",function(e){var m=(e&&e.message)||"";if(m&&(m.includes("Failed to fetch dynamically imported module")||m.includes("Importing a module script failed"))){recover(m);}});}catch(_){}})();`;
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" },
-      { name: "theme-color", content: "#14110E" },
+      { name: "theme-color", content: "#13151A" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -91,6 +95,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=David+Libre:wght@400;500;700&family=Frank+Ruhl+Libre:wght@400;500;700;900&family=Noto+Rashi+Hebrew:wght@400;600;700&family=Noto+Sans+Georgian:wght@400;500;600;700&family=Noto+Serif+Georgian:wght@400;600;700&display=swap",
+      },
+    ],
+    scripts: [
+      {
+        children: CLIENT_ENTRY_RECOVERY_SCRIPT,
       },
     ],
   }),
@@ -116,6 +125,14 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.removeItem(DEV_ENTRY_RELOAD_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

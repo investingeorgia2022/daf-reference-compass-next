@@ -102,6 +102,10 @@ interface SefariaGeorgiaViewProps {
   isDark: boolean;
   onBackToGlobe: () => void;
   onOpenMainMenu: () => void;
+  initialRef?: string | null;
+  initialRefSeq?: number;
+  returnToDafLabel?: string | null;
+  onReturnToDaf?: () => void;
 }
 
 type SefariaSectionTab = 'library' | 'reader' | 'search' | 'sheets' | 'saved';
@@ -122,6 +126,10 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
   isDark,
   onBackToGlobe,
   onOpenMainMenu,
+  initialRef = null,
+  initialRefSeq = 0,
+  returnToDafLabel = null,
+  onReturnToDaf,
 }) => {
   const [activeTab, setActiveTab] = useState<SefariaSectionTab>('library');
   const [settings, setSettings] = useState<SefariaReaderSettings>(() =>
@@ -841,6 +849,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
             queue: nextQueue,
             startIndex: 0,
             readingMode: 'continuous',
+            sourceChoice: sefariaTtsEngine.getSnapshot().sourceChoice,
             autoplay: true,
           });
         }
@@ -853,6 +862,17 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
     },
     [loadLinksForSegment, recordHistory, translationsMap]
   );
+
+  // Open deep-linked ref when launched from the Gemara Daf slide-up Sefaria drawer
+  const handledInitialRefKeyRef = useRef<string>('');
+  useEffect(() => {
+    const cleanRef = (initialRef || '').trim();
+    if (!cleanRef) return;
+    const key = `${cleanRef}::${initialRefSeq}`;
+    if (handledInitialRefKeyRef.current === key) return;
+    handledInitialRefKeyRef.current = key;
+    void handleOpenRef(cleanRef);
+  }, [initialRef, initialRefSeq, handleOpenRef]);
 
   // Open a book's Table of Contents
   const handleOpenBookToc = useCallback(async (bookTitle: string) => {
@@ -1151,13 +1171,38 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
     return () => sefariaTtsEngine.setSectionNavCallback(null);
   }, [readerPage, handleOpenRef]);
 
+  // Connect async Georgian translation resolver so selecting Georgian audio auto-translates any untranslated passage or commentary
+  const translationsMapRef = useRef(translationsMap);
+  translationsMapRef.current = translationsMap;
+  useEffect(() => {
+    sefariaTtsEngine.setGeorgianTranslationResolver(async (passage) => {
+      const existing =
+        translationsMapRef.current[passage.ref] ||
+        getCachedGeorgianTranslation(`sef:${passage.ref}`);
+      if (existing && hasGeorgianScript(existing)) {
+        return existing;
+      }
+      const ka = await translateSefariaSegmentKa(
+        passage.ref,
+        passage.hebrewText,
+        passage.englishText
+      );
+      if (ka && hasGeorgianScript(ka)) {
+        setTranslationsMap((prev) => ({ ...prev, [passage.ref]: ka }));
+        return ka;
+      }
+      return null;
+    });
+    return () => sefariaTtsEngine.setGeorgianTranslationResolver(null);
+  }, []);
+
   const resolveAudioSourceChoice = useCallback(
     (passage: SefariaTtsPassage): SefariaAudioSourceChoice => {
       if (audioSettings.preferredLanguage === 'ka') return 'ka';
       if (audioSettings.preferredLanguage === 'he') return 'original';
       if (audioSettings.preferredLanguage === 'en') return 'en';
-      if (passage.hebrewText?.trim()) return 'original';
       if (passage.georgianText?.trim()) return 'ka';
+      if (passage.hebrewText?.trim()) return 'original';
       if (passage.englishText?.trim()) return 'en';
       return 'original';
     },
@@ -1693,7 +1738,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               title="მთავარი მენიუ"
               className="crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none"
             >
-              <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={1} />
+              <AxialRotatingSphereCanvas accentColor="#B58932" idx={1} />
               <AnimatedGlobeIconWrapper duration={5}>
                 <Menu className="w-4 h-4 shrink-0" />
               </AnimatedGlobeIconWrapper>
@@ -1705,7 +1750,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               title="გლობუსზე დაბრუნება"
               className="crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none"
             >
-              <AxialRotatingSphereCanvas accentColor="#38BDF8" idx={2} />
+              <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={2} />
               <AnimatedGlobeIconWrapper duration={5.4}>
                 <Globe className="w-4 h-4 shrink-0" />
               </AnimatedGlobeIconWrapper>
@@ -1721,6 +1766,18 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
             >
               სეფარია
             </button>
+            {onReturnToDaf && (
+              <button
+                type="button"
+                data-sefaria-return-to-daf="true"
+                onClick={onReturnToDaf}
+                className="min-h-[32px] px-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-800 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                title="ვილნის დაფზე დაბრუნება"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>{returnToDafLabel ? `დაფი · ${returnToDafLabel}` : 'დაფზე დაბრუნება'}</span>
+              </button>
+            )}
           </div>
 
           {/* Zone 2: Primary Reader Display Settings ("აა") Trigger */}
@@ -1740,7 +1797,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 aria-hidden="true"
                 className="crystal-orb relative overflow-hidden w-[26px] h-[26px] sm:w-[28px] sm:h-[28px] rounded-full inline-flex items-center justify-center shrink-0"
               >
-                <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={3} />
+                <AxialRotatingSphereCanvas accentColor="#B58932" idx={3} />
                 <AnimatedGlobeIconWrapper duration={5.6}>
                   <Type className="w-3.5 h-3.5 shrink-0" />
                 </AnimatedGlobeIconWrapper>
@@ -2573,7 +2630,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                           className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                             audioSnapshot.isOpen &&
                             audioSnapshot.currentPassage?.sectionRef === readerPage.sectionRef
-                              ? 'bg-[#081D4B] text-cyan-200 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.35)]'
+                              ? 'bg-[#081D4B] text-amber-200 border-amber-400 shadow-[0_0_12px_rgba(232,190,90,0.35)]'
                               : cardSurface
                           }`}
                         >
@@ -2697,10 +2754,10 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
 
                     const selectedHighlight = isAudioSegActive
                       ? themeDark
-                        ? 'bg-[#081F4A]/55 border-cyan-400/70 shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                        ? 'bg-[#081F4A]/55 border-amber-400/70 shadow-[0_0_16px_rgba(232,190,90,0.18)]'
                         : themeSepia
-                          ? 'bg-[#E3EEF7] border-cyan-600/60'
-                          : 'bg-[#EEF7FF] border-cyan-500/60'
+                          ? 'bg-[#E3EEF7] border-amber-600/60'
+                          : 'bg-[#EEF7FF] border-amber-500/60'
                       : isSelected
                         ? themeDark
                           ? 'bg-[#1E4E79]/25 border-[#7CB8F8]/50'
@@ -3034,16 +3091,19 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
             )}
           </main>
 
-          {/* Responsive Connections Sidebar (Desktop sticky right / Mobile slide-up drawer) */}
+          {/* Responsive Connections Sidebar (Desktop sticky right / Mobile slide-up drawer below persistent z-50 bottom nav) */}
           {selectedSegment && readerPage && (
-            <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40 lg:sticky lg:inset-auto lg:top-14 lg:z-auto lg:block lg:w-[400px] xl:w-[440px] lg:h-[calc(100dvh-56px)] lg:shrink-0 lg:bg-transparent">
+            <div
+              data-sefaria-connections-overlay="true"
+              className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40 lg:sticky lg:inset-auto lg:top-14 lg:z-auto lg:block lg:w-[400px] xl:w-[440px] lg:h-[calc(100dvh-56px)] lg:shrink-0 lg:bg-transparent"
+            >
               <button
                 type="button"
                 aria-label="ფონის დახურვა"
                 onClick={() => setSelectedSegment(null)}
                 className="lg:hidden flex-1 w-full cursor-default"
               />
-              <div className="h-[78dvh] lg:h-full w-full rounded-t-2xl lg:rounded-none overflow-hidden shadow-2xl lg:shadow-none">
+              <div className="h-[76dvh] lg:h-full w-full rounded-t-2xl lg:rounded-none overflow-hidden shadow-2xl lg:shadow-none">
                 <SefariaConnectionsPanel
                   segment={selectedSegment}
                   bookTitleKa={readerPage.bookTitleKa}
@@ -3603,7 +3663,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
       <div
         aria-hidden="true"
         data-sefaria-bottom-mist="true"
-        className="fixed bottom-0 inset-x-0 z-30 h-28 sm:h-32 pointer-events-none"
+        className="fixed bottom-0 inset-x-0 z-[45] h-28 sm:h-32 pointer-events-none"
       >
         <div
           className="absolute inset-0"
@@ -3636,7 +3696,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
         aria-label="სეფარიას ნავიგაცია"
         data-sefaria-bottom-nav="true"
         data-collapsed={bottomNavCollapsed ? 'true' : 'false'}
-        className="fixed bottom-0 inset-x-0 z-40 pointer-events-none px-1.5 sm:px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className="fixed bottom-0 inset-x-0 z-50 pointer-events-none px-1.5 sm:px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
         <div
           ref={bottomNavRef}
@@ -3728,21 +3788,21 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
             >
               <defs>
                 <linearGradient id="sefaria-bnav-fill" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#091D48" stopOpacity="0.93" />
-                  <stop offset="52%" stopColor="#061538" stopOpacity="0.94" />
-                  <stop offset="100%" stopColor="#020819" stopOpacity="0.96" />
+                  <stop offset="0%" stopColor="#181B24" stopOpacity="0.93" />
+                  <stop offset="52%" stopColor="#14171E" stopOpacity="0.94" />
+                  <stop offset="100%" stopColor="#0B0D11" stopOpacity="0.96" />
                 </linearGradient>
                 <radialGradient id="sefaria-bnav-glow-center" cx="50%" cy="100%" r="58%">
-                  <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
-                  <stop offset="45%" stopColor="#1D4ED8" stopOpacity="0.14" />
+                  <stop offset="0%" stopColor="#C69E4B" stopOpacity="0.28" />
+                  <stop offset="45%" stopColor="#B08228" stopOpacity="0.14" />
                   <stop offset="100%" stopColor="#020617" stopOpacity="0" />
                 </radialGradient>
                 <linearGradient id="sefaria-bnav-border" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.88" />
-                  <stop offset="22%" stopColor="#38BDF8" stopOpacity="0.96" />
-                  <stop offset="50%" stopColor="#67E8F9" stopOpacity="1" />
-                  <stop offset="78%" stopColor="#38BDF8" stopOpacity="0.96" />
-                  <stop offset="100%" stopColor="#22D3EE" stopOpacity="0.88" />
+                  <stop offset="0%" stopColor="#C69E4B" stopOpacity="0.88" />
+                  <stop offset="22%" stopColor="#C69E4B" stopOpacity="0.96" />
+                  <stop offset="50%" stopColor="#DFC27C" stopOpacity="1" />
+                  <stop offset="78%" stopColor="#C69E4B" stopOpacity="0.96" />
+                  <stop offset="100%" stopColor="#C69E4B" stopOpacity="0.88" />
                 </linearGradient>
                 <filter id="sefaria-bnav-neon" x="-15%" y="-35%" width="130%" height="170%">
                   <feGaussianBlur stdDeviation="3.4" result="blur" />
@@ -3753,7 +3813,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               <path
                 d={bottomNavGeo.path}
                 fill="none"
-                stroke="#0EA5E9"
+                stroke="#D4A44A"
                 strokeOpacity="0.55"
                 strokeWidth="4.2"
                 filter="url(#sefaria-bnav-neon)"
@@ -3797,9 +3857,9 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                   : Math.round(navDragOffsetY * 0.42)
               }px)`,
               boxShadow:
-                '0 0 14px rgba(251, 191, 36, 0.45), 0 0 22px rgba(56, 189, 248, 0.28), inset 0 1px 2px rgba(254, 240, 138, 0.65)',
+                '0 0 14px rgba(198,158,75, 0.45), 0 0 22px rgba(232,190,90, 0.28), inset 0 1px 2px rgba(228,207,163, 0.65)',
             }}
-            className={`pointer-events-auto touch-none absolute z-20 rounded-full border-[1.5px] border-amber-300/95 bg-[#051029] flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+            className={`pointer-events-auto touch-none absolute z-20 rounded-full border-[1.5px] border-amber-300/95 bg-[#111318] flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
               navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
             }`}
           >
@@ -3827,15 +3887,15 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                   : Math.round(navDragOffsetY * 0.42)
               }px)`,
               boxShadow:
-                '0 0 14px rgba(251, 191, 36, 0.42), 0 0 22px rgba(56, 189, 248, 0.24), inset 0 1.5px 3px rgba(254, 240, 138, 0.45)',
+                '0 0 14px rgba(198,158,75, 0.42), 0 0 22px rgba(232,190,90, 0.24), inset 0 1.5px 3px rgba(228,207,163, 0.45)',
             }}
-            className={`pointer-events-auto touch-none absolute z-20 rounded-full border-[1.5px] border-amber-300/95 bg-[#051029] flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+            className={`pointer-events-auto touch-none absolute z-20 rounded-full border-[1.5px] border-amber-300/95 bg-[#111318] flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
               navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
             }`}
           >
             <LifelikeGlassOrbKacunaAvatar speaking={false} stopped={false} sizeClass="w-full h-full">
-              <ArrowUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCD34D] stroke-[2.4] shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]" />
-              <span className="text-[7.5px] min-[400px]:text-[8.5px] sm:text-[9.5px] font-bold tracking-tight leading-none text-[#FEF08A] whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+              <ArrowUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#D4B46A] stroke-[2.4] shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]" />
+              <span className="text-[7.5px] min-[400px]:text-[8.5px] sm:text-[9.5px] font-bold tracking-tight leading-none text-[#E4CFA3] whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
                 თავში
               </span>
             </LifelikeGlassOrbKacunaAvatar>
@@ -3871,7 +3931,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 tabIndex={bottomNavCollapsed ? -1 : 0}
                 aria-current={activeTab === 'library' ? 'page' : undefined}
                 onClick={() => setActiveTab('library')}
-                className={`w-full pl-2 sm:pl-4 pr-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 rounded-l-2xl ${
+                className={`w-full pl-2 sm:pl-4 pr-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 rounded-l-2xl ${
                   activeTab === 'library'
                     ? 'text-white'
                     : 'text-slate-200/85 hover:text-white'
@@ -3880,8 +3940,8 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 <BookOpen
                   className={`w-[16px] h-[16px] sm:w-[19px] sm:h-[19px] shrink-0 transition-all ${
                     activeTab === 'library'
-                      ? 'text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.85)]'
-                      : 'text-sky-400/90'
+                      ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(232,190,90,0.85)]'
+                      : 'text-amber-400/90'
                   }`}
                 />
                 <span className="text-[9px] min-[360px]:text-[9.5px] min-[400px]:text-[10.5px] sm:text-xs font-medium tracking-[-0.025em] sm:tracking-normal whitespace-nowrap leading-none">
@@ -3890,7 +3950,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               </button>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-sky-400/30 to-transparent"
+                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-amber-400/30 to-transparent"
               />
             </div>
 
@@ -3914,7 +3974,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 tabIndex={bottomNavCollapsed ? -1 : 0}
                 aria-current={activeTab === 'reader' ? 'page' : undefined}
                 onClick={() => setActiveTab('reader')}
-                className={`w-full px-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 ${
+                className={`w-full px-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 ${
                   activeTab === 'reader'
                     ? 'text-white'
                     : 'text-slate-200/85 hover:text-white'
@@ -3924,8 +3984,8 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                   fill="currentColor"
                   className={`w-[16px] h-[16px] sm:w-[19px] sm:h-[19px] shrink-0 transition-all ${
                     activeTab === 'reader'
-                      ? 'text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.9)]'
-                      : 'text-sky-400/90'
+                      ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(232,190,90,0.9)]'
+                      : 'text-amber-400/90'
                   }`}
                 />
                 <span className="text-[9px] min-[360px]:text-[9.5px] min-[400px]:text-[10.5px] sm:text-xs font-medium tracking-[-0.025em] sm:tracking-normal whitespace-nowrap leading-none">
@@ -3934,7 +3994,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               </button>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-sky-400/30 to-transparent"
+                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-amber-400/30 to-transparent"
               />
             </div>
 
@@ -3963,15 +4023,15 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                       : Math.round(navDragOffsetY * 0.42)
                   }px)`,
                 }}
-                className={`touch-none w-full pt-0 pb-[5px] sm:pb-[7px] flex flex-col items-center justify-between cursor-pointer hover:scale-[1.03] active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 ${
+                className={`touch-none w-full pt-0 pb-[5px] sm:pb-[7px] flex flex-col items-center justify-between cursor-pointer hover:scale-[1.03] active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 ${
                   navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
                 } ${activeTab === 'search' ? 'text-white' : 'text-slate-100/90 hover:text-white'}`}
               >
                 <span
                   className={`relative block w-[50px] min-[400px]:w-[56px] sm:w-[64px] -mt-[8px] sm:-mt-[10px] aspect-[1268/1218] shrink-0 pointer-events-none select-none ${
                     activeTab === 'search'
-                      ? 'drop-shadow-[0_0_18px_rgba(34,211,238,0.72)]'
-                      : 'drop-shadow-[0_4px_14px_rgba(14,165,233,0.42)]'
+                      ? 'drop-shadow-[0_0_18px_rgba(232,190,90,0.72)]'
+                      : 'drop-shadow-[0_4px_14px_rgba(212,164,74,0.42)]'
                   }`}
                 >
                   {/* Rotating 3D blue globe inside the stationary golden cradle */}
@@ -3979,20 +4039,20 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                     className="absolute left-[15.6%] top-[7.0%] w-[67.8%] h-[70.6%] rounded-full overflow-hidden z-10 pointer-events-none"
                     style={{
                       background:
-                        'radial-gradient(circle at 31% 24%, #E0F2FE 0%, #60A5FA 17%, #2563EB 44%, #1E40AF 72%, #091D4A 100%)',
+                        'radial-gradient(circle at 31% 24%, #E0F2FE 0%, #C69E4B 17%, #C8983C 44%, #8E661A 72%, #091D4A 100%)',
                       boxShadow:
                         activeTab === 'search'
                           ? 'inset 0 0 0 1.4px rgba(246, 211, 101, 0.98), inset 0 2px 5px rgba(255,255,255,0.68), inset 0 -6px 10px rgba(7,20,58,0.68)'
                           : 'inset 0 0 0 1.4px rgba(246, 211, 101, 0.92), inset 0 2px 4px rgba(255,255,255,0.55), inset 0 -6px 10px rgba(7,20,58,0.68)',
                     }}
                   >
-                    <AxialRotatingSphereCanvas accentColor="#FCD34D" idx={0} />
+                    <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={0} />
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 rounded-full"
                       style={{
                         background:
-                          'radial-gradient(ellipse at 28% 22%, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.16) 24%, transparent 54%), radial-gradient(ellipse at 65% 86%, rgba(251,191,36,0.22) 0%, transparent 45%)',
+                          'radial-gradient(ellipse at 28% 22%, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.16) 24%, transparent 54%), radial-gradient(ellipse at 65% 86%, rgba(198,158,75,0.22) 0%, transparent 45%)',
                       }}
                     />
                     <svg
@@ -4003,7 +4063,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                       <defs>
                         <linearGradient id="sefaria-search-3d-loupe-gold" x1="15%" y1="10%" x2="85%" y2="90%">
                           <stop offset="0%" stopColor="#FFFBEB" />
-                          <stop offset="28%" stopColor="#FDE047" />
+                          <stop offset="28%" stopColor="#D4B46A" />
                           <stop offset="68%" stopColor="#D97706" />
                           <stop offset="100%" stopColor="#92400E" />
                         </linearGradient>
@@ -4048,7 +4108,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 <span
                   className={`text-[9.5px] min-[400px]:text-[10.5px] sm:text-xs font-medium tracking-[-0.02em] sm:tracking-normal whitespace-nowrap leading-none transition-colors ${
                     bottomNavCollapsed
-                      ? 'px-2 py-0.5 rounded-full bg-[#061538]/92 border border-cyan-400/50 text-cyan-100 shadow-[0_2px_10px_rgba(2,8,25,0.65)]'
+                      ? 'px-2 py-0.5 rounded-full bg-[#14171E]/92 border border-amber-400/50 text-amber-100 shadow-[0_2px_10px_rgba(2,8,25,0.65)]'
                       : ''
                   }`}
                 >
@@ -4058,7 +4118,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               <span
                 aria-hidden="true"
                 style={{ opacity: bottomNavCollapsed ? 0 : 1 }}
-                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-sky-400/30 to-transparent transition-opacity duration-200"
+                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-amber-400/30 to-transparent transition-opacity duration-200"
               />
             </div>
 
@@ -4082,7 +4142,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 tabIndex={bottomNavCollapsed ? -1 : 0}
                 aria-current={activeTab === 'sheets' ? 'page' : undefined}
                 onClick={() => setActiveTab('sheets')}
-                className={`w-full px-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 ${
+                className={`w-full px-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 ${
                   activeTab === 'sheets'
                     ? 'text-white'
                     : 'text-slate-200/85 hover:text-white'
@@ -4091,8 +4151,8 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 <Files
                   className={`w-[16px] h-[16px] sm:w-[19px] sm:h-[19px] shrink-0 transition-all ${
                     activeTab === 'sheets'
-                      ? 'text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.85)]'
-                      : 'text-sky-400/90'
+                      ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(232,190,90,0.85)]'
+                      : 'text-amber-400/90'
                   }`}
                 />
                 <span className="text-[9px] min-[360px]:text-[9.5px] min-[400px]:text-[10.5px] sm:text-xs font-medium tracking-[-0.025em] sm:tracking-normal whitespace-nowrap leading-none">
@@ -4101,7 +4161,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               </button>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-sky-400/30 to-transparent"
+                className="pointer-events-none absolute right-0 top-[26px] sm:top-[30px] bottom-[10px] sm:bottom-[12px] w-px bg-gradient-to-b from-transparent via-amber-400/30 to-transparent"
               />
             </div>
 
@@ -4125,7 +4185,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 tabIndex={bottomNavCollapsed ? -1 : 0}
                 aria-current={activeTab === 'saved' ? 'page' : undefined}
                 onClick={() => setActiveTab('saved')}
-                className={`w-full pr-2 sm:pr-4 pl-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 rounded-r-2xl ${
+                className={`w-full pr-2 sm:pr-4 pl-0.5 pt-[24px] sm:pt-[28px] pb-[7px] sm:pb-[9px] flex flex-col items-center justify-between cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 rounded-r-2xl ${
                   activeTab === 'saved'
                     ? 'text-white'
                     : 'text-slate-200/85 hover:text-white'
@@ -4134,8 +4194,8 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 <Bookmark
                   className={`w-[16px] h-[16px] sm:w-[19px] sm:h-[19px] shrink-0 transition-all ${
                     activeTab === 'saved'
-                      ? 'text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.85)]'
-                      : 'text-sky-400/90'
+                      ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(232,190,90,0.85)]'
+                      : 'text-amber-400/90'
                   }`}
                 />
                 <span className="text-[9px] min-[360px]:text-[9.5px] min-[400px]:text-[10.5px] sm:text-xs font-medium tracking-[-0.025em] sm:tracking-normal whitespace-nowrap leading-none">
@@ -4244,6 +4304,10 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
           void sefariaTtsEngine.setReadingMode(mode);
         }}
         onChangeSourceChoice={(choice) => {
+          handleUpdateAudioSettings({
+            preferredLanguage:
+              choice === 'ka' ? 'ka' : choice === 'en' ? 'en' : 'he',
+          });
           void sefariaTtsEngine.setSourceChoice(choice);
         }}
         onRetry={() => {

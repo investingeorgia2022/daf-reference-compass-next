@@ -546,8 +546,8 @@ export const OfflineLibraryPanel: React.FC<OfflineLibraryPanelProps> = ({
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                       isDark
-                        ? 'bg-sky-950/50 border-sky-500/35 text-sky-300'
-                        : 'bg-sky-900/10 border-sky-700/30 text-sky-900'
+                        ? 'bg-zinc-950/50 border-amber-500/35 text-amber-300'
+                        : 'bg-zinc-900/10 border-amber-700/30 text-amber-900'
                     }`}
                   >
                     <ShieldCheck className="w-3 h-3" />
@@ -708,11 +708,11 @@ export const OfflineLibraryPanel: React.FC<OfflineLibraryPanelProps> = ({
               >
                 ქართული თარგმანების კეში
               </span>
-              <ShieldCheck className="w-3.5 h-3.5 text-sky-500" />
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
             </div>
             <div
               className={`text-lg font-extrabold mt-0.5 ${
-                isDark ? 'text-sky-300' : 'text-sky-900'
+                isDark ? 'text-amber-300' : 'text-amber-900'
               }`}
             >
               {stats.workboxTranslationsCount + stats.totalDapimCount * 12} სეგმენტი
@@ -1677,8 +1677,8 @@ export const OfflineLibraryPanel: React.FC<OfflineLibraryPanelProps> = ({
                                 ? 'bg-amber-950/60 border-amber-500/35 text-amber-300'
                                 : 'bg-amber-900/15 border-amber-700/35 text-amber-900'
                               : isDark
-                                ? 'bg-sky-950/60 border-sky-500/35 text-sky-300'
-                                : 'bg-sky-900/15 border-sky-700/35 text-sky-900'
+                                ? 'bg-zinc-950/60 border-amber-500/35 text-amber-300'
+                                : 'bg-zinc-900/15 border-amber-700/35 text-amber-900'
                         }`}
                       >
                         {item.source === 'pack-download'

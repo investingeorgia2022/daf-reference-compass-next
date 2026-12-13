@@ -216,7 +216,7 @@ export const GematriaNotarikonLabPanel: React.FC<SharedPart3Props> = ({
             }`}
           >
             <div className="text-[11px] font-bold opacity-80">ათბაში (א״ת ב״ש)</div>
-            <div dir="rtl" className="text-lg font-serif font-black text-sky-400">
+            <div dir="rtl" className="text-lg font-serif font-black text-amber-400">
               {stats.atbashStr || '—'}
             </div>
           </div>

@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { translateToGeorgianLive } from './georgianTranslator';
+import { getTranslationEngine, translateToGeorgianLive } from './georgianTranslator';
 import {
   cleanSefariaText,
   FALLBACK_SEFARIA_CATALOG,
@@ -644,7 +644,8 @@ export async function translateSefariaSegmentKa(
   hebrewText: string,
   englishText?: string
 ): Promise<string> {
-  const normalizedKey = `sef:${refKey}`;
+  const engine = getTranslationEngine();
+  const normalizedKey = engine === 'google' ? `sef:gt:${refKey}` : `sef:${refKey}`;
   const cached = getCachedGeorgianTranslation(normalizedKey);
   if (cached) return cached;
 

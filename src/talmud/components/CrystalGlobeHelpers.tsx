@@ -27,7 +27,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'ספריא',
     mainKa: 'სეფარია',
     subKa: 'ქართული ბიბლიოთეკა',
-    accentColor: '#0EA5E9',
+    accentColor: '#38BDF8',
     categoryKa: 'სრული ბიბლიოთეკა',
   },
   {
@@ -49,7 +49,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'נביאים',
     mainKa: 'ნევიიმ',
     subKa: 'წინასწარმეტყველნი',
-    accentColor: '#38BDF8',
+    accentColor: '#10B981',
     categoryKa: 'წმინდა წერილი',
   },
   {
@@ -82,7 +82,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'רמב״ם',
     mainKa: 'რამბამი',
     subKa: 'მიშნე თორა',
-    accentColor: '#10B981',
+    accentColor: '#3B82F6',
     categoryKa: 'ჰალახა',
   },
   {
@@ -93,7 +93,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'ארבעה טורים',
     mainKa: 'ტური',
     subKa: 'ბეთ იოსეფი',
-    accentColor: '#EC4899',
+    accentColor: '#0EA5E9',
     categoryKa: 'ჰალახა',
   },
   {
@@ -104,7 +104,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'שולחן ערוך',
     mainKa: 'შულხან ყარუხი',
     subKa: 'კლასიკური დაფი',
-    accentColor: '#6366F1',
+    accentColor: '#F43F5E',
     categoryKa: 'ჰალახა',
   },
   {
@@ -115,7 +115,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'משנה ברורה',
     mainKa: 'მიშნა ბრურა',
     subKa: 'ხაფეც ხაიმი',
-    accentColor: '#14B8A6',
+    accentColor: '#6366F1',
     categoryKa: 'ჰალახა',
   },
   {
@@ -126,7 +126,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'ילקוט יוסף',
     mainKa: 'იალკუტ იოსეფი',
     subKa: 'קיצור שולחן ערוך',
-    accentColor: '#EA580C',
+    accentColor: '#14B8A6',
     categoryKa: 'ჰალახა',
   },
   {
@@ -135,7 +135,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'ב׳ הלכות ביום',
     mainKa: '2 ჰალახა',
     subKa: 'ყოველდღიური ჰალახა',
-    accentColor: '#10B981',
+    accentColor: '#F97316',
     categoryKa: 'პრაქტიკული',
   },
   {
@@ -146,7 +146,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'הלכה ספרדית',
     mainKa: 'სეფარადული',
     subKa: 'პოსკიმ ספרד',
-    accentColor: '#F97316',
+    accentColor: '#06B6D4',
     categoryKa: 'ჰალახა',
   },
   {
@@ -155,7 +155,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'סידור כוונת הלב',
     mainKa: 'სიდური',
     subKa: 'כוונת הלב & კლასიკური',
-    accentColor: '#F59E0B',
+    accentColor: '#8B5CF6',
     categoryKa: 'პრაქტიკული',
   },
   {
@@ -164,7 +164,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'ברכות',
     mainKa: 'კურთხევები',
     subKa: 'ყოველდღიური ბრახოთ',
-    accentColor: '#FB7185',
+    accentColor: '#22C55E',
     categoryKa: 'პრაქტიკული',
   },
   {
@@ -173,7 +173,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'לוח שנה',
     mainKa: 'კალენდარი',
     subKa: 'ჰილულა & ზმანიმ',
-    accentColor: '#22D3EE',
+    accentColor: '#38BDF8',
     categoryKa: 'პრაქტიკული',
   },
   {
@@ -184,7 +184,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'שבת',
     mainKa: 'მასეხეთ შაბათი',
     subKa: 'ბავლი • დაფ ბ',
-    accentColor: '#FBBF24',
+    accentColor: '#818CF8',
     categoryKa: 'ზეპირი თორა',
   },
   {
@@ -195,7 +195,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'בבא קמא',
     mainKa: 'ბავა კამა',
     subKa: 'ნეზიკინ • დაფი',
-    accentColor: '#818CF8',
+    accentColor: '#FB7185',
     categoryKa: 'ზეპირი თორა',
   },
   {
@@ -217,7 +217,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'פרקי אבות',
     mainKa: 'ფირკეი ავოთ',
     subKa: 'მამათა სწავლანი',
-    accentColor: '#34D399',
+    accentColor: '#2DD4BF',
     categoryKa: 'მუსარი & სიბრძნე',
   },
   {
@@ -228,7 +228,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
     badgeHe: 'פרשת השבוע',
     mainKa: 'კვირის ფარაშა',
     subKa: 'შემოთ • ითრო',
-    accentColor: '#F43F5E',
+    accentColor: '#FBBF24',
     categoryKa: 'წმინდა წერილი',
   },
 ];
@@ -280,7 +280,7 @@ export function drawCrystalGoldenCrown(
     sy: number,
     radius: number,
     alpha: number,
-    tintColor: string = '#E0F2FE'
+    tintColor: string = '#FDE68A'
   ) => {
     if (alpha <= 0.05) return;
     ctx.save();
@@ -296,7 +296,7 @@ export function drawCrystalGoldenCrown(
     ctx.fill();
 
     // 4-point crisp diamond rays
-    ctx.strokeStyle = '#FFFFFF';
+    ctx.strokeStyle = '#FFFBEB';
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.moveTo(-radius * 1.15, 0);
@@ -307,7 +307,7 @@ export function drawCrystalGoldenCrown(
     ctx.restore();
   };
 
-  // 0. Subtle Transparent Crystal Caustic Aura behind the Crown (see-through like the orbs)
+  // 0. Subtle Prismatic Diamond Caustic Aura behind the Crown
   const crownGlow = ctx.createRadialGradient(
     cx,
     baseCenterY - crownHeight * 0.58,
@@ -316,9 +316,9 @@ export function drawCrystalGoldenCrown(
     baseCenterY - crownHeight * 0.58,
     crownTopR * 1.55
   );
-  crownGlow.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
-  crownGlow.addColorStop(0.32, 'rgba(56, 189, 248, 0.14)');
-  crownGlow.addColorStop(0.65, 'rgba(245, 158, 11, 0.10)');
+  crownGlow.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
+  crownGlow.addColorStop(0.32, 'rgba(186, 230, 253, 0.16)');
+  crownGlow.addColorStop(0.65, 'rgba(253, 230, 138, 0.12)');
   crownGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = crownGlow;
   ctx.beginPath();
@@ -327,11 +327,11 @@ export function drawCrystalGoldenCrown(
 
   const numSpires = 12;
 
-  // 1. Draw Back-facing Transparent Crystal Glass Spires & Arches (z < 0)
+  // 1. Draw Back-facing Crystal Spires (z < 0)
   for (let i = 0; i < numSpires; i++) {
     const a = (i / numSpires) * Math.PI * 2 + rotYaw;
     const z = Math.cos(a);
-    if (z >= 0) continue; // Only back spires first
+    if (z >= 0) continue;
 
     const xBase = cx + Math.sin(a) * crownBaseR;
     const yBase = baseCenterY - bandHeight + z * crownBaseR * tiltRatio;
@@ -353,26 +353,25 @@ export function drawCrystalGoldenCrown(
     ctx.closePath();
 
     const spireGrad = ctx.createLinearGradient(xBase, yTip, xBase, yBase);
-    spireGrad.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
-    spireGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.10)');
-    spireGrad.addColorStop(1, 'rgba(245, 158, 11, 0.12)');
+    spireGrad.addColorStop(0, 'rgba(253, 230, 138, 0.24)');
+    spireGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.18)');
+    spireGrad.addColorStop(1, 'rgba(245, 158, 11, 0.15)');
     ctx.fillStyle = spireGrad;
     ctx.fill();
     ctx.lineWidth = 0.9;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.40)';
     ctx.stroke();
 
-    // Translucent crystal pearl on back spire tip
     ctx.beginPath();
     ctx.arc(xTip, yTip, 3.0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.54)';
     ctx.fill();
     ctx.lineWidth = 0.7;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.stroke();
   }
 
-  // 2. Back half of the Tall Transparent Crystal Rim Carcass
+  // 2. Back half of the Tall Crystal Rim Carcass
   ctx.beginPath();
   ctx.ellipse(
     cx,
@@ -394,17 +393,16 @@ export function drawCrystalGoldenCrown(
     true
   );
   ctx.closePath();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+  ctx.fillStyle = 'rgba(30, 41, 82, 0.28)';
   ctx.fill();
   ctx.lineWidth = 1.0;
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.36)';
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
   ctx.stroke();
 
-  // 3. Ultra-Transparent Crystal Sphere-Like Inner Dome & Arches converging to the Finial
+  // 3. Inner Dome & Arches converging to the Finial
   const finialX = cx;
   const finialY = baseCenterY - crownHeight * 1.25;
 
-  // Inner crystal glass dome matching the orbiting spheres' radial gradient
   const domeGrad = ctx.createRadialGradient(
     cx - crownBaseR * 0.28,
     baseCenterY - crownHeight * 0.82,
@@ -413,10 +411,10 @@ export function drawCrystalGoldenCrown(
     baseCenterY - bandHeight * 0.9,
     crownTopR * 0.94
   );
-  domeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
-  domeGrad.addColorStop(0.32, 'rgba(56, 189, 248, 0.14)');
-  domeGrad.addColorStop(0.68, 'rgba(6, 10, 22, 0.24)');
-  domeGrad.addColorStop(1, 'rgba(245, 158, 11, 0.20)');
+  domeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.30)');
+  domeGrad.addColorStop(0.32, 'rgba(186, 230, 253, 0.18)');
+  domeGrad.addColorStop(0.68, 'rgba(30, 27, 75, 0.34)');
+  domeGrad.addColorStop(1, 'rgba(251, 191, 36, 0.24)');
   ctx.beginPath();
   ctx.ellipse(
     cx,
@@ -445,10 +443,9 @@ export function drawCrystalGoldenCrown(
     ctx.quadraticCurveTo(ctrlX, ctrlY, finialX, finialY);
     ctx.lineWidth = Math.cos(a) > 0 ? 1.8 : 0.95;
     ctx.strokeStyle =
-      Math.cos(a) > 0 ? 'rgba(255, 255, 255, 0.68)' : 'rgba(186, 230, 253, 0.28)';
+      Math.cos(a) > 0 ? 'rgba(224, 242, 254, 0.72)' : 'rgba(186, 230, 253, 0.28)';
     ctx.stroke();
 
-    // Translucent crystal beads along front-facing royal arches
     if (Math.cos(a) > 0) {
       for (let p = 1; p <= 4; p++) {
         const t = p / 5;
@@ -457,16 +454,16 @@ export function drawCrystalGoldenCrown(
         ctx.beginPath();
         ctx.arc(px, py, 2.0, 0, Math.PI * 2);
         ctx.fillStyle =
-          p % 2 === 0 ? 'rgba(224, 242, 254, 0.55)' : 'rgba(254, 240, 138, 0.52)';
+          p % 2 === 0 ? 'rgba(255, 255, 255, 0.72)' : 'rgba(186, 230, 253, 0.65)';
         ctx.fill();
         ctx.lineWidth = 0.7;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
         ctx.stroke();
       }
     }
   }
 
-  // 4. Front-facing See-Through Crystal Glass Spires (z >= 0) — exact same glass transparency as the spheres
+  // 4. Front-facing Prismatic Crystal Spires (z >= 0)
   for (let i = 0; i < numSpires; i++) {
     const a = (i / numSpires) * Math.PI * 2 + rotYaw;
     const z = Math.cos(a);
@@ -487,35 +484,32 @@ export function drawCrystalGoldenCrown(
 
     const midY = (yTip + yBase) * 0.52;
 
-    // Left transparent crystal glass facet of spire
     ctx.beginPath();
     ctx.moveTo(xL, yL);
     ctx.lineTo(xTip, yTip);
     ctx.lineTo(xBase, yBase);
     ctx.closePath();
     const leftGrad = ctx.createLinearGradient(xL, yTip, xBase, yBase);
-    leftGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-    leftGrad.addColorStop(0.32, 'rgba(56, 189, 248, 0.18)');
-    leftGrad.addColorStop(0.68, 'rgba(6, 10, 22, 0.26)');
-    leftGrad.addColorStop(1, 'rgba(245, 158, 11, 0.25)');
+    leftGrad.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
+    leftGrad.addColorStop(0.32, 'rgba(186, 230, 253, 0.30)');
+    leftGrad.addColorStop(0.68, 'rgba(196, 181, 253, 0.28)');
+    leftGrad.addColorStop(1, 'rgba(125, 211, 252, 0.32)');
     ctx.fillStyle = leftGrad;
     ctx.fill();
 
-    // Right transparent crystal glass facet of spire
     ctx.beginPath();
     ctx.moveTo(xBase, yBase);
     ctx.lineTo(xTip, yTip);
     ctx.lineTo(xR, yR);
     ctx.closePath();
     const rightGrad = ctx.createLinearGradient(xBase, yTip, xR, yBase);
-    rightGrad.addColorStop(0, 'rgba(255, 255, 255, 0.30)');
-    rightGrad.addColorStop(0.38, 'rgba(125, 211, 252, 0.15)');
-    rightGrad.addColorStop(0.72, 'rgba(6, 10, 22, 0.30)');
-    rightGrad.addColorStop(1, 'rgba(245, 158, 11, 0.22)');
+    rightGrad.addColorStop(0, 'rgba(224, 242, 254, 0.42)');
+    rightGrad.addColorStop(0.38, 'rgba(125, 211, 252, 0.26)');
+    rightGrad.addColorStop(0.72, 'rgba(251, 207, 232, 0.24)');
+    rightGrad.addColorStop(1, 'rgba(147, 197, 253, 0.30)');
     ctx.fillStyle = rightGrad;
     ctx.fill();
 
-    // Delicate crystal glass facet edges inside each spire
     ctx.beginPath();
     ctx.moveTo(xL, yL);
     ctx.lineTo(xTip, yTip);
@@ -526,31 +520,29 @@ export function drawCrystalGoldenCrown(
     ctx.lineTo(xBase, yBase - bandHeight * 0.18);
     ctx.lineTo((xR + xTip) * 0.5, midY);
     ctx.lineWidth = 1.15;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.78)';
     ctx.stroke();
 
-    // Translucent Crystal Sphere Jewel on Spire Tip (matching the mini orbs)
     const tipGlow = ctx.createRadialGradient(xTip - 1.2, yTip - 1.2, 0.4, xTip, yTip, 5.5);
-    tipGlow.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
-    tipGlow.addColorStop(0.35, 'rgba(56, 189, 248, 0.35)');
-    tipGlow.addColorStop(0.72, 'rgba(15, 23, 42, 0.38)');
-    tipGlow.addColorStop(1, 'rgba(245, 158, 11, 0.45)');
+    tipGlow.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
+    tipGlow.addColorStop(0.35, 'rgba(186, 230, 253, 0.56)');
+    tipGlow.addColorStop(0.72, 'rgba(196, 181, 253, 0.42)');
+    tipGlow.addColorStop(1, 'rgba(56, 189, 248, 0.48)');
     ctx.beginPath();
     ctx.arc(xTip, yTip, 4.6, 0, Math.PI * 2);
     ctx.fillStyle = tipGlow;
     ctx.fill();
     ctx.lineWidth = 1.0;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.stroke();
 
-    // Subtle diamond sparkle on the front-most spires
     const sparklePulse = Math.sin(nowTime * 0.005 + i * 1.7);
     if (z > 0.65 && sparklePulse > 0.25) {
-      drawDiamondStarburst(xTip, yTip, 6.2 * sparklePulse, sparklePulse * 0.75, '#BAE6FD');
+      drawDiamondStarburst(xTip, yTip, 6.2 * sparklePulse, sparklePulse * 0.75, '#E0F2FE');
     }
   }
 
-  // 5. Front Tall See-Through Crystal Rim Carcass ("კრისტალური გამჭვირვალე კარკასი ისე როგორც ბურთულები")
+  // 5. Front Tall Prismatic Crystal Rim Carcass
   ctx.beginPath();
   for (let s = 0; s <= 48; s++) {
     const ang = -Math.PI / 2 + (s / 48) * Math.PI;
@@ -573,22 +565,21 @@ export function drawCrystalGoldenCrown(
     cx + crownBaseR,
     baseCenterY - bandHeight * 0.5
   );
-  bandGrad.addColorStop(0, 'rgba(56, 189, 248, 0.26)');
-  bandGrad.addColorStop(0.18, 'rgba(245, 158, 11, 0.22)');
-  bandGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.34)');
-  bandGrad.addColorStop(0.5, 'rgba(6, 10, 22, 0.32)');
-  bandGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.34)');
-  bandGrad.addColorStop(0.82, 'rgba(245, 158, 11, 0.22)');
-  bandGrad.addColorStop(1, 'rgba(56, 189, 248, 0.26)');
+  bandGrad.addColorStop(0, 'rgba(125, 211, 252, 0.34)');
+  bandGrad.addColorStop(0.18, 'rgba(196, 181, 253, 0.32)');
+  bandGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.42)');
+  bandGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.48)');
+  bandGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.42)');
+  bandGrad.addColorStop(0.82, 'rgba(251, 207, 232, 0.32)');
+  bandGrad.addColorStop(1, 'rgba(125, 211, 252, 0.34)');
   ctx.fillStyle = bandGrad;
   ctx.fill();
   ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.82)';
   ctx.stroke();
 
-  // Crystalline geometric diamond lattice lines across the transparent front carcass band
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
   ctx.lineWidth = 0.85;
   for (let d = 0; d < 16; d++) {
     const a1 = -Math.PI * 0.46 + (d / 16) * Math.PI * 0.92;
@@ -608,7 +599,6 @@ export function drawCrystalGoldenCrown(
   }
   ctx.restore();
 
-  // Upper & lower crystal glass specular rails framing the tall inscription band
   for (const railRatio of [0.14, 0.86]) {
     ctx.beginPath();
     for (let s = 0; s <= 48; s++) {
@@ -621,19 +611,18 @@ export function drawCrystalGoldenCrown(
       if (s === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
     ctx.lineWidth = 1.1;
     ctx.stroke();
   }
 
-  // Translucent crystal orb gemstones along the bottom rim
   const gemColors = [
-    'rgba(56, 189, 248, 0.52)',
-    'rgba(244, 63, 94, 0.48)',
-    'rgba(16, 185, 129, 0.48)',
-    'rgba(168, 85, 247, 0.48)',
-    'rgba(245, 158, 11, 0.52)',
-    'rgba(6, 182, 212, 0.52)',
+    'rgba(56, 189, 248, 0.72)',
+    'rgba(244, 114, 182, 0.72)',
+    'rgba(255, 255, 255, 0.78)',
+    'rgba(167, 139, 250, 0.72)',
+    'rgba(52, 211, 153, 0.72)',
+    'rgba(251, 191, 36, 0.72)',
   ];
   for (let g = 0; g < 12; g++) {
     const gAng = (g / 12) * Math.PI * 2 + rotYaw;
@@ -647,12 +636,11 @@ export function drawCrystalGoldenCrown(
     ctx.fillStyle = gemColors[g % gemColors.length];
     ctx.fill();
     ctx.lineWidth = 0.85;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
     ctx.stroke();
   }
 
-  // 6. FROSTED CRYSTAL-GLASS ENGRAVED 3D HEBREW INSCRIPTION ON THE TRANSPARENT CARCASS:
-  // "שויתי ה' לנגדי תמיד"
+  // 6. ENGRAVED 3D HEBREW INSCRIPTION
   const inscriptionText = 'שויתי ה׳ לנגדי תמיד ★ ';
   const chars = Array.from(inscriptionText);
   const totalChars = chars.length;
@@ -681,16 +669,16 @@ export function drawCrystalGoldenCrown(
     ctx.scale(horizScale, 1);
 
     ctx.lineWidth = 2.2;
-    ctx.strokeStyle = 'rgba(6, 10, 22, 0.68)';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
     ctx.strokeText(chars[i], 0, 0.8);
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
     ctx.fillText(chars[i], 0, 0);
 
     ctx.restore();
   }
 
-  // 7. Transparent Crystal Finial Sphere at the apex (identical to the mini crystal spheres)
+  // 7. Prismatic Crystal Finial Sphere
   const finialR = Math.max(8, globeRadius * 0.075 * sizeScale);
   const finialGrad = ctx.createRadialGradient(
     finialX - finialR * 0.32,
@@ -700,19 +688,19 @@ export function drawCrystalGoldenCrown(
     finialY,
     finialR * 1.25
   );
-  finialGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-  finialGrad.addColorStop(0.35, 'rgba(56, 189, 248, 0.28)');
-  finialGrad.addColorStop(0.68, 'rgba(6, 10, 22, 0.36)');
-  finialGrad.addColorStop(1, 'rgba(245, 158, 11, 0.45)');
+  finialGrad.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
+  finialGrad.addColorStop(0.35, 'rgba(186, 230, 253, 0.52)');
+  finialGrad.addColorStop(0.68, 'rgba(167, 139, 250, 0.42)');
+  finialGrad.addColorStop(1, 'rgba(56, 189, 248, 0.54)');
   ctx.beginPath();
   ctx.arc(finialX, finialY, finialR, 0, Math.PI * 2);
   ctx.fillStyle = finialGrad;
   ctx.fill();
   ctx.lineWidth = 1.2;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
   ctx.stroke();
 
-  // 8. CONTINUOUSLY SPINNING 3D TRANSPARENT CRYSTAL MAGEN DAVID (מגן דוד — Star of David) ATOP THE CROWN FINIAL!
+  // 8. SPINNING 3D CRYSTAL MAGEN DAVID ATOP THE CROWN FINIAL
   const starR = Math.max(18.5, globeRadius * 0.19 * sizeScale);
   const starCenterY = finialY - finialR - starR * 0.98;
 
@@ -723,7 +711,6 @@ export function drawCrystalGoldenCrown(
     (spinCos >= 0 ? 1 : -1) * Math.max(0.24, Math.abs(spinCos));
   const extrusionOffsetX = spinSin * Math.max(3.2, starR * 0.22);
 
-  // Subtle Transparent Crystal Halo behind the spinning Magen David
   const magenGlow = ctx.createRadialGradient(
     finialX,
     starCenterY,
@@ -732,22 +719,21 @@ export function drawCrystalGoldenCrown(
     starCenterY,
     starR * 2.1
   );
-  magenGlow.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
-  magenGlow.addColorStop(0.38, 'rgba(56, 189, 248, 0.18)');
-  magenGlow.addColorStop(0.72, 'rgba(245, 158, 11, 0.12)');
+  magenGlow.addColorStop(0, 'rgba(255, 255, 255, 0.44)');
+  magenGlow.addColorStop(0.38, 'rgba(125, 211, 252, 0.28)');
+  magenGlow.addColorStop(0.72, 'rgba(196, 181, 253, 0.18)');
   magenGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.beginPath();
   ctx.arc(finialX, starCenterY, starR * 2.1, 0, Math.PI * 2);
   ctx.fillStyle = magenGlow;
   ctx.fill();
 
-  // Orbiting Crystal Light Ring around the spinning Magen David
   ctx.save();
   ctx.translate(finialX, starCenterY);
   ctx.rotate(Math.sin(nowTime * 0.0018) * 0.25);
   ctx.beginPath();
   ctx.ellipse(0, 0, starR * 1.28, starR * 0.36, 0, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(224, 242, 254, 0.42)';
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.56)';
   ctx.lineWidth = 1.0;
   ctx.stroke();
   ctx.restore();
@@ -781,12 +767,11 @@ export function drawCrystalGoldenCrown(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // 8a. Back Extruded 3D Transparent Crystal Layer & Connecting 3D Bevel Edges
   for (const up of [true, false]) {
     const backPts = getTriangleVertices(up, -extrusionOffsetX, 1.2);
     const frontPts = getTriangleVertices(up, 0, 0);
 
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.54)';
     ctx.lineWidth = 1.2;
     for (let k = 0; k < 3; k++) {
       ctx.beginPath();
@@ -797,27 +782,26 @@ export function drawCrystalGoldenCrown(
 
     traceTrianglePath(backPts);
     ctx.lineWidth = Math.max(2.6, starR * 0.2);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
+    ctx.strokeStyle = 'rgba(167, 139, 250, 0.45)';
     ctx.stroke();
   }
 
-  // 8b. Front Interlocking See-Through Crystal Triangles of the Magen David
   const starCrystalGrad = ctx.createLinearGradient(
     finialX - starR,
     starCenterY - starR,
     finialX + starR,
     starCenterY + starR
   );
-  starCrystalGrad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
-  starCrystalGrad.addColorStop(0.28, 'rgba(186, 230, 253, 0.55)');
-  starCrystalGrad.addColorStop(0.55, 'rgba(254, 240, 138, 0.52)');
-  starCrystalGrad.addColorStop(0.78, 'rgba(56, 189, 248, 0.55)');
-  starCrystalGrad.addColorStop(1, 'rgba(255, 255, 255, 0.85)');
+  starCrystalGrad.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
+  starCrystalGrad.addColorStop(0.28, 'rgba(186, 230, 253, 0.78)');
+  starCrystalGrad.addColorStop(0.55, 'rgba(196, 181, 253, 0.72)');
+  starCrystalGrad.addColorStop(0.78, 'rgba(251, 207, 232, 0.76)');
+  starCrystalGrad.addColorStop(1, 'rgba(255, 255, 255, 0.94)');
 
   for (const up of [true, false]) {
     const frontPts = getTriangleVertices(up, 0, 0);
     traceTrianglePath(frontPts);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.16)';
     ctx.fill();
     ctx.lineWidth = Math.max(2.6, starR * 0.19);
     ctx.strokeStyle = starCrystalGrad;
@@ -825,13 +809,13 @@ export function drawCrystalGoldenCrown(
 
     traceTrianglePath(frontPts);
     ctx.lineWidth = 1.1;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
     ctx.stroke();
 
     frontPts.forEach((pt, vIdx) => {
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
       ctx.fill();
       if ((vIdx + (up ? 0 : 1)) % 2 === 0) {
         drawDiamondStarburst(
@@ -845,7 +829,6 @@ export function drawCrystalGoldenCrown(
     });
   }
 
-  // 8c. Counter-Rotating Inner Transparent Crystal Hexagram Core
   const innerSpinScale = Math.cos(-nowTime * 0.0045);
   for (const up of [true, false]) {
     const baseAngle = up ? -Math.PI / 2 : Math.PI / 2;
@@ -859,17 +842,16 @@ export function drawCrystalGoldenCrown(
     }
     ctx.closePath();
     ctx.lineWidth = 1.0;
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
     ctx.stroke();
   }
 
-  // Center translucent crystal sphere jewel inside the Magen David hexagram
   ctx.beginPath();
   ctx.arc(finialX, starCenterY, Math.max(2.8, starR * 0.16), 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.48)';
+  ctx.fillStyle = 'rgba(125, 211, 252, 0.72)';
   ctx.fill();
   ctx.lineWidth = 1.0;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
   ctx.stroke();
 
   drawDiamondStarburst(
@@ -877,15 +859,14 @@ export function drawCrystalGoldenCrown(
     starCenterY,
     starR * 0.45,
     0.45 + 0.25 * Math.abs(spinCos),
-    '#BAE6FD'
+    '#E0F2FE'
   );
 
   ctx.restore();
 }
 
 /**
- * Crystal Transparent Sphere containing Chacham Kacuna inside (matching the orbiting spheres),
- * where BOTH the sphere and Kacuna rotate around their own vertical axis!
+ * Graphite & Gold Sphere containing Chacham Kacuna inside
  */
 export const CrystalDiamondKacunaAvatar: React.FC<{
   size?: 'sm' | 'md';
@@ -899,51 +880,51 @@ export const CrystalDiamondKacunaAvatar: React.FC<{
         perspective: '420px',
       }}
     >
-      {/* Outer Ambient Translucent Sphere Halo */}
+      {/* Outer Ambient Crystal Halo */}
       <div
         className={`pointer-events-none absolute -inset-1 rounded-full blur-[4px] transition-opacity duration-300 ${
           isSpeaking ? 'opacity-95 animate-pulse' : 'opacity-65'
         }`}
         style={{
           background:
-            'radial-gradient(circle, rgba(56,189,248,0.45) 0%, rgba(245,158,11,0.35) 55%, rgba(0,0,0,0) 100%)',
+            'radial-gradient(circle, rgba(56,189,248,0.52) 0%, rgba(99,102,241,0.30) 55%, rgba(0,0,0,0) 100%)',
         }}
       />
 
-      {/* Crystal Sphere + Chacham Kacuna inside */}
+      {/* Crystal Diamond Sphere + Chacham Kacuna inside */}
       <div
         style={{
           background:
-            'radial-gradient(circle at 28% 22%, rgba(255,255,255,0.42) 0%, rgba(56,189,248,0.18) 32%, rgba(15,23,42,0.46) 68%, rgba(245,158,11,0.28) 100%)',
+            'radial-gradient(circle at 28% 22%, rgba(255,255,255,0.52) 0%, rgba(186,230,253,0.28) 32%, rgba(15,23,42,0.72) 68%, rgba(56,189,248,0.38) 100%)',
           boxShadow:
-            '0 8px 22px rgba(0,0,0,0.6), 0 0 16px rgba(56,189,248,0.35), inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -3px 8px rgba(245,158,11,0.35)',
+            '0 8px 22px rgba(15,23,42,0.58), 0 0 16px rgba(56,189,248,0.34), inset 0 2px 6px rgba(224,242,254,0.62), inset 0 -3px 8px rgba(56,189,248,0.34)',
         }}
-        className="relative w-full h-full rounded-full border border-white/55 overflow-hidden flex items-center justify-center"
+        className="relative w-full h-full rounded-full border border-sky-300/75 overflow-hidden flex items-center justify-center"
       >
-        {/* Seated Chacham Kacuna Figure Inside the Crystal Diamond Sphere */}
+        {/* Seated Chacham Kacuna Figure Inside the Crystal Sphere */}
         <svg
           viewBox="0 0 64 64"
-          className="w-[82%] h-[82%] drop-shadow-[0_2px_4px_rgba(15,23,42,0.45)]"
+          className="w-[82%] h-[82%] drop-shadow-[0_2px_4px_rgba(15,23,42,0.55)]"
         >
-          {/* Glowing Golden Cushion / Throne inside the crystal */}
-          <ellipse cx="32" cy="52" rx="18" ry="5.5" fill="#F59E0B" opacity="0.85" />
-          <ellipse cx="32" cy="50.5" rx="15" ry="3.8" fill="#FEF08A" opacity="0.9" />
+          {/* Glowing Golden Cushion / Throne */}
+          <ellipse cx="32" cy="52" rx="18" ry="5.5" fill="#D97706" opacity="0.88" />
+          <ellipse cx="32" cy="50.5" rx="15" ry="3.8" fill="#FDE68A" opacity="0.92" />
 
-          {/* Seated Robe / Tallit with Blue Tekhelet Stripes */}
+          {/* Seated Robe / Tallit with Royal Blue Stripes */}
           <path
             d="M18 49 C18 37, 46 37, 46 49 Z"
             fill="#F8FAFC"
-            stroke="#0284C7"
+            stroke="#1D4ED8"
             strokeWidth="1.5"
           />
-          <path d="M22 40 L21 48 M42 40 L43 48" stroke="#0284C7" strokeWidth="1.8" />
-          <path d="M25 39 L32 45 L39 39" fill="none" stroke="#F59E0B" strokeWidth="1.4" />
+          <path d="M22 40 L21 48 M42 40 L43 48" stroke="#2563EB" strokeWidth="1.8" />
+          <path d="M25 39 L32 45 L39 39" fill="none" stroke="#3B82F6" strokeWidth="1.5" />
 
-          {/* Crossed Legs (Sitting posture inside the sphere) */}
+          {/* Crossed Legs */}
           <path
             d="M20 49 Q32 54 44 49"
             fill="none"
-            stroke="#1E293B"
+            stroke="#1E3A8A"
             strokeWidth="3.2"
             strokeLinecap="round"
           />
@@ -956,24 +937,24 @@ export const CrystalDiamondKacunaAvatar: React.FC<{
             height="7"
             rx="1.5"
             fill="#FFFBEB"
-            stroke="#D97706"
+            stroke="#B45309"
             strokeWidth="1.2"
           />
-          <line x1="32" y1="41" x2="32" y2="48" stroke="#D97706" strokeWidth="1" />
+          <line x1="32" y1="41" x2="32" y2="48" stroke="#B45309" strokeWidth="1" />
           <circle cx="23" cy="40.5" r="1.4" fill="#F59E0B" />
           <circle cx="41" cy="40.5" r="1.4" fill="#F59E0B" />
 
           {/* Warm Face & Wise Smile */}
           <circle cx="32" cy="24" r="9.5" fill="#FDE68A" stroke="#D97706" strokeWidth="1" />
 
-          {/* Royal Golden-Embroidered Kippah / Crown Hat */}
+          {/* Royal Blue & Gold-Embroidered Kippah / Crown Hat */}
           <path
             d="M22 20 Q32 10 42 20 Z"
-            fill="#1E3A8A"
-            stroke="#FBBF24"
+            fill="#1D4ED8"
+            stroke="#F59E0B"
             strokeWidth="1.5"
           />
-          <circle cx="32" cy="14" r="1.6" fill="#FDE047" />
+          <circle cx="32" cy="14" r="1.6" fill="#FDE68A" />
 
           {/* Kind Twinkling Eyes */}
           <circle cx="28.5" cy="23" r="1.3" fill="#0F172A" />
@@ -985,7 +966,7 @@ export const CrystalDiamondKacunaAvatar: React.FC<{
           <path
             d="M23.5 26.5 Q32 41 40.5 26.5 Q36 30 32 30 Q28 30 23.5 26.5 Z"
             fill="#FFFFFF"
-            stroke="#CBD5E1"
+            stroke="#D6D3CB"
             strokeWidth="0.9"
           />
           {/* Smile */}
@@ -1002,29 +983,29 @@ export const CrystalDiamondKacunaAvatar: React.FC<{
         <svg
           aria-hidden="true"
           viewBox="0 0 64 64"
-          className="pointer-events-none absolute inset-0 w-full h-full opacity-75"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-70"
         >
           <polygon
             points="32,2 52,14 58,32 52,50 32,62 12,50 6,32 12,14"
             fill="none"
-            stroke="rgba(255,255,255,0.85)"
+            stroke="rgba(246,220,140,0.75)"
             strokeWidth="0.9"
           />
           <polygon
             points="32,10 48,22 48,42 32,54 16,42 16,22"
             fill="none"
-            stroke="rgba(186,230,253,0.75)"
+            stroke="rgba(212,164,74,0.58)"
             strokeWidth="0.75"
           />
-          <line x1="32" y1="2" x2="32" y2="10" stroke="rgba(255,255,255,0.8)" strokeWidth="0.8" />
-          <line x1="52" y1="14" x2="48" y2="22" stroke="rgba(255,255,255,0.8)" strokeWidth="0.8" />
-          <line x1="12" y1="14" x2="16" y2="22" stroke="rgba(255,255,255,0.8)" strokeWidth="0.8" />
-          <line x1="52" y1="50" x2="48" y2="42" stroke="rgba(255,255,255,0.8)" strokeWidth="0.8" />
-          <line x1="12" y1="50" x2="16" y2="42" stroke="rgba(255,255,255,0.8)" strokeWidth="0.8" />
+          <line x1="32" y1="2" x2="32" y2="10" stroke="rgba(246,220,140,0.75)" strokeWidth="0.8" />
+          <line x1="52" y1="14" x2="48" y2="22" stroke="rgba(246,220,140,0.75)" strokeWidth="0.8" />
+          <line x1="12" y1="14" x2="16" y2="22" stroke="rgba(246,220,140,0.75)" strokeWidth="0.8" />
+          <line x1="52" y1="50" x2="48" y2="42" stroke="rgba(246,220,140,0.75)" strokeWidth="0.8" />
+          <line x1="12" y1="50" x2="16" y2="42" stroke="rgba(246,220,140,0.75)" strokeWidth="0.8" />
         </svg>
 
         {/* Top Crystal Specular Glint */}
-        <span className="pointer-events-none absolute top-1 left-2 w-4 h-1.5 rounded-full bg-white/90 blur-[0.3px] -rotate-12" />
+        <span className="pointer-events-none absolute top-1 left-2 w-4 h-1.5 rounded-full bg-amber-100/85 blur-[0.3px] -rotate-12" />
       </div>
     </div>
   );
@@ -1271,12 +1252,13 @@ export const CrystalOrbsSelectorModal: React.FC<{
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
           data-globe-control="true"
+          data-galactic-home="true"
           onClick={(e) => {
             e.stopPropagation();
             onClose();
           }}
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-[260] bg-slate-950/65 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-[260] bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.88, y: 24 }}
@@ -1286,14 +1268,14 @@ export const CrystalOrbsSelectorModal: React.FC<{
             onClick={(e) => e.stopPropagation()}
             style={{
               background:
-                'linear-gradient(145deg, rgba(255,255,255,0.88) 0%, rgba(240,249,255,0.82) 48%, rgba(254,243,199,0.82) 100%)',
+                'linear-gradient(145deg, rgba(255,255,255,0.94) 0%, rgba(240,249,255,0.94) 55%, rgba(224,242,254,0.92) 100%)',
               boxShadow:
-                '0 25px 70px rgba(0,0,0,0.65), 0 0 40px rgba(251,191,36,0.35), inset 0 2px 6px rgba(255,255,255,0.95)',
+                '0 25px 70px rgba(15,23,42,0.52), 0 0 40px rgba(56,189,248,0.28), inset 0 1px 4px rgba(255,255,255,0.95)',
             }}
-            className="relative w-full max-w-3xl max-h-[86vh] rounded-3xl border-2 border-white/90 text-slate-900 flex flex-col overflow-hidden backdrop-blur-2xl"
+            className="relative w-full max-w-3xl max-h-[86vh] rounded-3xl border border-sky-300/75 text-slate-900 flex flex-col overflow-hidden backdrop-blur-2xl"
           >
             {/* Modal Header */}
-            <div className="px-4 sm:px-6 py-3.5 border-b border-amber-500/25 bg-white/55 flex items-center justify-between gap-3">
+            <div className="px-4 sm:px-6 py-3.5 border-b border-sky-200/80 bg-white/75 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <AnimatedMiniGlobeIcon sizeClass="w-8 h-8" iconSizeClass="w-4 h-4" />
                 <div className="min-w-0">
@@ -1302,7 +1284,7 @@ export const CrystalOrbsSelectorModal: React.FC<{
                   </h3>
                   <p className="text-[11px] sm:text-xs font-bold text-slate-600 truncate">
                     აირჩიეთ გლობუსის გარშემო მოძრავი სფეროები • მაქსიმუმ{' '}
-                    <span className="text-amber-700 font-black">{MAX_ACTIVE_GLOBE_ORBS}</span>{' '}
+                    <span className="text-amber-600 font-black">{MAX_ACTIVE_GLOBE_ORBS}</span>{' '}
                     ბურთულა ერთდროულად ({activeOrbIds.length}/{MAX_ACTIVE_GLOBE_ORBS})
                   </p>
                 </div>
@@ -1357,7 +1339,7 @@ export const CrystalOrbsSelectorModal: React.FC<{
                         : `radial-gradient(circle at 28% 24%, rgba(255,255,255,0.88) 0%, ${orb.accentColor}26 48%, rgba(226,232,240,0.68) 100%)`,
                       boxShadow: isSelected
                         ? `0 12px 28px ${orb.accentColor}50, 0 0 18px ${orb.accentColor}66, inset 0 3px 8px rgba(255,255,255,0.98)`
-                        : '0 6px 16px rgba(15,23,42,0.12), inset 0 2px 5px rgba(255,255,255,0.9)',
+                        : '0 6px 16px rgba(20,22,28,0.12), inset 0 2px 5px rgba(255,255,255,0.9)',
                     }}
                     className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 flex flex-col items-center justify-center p-2 text-center transition-all cursor-pointer select-none overflow-hidden ${
                       isSelected
@@ -1457,7 +1439,7 @@ export const SpinningCrystalCrownMagenDavidEmblem: React.FC<{
         className="pointer-events-none absolute -inset-1 rounded-full opacity-85 animate-pulse"
         style={{
           background:
-            'radial-gradient(circle, rgba(186,230,253,0.75) 0%, rgba(253,224,71,0.45) 52%, rgba(0,0,0,0) 100%)',
+            'radial-gradient(circle, rgba(186,230,253,0.68) 0%, rgba(167,139,250,0.34) 52%, rgba(0,0,0,0) 100%)',
         }}
       />
 
@@ -1466,16 +1448,15 @@ export const SpinningCrystalCrownMagenDavidEmblem: React.FC<{
         style={{ top: '1px' }}
         className="absolute z-20 w-[48%] h-[48%] flex items-center justify-center"
       >
-        <svg viewBox="0 0 40 40" className="w-full h-full drop-shadow-[0_0_5px_rgba(255,255,255,0.95)]">
+        <svg viewBox="0 0 40 40" className="w-full h-full drop-shadow-[0_0_5px_rgba(186,230,253,0.9)]">
           <defs>
             <linearGradient id="crystalMagenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="35%" stopColor="#7DD3FC" />
-              <stop offset="70%" stopColor="#FDE047" />
+              <stop offset="35%" stopColor="#BAE6FD" />
+              <stop offset="70%" stopColor="#C4B5FD" />
               <stop offset="100%" stopColor="#FFFFFF" />
             </linearGradient>
           </defs>
-          {/* Upward & Downward Interlocking Crystal Triangles of Magen David */}
           <polygon
             points="20,3 35,29 5,29"
             fill="rgba(186,230,253,0.28)"
@@ -1485,7 +1466,7 @@ export const SpinningCrystalCrownMagenDavidEmblem: React.FC<{
           />
           <polygon
             points="20,37 35,11 5,11"
-            fill="rgba(254,240,138,0.25)"
+            fill="rgba(196,181,253,0.26)"
             stroke="url(#crystalMagenGrad)"
             strokeWidth="3.2"
             strokeLinejoin="round"
@@ -1494,42 +1475,39 @@ export const SpinningCrystalCrownMagenDavidEmblem: React.FC<{
         </svg>
       </div>
 
-      {/* Lower Crystalline Royal Torah Crown with Transparent Glass Facets */}
+      {/* Lower Prismatic Crystal Royal Torah Crown */}
       <svg
         viewBox="0 0 64 46"
-        className="relative z-10 w-[92%] h-[66%] mt-[30%] drop-shadow-[0_2px_6px_rgba(14,116,144,0.35)]"
+        className="relative z-10 w-[92%] h-[66%] mt-[30%] drop-shadow-[0_2px_6px_rgba(15,23,42,0.45)]"
       >
         <defs>
           <linearGradient id="crystalCrownFacetGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.38" />
-            <stop offset="32%" stopColor="#38BDF8" stopOpacity="0.18" />
-            <stop offset="68%" stopColor="#0F172A" stopOpacity="0.26" />
-            <stop offset="100%" stopColor="#F59E0B" stopOpacity="0.25" />
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.52" />
+            <stop offset="32%" stopColor="#BAE6FD" stopOpacity="0.34" />
+            <stop offset="68%" stopColor="#C4B5FD" stopOpacity="0.38" />
+            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.40" />
           </linearGradient>
           <linearGradient id="crystalBandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.26" />
-            <stop offset="25%" stopColor="#F59E0B" stopOpacity="0.22" />
-            <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.34" />
-            <stop offset="75%" stopColor="#F59E0B" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.26" />
+            <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.38" />
+            <stop offset="25%" stopColor="#A78BFA" stopOpacity="0.40" />
+            <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.50" />
+            <stop offset="75%" stopColor="#F472B6" stopOpacity="0.36" />
+            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.38" />
           </linearGradient>
         </defs>
-        {/* 5 Transparent Crystal Spires */}
         <polygon
           points="8,34 4,14 18,24 20,8 32,20 32,4 32,20 44,8 46,24 60,14 56,34"
           fill="url(#crystalCrownFacetGrad)"
-          stroke="rgba(255,255,255,0.75)"
+          stroke="rgba(224,242,254,0.88)"
           strokeWidth="1.4"
           strokeLinejoin="round"
         />
-        {/* Internal Crystal Facet Ridges */}
         <polyline
           points="4,14 14,34 20,8 26,34 32,4 38,34 44,8 50,34 60,14"
           fill="none"
-          stroke="rgba(255,255,255,0.55)"
+          stroke="rgba(255,255,255,0.65)"
           strokeWidth="0.9"
         />
-        {/* Tall Transparent Crystal Rim Band */}
         <rect
           x="8"
           y="33"
@@ -1537,20 +1515,18 @@ export const SpinningCrystalCrownMagenDavidEmblem: React.FC<{
           height="10"
           rx="3"
           fill="url(#crystalBandGrad)"
-          stroke="rgba(255,255,255,0.75)"
+          stroke="rgba(224,242,254,0.88)"
           strokeWidth="1.3"
         />
-        {/* Hoshen Translucent Crystal Jewels */}
-        <circle cx="16" cy="38" r="2.0" fill="rgba(56,189,248,0.55)" stroke="rgba(255,255,255,0.8)" strokeWidth="0.7" />
-        <circle cx="24" cy="38" r="2.0" fill="rgba(244,63,94,0.55)" stroke="rgba(255,255,255,0.8)" strokeWidth="0.7" />
-        <circle cx="32" cy="38" r="2.2" fill="rgba(16,185,129,0.55)" stroke="rgba(255,255,255,0.85)" strokeWidth="0.8" />
-        <circle cx="40" cy="38" r="2.0" fill="rgba(168,85,247,0.55)" stroke="rgba(255,255,255,0.8)" strokeWidth="0.7" />
-        <circle cx="48" cy="38" r="2.0" fill="rgba(245,158,11,0.55)" stroke="rgba(255,255,255,0.8)" strokeWidth="0.7" />
-        {/* Translucent Crystal Pearls on Spire Tips */}
-        <circle cx="4" cy="13" r="2.0" fill="rgba(255,255,255,0.75)" />
-        <circle cx="20" cy="7" r="2.2" fill="rgba(224,242,254,0.75)" />
-        <circle cx="44" cy="7" r="2.2" fill="rgba(224,242,254,0.75)" />
-        <circle cx="60" cy="13" r="2.0" fill="rgba(255,255,255,0.75)" />
+        <circle cx="16" cy="38" r="2.0" fill="rgba(56,189,248,0.82)" stroke="rgba(255,255,255,0.9)" strokeWidth="0.7" />
+        <circle cx="24" cy="38" r="2.0" fill="rgba(244,114,182,0.82)" stroke="rgba(255,255,255,0.9)" strokeWidth="0.7" />
+        <circle cx="32" cy="38" r="2.2" fill="rgba(255,255,255,0.92)" stroke="rgba(255,255,255,0.95)" strokeWidth="0.8" />
+        <circle cx="40" cy="38" r="2.0" fill="rgba(167,139,250,0.82)" stroke="rgba(255,255,255,0.9)" strokeWidth="0.7" />
+        <circle cx="48" cy="38" r="2.0" fill="rgba(52,211,153,0.82)" stroke="rgba(255,255,255,0.9)" strokeWidth="0.7" />
+        <circle cx="4" cy="13" r="2.0" fill="rgba(255,255,255,0.90)" />
+        <circle cx="20" cy="7" r="2.2" fill="rgba(186,230,253,0.92)" />
+        <circle cx="44" cy="7" r="2.2" fill="rgba(186,230,253,0.92)" />
+        <circle cx="60" cy="13" r="2.0" fill="rgba(255,255,255,0.90)" />
       </svg>
     </div>
   );
@@ -1558,8 +1534,7 @@ export const SpinningCrystalCrownMagenDavidEmblem: React.FC<{
 
 /**
  * AnimatedMiniGlobeIcon:
- * The signature glowing 3D miniature crystal globe with axial rotating sphere canvas,
- * specular reflection highlight, and rotating 3D globe wireframe.
+ * The signature glowing 3D miniature globe with axial rotating sphere canvas.
  */
 export const AnimatedMiniGlobeIcon: React.FC<{
   sizeClass?: string;
@@ -1573,23 +1548,24 @@ export const AnimatedMiniGlobeIcon: React.FC<{
   const Icon = search ? Search : Globe;
   return (
     <div
+      data-mini-globe-orb="true"
       style={{
         background: search
-          ? 'radial-gradient(circle at 30% 24%, rgba(255,255,255,0.7) 0%, rgba(186,230,253,0.28) 34%, rgba(56,189,248,0.14) 62%, rgba(245,158,11,0.3) 100%)'
-          : 'radial-gradient(circle at 30% 24%, rgba(255,255,255,0.45) 0%, rgba(217,119,6,0.34) 38%, rgba(15,23,42,0.78) 78%, rgba(3,7,18,0.92) 100%)',
+          ? 'radial-gradient(circle at 30% 24%, rgba(255,250,235,0.48) 0%, rgba(198,158,75,0.34) 36%, rgba(30,32,40,0.84) 72%, rgba(12,13,17,0.95) 100%)'
+          : 'radial-gradient(circle at 30% 24%, rgba(255,250,235,0.40) 0%, rgba(198,158,75,0.32) 38%, rgba(26,28,35,0.88) 78%, rgba(11,12,16,0.96) 100%)',
         perspective: '300px',
       }}
-      className={`relative ${sizeClass} rounded-full border border-amber-400/70 text-amber-200 flex items-center justify-center backdrop-blur-xl shadow-[0_2px_8px_rgba(0,0,0,0.4),0_0_8px_rgba(251,191,36,0.25),inset_0_1px_2.5px_rgba(255,255,255,0.7)] shrink-0 overflow-hidden`}
+      className={`relative ${sizeClass} rounded-full border border-[#C69E4B]/75 text-[#DFC27C] flex items-center justify-center backdrop-blur-xl shadow-[0_2px_8px_rgba(0,0,0,0.48),0_0_8px_rgba(198,158,75,0.24),inset_0_1px_2.5px_rgba(223,194,124,0.52)] shrink-0 overflow-hidden`}
     >
-      <AxialRotatingSphereCanvas accentColor="#F59E0B" idx={0} />
-      <span className="pointer-events-none absolute top-0.5 left-0.5 w-2 h-0.8 rounded-full bg-white/70 blur-[0.2px] -rotate-12 z-20" />
+      <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={0} />
+      <span className="pointer-events-none absolute top-0.5 left-0.5 w-2 h-0.8 rounded-full bg-amber-100/70 blur-[0.2px] -rotate-12 z-20" />
       <motion.span
         animate={{ rotateY: [0, 360] }}
         transition={{ duration: 6, repeat: Infinity, ease: 'linear' }}
         style={{ transformStyle: 'preserve-3d' }}
         className="relative z-10 flex items-center justify-center"
       >
-        <Icon className={`${iconSizeClass} ${search ? 'text-amber-600 dark:text-amber-200' : 'text-amber-200'} drop-shadow`} />
+        <Icon className={`${iconSizeClass} text-[#DFC27C] drop-shadow`} />
       </motion.span>
     </div>
   );
@@ -1597,9 +1573,7 @@ export const AnimatedMiniGlobeIcon: React.FC<{
 
 /**
  * AnimatedGlobeIconWrapper:
- * Animates ANY icon or button content just like the animated 3D globe:
- * - 3D continuous axial rotation around Y-axis (perspective 300px, transformStyle preserve-3d)
- * - Optional miniature crystal orb sphere backing with specular light highlight & radial gradient
+ * Animates ANY icon or button content just like the animated 3D globe.
  */
 export const AnimatedGlobeIconWrapper: React.FC<{
   children: React.ReactNode;
@@ -1613,7 +1587,7 @@ export const AnimatedGlobeIconWrapper: React.FC<{
   duration = 6,
   withOrb = false,
   sizeClass = 'w-6 h-6 sm:w-6.5 sm:h-6.5',
-  orbAccent = '#F59E0B',
+  orbAccent = '#C69E4B',
   className = '',
 }) => {
   const content = (
@@ -1640,15 +1614,16 @@ export const AnimatedGlobeIconWrapper: React.FC<{
 
   return (
     <div
+      data-mini-globe-orb="true"
       style={{
         background:
-          'radial-gradient(circle at 30% 24%, rgba(255,255,255,0.45) 0%, rgba(217,119,6,0.34) 38%, rgba(15,23,42,0.78) 78%, rgba(3,7,18,0.92) 100%)',
+          'radial-gradient(circle at 30% 24%, rgba(255,250,235,0.40) 0%, rgba(198,158,75,0.32) 38%, rgba(26,28,35,0.88) 78%, rgba(11,12,16,0.96) 100%)',
         perspective: '300px',
       }}
-      className={`relative ${sizeClass} rounded-full border border-amber-400/70 text-amber-200 flex items-center justify-center backdrop-blur-xl shadow-[0_2px_8px_rgba(0,0,0,0.4),0_0_8px_rgba(251,191,36,0.25),inset_0_1px_2.5px_rgba(255,255,255,0.7)] shrink-0 overflow-hidden ${className}`}
+      className={`relative ${sizeClass} rounded-full border border-[#C69E4B]/75 text-[#DFC27C] flex items-center justify-center backdrop-blur-xl shadow-[0_2px_8px_rgba(0,0,0,0.48),0_0_8px_rgba(198,158,75,0.24),inset_0_1px_2.5px_rgba(223,194,124,0.52)] shrink-0 overflow-hidden ${className}`}
     >
       <AxialRotatingSphereCanvas accentColor={orbAccent} idx={0} />
-      <span className="pointer-events-none absolute top-0.5 left-0.5 w-2 h-0.8 rounded-full bg-white/70 blur-[0.2px] -rotate-12 z-20" />
+      <span className="pointer-events-none absolute top-0.5 left-0.5 w-2 h-0.8 rounded-full bg-amber-100/70 blur-[0.2px] -rotate-12 z-20" />
       {content}
     </div>
   );

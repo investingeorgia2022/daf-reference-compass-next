@@ -412,19 +412,18 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
       className={
         isBlessingsFullScreen
           ? `fixed inset-0 z-[150] w-screen h-[100dvh] m-0 p-2 sm:p-4 overflow-y-auto overflow-x-hidden space-y-4 ${
-              isDark ? 'bg-[#120B07] text-[#FAF5EB]' : 'bg-[#FAF4E4] text-[#21140B]'
+              isDark ? 'bg-[#050C1A] text-slate-100' : 'bg-[#EEF5FF] text-[#202430]'
             }`
           : 'w-full max-w-[1680px] mx-auto px-2 sm:px-4 py-3 space-y-4 overflow-x-hidden'
       }
     >
       {/* UNIVERSAL DAF NAVIGATION BAR — DAILY BLESSINGS */}
       <div
+        data-crystal-dark={isDark ? 'true' : 'false'}
         className={`${
           isTopBarMaximized ? 'fixed inset-2 z-[165] overflow-y-auto' : ''
-        } px-3 py-2 rounded-2xl border shadow-sm ${
-          isDark
-            ? 'bg-[#2A1D15] border-[#C49A6C]/45 text-[#FAF5EB]'
-            : 'bg-[#EADBC1] border-[#6E472B]/50 text-[#1E130A]'
+        } ${isDark ? 'dark ' : ''}crystal-window-shell px-3 py-2 rounded-2xl ${
+          isDark ? 'text-slate-100' : 'text-[#202430]'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -432,6 +431,8 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => {
                 const catIds = BLESSING_CATEGORIES.map((c) => c.id);
                 const idx = catIds.indexOf(selectedCategory);
@@ -439,7 +440,11 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                 setSelectedCategory(catIds[nextIdx]);
                 setSelectedBlessingId('all');
               }}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-[#C49A6C]/55 bg-[#5C3A21] text-[#FAF5EB] hover:bg-[#7A4E2D] cursor-pointer transition-all"
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all whitespace-nowrap ${
+                isDark
+                  ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                  : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+              }`}
               title="წინა კატეგორია"
             >
               ◀ წინა
@@ -459,6 +464,8 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                   label: `${c.icon} ${c.labelHe} • ${c.labelKa}`,
                 }))}
                 isDark={isDark}
+                variant="crystal"
+                inlineDropdown
                 compact
                 searchPlaceholder="კატეგორია..."
               />
@@ -482,6 +489,8 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                   })),
                 ]}
                 isDark={isDark}
+                variant="crystal"
+                inlineDropdown
                 compact
                 searchPlaceholder="კურთხევა..."
               />
@@ -489,6 +498,8 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
 
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => {
                 const catIds = BLESSING_CATEGORIES.map((c) => c.id);
                 const idx = catIds.indexOf(selectedCategory);
@@ -496,7 +507,11 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                 setSelectedCategory(catIds[nextIdx]);
                 setSelectedBlessingId('all');
               }}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-[#C49A6C]/55 bg-[#5C3A21] text-[#FAF5EB] hover:bg-[#7A4E2D] cursor-pointer transition-all"
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all whitespace-nowrap ${
+                isDark
+                  ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                  : 'bg-white/90 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+              }`}
               title="შემდეგი კატეგორია"
             >
               შემდეგი ▶
@@ -504,25 +519,27 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
 
             {/* Compact Instant Search */}
             <div
-              className={`flex items-center gap-1 px-2 py-0.5 rounded-lg border ${
-                isDark
-                  ? 'bg-[#1D130C] border-[#C49A6C]/55 text-[#FAF5EB]'
-                  : 'bg-[#FAF3E3] border-[#8B5A2B]/60 text-[#1E130A]'
+              className={`crystal-window-trough flex items-center gap-1 px-2.5 py-1 rounded-xl ${
+                isDark ? 'text-slate-100' : 'text-[#202430]'
               }`}
             >
-              <Search className="w-3 h-3 opacity-65 shrink-0" />
+              <Search className={`w-3 h-3 shrink-0 ${isDark ? 'text-amber-300/80' : 'text-amber-600/80'}`} />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ძიება (პური, წყალი, გზა)..."
-                className="w-32 sm:w-40 bg-transparent text-[11px] font-bold outline-none"
+                className={`w-32 sm:w-40 bg-transparent text-[11px] font-bold outline-none ${
+                  isDark ? 'text-slate-100 placeholder:text-amber-200/50' : 'text-[#202430] placeholder:text-slate-500'
+                }`}
               />
               {searchQuery && (
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => setSearchQuery('')}
-                  className="p-0.5 rounded hover:bg-black/10 cursor-pointer shrink-0"
+                  className="p-0.5 rounded hover:bg-amber-400/15 cursor-pointer shrink-0"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -539,6 +556,8 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => {
                 setIsLineSweepMode((v) => {
                   const next = !v;
@@ -546,10 +565,14 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                   return next;
                 });
               }}
-              className={`px-2 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-all ${
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all whitespace-nowrap ${
                 isLineSweepMode
-                  ? 'bg-amber-500 text-[#1F1209] border-amber-300 shadow-sm'
-                  : 'bg-[#5C3A21] text-[#FAF5EB] border-[#C49A6C]/50'
+                  ? isDark
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
+                  : isDark
+                    ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75'
               }`}
               title="სტრიქონზე გადატარებით თარგმნა"
             >
@@ -558,11 +581,17 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
 
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => setShowNikud((v) => !v)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-all ${
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all whitespace-nowrap ${
                 showNikud
-                  ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C]'
-                  : 'bg-[#5C3A21]/40 text-[#FAF5EB] border-[#C49A6C]/45'
+                  ? isDark
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
+                  : isDark
+                    ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 text-amber-100 border-amber-300/30'
+                    : 'bg-white/90 hover:bg-amber-100 text-[#202430] border-amber-300/75'
               }`}
             >
               ניקוד
@@ -571,10 +600,16 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
             {onOpenSiddurPdfView && (
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={onOpenSiddurPdfView}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-amber-400/80 bg-[#5C3A21] text-amber-200 flex items-center gap-1 cursor-pointer hover:brightness-110 transition-all"
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black border flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
+                  isDark
+                    ? 'bg-[#1B1F29]/90 hover:bg-amber-400/20 border-amber-400/60 text-amber-300'
+                    : 'bg-white/95 hover:bg-amber-100 border-amber-400/80 text-amber-700'
+                }`}
               >
-                <BookOpen className="w-3 h-3 text-amber-300 shrink-0" />
+                <BookOpen className={`w-3 h-3 shrink-0 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
                 <span>סידור PDF</span>
               </button>
             )}
@@ -634,22 +669,28 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                 setHighlightedCardId(item.id);
                 onChangeBlessingIdx?.(idx);
               }}
-              className={`rounded-2xl border-2 p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer ${
+              className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer ${
                 isCardHighlighted
                   ? isDark
-                    ? 'bg-[#261910] border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.22)]'
-                    : 'bg-[#FFFDF7] border-[#5C3A21] shadow-lg ring-2 ring-amber-400/50'
+                    ? 'bg-[#1E222D] border-amber-400/90 text-slate-100 shadow-[0_0_24px_rgba(198,158,75,0.18)]'
+                    : 'bg-white border-amber-500 text-[#202430] shadow-lg ring-2 ring-amber-400/40'
                   : isDark
-                    ? 'bg-[#1D140D]/95 border-[#5C3A21] hover:border-[#C49A6C]'
-                    : 'bg-[#FBF5E8] border-[#8B5A2B]/50 hover:border-[#5C3A21] shadow-sm'
+                    ? 'bg-[#191C25]/92 border-amber-300/25 hover:border-amber-300/55 text-slate-100'
+                    : 'bg-white/95 border-amber-200/85 hover:border-amber-400/80 text-[#202430] shadow-sm'
               }`}
             >
               <div className="space-y-3">
                 {/* Card Header */}
-                <div className="flex items-start justify-between gap-2 border-b border-[#8B5A2B]/30 pb-2.5">
+                <div className={`flex items-start justify-between gap-2 border-b pb-2.5 ${
+                  isDark ? 'border-amber-300/20' : 'border-amber-200/80'
+                }`}>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <span className="px-2.5 py-0.5 rounded-lg text-[10px] font-black bg-[#5C3A21] text-[#FAF5EB]">
+                      <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black border ${
+                        isDark
+                          ? 'bg-[#151820] text-amber-200 border-amber-300/30'
+                          : 'bg-amber-600 text-white border-amber-500/70'
+                      }`}>
                         {appLanguage === 'en'
                           ? item.categoryLabelEn
                           : appLanguage === 'he'
@@ -658,7 +699,11 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                       </span>
                       <span
                         dir="rtl"
-                        className="px-2 py-0.5 rounded-lg text-xs font-serif font-bold bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-300"
+                        className={`px-2 py-0.5 rounded-lg text-xs font-serif font-bold border ${
+                          isDark
+                            ? 'bg-amber-400/15 border-amber-300/40 text-amber-300'
+                            : 'bg-amber-50 border-amber-300/80 text-amber-700'
+                        }`}
                       >
                         {item.shortCodeHe}
                       </span>
@@ -701,6 +746,8 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                             {isTapped && (
                               <button
                                 type="button"
+                                data-raw-btn="true"
+                                data-flat-btn="true"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (cit.tractateId && cit.dafId && onNavigateToTalmudDaf) {
@@ -730,7 +777,9 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                     </h3>
                     <div
                       dir="rtl"
-                      className="font-serif text-xs sm:text-sm font-bold text-[#C49A6C]"
+                      className={`font-serif text-xs sm:text-sm font-bold ${
+                        isDark ? 'text-amber-300/90' : 'text-amber-700'
+                      }`}
                     >
                       {item.titleHe}
                     </div>
@@ -740,14 +789,16 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleSpeakHebrew(item.hebrewText);
                       }}
-                      className={`p-1.5 rounded-lg border cursor-pointer ${
+                      className={`p-1.5 rounded-xl border cursor-pointer transition-all ${
                         isDark
-                          ? 'bg-[#2C1D13] border-[#C49A6C]/50 text-[#FAF5EB] hover:bg-[#3B271A]'
-                          : 'bg-[#FAF5EB] border-[#6E472B]/50 text-[#21140B] hover:bg-white'
+                          ? 'bg-[#1B1F29]/80 border-amber-300/30 text-amber-300 hover:bg-amber-400/20'
+                          : 'bg-amber-50 border-amber-300/75 text-[#202430] hover:bg-amber-100'
                       }`}
                       title="ებრაული კურთხევის მოსმენა"
                     >
@@ -786,8 +837,8 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                       <div
                         className={`p-2.5 rounded-xl border text-xs ${
                           isDark
-                            ? 'bg-[#281A11]/80 border-[#5C3A21] text-[#E8D8BE]'
-                            : 'bg-[#EFE3C9]/80 border-[#8B5A2B]/35 text-[#2B1A0E]'
+                            ? 'bg-[#151820]/85 border-amber-300/20 text-amber-100'
+                            : 'bg-amber-50/75 border-amber-200/80 text-[#202430]'
                         }`}
                       >
                         <div className="font-bold">
@@ -797,10 +848,10 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                           {item.examplesKa.map((ex) => (
                             <span
                               key={ex}
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
                                 isDark
-                                  ? 'bg-[#1A110B] text-[#C49A6C] border border-[#5C3A21]'
-                                  : 'bg-[#FAF5EB] text-[#4A2E1B] border border-[#8B5A2B]/35'
+                                  ? 'bg-[#1B1F29] text-amber-300 border-amber-300/25'
+                                  : 'bg-white text-amber-800 border-amber-200/90'
                               }`}
                             >
                               {ex}
@@ -811,10 +862,10 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
 
                       {/* Vocalized Hebrew Blessing Text (Interactive Word-by-Word) */}
                       <div
-                        className={`p-3.5 rounded-xl border-2 ${
+                        className={`p-3.5 rounded-xl border ${
                           isDark
-                            ? 'bg-[#170F0A] border-[#C49A6C]/55 text-[#FAF5EB]'
-                            : 'bg-[#FFFDF9] border-[#6E472B]/55 text-[#1E120A]'
+                            ? 'bg-[#061229] border-amber-300/30 text-slate-100'
+                            : 'bg-white border-amber-300/80 text-[#202430]'
                         }`}
                       >
                         <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider opacity-75 mb-1">
@@ -825,7 +876,7 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                                 ? 'נוסח הברכה המנוקד:'
                                 : 'ებრაული ტექსტი • נוסח הברכה:'}
                           </span>
-                          <BookOpen className="w-3.5 h-3.5 text-[#C49A6C]" />
+                          <BookOpen className={`w-3.5 h-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
                         </div>
                         {renderInteractiveHebrewBlessing(item)}
                       </div>
@@ -834,11 +885,13 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                       <div
                         className={`p-3 rounded-xl border ${
                           isDark
-                            ? 'bg-[#2B1C12] border-amber-500/40 text-amber-100'
-                            : 'bg-[#F5E8CE] border-[#6B4226]/45 text-[#21140B]'
+                            ? 'bg-[#0E264F]/70 border-amber-400/35 text-amber-100'
+                            : 'bg-amber-50/75 border-amber-300/80 text-[#202430]'
                         }`}
                       >
-                        <div className="text-[10px] font-black uppercase tracking-wider text-[#C49A6C] mb-1">
+                        <div className={`text-[10px] font-black uppercase tracking-wider mb-1 ${
+                          isDark ? 'text-amber-300' : 'text-amber-700'
+                        }`}>
                           🗣️ ქართული ტრანსლიტერაცია (ზუსტი წარმოთქმა):
                         </div>
                         <div
@@ -853,11 +906,13 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
                       <div
                         className={`p-3 rounded-xl border ${
                           isDark
-                            ? 'bg-[#1F140D] border-[#5C3A21] text-[#FAF5EB]'
-                            : 'bg-[#FAF5EB] border-[#8B5A2B]/35 text-[#21140B]'
+                            ? 'bg-[#151820]/85 border-amber-300/20 text-slate-100'
+                            : 'bg-amber-50/65 border-amber-200/80 text-[#202430]'
                         }`}
                       >
-                        <div className="text-[10px] font-black uppercase tracking-wider text-[#C49A6C] mb-1">
+                        <div className={`text-[10px] font-black uppercase tracking-wider mb-1 ${
+                          isDark ? 'text-amber-300' : 'text-amber-700'
+                        }`}>
                           📖 {appLanguage === 'en' ? 'Meaning / Translation:' : 'შინაარსი და თარგმანი:'}
                         </div>
                         <div
@@ -878,13 +933,13 @@ export const DailyBlessingsView: React.FC<DailyBlessingsViewProps> = ({
               <div
                 className={`p-2.5 rounded-xl border text-xs leading-relaxed flex items-start gap-2 ${
                   isDark
-                    ? 'bg-[#24180F] border-[#C49A6C]/40 text-[#E8D8BE]'
-                    : 'bg-[#EBE0C8] border-[#6E472B]/40 text-[#2B1A0E]'
+                    ? 'bg-[#151820]/90 border-amber-300/25 text-amber-100'
+                    : 'bg-amber-50/80 border-amber-200/85 text-[#202430]'
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-black text-[#C49A6C]">ჰალახა: </span>
+                  <span className={`font-black ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>ჰალახა: </span>
                   {sanitizeGeorgianText(item.halakhaNoteKa)}
                 </div>
               </div>

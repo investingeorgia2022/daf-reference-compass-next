@@ -303,7 +303,7 @@ export const SefariaConnectionsPanel: React.FC<SefariaConnectionsPanelProps> = (
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pt-4 pb-28 lg:pb-6 space-y-4">
         {/* Selected Segment Action Strip */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -401,7 +401,7 @@ export const SefariaConnectionsPanel: React.FC<SefariaConnectionsPanelProps> = (
               }
               className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 audioSnapshot?.isOpen && audioSnapshot.currentPassage?.ref === segment.ref
-                  ? 'bg-[#081D4B] text-cyan-200 border-cyan-400'
+                  ? 'bg-[#081D4B] text-amber-200 border-amber-400'
                   : cardClass
               }`}
             >
@@ -661,7 +661,7 @@ export const SefariaConnectionsPanel: React.FC<SefariaConnectionsPanelProps> = (
                       data-sefaria-audio-heref={item.heRef}
                       data-sefaria-audio-kind="commentary"
                       className={`rounded-xl border p-3.5 space-y-2.5 ${cardClass} ${
-                        isAudioActive ? 'ring-1 ring-cyan-400/70' : ''
+                        isAudioActive ? 'ring-1 ring-amber-400/70' : ''
                       }`}
                     >
                       <div className="flex items-baseline justify-between gap-2">
@@ -762,7 +762,7 @@ export const SefariaConnectionsPanel: React.FC<SefariaConnectionsPanelProps> = (
                               )
                             }
                             className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                              isAudioActive ? 'text-cyan-500 font-bold' : accentText
+                              isAudioActive ? 'text-amber-500 font-bold' : accentText
                             }`}
                           >
                             <Volume2 className="w-3.5 h-3.5" />

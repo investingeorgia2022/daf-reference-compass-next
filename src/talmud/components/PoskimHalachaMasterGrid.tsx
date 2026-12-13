@@ -29,7 +29,7 @@ import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { FullScreenModal } from './FullScreenModal';
 import { ReadingLineGuide } from './ReadingLineGuide';
 import { WindowsWindowControls, CrystalDiamondJumpButton } from './WindowsWindowControls';
-import { sanitizeGeorgianText } from '../utils/georgianTranslator';
+import { sanitizeGeorgianText, translateToGeorgianLive } from '../utils/georgianTranslator';
 import { extractCitationsFromText, DetectedSacredCitation } from '../utils/talmudCitationDetector';
 
 function speakHebrewText(text: string) {
@@ -143,29 +143,20 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
       });
 
       try {
-        const res = await fetch('/api/translate/georgian', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: cleanedLine,
-            sourceLang: 'he',
-            context: `Halacha Posek Ruling (${titleKa}) — translate ONLY the provided Hebrew/Aramaic text accurately into natural Georgian, ignoring footnote markers.`,
-          }),
+        const translated = await translateToGeorgianLive(cleanedLine, 'iw', {
+          section: 'halacha',
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.translation) {
-            setActiveLineTranslation((prev) =>
-              prev && prev.hebrewLine === cleanedLine
-                ? {
-                    ...prev,
-                    georgianTranslation: sanitizeGeorgianText(data.translation),
-                    isLoading: false,
-                  }
-                : prev
-            );
-            return;
-          }
+        if (translated) {
+          setActiveLineTranslation((prev) =>
+            prev && prev.hebrewLine === cleanedLine
+              ? {
+                  ...prev,
+                  georgianTranslation: sanitizeGeorgianText(translated),
+                  isLoading: false,
+                }
+              : prev
+          );
+          return;
         }
       } catch {
         // fallback
@@ -284,36 +275,37 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
 
   return (
     <div
+      data-crystal-dark={isDark ? 'true' : 'false'}
       className={
         isGridMaximized
-          ? `fixed inset-2 z-[265] overflow-y-auto rounded-2xl border-2 p-4 sm:p-6 shadow-2xl space-y-3.5 ${
-              isDark ? 'bg-[#18100A] border-[#C49A6C] text-[#FAF5EB]' : 'bg-[#F8EFE0] border-[#6B4226] text-[#21150C]'
+          ? `${isDark ? 'dark ' : ''}fixed inset-2 z-[265] overflow-y-auto rounded-2xl crystal-window-shell p-4 sm:p-6 shadow-2xl space-y-3.5 ${
+              isDark ? 'text-slate-100' : 'text-[#202430]'
             }`
-          : 'space-y-3.5'
+          : `${isDark ? 'dark ' : ''}space-y-3.5 ${isDark ? 'text-slate-100' : 'text-[#202430]'}`
       }
     >
       {/* Header Banner */}
-      <div
-        className={`p-3.5 sm:p-4 rounded-2xl border relative overflow-hidden ${
-          isDark
-            ? 'bg-gradient-to-br from-[#23160E] via-[#1B110B] to-[#2B1B10] border-[#C49A6C]/55 text-[#FAF5EB]'
-            : 'bg-gradient-to-br from-[#FFFDF8] via-[#F4E9D5] to-[#E8D7B9] border-[#6B4226]/55 text-[#21150C]'
-        }`}
-      >
+      <div className="p-3.5 sm:p-4 rounded-2xl crystal-window-shell relative overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-2.5 mb-2.5">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-br from-[#C49A6C] to-[#6B4226] text-[#FAF5EB] shadow-md shrink-0">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-br from-amber-400 to-amber-500 text-[#161921] border border-amber-200/80 shadow-xs shrink-0">
               <Scale className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h3 className="text-[13px] sm:text-sm font-black tracking-tight leading-snug">
                 ბოლო ეპოქის ჰალახის კანონმდებელთა ძლიერი ბადე
-                <span dir="rtl" className="font-serif"> • פוסקי הדורות האחרונים (ספרד ואשכנז)</span>
+                <span dir="rtl" className={`font-serif ${isDark ? 'text-amber-300' : 'text-amber-700'}`}> • פוסקי הדורות האחרונים (ספרד ואשכנז)</span>
               </h3>
-              <span className="inline-block mt-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-[#6B4226] text-[#FAF5EB] border border-[#C49A6C]/50">
+              <span
+                className={`inline-block mt-1 px-2 py-0.5 rounded-md text-[10px] font-black border ${
+                  isDark
+                    ? 'bg-amber-400/15 text-amber-200 border-amber-300/40'
+                    : 'bg-amber-600/10 text-amber-800 border-amber-400/40'
+                }`}
+              >
                 {POSEK_AUTHORITY_PROFILES.length} უმაღლესი ფოსეკი
               </span>
-              <p className="text-[10px] sm:text-[11px] opacity-75 leading-relaxed mt-1.5 line-clamp-3">
+              <p className={`text-[10px] sm:text-[11px] leading-relaxed mt-1.5 line-clamp-3 ${isDark ? 'text-amber-200/75' : 'text-amber-900/70'}`}>
                 რავ ყოვადია იოსეფი • რავ ბენ ციონ აბა შაული • ბენ იშ ხაი • ქაფ ჰახაიმი • რავ მოშე ლევი • მიშნა ბრურა • რავ ოირბახი • რავ განცფრიდი/გრენცფილდი • რავ მოშე ფაინშტეინი • ხაზონ იში და სხვ.
               </p>
             </div>
@@ -322,6 +314,8 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
           <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto sm:justify-end">
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => {
                 setIsLineSweepMode((v) => {
                   const next = !v;
@@ -329,12 +323,12 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                   return next;
                 });
               }}
-              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                 isLineSweepMode
-                  ? 'bg-emerald-800 text-white border-emerald-400 shadow-sm'
+                  ? 'bg-emerald-600 text-white border-emerald-400/70'
                   : isDark
-                    ? 'bg-[#2B1B10] border-[#C49A6C]/50 text-[#EED9B9]'
-                    : 'bg-[#FBF7F0] border-[#6B4226]/50 text-[#3B2313]'
+                    ? 'bg-[#1B1F29]/80 border-amber-300/30 text-amber-100 hover:bg-amber-400/20'
+                    : 'bg-white/90 border-amber-300/75 text-[#202430] hover:bg-amber-100'
               }`}
               title="სტრიქონის მონიშვნისა და თარგმნის რეჟიმი"
             >
@@ -342,17 +336,21 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
             </button>
             <button
               type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
               onClick={() => setShowNikud((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                 showNikud
-                  ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C]'
+                  ? isDark
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
                   : isDark
-                    ? 'bg-[#2B1B10] border-[#C49A6C]/50 text-[#EED9B9]'
-                    : 'bg-[#FBF7F0] border-[#6B4226]/50 text-[#3B2313]'
+                    ? 'bg-[#1B1F29]/80 border-amber-300/30 text-amber-100 hover:bg-amber-400/20'
+                    : 'bg-white/90 border-amber-300/75 text-[#202430] hover:bg-amber-100'
               }`}
               title="ნიკუდის (ניקוד) ჩართვა / გამორთვა"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#EED9B9]" />
+              <Sparkles className="w-3.5 h-3.5" />
               <span>ניקוד / ნიკუდი: {showNikud ? 'ჩართ.' : 'გამორთ.'}</span>
             </button>
             <WindowsWindowControls
@@ -370,7 +368,7 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
         </div>
 
         {/* Mode Switcher Tabs */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 mb-3">
+        <div className="crystal-window-trough p-1 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-1.5 mb-3">
           {[
             {
               id: 'grid' as const,
@@ -393,13 +391,17 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
               <button
                 key={tab.id}
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() => setViewMode(tab.id)}
-                className={`px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                className={`px-3 py-2 rounded-lg border text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer transition-all ${
                   active
-                    ? 'bg-[#6B4226] text-[#FAF5EB] border-[#EED9B9] shadow-md'
+                    ? isDark
+                      ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 shadow-xs'
+                      : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 shadow-xs'
                     : isDark
-                      ? 'bg-[#1A110B]/85 border-[#5C3A21] text-[#EED9B9] hover:border-[#C49A6C]'
-                      : 'bg-[#FBF7F0] border-[#8B5A2B]/40 text-[#2C1A10] hover:bg-white'
+                      ? 'border-transparent text-amber-100/80 hover:bg-white/10 hover:text-white'
+                      : 'border-transparent text-[#202430]/80 hover:bg-amber-600/10 hover:text-[#202430]'
                 }`}
               >
                 <span className="min-w-0 flex-1 text-left leading-snug">{tab.label}</span>
@@ -414,7 +416,7 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
         {/* Filter Bar for Grid Mode */}
         {viewMode === 'grid' && (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="crystal-window-trough p-1 rounded-xl grid grid-cols-3 gap-1.5">
               {[
                 {
                   id: 'all' as const,
@@ -435,16 +437,20 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                 <button
                   key={tr.id}
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => {
                     setTraditionFilter(tr.id);
                     setSelectedPosekId('all');
                   }}
-                  className={`py-1.5 px-2.5 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                  className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                     traditionFilter === tr.id
-                      ? 'bg-[#5C3A21] text-[#FAF5EB] border-[#C49A6C] shadow-sm'
+                      ? isDark
+                        ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80 shadow-xs'
+                        : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70 shadow-xs'
                       : isDark
-                        ? 'bg-[#1D130D] border-[#5C3A21] text-[#EED9B9]'
-                        : 'bg-[#EFE5D0] border-[#8B5A2B]/35 text-[#2C1A10]'
+                        ? 'border-transparent text-amber-100/80 hover:bg-white/10 hover:text-white'
+                        : 'border-transparent text-[#202430]/80 hover:bg-amber-600/10 hover:text-[#202430]'
                   }`}
                 >
                   <span>{tr.label}</span>
@@ -462,25 +468,27 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                 value={selectedPosekId}
                 onChange={setSelectedPosekId}
                 placeholder="მოძებნეთ: ყოვადია იოსეფი, აბა შაული, ბენ იშ ხაი, მიშნა ბრურა, ოირბახი..."
+                variant="crystal"
+                inlineDropdown
                 isDark={isDark}
                 compact
               />
 
               <div>
-                <div className="text-[11px] font-bold mb-1 opacity-80">
+                <div className={`text-[11px] font-bold mb-1 ${isDark ? 'text-amber-200/80' : 'text-amber-900/75'}`}>
                   სწრაფი ძიება სახელით, წიგნით ან ქალაქით:
                 </div>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-60" />
+                  <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${isDark ? 'text-amber-300' : 'text-amber-600'}`} />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="მაგ: იაბია ომერი, ორ ლეციონი, მენუხათ აჰავა, იგროთ მოშე, გრენცფილდი..."
-                    className={`w-full pl-8 pr-3 py-1.5 rounded-xl border text-xs outline-none ${
+                    className={`w-full pl-8 pr-3 py-2 rounded-xl crystal-window-trough text-xs font-semibold outline-none ${
                       isDark
-                        ? 'bg-[#17100B] border-[#5C3A21] text-[#FAF5EB] focus:border-[#C49A6C]'
-                        : 'bg-white border-[#8B5A2B]/45 text-[#2C1A10] focus:border-[#6B4226]'
+                        ? 'text-slate-100 placeholder:text-amber-200/45 focus:ring-2 focus:ring-amber-400/35'
+                        : 'text-[#202430] placeholder:text-amber-900/45 focus:ring-2 focus:ring-amber-500/25'
                     }`}
                   />
                 </div>
@@ -525,8 +533,8 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                 }}
                 className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-2.5 transition-all ${
                   isDark
-                    ? 'bg-gradient-to-b from-[#23170F]/95 to-[#18100A]/95 border-[#5C3A21] hover:border-[#C49A6C]/80 shadow-md'
-                    : 'bg-gradient-to-b from-[#FFFDF9] to-[#F3E8D2] border-[#8B5A2B]/45 hover:border-[#6B4226] shadow-sm'
+                    ? 'bg-[#191C25]/90 border-amber-300/25 hover:border-amber-300/50 shadow-sm'
+                    : 'bg-white/95 border-amber-200/85 hover:border-amber-400 shadow-xs'
                 }`}
               >
                 <div className="space-y-2">
@@ -536,11 +544,11 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                       className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black border ${
                         isSephardic
                           ? isDark
-                            ? 'bg-amber-900/40 border-amber-400/60 text-amber-200'
-                            : 'bg-amber-100 border-amber-700/40 text-amber-950'
+                            ? 'bg-amber-400/15 border-amber-300/45 text-amber-200'
+                            : 'bg-amber-50 border-amber-400/50 text-amber-900'
                           : isDark
-                            ? 'bg-sky-900/40 border-sky-400/60 text-sky-200'
-                            : 'bg-sky-100 border-sky-700/40 text-sky-950'
+                            ? 'bg-amber-400/15 border-amber-300/45 text-amber-200'
+                            : 'bg-amber-50 border-amber-400/50 text-amber-900'
                       }`}
                     >
                       {isSephardic ? '🕍 სეფარადული (ספרד)' : '📜 აშკენაზური (אשכנז)'}
@@ -564,12 +572,14 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                   {/* Posek Name (Georgian + Hebrew) */}
                   <div
                     onClick={() => togglePosekCollapse(posek.id)}
-                    className="border-b border-[#8B5A2B]/25 pb-2 cursor-pointer"
+                    className={`border-b pb-2 cursor-pointer ${
+                      isDark ? 'border-amber-300/20' : 'border-amber-200/75'
+                    }`}
                   >
                     <div className="flex items-baseline justify-between gap-2 flex-wrap">
                       <h4
                         className={`text-sm sm:text-base font-black ${
-                          isDark ? 'text-[#FAF5EB]' : 'text-[#2C1A10]'
+                          isDark ? 'text-slate-100' : 'text-[#202430]'
                         }`}
                       >
                         {posek.nameKa}
@@ -577,7 +587,7 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                       <span
                         dir="rtl"
                         className={`font-serif text-sm sm:text-base font-bold ${
-                          isDark ? 'text-[#EED9B9]' : 'text-[#5C3A21]'
+                          isDark ? 'text-amber-300' : 'text-amber-700'
                         }`}
                       >
                         {posek.nameHe}
@@ -600,11 +610,15 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                         <div
                           className={`p-2.5 rounded-xl border ${
                             isDark
-                              ? 'bg-[#160F0A]/90 border-[#5C3A21]'
-                              : 'bg-[#EDE1C9]/80 border-[#8B5A2B]/35'
+                              ? 'bg-[#151820]/90 border-amber-300/20'
+                              : 'bg-amber-50/70 border-amber-200/80'
                           }`}
                         >
-                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#C49A6C] mb-0.5">
+                          <div
+                            className={`text-[10px] font-extrabold uppercase tracking-wider mb-0.5 ${
+                              isDark ? 'text-amber-300' : 'text-amber-700'
+                            }`}
+                          >
                             მთავარი კოდექსი / რესპონსა (חיבורו המרכזי):
                           </div>
                           <div className="text-xs font-extrabold">{posek.magnumOpusKa}</div>
@@ -615,7 +629,9 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
 
                         {/* Methodology */}
                         <div className="text-xs leading-relaxed">
-                          <span className="font-extrabold text-[#C49A6C]">მეთოდოლოგია: </span>
+                          <span className={`font-extrabold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                            მეთოდოლოგია:{' '}
+                          </span>
                           {posek.methodologyKa}
                         </div>
 
@@ -623,8 +639,8 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                         <div
                           className={`p-2 rounded-xl border text-[11px] ${
                             isDark
-                              ? 'bg-[#2B1B10]/70 border-[#C49A6C]/35 text-[#EED9B9]'
-                              : 'bg-[#F8EFE0] border-[#8B5A2B]/35 text-[#3B2313]'
+                              ? 'bg-[#0E264F]/70 border-amber-300/25 text-amber-100'
+                              : 'bg-slate-50 border-amber-200/80 text-[#202430]'
                           }`}
                         >
                           <div className="font-extrabold mb-0.5">⚖️ ოქროს ჰალახური პრინციპი:</div>
@@ -642,19 +658,29 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                 <div
                   className={`p-2.5 rounded-xl border space-y-1.5 ${
                     isDark
-                      ? 'bg-[#26180F] border-[#C49A6C]/45'
-                      : 'bg-[#E9DBC0] border-[#6B4226]/45'
+                      ? 'bg-[#081733] border-amber-300/25'
+                      : 'bg-amber-50/75 border-amber-200/85'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-[#C49A6C]">
+                    <span
+                      className={`text-[10px] font-black uppercase tracking-wider ${
+                        isDark ? 'text-amber-300' : 'text-amber-700'
+                      }`}
+                    >
                       ფსაკი დაფის სუგიაზე ({tractateNameKa} {effectiveDafId}):
                     </span>
                     {onHighlightSentence && firstGemaraSentence && (
                       <button
                         type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
                         onClick={() => onHighlightSentence(firstGemaraSentence.id)}
-                        className="px-2 py-0.5 rounded-md bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer border ${
+                          isDark
+                            ? 'bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border-amber-300/40'
+                            : 'bg-amber-600 hover:bg-amber-700 text-white border-amber-500'
+                        }`}
                       >
                         <span>დაფზე ჩვენება</span>
                         <ArrowUpRight className="w-3 h-3" />
@@ -705,8 +731,8 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                               }}
                               className={`text-[10.5px] font-extrabold cursor-pointer transition-colors ${
                                 isTapped
-                                  ? 'text-[#0E3299] dark:text-[#93C5FD] underline decoration-[#1545C8] decoration-2'
-                                  : 'text-[#1545C8] dark:text-[#60A5FA] hover:text-[#0E3299]'
+                                  ? 'text-[#0E3299] dark:text-[#DFC27C] underline decoration-[#1545C8] decoration-2'
+                                  : 'text-[#1545C8] dark:text-[#C69E4B] hover:text-[#0E3299]'
                               }`}
                             >
                               {cit.labelKa}
@@ -744,16 +770,14 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
       {/* ===================================================================== */}
       {viewMode === 'matrix' && (
         <div className="space-y-3.5">
-          <div
-            className={`p-3 rounded-xl border ${
-              isDark ? 'bg-[#1D130D] border-[#5C3A21]' : 'bg-[#FBF7F0] border-[#8B5A2B]/40'
-            }`}
-          >
+          <div className="p-3 rounded-2xl crystal-window-shell">
             <SearchableSelect
               label="აირჩიეთ შედარებითი ჰალახური საკითხი (სეფარადული vs აშკენაზური ფოსკიმები):"
               options={topicSelectOptions}
               value={selectedTopicId}
               onChange={setSelectedTopicId}
+              variant="crystal"
+              inlineDropdown
               isDark={isDark}
               compact
             />
@@ -766,28 +790,41 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
               key={topic.id}
               className={`p-4 rounded-2xl border space-y-3.5 ${
                 isDark
-                  ? 'bg-[#1D130D]/95 border-[#C49A6C]/50'
-                  : 'bg-[#FBF7F0] border-[#6B4226]/50 shadow-sm'
+                  ? 'bg-[#191C25]/95 border-amber-300/25'
+                  : 'bg-white/95 border-amber-200/85 shadow-xs'
               }`}
             >
-              <div className="border-b border-[#8B5A2B]/30 pb-2.5 flex flex-wrap items-start justify-between gap-2">
+              <div
+                className={`border-b pb-2.5 flex flex-wrap items-start justify-between gap-2 ${
+                  isDark ? 'border-amber-300/20' : 'border-amber-200/75'
+                }`}
+              >
                 <div>
                   <div className="text-xs sm:text-sm font-black">{topic.topicKa}</div>
-                  <div dir="rtl" className="font-serif text-xs sm:text-sm font-bold text-[#C49A6C]">
+                  <div
+                    dir="rtl"
+                    className={`font-serif text-xs sm:text-sm font-bold ${
+                      isDark ? 'text-amber-300' : 'text-amber-700'
+                    }`}
+                  >
                     {topic.topicHe} • {topic.shulchanAruchRef}
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-[#6B4226] text-[#FAF5EB]">
+                <span
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
+                    isDark ? 'bg-amber-400/20 text-amber-200 border border-amber-300/35' : 'bg-amber-600 text-white'
+                  }`}
+                >
                   {topic.sugyaRefKa}
                 </span>
               </div>
 
               <div
                 className={`p-2.5 rounded-xl border text-xs font-medium ${
-                  isDark ? 'bg-[#281A11] border-[#5C3A21]' : 'bg-[#EFE5D0] border-[#8B5A2B]/35'
+                  isDark ? 'bg-[#151820] border-amber-300/20' : 'bg-amber-50/70 border-amber-200/80'
                 }`}
               >
-                <strong className="text-[#C49A6C]">ჰალახური შეკითხვა: </strong>
+                <strong className={isDark ? 'text-amber-300' : 'text-amber-700'}>ჰალახური შეკითხვა: </strong>
                 {topic.questionKa}
               </div>
 
@@ -797,12 +834,12 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                 <div
                   className={`p-3 rounded-2xl border space-y-2.5 ${
                     isDark
-                      ? 'bg-amber-950/20 border-amber-500/40'
-                      : 'bg-amber-50/70 border-amber-700/35'
+                      ? 'bg-amber-950/20 border-amber-400/35'
+                      : 'bg-amber-50/60 border-amber-400/40'
                   }`}
                 >
-                  <div className="flex items-center justify-between border-b border-amber-500/30 pb-1.5">
-                    <span className="text-xs font-black text-[#C49A6C]">
+                  <div className="flex items-center justify-between border-b border-amber-400/30 pb-1.5">
+                    <span className={`text-xs font-black ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                       🕍 სეფარადული ფოსკიმების ბადე
                     </span>
                     <span dir="rtl" className="font-serif text-xs font-bold">
@@ -815,17 +852,21 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                       key={r.posekId}
                       className={`p-2.5 rounded-xl border space-y-1 ${
                         isDark
-                          ? 'bg-[#1D130D]/90 border-[#5C3A21]'
-                          : 'bg-white/90 border-[#8B5A2B]/30'
+                          ? 'bg-[#081733]/90 border-amber-300/20'
+                          : 'bg-white/95 border-amber-300/40'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-black">{r.posekNameKa}</span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#6B4226] text-[#FAF5EB]">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                            isDark ? 'bg-amber-400 text-[#161921]' : 'bg-amber-600 text-white'
+                          }`}
+                        >
                           {r.verdictBadgeKa}
                         </span>
                       </div>
-                      <div dir="rtl" className="text-[11px] font-serif font-bold text-[#C49A6C]">
+                      <div dir="rtl" className={`text-[11px] font-serif font-bold ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                         {r.posekNameHe} • {r.workHe}
                       </div>
                       <div className="text-xs leading-relaxed">{r.rulingKa}</div>
@@ -840,12 +881,12 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                 <div
                   className={`p-3 rounded-2xl border space-y-2.5 ${
                     isDark
-                      ? 'bg-sky-950/20 border-sky-500/40'
-                      : 'bg-sky-50/70 border-sky-700/35'
+                      ? 'bg-zinc-950/30 border-amber-400/35'
+                      : 'bg-amber-50/70 border-amber-400/40'
                   }`}
                 >
-                  <div className="flex items-center justify-between border-b border-sky-500/30 pb-1.5">
-                    <span className="text-xs font-black text-sky-400">
+                  <div className="flex items-center justify-between border-b border-amber-400/30 pb-1.5">
+                    <span className={`text-xs font-black ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                       📜 აშკენაზური ფოსკიმების ბადე
                     </span>
                     <span dir="rtl" className="font-serif text-xs font-bold">
@@ -858,17 +899,17 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                       key={r.posekId}
                       className={`p-2.5 rounded-xl border space-y-1 ${
                         isDark
-                          ? 'bg-[#1D130D]/90 border-[#5C3A21]'
-                          : 'bg-white/90 border-[#8B5A2B]/30'
+                          ? 'bg-[#081733]/90 border-amber-300/20'
+                          : 'bg-white/95 border-amber-300/40'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-black">{r.posekNameKa}</span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-sky-800 text-white">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-600 text-white">
                           {r.verdictBadgeKa}
                         </span>
                       </div>
-                      <div dir="rtl" className="text-[11px] font-serif font-bold text-sky-400">
+                      <div dir="rtl" className={`text-[11px] font-serif font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                         {r.posekNameHe} • {r.workHe}
                       </div>
                       <div className="text-xs leading-relaxed">{r.rulingKa}</div>
@@ -884,8 +925,8 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
               <div
                 className={`p-3 rounded-xl border text-xs leading-relaxed font-semibold ${
                   isDark
-                    ? 'bg-gradient-to-r from-[#2B1B10] to-[#1F140C] border-[#C49A6C]/60 text-[#FAF5EB]'
-                    : 'bg-gradient-to-r from-[#EDE0C7] to-[#F7EFE0] border-[#6B4226]/60 text-[#21150C]'
+                    ? 'bg-emerald-950/35 border-emerald-400/40 text-emerald-100'
+                    : 'bg-emerald-50/90 border-emerald-500/40 text-emerald-950'
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4 inline-block mr-1.5 text-emerald-500 -mt-0.5" />
@@ -903,24 +944,39 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
         <div
           className={`p-4 rounded-2xl border space-y-3.5 ${
             isDark
-              ? 'bg-[#1D130D] border-[#C49A6C]/55 text-[#FAF5EB]'
-              : 'bg-[#FBF7F0] border-[#6B4226]/55 text-[#21150C]'
+              ? 'bg-[#191C25]/95 border-amber-300/25 text-slate-100'
+              : 'bg-white/95 border-amber-200/85 text-[#202430]'
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#8B5A2B]/30 pb-2.5">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 ${
+              isDark ? 'border-amber-300/20' : 'border-amber-200/75'
+            }`}
+          >
             <div>
               <div className="text-xs sm:text-sm font-black">
                 მიმდინარე დაფის ჰალახური კონსილიუმი: {tractateNameKa} • დაფი {effectiveDafId}
               </div>
-              <div dir="rtl" className="font-serif text-xs sm:text-sm font-bold text-[#C49A6C]">
+              <div
+                dir="rtl"
+                className={`font-serif text-xs sm:text-sm font-bold ${
+                  isDark ? 'text-amber-300' : 'text-amber-700'
+                }`}
+              >
                 פסקי גדולי הדורות על מסכת {tractateNameHe} דף {effectiveDafId}
               </div>
             </div>
             {onHighlightSentence && firstGemaraSentence && (
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={() => onHighlightSentence(firstGemaraSentence.id)}
-                className="px-3 py-1.5 rounded-xl bg-[#6B4226] text-[#FAF5EB] text-xs font-extrabold cursor-pointer flex items-center gap-1.5"
+                className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer flex items-center gap-1.5 ${
+                  isDark
+                    ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                    : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
+                }`}
               >
                 <span>სუგიის მონიშვნა დაფზე</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -931,10 +987,10 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
           {firstGemaraSnippetHe && (
             <div
               className={`p-3 rounded-xl border space-y-1 ${
-                isDark ? 'bg-[#261910] border-[#5C3A21]' : 'bg-[#EFE5D0] border-[#8B5A2B]/35'
+                isDark ? 'bg-[#151820] border-amber-300/20' : 'bg-amber-50/75 border-amber-200/80'
               }`}
             >
-              <div className="text-[11px] font-extrabold text-[#C49A6C]">
+              <div className={`text-[11px] font-extrabold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                 დაფის საბაზისო სუგია ({tractateNameKa} {effectiveDafId}):
               </div>
               <div dir="rtl" className="font-serif text-sm font-bold">
@@ -982,11 +1038,13 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
               <div
                 key={i}
                 className={`p-3 rounded-xl border space-y-1.5 ${
-                  isDark ? 'bg-[#241810] border-[#5C3A21]' : 'bg-[#F5EBD6] border-[#8B5A2B]/35'
+                  isDark ? 'bg-[#081733] border-amber-300/20' : 'bg-amber-50/60 border-amber-200/80'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-black text-[#C49A6C]">{card.nameKa}</span>
+                  <span className={`text-xs font-black ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                    {card.nameKa}
+                  </span>
                   <span className="text-[10px] font-bold opacity-75">{card.tradition}</span>
                 </div>
                 <p className="text-xs leading-relaxed">{card.textKa}</p>
@@ -1018,27 +1076,36 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
-            className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-[150] w-[94vw] max-w-2xl rounded-2xl border-2 p-3.5 shadow-2xl backdrop-blur-md ${
-              isDark
-                ? 'bg-[#1D130B]/95 border-[#C49A6C] text-[#FAF5EB]'
-                : 'bg-[#FFFDF8]/95 border-[#6B4226] text-[#21150C]'
+            data-crystal-dark={isDark ? 'true' : 'false'}
+            className={`${isDark ? 'dark ' : ''}fixed bottom-16 left-1/2 -translate-x-1/2 z-[150] w-[94vw] max-w-2xl rounded-2xl crystal-window-shell p-3.5 shadow-2xl ${
+              isDark ? 'text-slate-100' : 'text-[#202430]'
             }`}
           >
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#6B4226] text-[#FAF5EB]">
+              <span
+                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black ${
+                  isDark ? 'bg-amber-400 text-[#161921]' : 'bg-amber-600 text-white'
+                }`}
+              >
                 📏 სტრიქონის თარგმნა • {activeLineTranslation.titleKa}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => speakHebrewText(activeLineTranslation.hebrewLine)}
-                  className="p-1.5 rounded-lg bg-[#6B4226]/20 hover:bg-[#6B4226]/40 cursor-pointer"
+                  className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                    isDark ? 'bg-white/10 hover:bg-white/20 text-amber-100' : 'bg-amber-100 hover:bg-amber-200 text-amber-900'
+                  }`}
                   title="წაკითხვა"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
                   onClick={() => setActiveLineTranslation(null)}
                   className="p-1.5 rounded-lg hover:bg-red-500/20 cursor-pointer"
                 >
@@ -1046,7 +1113,7 @@ export const PoskimHalachaMasterGrid: React.FC<PoskimHalachaMasterGridProps> = (
                 </button>
               </div>
             </div>
-            <div dir="rtl" className="font-serif text-sm font-bold mb-1 text-[#C49A6C]">
+            <div dir="rtl" className={`font-serif text-sm font-bold mb-1 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
               {activeLineTranslation.hebrewLine}
             </div>
             <div className="text-xs sm:text-sm font-semibold leading-relaxed">

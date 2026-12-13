@@ -674,10 +674,9 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
       {/* OPTIONAL SEARCHABLE SIDDUR INDEX DRAWER (Only shown when user clicks "სარჩევი" / showAboveDaf) */}
       {showAboveDaf && (
         <div
-          className={`w-full p-2.5 sm:p-3 rounded-2xl border flex flex-col gap-2 transition-all duration-300 ${
-            isDark
-              ? 'bg-gradient-to-b from-[#2A1D15]/95 to-[#1F150E]/95 border-[#C49A6C]/40 shadow-lg text-[#FAF5EB]'
-              : 'bg-gradient-to-b from-[#EFE4D0] to-[#DECAA9] border-[#6E472B]/45 shadow-md text-[#21160F]'
+          data-crystal-dark={isDark ? 'true' : 'false'}
+          className={`${isDark ? 'dark ' : ''}crystal-window-shell w-full p-2.5 sm:p-3 rounded-2xl flex flex-col gap-2 transition-all duration-300 ${
+            isDark ? 'text-slate-100' : 'text-[#202430]'
           }`}
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 items-end">
@@ -698,6 +697,8 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
               }}
               placeholder="მოძებნეთ განყოფილება..."
               isDark={isDark}
+              variant="crystal"
+              inlineDropdown
               compact
             />
 
@@ -708,6 +709,8 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
               onChange={handleSelectPrayer}
               placeholder="მოძებნეთ ლოცვა (მაგ. מודה אני, שמונה עשרה)..."
               isDark={isDark}
+              variant="crystal"
+              inlineDropdown
               compact
             />
 
@@ -718,6 +721,8 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
               onChange={(val) => handleSelectPage(parseInt(val, 10) || 29)}
               placeholder="გვერდის ნომერი..."
               isDark={isDark}
+              variant="crystal"
+              inlineDropdown
               compact
             />
           </div>
@@ -775,6 +780,8 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
                   label: `${ed.shortKa} • ${ed.nameHe}`,
                 }))}
                 isDark={isDark}
+                variant="crystal"
+                inlineDropdown
                 compact
                 searchPlaceholder="გამოცემა..."
               />
@@ -795,6 +802,8 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
                   };
                 })}
                 isDark={isDark}
+                variant="crystal"
+                inlineDropdown
                 compact
                 searchPlaceholder="ლოცვა..."
               />
@@ -811,6 +820,8 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
                   label: `გვ. ${pg} (עמ׳ ${toHebrewDafNumber(Math.max(2, pg))})`,
                 }))}
                 isDark={isDark}
+                variant="crystal"
+                inlineDropdown
                 compact
                 searchPlaceholder="გვერდი..."
               />
@@ -819,13 +830,17 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
             {onToggleAboveDaf && (
               <button
                 type="button"
+                data-raw-btn="true"
+                data-flat-btn="true"
                 onClick={onToggleAboveDaf}
-                className={`h-7 px-2 rounded-lg border text-[10.5px] font-extrabold flex items-center gap-1 cursor-pointer transition-all ${
+                className={`h-7 px-2.5 rounded-xl border text-[10.5px] font-extrabold flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
                   showAboveDaf
-                    ? 'bg-[#B45309] text-[#FAF5EB] border-amber-300 shadow-xs'
+                    ? isDark
+                      ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-[#161921] border-amber-200/80'
+                      : 'bg-gradient-to-b from-amber-600 to-amber-700 text-white border-amber-400/70'
                     : isDark
-                      ? 'bg-[#1D130D] border-[#C49A6C]/45 text-[#E8D8BE] hover:bg-[#2E1F14]'
-                      : 'bg-[#FAF5EB] border-[#8B5A2B]/45 text-[#5C3A21] hover:bg-[#EFE3CA]'
+                      ? 'bg-[#1B1F29]/80 border-amber-300/30 text-amber-100 hover:bg-amber-400/20'
+                      : 'bg-white/90 border-amber-300/75 text-[#202430] hover:bg-amber-100'
                 }`}
                 title="სიდურის საძიებო სარჩევის გახსნა / დახურვა"
               >

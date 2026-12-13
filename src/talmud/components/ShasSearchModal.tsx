@@ -1,8 +1,8 @@
 // @ts-nocheck
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { BookOpen, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { DafPageData } from '../types/talmud';
 import type { ShasJumpOptions, ShasSearchResultItem } from '../types/shasSearch';
 import { ShasSearchWorkspace } from './ShasSearchWorkspace';
@@ -20,6 +20,8 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [initialQuery, setInitialQuery] = useState('');
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const swipeStartRef = useRef<{ y: number; x: number } | null>(null);
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -28,12 +30,14 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
       if (detail?.query && typeof detail.query === 'string') {
         setInitialQuery(detail.query);
       }
+      setDragOffsetY(0);
       setIsOpen(true);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
+        setDragOffsetY(0);
         setIsOpen((prev) => !prev);
       } else if (e.key === 'Escape' && isOpen) {
         setIsOpen(false);
@@ -48,6 +52,37 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
     };
   }, [isOpen]);
 
+  const handleHeaderSwipeStart = (clientY: number, clientX: number, target: EventTarget | null) => {
+    if (target instanceof Element && target.closest('button')) return;
+    swipeStartRef.current = { y: clientY, x: clientX };
+  };
+
+  const handleHeaderSwipeMove = (clientY: number, clientX: number) => {
+    const start = swipeStartRef.current;
+    if (!start) return;
+    const dy = clientY - start.y;
+    const dx = Math.abs(clientX - start.x);
+    if (dy > 6 && dy > dx) {
+      setDragOffsetY(Math.min(dy, 260));
+    }
+  };
+
+  const handleHeaderSwipeEnd = (clientY?: number) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) {
+      setDragOffsetY(0);
+      return;
+    }
+    const finalDy = typeof clientY === 'number' ? clientY - start.y : dragOffsetY;
+    if (finalDy >= 64) {
+      setDragOffsetY(0);
+      setIsOpen(false);
+    } else {
+      setDragOffsetY(0);
+    }
+  };
+
   if (typeof document === 'undefined') return null;
 
   return createPortal(
@@ -58,7 +93,7 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+          transition={{ duration: reduceMotion ? 0 : 0.28, ease: 'easeOut' }}
           onClick={() => setIsOpen(false)}
           className={`${
             isDark ? 'dark ' : ''
@@ -71,64 +106,95 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
             aria-label="მთელ შასში ტექსტის ძიება"
             data-crystal-shas-search="true"
             data-crystal-dark={isDark ? 'true' : 'false'}
-            initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 14, scale: 0.99 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.99 }}
-            transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+            initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 42 }}
+            animate={
+              dragOffsetY > 0
+                ? {
+                    opacity: Math.max(0.5, 1 - dragOffsetY / 360),
+                    y: dragOffsetY,
+                    transition: { duration: 0 },
+                  }
+                : { opacity: 1, y: 0 }
+            }
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 42 }}
+            transition={{ duration: reduceMotion ? 0 : 0.42, ease: [0.33, 1, 0.68, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="crystal-window-shell w-full max-w-5xl h-[92dvh] max-h-[92dvh] sm:h-auto sm:max-h-[88dvh] rounded-t-[26px] sm:rounded-[28px] flex flex-col overflow-hidden"
+            className="crystal-window-shell w-full max-w-5xl h-[90dvh] max-h-[90dvh] sm:h-auto sm:max-h-[86dvh] rounded-t-[24px] sm:rounded-[26px] flex flex-col overflow-hidden"
           >
-            <header className="crystal-window-header shrink-0 px-3 sm:px-5 pt-1.5 sm:pt-3 pb-2.5">
-              <div
-                aria-hidden="true"
-                className={`sm:hidden w-8 h-1 rounded-full mx-auto mb-1.5 ${
-                  isDark ? 'bg-sky-200/35' : 'bg-[#0F294A]/20'
-                }`}
-              />
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className="crystal-corner-orb w-9 h-9 shrink-0"
-                    data-tone={isDark ? 'amber' : 'sky'}
-                    aria-hidden="true"
-                  >
-                    <BookOpen className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
+            <header
+              onTouchStart={(e) => {
+                const t = e.touches[0];
+                if (t) handleHeaderSwipeStart(t.clientY, t.clientX, e.target);
+              }}
+              onTouchMove={(e) => {
+                const t = e.touches[0];
+                if (t) handleHeaderSwipeMove(t.clientY, t.clientX);
+              }}
+              onTouchEnd={(e) => {
+                const t = e.changedTouches[0];
+                handleHeaderSwipeEnd(t?.clientY);
+              }}
+              onTouchCancel={() => {
+                swipeStartRef.current = null;
+                setDragOffsetY(0);
+              }}
+              className="crystal-window-header shrink-0 px-3.5 sm:px-5 pt-1.5 sm:pt-3 pb-2.5 select-none"
+            >
+              <div className="sm:hidden flex justify-center pt-0.5 pb-1.5" aria-hidden="true">
+                <span
+                  className={`w-11 h-1.5 rounded-full ${
+                    isDark ? 'bg-amber-200/35' : 'bg-[#202430]/20'
+                  }`}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2 min-w-0">
                     <h2
                       className={`truncate text-sm sm:text-base font-black tracking-tight ${
-                        isDark ? 'text-slate-100' : 'text-[#0F294A]'
+                        isDark ? 'text-slate-100' : 'text-[#202430]'
                       }`}
                     >
                       მთელ შასში ძიება
-                      <span className="hidden sm:inline opacity-75 font-serif font-bold">
-                        {' '}
-                        · חיפוש בכל הש״ס
-                      </span>
                     </h2>
-                    <p
-                      className={`truncate text-[11px] font-medium ${
-                        isDark ? 'text-sky-200/75' : 'text-[#0F294A]/70'
+                    <span
+                      dir="rtl"
+                      className={`font-serif text-xs sm:text-sm font-bold shrink-0 ${
+                        isDark ? 'text-amber-300/90' : 'text-amber-700'
                       }`}
                     >
-                      37 ტრაქტატი · 2,711 დაფი · მიშნა, გემარა, რაში, თოსაფოთი
-                    </p>
+                      חיפוש בכל הש״ס
+                    </span>
                   </div>
+                  <p
+                    className={`mt-0.5 truncate text-[11px] font-medium tabular-nums ${
+                      isDark ? 'text-amber-200/70' : 'text-[#202430]/65'
+                    }`}
+                  >
+                    2,711 დაფი · მიშნა · გემარა · რაში · თოსაფოთი
+                  </p>
                 </div>
+
                 <button
                   type="button"
                   data-raw-btn="true"
-                  data-tone="rose"
+                  data-flat-btn="true"
                   aria-label="დახურვა"
+                  title="დახურვა"
                   onClick={() => setIsOpen(false)}
-                  className="crystal-corner-orb w-9 h-9 shrink-0 cursor-pointer"
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-all shrink-0 active:scale-95 ${
+                    isDark
+                      ? 'bg-[#1B1F29]/80 hover:bg-amber-400/20 border-amber-300/30 text-amber-100'
+                      : 'bg-white/80 hover:bg-amber-100 border-amber-300/75 text-[#202430]'
+                  }`}
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4 stroke-[2.4]" />
                 </button>
               </div>
             </header>
 
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-5">
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4">
               <ShasSearchWorkspace
                 currentDafData={currentDafData}
                 isDark={isDark}

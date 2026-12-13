@@ -207,8 +207,8 @@ export const ReadingLineGuide: React.FC<ReadingLineGuideProps> = ({
           className={`w-full h-[22px] -mt-[18px] rounded-md pointer-events-none transition-all ${
             isDarkField
               ? isDragging
-                ? 'bg-amber-400/30 border-b-2 border-amber-400 shadow-[0_2px_10px_rgba(245,158,11,0.3)]'
-                : 'bg-amber-400/18 border-b-2 border-amber-500/70 shadow-[0_1px_6px_rgba(245,158,11,0.18)]'
+                ? 'bg-amber-400/30 border-b-2 border-amber-400 shadow-[0_2px_10px_rgba(181,137,50,0.3)]'
+                : 'bg-amber-400/18 border-b-2 border-amber-500/70 shadow-[0_1px_6px_rgba(181,137,50,0.18)]'
               : isDragging
                 ? 'bg-amber-300/35 border-b-2 border-amber-600 shadow-[0_2px_10px_rgba(217,119,6,0.28)]'
                 : 'bg-amber-300/22 border-b-2 border-amber-500/75 shadow-[0_1px_6px_rgba(217,119,6,0.16)]'

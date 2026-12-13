@@ -65,6 +65,11 @@ import {
   InPlaceCommentaryPopover,
   type InPlaceCommentaryPopupData,
 } from './InPlaceCommentaryPopover';
+import {
+  buildTalmudSefariaRef,
+  dispatchOpenDafSefariaDrawer,
+  type DafSefariaDrawerRequest,
+} from './DafSefariaSlideUpDrawer';
 
 // Configure PDF.js legacy worker: use Vite-managed worker URL so both Web Worker and
 // PDF.js's fake-worker dynamic import() work cleanly (files in /public/ fail Vite ?import).
@@ -140,6 +145,7 @@ interface BlinkingTargetRegion {
   hotspotIds: Set<string>;
   activatedAt: number;
   originMarker?: string;
+  sefariaRequest?: DafSefariaDrawerRequest;
 }
 
 interface VilnaPdfInteractiveViewerProps {
@@ -2451,38 +2457,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     return list;
   }, [hotspots]);
 
-  // Ensure stoppedRowId defaults to the first Mishnah/Gemara line if none saved yet
-  useEffect(() => {
-    if (pdfLines.length === 0) return;
-    const saved =
-      typeof window !== 'undefined' ? localStorage.getItem(stoppedRowStorageKey) : null;
-    if (saved && pdfLines.some((l) => l.rowId === saved)) {
-      setStoppedRowId(saved);
-    } else {
-      const firstMain =
-        pdfLines.find((l) => l.section === 'mishnah' || l.section === 'gemara') || pdfLines[0];
-      if (firstMain) {
-        setStoppedRowId(firstMain.rowId);
-      }
-    }
-  }, [pdfLines, stoppedRowStorageKey]);
-
-  const updateStoppedRow = useCallback(
-    (rowId: string) => {
-      setStoppedRowId(rowId);
-      try {
-        localStorage.setItem(stoppedRowStorageKey, rowId);
-      } catch {
-        // ignore
-      }
-    },
-    [stoppedRowStorageKey]
-  );
-
-  const activeStoppedLine = useMemo(() => {
-    if (!stoppedRowId) return pdfLines[0] || null;
-    return pdfLines.find((l) => l.rowId === stoppedRowId) || pdfLines[0] || null;
-  }, [pdfLines, stoppedRowId]);
+  const mainPdfLines = useMemo(() => {
+    const mainOnly = pdfLines.filter((l) => l.section === 'mishnah' || l.section === 'gemara');
+    return mainOnly.length > 0 ? mainOnly : pdfLines;
+  }, [pdfLines]);
 
   // Independent reading lines for Rashi and Tosafot (the Gemara keeps the main stopped line).
   // A scan row can contain words from several columns, so each line is drawn only over the
@@ -2513,13 +2491,76 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     [commentaryRowsKey]
   );
 
+  // Ensure stoppedRowId defaults to a Mishnah/Gemara line (never a Rashi/Tosafot commentary row)
+  useEffect(() => {
+    if (mainPdfLines.length === 0) return;
+    const saved =
+      typeof window !== 'undefined' ? localStorage.getItem(stoppedRowStorageKey) : null;
+    if (saved && mainPdfLines.some((l) => l.rowId === saved)) {
+      setStoppedRowId(saved);
+    } else {
+      const firstMain = mainPdfLines[0];
+      if (firstMain) {
+        setStoppedRowId(firstMain.rowId);
+      }
+    }
+  }, [mainPdfLines, stoppedRowStorageKey]);
+
+  const updateStoppedRow = useCallback(
+    (rowId: string) => {
+      const targetLine = pdfLines.find((l) => l.rowId === rowId);
+      const hasDedicatedMain = pdfLines.some(
+        (l) => l.section === 'mishnah' || l.section === 'gemara'
+      );
+      if (
+        hasDedicatedMain &&
+        targetLine &&
+        (targetLine.section === 'rashi' || targetLine.section === 'tosafot')
+      ) {
+        const sec = targetLine.section;
+        setCommentaryRows((prev) =>
+          saveReadingRows({
+            ...prev,
+            [sec]: targetLine.rowId,
+            [`${sec}Anchor`]: targetLine.firstHotspotId,
+          })
+        );
+        return;
+      }
+      setStoppedRowId(rowId);
+      try {
+        localStorage.setItem(stoppedRowStorageKey, rowId);
+      } catch {
+        // ignore
+      }
+    },
+    [pdfLines, saveReadingRows, stoppedRowStorageKey]
+  );
+
+  const activeStoppedLine = useMemo(() => {
+    if (mainPdfLines.length === 0) return null;
+    if (!stoppedRowId) return mainPdfLines[0] || null;
+    return mainPdfLines.find((l) => l.rowId === stoppedRowId) || mainPdfLines[0] || null;
+  }, [mainPdfLines, stoppedRowId]);
+
   type LineBox = { leftPct: number; topPct: number; widthPct: number; heightPct: number };
   const segmentBox = useCallback(
-    (rowId: string | undefined, anchorId: string | undefined): LineBox | null => {
+    (
+      rowId: string | undefined,
+      anchorId: string | undefined,
+      expectedSection?: 'main' | 'rashi' | 'tosafot'
+    ): LineBox | null => {
       if (!rowId || !anchorId) return null;
       // Inline markers (ג) occupy space in the line: keep them in the gap walk so the band runs to the end.
       const row = hotspots
-        .filter((x) => x.rowId === rowId)
+        .filter((x) => {
+          if (x.rowId !== rowId) return false;
+          if (!expectedSection) return true;
+          if (expectedSection === 'main') {
+            return x.section === 'gemara' || x.section === 'mishnah';
+          }
+          return x.section === expectedSection;
+        })
         .sort((a, b) => a.leftPct - b.leftPct);
       if (!row.some((x) => x.id === anchorId)) return null;
       let seg: VilnaPdfHotspot[] = [];
@@ -2547,16 +2588,24 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   );
 
   const mainLineBox: LineBox | null = activeStoppedLine
-    ? segmentBox(activeStoppedLine.rowId, commentaryRows.mainAnchor) || activeStoppedLine
+    ? segmentBox(
+        activeStoppedLine.rowId,
+        commentaryRows.mainAnchor,
+        activeStoppedLine.section === 'gemara' || activeStoppedLine.section === 'mishnah'
+          ? 'main'
+          : undefined
+      ) || activeStoppedLine
     : null;
 
   const commentaryLines = useMemo(
     () =>
       (['rashi', 'tosafot'] as const)
         .map((sec) => {
-          const line = pdfLines.find((l) => l.rowId === commentaryRows[sec]);
+          const line = pdfLines.find(
+            (l) => l.rowId === commentaryRows[sec] && l.section === sec
+          );
           if (!line) return null;
-          const box = segmentBox(line.rowId, commentaryRows[`${sec}Anchor`]) || line;
+          const box = segmentBox(line.rowId, commentaryRows[`${sec}Anchor`], sec) || line;
           return { key: sec, ...box };
         })
         .filter((l): l is LineBox & { key: 'rashi' | 'tosafot' } => {
@@ -2570,47 +2619,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const markReadingLineAt = useCallback(
     (h: VilnaPdfHotspot | undefined) => {
       if (!h || !h.rowId || h.section === 'margin' || h.section === 'header') return;
-      const newBox = segmentBox(h.rowId, h.id);
-      type Stream = 'main' | 'rashi' | 'tosafot';
-      let stream: Stream =
+      // Strict 1-line-per-section ownership: Rashi taps only update Rashi, Tosafot only Tosafot, Gemara/Mishnah only main.
+      const stream: 'main' | 'rashi' | 'tosafot' =
         h.section === 'rashi' ? 'rashi' : h.section === 'tosafot' ? 'tosafot' : 'main';
-
-      // The same printed column continuing (e.g. a narrow commentary column widening below the
-      // Gemara) keeps its own line: the new tap replaces the nearest line just above it whose
-      // column overlaps and whose letters are the same size, instead of adding a second band.
-      if (newBox) {
-        const anchorOf = (s: Stream) =>
-          hotspots.find(
-            (x) => x.id === (s === 'main' ? commentaryRows.mainAnchor : commentaryRows[`${s}Anchor`])
-          );
-        const boxOf = (s: Stream) => {
-          const rowId = s === 'main' ? activeStoppedLine?.rowId : commentaryRows[s];
-          const a = anchorOf(s);
-          return a ? segmentBox(rowId, a.id) : null;
-        };
-        let best: { s: Stream; dist: number } | null = null;
-        for (const s of ['main', 'rashi', 'tosafot'] as Stream[]) {
-          const box = boxOf(s);
-          const a = anchorOf(s);
-          if (!box || !a) continue;
-          const overlap =
-            Math.min(box.leftPct + box.widthPct, newBox.leftPct + newBox.widthPct) -
-            Math.max(box.leftPct, newBox.leftPct);
-          const narrower = Math.min(box.widthPct, newBox.widthPct);
-          const dist = Math.abs(newBox.topPct - box.topPct);
-          const sizeRatio = (h.glyphH || h.heightPct) / Math.max(0.01, a.glyphH || a.heightPct);
-          if (
-            overlap >= narrower * 0.5 &&
-            dist <= newBox.heightPct * 3.2 &&
-            sizeRatio > 0.82 &&
-            sizeRatio < 1.22 &&
-            (!best || dist < best.dist)
-          ) {
-            best = { s, dist };
-          }
-        }
-        if (best) stream = best.s;
-      }
 
       if (stream === 'main') {
         updateStoppedRow(h.rowId);
@@ -2621,25 +2632,28 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         );
       }
     },
-    [updateStoppedRow, segmentBox, hotspots, commentaryRows, activeStoppedLine, saveReadingRows]
+    [updateStoppedRow, saveReadingRows]
   );
 
   const stepStoppedLine = useCallback(
     (dir: 'prev' | 'next') => {
-      if (pdfLines.length === 0) return;
+      if (mainPdfLines.length === 0) return;
       const curIdx = activeStoppedLine
-        ? pdfLines.findIndex((l) => l.rowId === activeStoppedLine.rowId)
+        ? mainPdfLines.findIndex((l) => l.rowId === activeStoppedLine.rowId)
         : 0;
       const nextIdx =
         dir === 'next'
-          ? Math.min(pdfLines.length - 1, curIdx + 1)
+          ? Math.min(mainPdfLines.length - 1, curIdx + 1)
           : Math.max(0, curIdx - 1);
-      const nextLine = pdfLines[nextIdx];
+      const nextLine = mainPdfLines[nextIdx];
       if (nextLine) {
         updateStoppedRow(nextLine.rowId);
+        setCommentaryRows((prev) =>
+          saveReadingRows({ ...prev, mainAnchor: nextLine.firstHotspotId })
+        );
       }
     },
-    [pdfLines, activeStoppedLine, updateStoppedRow]
+    [mainPdfLines, activeStoppedLine, updateStoppedRow, saveReadingRows]
   );
 
   const stepStoppedLineRef = useRef(stepStoppedLine);
@@ -2926,7 +2940,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       let bestLine: PdfDafLine | null = null;
       let bestScore = Infinity;
 
-      for (const line of pdfLines) {
+      for (const line of mainPdfLines) {
         const lineCenterY = line.topPct + line.heightPct * 0.5;
         const dy = Math.abs(lineCenterY - yPct);
         const withinHoriz =
@@ -2942,6 +2956,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
 
       if (bestLine && bestLine.rowId !== activeStoppedLine?.rowId) {
         updateStoppedRow(bestLine.rowId);
+        setCommentaryRows((prev) =>
+          saveReadingRows({ ...prev, mainAnchor: bestLine!.firstHotspotId })
+        );
       }
     };
 
@@ -2980,7 +2997,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       window.removeEventListener('touchend', onEnd);
       window.removeEventListener('touchcancel', onEnd);
     };
-  }, [isDraggingReadingLine, pdfLines, activeStoppedLine, updateStoppedRow]);
+  }, [isDraggingReadingLine, mainPdfLines, activeStoppedLine, updateStoppedRow, saveReadingRows]);
 
   // Keep the Carved Wood Reading Line Handle counter-scaled so it stays crisp and compact even at 500% Daf zoom
   useEffect(() => {
@@ -4110,7 +4127,23 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   }, [hotspots]);
 
   // Exact Gemara view saved when jumping to a commentary, restored when jumping back.
-  const gemaraViewMemoryRef = useRef<{ linkKey: string; scale: number; panX: number; panY: number; scrollTop: number; hotspots: VilnaPdfHotspot[] } | null>(null);
+  const currentDafMemoryKey = `${dafData.tractateId}:${dafData.dafId}`;
+  const gemaraViewMemoryRef = useRef<{
+    dafKey: string;
+    linkKey: string;
+    scale: number;
+    panX: number;
+    panY: number;
+    scrollTop: number;
+    windowScrollY: number;
+    hasScrollEl: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (gemaraViewMemoryRef.current && gemaraViewMemoryRef.current.dafKey !== currentDafMemoryKey) {
+      gemaraViewMemoryRef.current = null;
+    }
+  }, [currentDafMemoryKey]);
 
   const jumpToDibbur = useCallback(
     (
@@ -4138,10 +4171,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       const bottom = Math.max(...focusTargets.map((t) => t.topPct + t.heightPct));
       const isRashi = link.commentator === 'rashi';
       const scrollEl = pageContainerRef.current ? findScrollParent(pageContainerRef.current) : null;
-      const readScroll = () => (scrollEl ? scrollEl.scrollTop : window.scrollY);
       const saved = gemaraViewMemoryRef.current;
       const restore =
-        !fromMain && saved && saved.linkKey === link.key && saved.hotspots === hotspots ? saved : null;
+        !fromMain && saved && saved.dafKey === currentDafMemoryKey ? saved : null;
       const dhText = hotspots
         .filter((x) => link.dhIds.includes(x.id))
         .map((x) => x.word)
@@ -4277,6 +4309,18 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           onJumpToLocation: () => {
             jumpToDibbur(h, clientX, rect, { bypassInPlacePopup: true });
           },
+          onOpenSefaria: () => {
+            dispatchOpenDafSefariaDrawer({
+              ref: buildTalmudSefariaRef(dafData.tractateId, dafData.dafId),
+              sourceKindLabelKa: fromMain
+                ? isRashi
+                  ? 'რაში · სეფარია'
+                  : 'თოსაფოთი · სეფარია'
+                : 'გემარა · სეფარია',
+              contextSnippetHe: dhText || hebrewText,
+              commentaryFilter: fromMain ? 'Commentary' : 'all',
+            });
+          },
         });
         return true;
       }
@@ -4285,12 +4329,14 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         const out: Record<string, number> = {};
         window.dispatchEvent(new CustomEvent('talmud-view-snapshot', { detail: { out } }));
         gemaraViewMemoryRef.current = {
+          dafKey: currentDafMemoryKey,
           linkKey: link.key,
           scale: out.scale ?? 1,
           panX: out.panX ?? 0,
           panY: out.panY ?? 0,
-          scrollTop: readScroll(),
-          hotspots,
+          scrollTop: scrollEl ? scrollEl.scrollTop : 0,
+          windowScrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+          hasScrollEl: Boolean(scrollEl),
         };
       }
       setSelectedRange(null);
@@ -4334,12 +4380,24 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       if (restore) {
         gemaraViewMemoryRef.current = null;
         window.dispatchEvent(
-          new CustomEvent('talmud-view-restore', { detail: { scale: restore.scale, panX: restore.panX, panY: restore.panY } })
+          new CustomEvent('talmud-view-restore', {
+            detail: { scale: restore.scale, panX: restore.panX, panY: restore.panY },
+          })
         );
+        const applySavedScroll = (behavior: ScrollBehavior) => {
+          if (restore.hasScrollEl && scrollEl) {
+            scrollEl.scrollTo({ top: restore.scrollTop, behavior });
+          }
+          if (typeof window !== 'undefined') {
+            window.scrollTo({ top: restore.windowScrollY, behavior });
+          }
+        };
+        requestAnimationFrame(() => applySavedScroll('auto'));
         window.setTimeout(() => {
-          const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-          if (scrollEl) scrollEl.scrollTo({ top: restore.scrollTop, behavior });
-          else window.scrollTo({ top: restore.scrollTop, behavior });
+          const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'auto'
+            : 'smooth';
+          applySavedScroll(behavior);
         }, 360);
         return true;
       }
@@ -4398,6 +4456,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       effectiveMishnah,
       focusedRashiSegmentId,
       onChangeFocusedRashiSegment,
+      currentDafMemoryKey,
+      dafData.tractateId,
+      dafData.dafId,
     ]
   );
 
@@ -4831,8 +4892,12 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
 
       const combinedWord = slice.map((h) => h.word).join(' ');
       const primaryHotspot = slice[0];
-      if (!primaryHotspot.isSmallMarker && (!autoTranslateLineMode || !stoppedRowId)) {
-        updateStoppedRow(primaryHotspot.rowId);
+      if (!primaryHotspot.isSmallMarker) {
+        if (primaryHotspot.section === 'rashi' || primaryHotspot.section === 'tosafot') {
+          markReadingLineAt(primaryHotspot);
+        } else if (!autoTranslateLineMode || !stoppedRowId) {
+          markReadingLineAt(primaryHotspot);
+        }
       }
 
       let rect: DOMRect | null = null;
@@ -4884,7 +4949,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       activeLineTranslationTarget,
       onSelectWordOrSentence,
       onOpenWordNote,
-      updateStoppedRow,
+      markReadingLineAt,
     ]
   );
 
@@ -5187,6 +5252,95 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         ka: 'მითითებული კომენტარი',
       };
 
+      const orderedTargetWords = readingOrder(resolved.targetHotspots)
+        .map((s) => s.word)
+        .join(' ')
+        .trim();
+
+      const buildMarginSefariaRequest = (): DafSefariaDrawerRequest => {
+        const dafRef = buildTalmudSefariaRef(dafData.tractateId, dafData.dafId);
+        const bibCite = parseBiblicalCitation(orderedTargetWords);
+        if (bibCite) {
+          return {
+            ref: bibCite.verse
+              ? `${bibCite.book} ${bibCite.chapter}:${bibCite.verse}`
+              : `${bibCite.book} ${bibCite.chapter}`,
+            titleHe: `${bibCite.bookHe} ${bibCite.chapter}${bibCite.verse ? `:${bibCite.verse}` : ''}`,
+            sourceKindLabelKa: `${meta.ka} · ფასუკი`,
+            contextSnippetHe: bibCite.quote || orderedTargetWords,
+            commentaryFilter: 'Commentary',
+          };
+        }
+
+        // Check if margin targets (e.g. Masoret HaShas / Gilyon HaShas) cite another Bavli daf
+        for (const th of resolved.targetHotspots) {
+          const thIdx = hotspots.findIndex((x) => x.id === th.id);
+          if (thIdx < 0) continue;
+          const cite = resolvePdfHotspotDafCitation(
+            thIdx,
+            hotspots,
+            dafData.tractateId,
+            tractateNameHe,
+            tractateNameKa
+          );
+          if (
+            cite &&
+            (cite.tractateId.toLowerCase() !== dafData.tractateId.toLowerCase() ||
+              cite.dafId.toLowerCase() !== dafData.dafId.toLowerCase())
+          ) {
+            return {
+              ref: buildTalmudSefariaRef(cite.tractateId, cite.dafId),
+              titleHe: cite.citeHe,
+              sourceKindLabelKa: `${meta.ka} · ციტირებული დაფი`,
+              contextSnippetHe: cite.contextSnippetHe || orderedTargetWords,
+              commentaryFilter: 'all',
+              vilnaJump: onNavigateToCitation
+                ? {
+                    tractateId: cite.tractateId,
+                    dafId: cite.dafId,
+                    citeHe: cite.citeHe,
+                    onJumpVilna: () =>
+                      onNavigateToCitation(cite.tractateId, cite.dafId, cite.citeHe, {
+                        fromPdfRowId: markerHotspot.rowId,
+                        sourceLabelKa: `${tractateNameKa} ${dafData.dafId} • ${meta.ka}`,
+                        sourceLabelHe: cite.citeHe,
+                        contextSnippetHe: cite.contextSnippetHe,
+                      }),
+                  }
+                : undefined,
+            };
+          }
+        }
+
+        const filterHint: DafSefariaDrawerRequest['commentaryFilter'] =
+          resolved.commType === 'ein-mishpat'
+            ? 'Halakhah'
+            : resolved.commType === 'masoret'
+              ? 'Talmud'
+              : resolved.commType === 'torah-or'
+                ? 'Tanakh'
+                : 'Commentary';
+        return {
+          ref: dafRef,
+          titleHe: `${meta.he} · ${orderedTargetWords.slice(0, 36)}`,
+          sourceKindLabelKa: `კიდის წყარო · ${meta.ka}`,
+          contextSnippetHe: markerHotspot.lineTextHe || orderedTargetWords,
+          commentaryFilter: filterHint,
+        };
+      };
+
+      const marginSefariaReq = buildMarginSefariaRequest();
+
+      // Second tap on an already-blinking margin entry opens its Sefaria drawer directly
+      if (
+        markerHotspot.section === 'margin' &&
+        blinkingTarget?.hotspotIds.has(markerHotspot.id) &&
+        !isEmbeddedInNoteWindow
+      ) {
+        dispatchOpenDafSefariaDrawer(marginSefariaReq);
+        return true;
+      }
+
       // Requirement 3: When in-place commentary popup mode is active, open anchored popover beside the marker instead of jumping away
       if (
         enableInPlaceCommentaryPopup &&
@@ -5283,6 +5437,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           onJumpToLocation: () => {
             triggerJumpAndBlinkForMarker(markerHotspot, true, anchorRectOverride);
           },
+          onOpenSefaria: () => {
+            dispatchOpenDafSefariaDrawer(marginSefariaReq);
+          },
         });
         return true;
       }
@@ -5321,6 +5478,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         heightPct: boxHeight,
         hotspotIds: ids,
         activatedAt: Date.now(),
+        sefariaRequest: marginSefariaReq,
       });
 
       const centerOx = boxLeft + boxWidth * 0.5;
@@ -5371,10 +5529,17 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       selectedRange,
       enableInPlaceCommentaryPopup,
       isEmbeddedInNoteWindow,
+      blinkingTarget,
+      hotspots,
+      dafData.tractateId,
+      dafData.dafId,
       dafData.masoretHaShas,
       dafData.einMishpat,
       dafData.torahOr,
       dafData.hagahotHaBach,
+      tractateNameHe,
+      tractateNameKa,
+      onNavigateToCitation,
     ]
   );
 
@@ -5592,48 +5757,66 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       return triggerFocusForSameDafCitation(detectedCitation, clickedHotspot);
     }
 
-    if (onNavigateToCitation) {
-      const secLabelKa =
-        clickedHotspot.section === 'tosafot'
-          ? 'თოსაფოთი'
-          : clickedHotspot.section === 'rashi'
-            ? 'რაში'
-            : clickedHotspot.section === 'margin'
-              ? 'კიდის კომენტარი'
-              : 'გემარა';
-      const targetRect =
-        targetRectOverride ||
-        multiWordAnchorRef.current?.getBoundingClientRect() ||
-        pageContainerRef.current
-          ?.querySelector(`[id="pdf-hotspot-${clickedHotspot.id}"]`)
-          ?.getBoundingClientRect();
-      setSelectedRange(null);
-      setShowRangeHandles(false);
-      onNavigateToCitation(
-        detectedCitation.tractateId,
-        detectedCitation.dafId,
-        detectedCitation.citeHe,
-        {
-          fromPdfRowId: clickedHotspot.rowId,
-          fromPdfSelectedRange: {
-            startIdx: detectedCitation.startIdx,
-            endIdx: detectedCitation.endIdx,
-          },
-          sourceLabelKa: `${tractateNameKa} ${dafData.dafId} • ${secLabelKa}`,
-          sourceLabelHe: detectedCitation.citeHe,
-          contextSnippetHe: detectedCitation.contextSnippetHe,
-          anchorRect: targetRect
-            ? {
-                top: targetRect.top,
-                bottom: targetRect.bottom,
-                left: targetRect.left,
-                right: targetRect.right,
-                width: targetRect.width,
-                height: targetRect.height,
-              }
-            : null,
-        }
-      );
+    const secLabelKa =
+      clickedHotspot.section === 'tosafot'
+        ? 'თოსაფოთი'
+        : clickedHotspot.section === 'rashi'
+          ? 'რაში'
+          : clickedHotspot.section === 'margin'
+            ? 'კიდის კომენტარი'
+            : 'გემარა';
+    const targetRect =
+      targetRectOverride ||
+      multiWordAnchorRef.current?.getBoundingClientRect() ||
+      pageContainerRef.current
+        ?.querySelector(`[id="pdf-hotspot-${clickedHotspot.id}"]`)
+        ?.getBoundingClientRect();
+
+    const triggerVilnaJump = onNavigateToCitation
+      ? () =>
+          onNavigateToCitation(
+            detectedCitation.tractateId,
+            detectedCitation.dafId,
+            detectedCitation.citeHe,
+            {
+              fromPdfRowId: clickedHotspot.rowId,
+              fromPdfSelectedRange: {
+                startIdx: detectedCitation.startIdx,
+                endIdx: detectedCitation.endIdx,
+              },
+              sourceLabelKa: `${tractateNameKa} ${dafData.dafId} • ${secLabelKa}`,
+              sourceLabelHe: detectedCitation.citeHe,
+              contextSnippetHe: detectedCitation.contextSnippetHe,
+              anchorRect: targetRect
+                ? {
+                    top: targetRect.top,
+                    bottom: targetRect.bottom,
+                    left: targetRect.left,
+                    right: targetRect.right,
+                    width: targetRect.width,
+                    height: targetRect.height,
+                  }
+                : null,
+            }
+          )
+      : undefined;
+
+    setSelectedRange(null);
+    setShowRangeHandles(false);
+
+    if (triggerVilnaJump) {
+      triggerVilnaJump();
+      return true;
+    }
+
+    if (!isEmbeddedInNoteWindow) {
+      dispatchOpenDafSefariaDrawer({
+        ref: buildTalmudSefariaRef(detectedCitation.tractateId, detectedCitation.dafId),
+        titleHe: detectedCitation.citeHe,
+        sourceKindLabelKa: `${secLabelKa} · შიდა ციტატა`,
+        contextSnippetHe: detectedCitation.contextSnippetHe,
+        commentaryFilter: 'all',
+      });
       return true;
     }
     return false;
@@ -5996,7 +6179,16 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         />
       )}
       {blinkingTarget?.originMarker && (
-        <ReferenceOriginLabel container={pageContainerRef} label={blinkingTarget.labelKa} origin={blinkingTarget.originMarker} />
+        <ReferenceOriginLabel
+          container={pageContainerRef}
+          label={blinkingTarget.labelKa}
+          origin={blinkingTarget.originMarker}
+          onOpenSefaria={
+            blinkingTarget.sefariaRequest
+              ? () => dispatchOpenDafSefariaDrawer(blinkingTarget.sefariaRequest!)
+              : undefined
+          }
+        />
       )}
       {/* ORIGINAL VILNA DAF PDF CANVAS CONTAINER — NO ZOOM BUTTONS ON THE DAF AREA ITSELF */}
       <div className={`w-full flex justify-center ${isFullScreen ? 'w-full min-h-full p-0 m-0' : 'overflow-x-auto py-0'}`}>
@@ -7041,6 +7233,54 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
                           </span>
                           <span>განმარტება</span>
                         </button>
+
+                        {!isSiddurPdf && !isChumashPdf && (
+                          <button
+                            type="button"
+                            data-pdf-selection-open-sefaria="true"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const lo = Math.min(selectedRange.startIdx, selectedRange.endIdx);
+                              const primarySpot = hotspots[lo];
+                              const sec = primarySpot?.section;
+                              const bib = parseBiblicalCitation(selectedPreviewTextHe || '');
+                              setShowRangeHandles(false);
+                              dispatchOpenDafSefariaDrawer(
+                                bib
+                                  ? {
+                                      ref: bib.verse
+                                        ? `${bib.book} ${bib.chapter}:${bib.verse}`
+                                        : `${bib.book} ${bib.chapter}`,
+                                      titleHe: `${bib.bookHe} ${bib.chapter}${bib.verse ? `:${bib.verse}` : ''}`,
+                                      sourceKindLabelKa: 'ფასუკი · სეფარია',
+                                      contextSnippetHe: bib.quote || selectedPreviewTextHe,
+                                      commentaryFilter: 'Commentary',
+                                    }
+                                  : {
+                                      ref: buildTalmudSefariaRef(dafData.tractateId, dafData.dafId),
+                                      sourceKindLabelKa: selectedSectionLabelKa
+                                        ? `${selectedSectionLabelKa} · სეფარია`
+                                        : 'გემარის მონაკვეთი · სეფარია',
+                                      contextSnippetHe:
+                                        selectedPreviewTextHe ||
+                                        primarySpot?.lineTextHe ||
+                                        primarySpot?.sentence?.hebrewText,
+                                      commentaryFilter:
+                                        sec === 'rashi' || sec === 'tosafot'
+                                          ? 'Commentary'
+                                          : 'all',
+                                    }
+                              );
+                            }}
+                            className="crystal-selection-action-pill cursor-pointer"
+                            title="გახსნა სეფარიას პანელში"
+                          >
+                            <span className="crystal-selection-orb-badge" data-tone="emerald">
+                              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            </span>
+                            <span>სეფარია</span>
+                          </button>
+                        )}
 
                         {enableProgressHighlight && onSaveHighlightRange && (
                           <>

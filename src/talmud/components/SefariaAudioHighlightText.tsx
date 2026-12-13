@@ -169,8 +169,8 @@ export const SefariaAudioHighlightText: React.FC<SefariaAudioHighlightTextProps>
               data-sefaria-tts-active-word="true"
               className={`inline rounded-md px-1 py-[1px] border transition-colors duration-150 ${
                 isDarkTheme
-                  ? 'border-cyan-400 bg-sky-500/25 text-white shadow-[0_0_12px_rgba(34,211,238,0.65)]'
-                  : 'border-cyan-500 bg-sky-500/20 text-[#072646] shadow-[0_0_10px_rgba(14,165,233,0.45)]'
+                  ? 'border-amber-400 bg-amber-600/25 text-white shadow-[0_0_12px_rgba(232,190,90,0.65)]'
+                  : 'border-amber-500 bg-amber-600/20 text-[#072646] shadow-[0_0_10px_rgba(212,164,74,0.45)]'
               }`}
             >
               {seg.text}
@@ -185,8 +185,8 @@ export const SefariaAudioHighlightText: React.FC<SefariaAudioHighlightTextProps>
               data-sefaria-tts-active-sentence="true"
               className={
                 isDarkTheme
-                  ? 'bg-sky-400/12 rounded-[3px] transition-colors duration-200'
-                  : 'bg-sky-500/10 rounded-[3px] transition-colors duration-200'
+                  ? 'bg-amber-400/12 rounded-[3px] transition-colors duration-200'
+                  : 'bg-amber-600/10 rounded-[3px] transition-colors duration-200'
               }
             >
               {seg.text}

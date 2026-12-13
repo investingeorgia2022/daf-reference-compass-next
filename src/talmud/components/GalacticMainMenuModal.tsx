@@ -84,22 +84,22 @@ interface GalacticMainMenuModalProps {
 }
 
 const REALM_ICON_MAP: Record<SacredRealmId, React.ReactNode> = {
-  talmud: <Scroll className="w-4 h-4 text-amber-200" />,
-  torah: <BookOpen className="w-4 h-4 text-amber-200" />,
-  neviim: <Compass className="w-4 h-4 text-sky-200" />,
-  ketuvim: <BookMarked className="w-4 h-4 text-violet-200" />,
-  mishnayot: <Layers className="w-4 h-4 text-emerald-200" />,
-  siddur: <Flame className="w-4 h-4 text-amber-200" />,
-  rambam: <Crown className="w-4 h-4 text-emerald-200" />,
-  tur: <Library className="w-4 h-4 text-pink-200" />,
-  "shulchan-aruch": <BookKey className="w-4 h-4 text-indigo-200" />,
-  "mishnah-berurah": <SunMedium className="w-4 h-4 text-teal-200" />,
-  "yalkut-yosef": <Scale className="w-4 h-4 text-orange-200" />,
-  "daily-halakhot": <CalendarCheck className="w-4 h-4 text-emerald-200" />,
-  "sephardic-halakha": <Award className="w-4 h-4 text-amber-200" />,
-  calendar: <Calendar className="w-4 h-4 text-sky-200" />,
-  blessings: <HeartHandshake className="w-4 h-4 text-rose-200" />,
-  "sefaria-ka": <Library className="w-4 h-4 text-sky-200" />,
+  talmud: <Scroll className="w-4 h-4 text-[#DFC27C]" />,
+  torah: <BookOpen className="w-4 h-4 text-[#DFC27C]" />,
+  neviim: <Compass className="w-4 h-4 text-[#C69E4B]" />,
+  ketuvim: <BookMarked className="w-4 h-4 text-[#DFC27C]" />,
+  mishnayot: <Layers className="w-4 h-4 text-[#C69E4B]" />,
+  siddur: <Flame className="w-4 h-4 text-[#DFC27C]" />,
+  rambam: <Crown className="w-4 h-4 text-[#C69E4B]" />,
+  tur: <Library className="w-4 h-4 text-[#DFC27C]" />,
+  "shulchan-aruch": <BookKey className="w-4 h-4 text-[#C69E4B]" />,
+  "mishnah-berurah": <SunMedium className="w-4 h-4 text-[#DFC27C]" />,
+  "yalkut-yosef": <Scale className="w-4 h-4 text-[#C69E4B]" />,
+  "daily-halakhot": <CalendarCheck className="w-4 h-4 text-[#DFC27C]" />,
+  "sephardic-halakha": <Award className="w-4 h-4 text-[#C69E4B]" />,
+  calendar: <Calendar className="w-4 h-4 text-[#DFC27C]" />,
+  blessings: <HeartHandshake className="w-4 h-4 text-[#C69E4B]" />,
+  "sefaria-ka": <Library className="w-4 h-4 text-[#DFC27C]" />,
 };
 
 const QUICK_REALM_IDS = new Set<SacredRealmId>(["sefaria-ka", "talmud", "daily-halakhot", "calendar", "siddur"]);
@@ -163,7 +163,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
       title: r.titleKa,
       subtitle: r.subtitleKa,
       badge: r.badgeHe,
-      accent: r.accentColor || "#F59E0B",
+      accent: r.accentColor || "#B58932",
       searchKeywords: `${r.titleKa} ${r.titleHe} ${r.subtitleKa} ${r.id} ${r.badgeHe}`,
       icon: REALM_ICON_MAP[r.id] || <BookOpen className="w-4 h-4 text-amber-200" />,
       active: activeRealm === r.id,
@@ -183,7 +183,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         title: "ტრაქტატისა და ფერეკის სარჩევი",
         subtitle: "სედერი, ტრაქტატი, თავი, მიშნა და დაფის სწრაფი არჩევა",
         badge: "ש״ס",
-        accent: "#F59E0B",
+        accent: "#B58932",
         searchKeywords: "ტრაქტატი სარჩევი ფერეკი სედერი მიშნა tractate seder selector navigator",
         icon: <Compass className="w-4 h-4 text-amber-200" />,
         onSelect: () => {
@@ -234,9 +234,9 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         title: "დაფების ოფლაინ ბაზა",
         subtitle: "ტრაქტატების ჩამოტვირთვა ინტერნეტის გარეშე კითხვისთვის",
         badge: "Offline",
-        accent: "#38BDF8",
+        accent: "#D4A44A",
         searchKeywords: "ოფლაინ ბაზა დაფები ჩამოტვირთვა offline cache database",
-        icon: <Database className="w-4 h-4 text-sky-200" />,
+        icon: <Database className="w-4 h-4 text-[#DFC27C]" />,
         onSelect: () => {
           onClose();
           onOpenOfflineLibrary();
@@ -249,7 +249,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         title: "პროექტისა და APK ექსპორტი",
         subtitle: "Source Code ZIP, Full Project და Android APK ჩამოტვირთვა",
         badge: "ZIP / APK",
-        accent: "#F59E0B",
+        accent: "#B58932",
         searchKeywords: "ექსპორტი apk zip download export",
         icon: <Archive className="w-4 h-4 text-amber-200" />,
         onSelect: () => {
@@ -266,7 +266,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         title: "აპლიკაციის პარამეტრები",
         subtitle: "დიზაინი, შრიფტის ზომა, ნიკუდი, PDF მონიშვნები და რაშის ფოკუსი",
         badge: "הגדרות",
-        accent: "#F59E0B",
+        accent: "#B58932",
         searchKeywords:
           "პარამეტრები settings preferences font bold rashi focus highlight ნიკუდი დიზაინი",
         icon: <Settings className="w-4 h-4 text-amber-200" />,
@@ -281,12 +281,12 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         id: "pref-theme",
         title: isDark ? "დღის ნათელ დიზაინზე გადართვა" : "ღამის მუქ დიზაინზე გადართვა",
         subtitle: `მიმდინარე თემა: ${theme || "parchment-day"}`,
-        accent: "#38BDF8",
+        accent: "#D4A44A",
         searchKeywords: "თემა დიზაინი დღე ღამე theme dark light mode",
         icon: isDark ? (
           <Sun className="w-4 h-4 text-amber-200" />
         ) : (
-          <Moon className="w-4 h-4 text-sky-200" />
+          <Moon className="w-4 h-4 text-[#DFC27C]" />
         ),
         onSelect: () => {
           onToggleTheme();
@@ -300,7 +300,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         subtitle: "მთავარ ეკრანზე შესვლისას ავტომატური მისალმება და შეხსენება",
         badge: kacunaAutoSpeak ? "ჩართულია ✓" : "გამორთულია",
         badgeDir: "ltr",
-        accent: "#F59E0B",
+        accent: "#B58932",
         searchKeywords:
           "კაცუნა ჭკვიანი ლაპარაკი ხმა მისალმება შეხსენება kacuna autospeak voice greeter",
         icon: (
@@ -351,7 +351,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         shortTitle: "დღის",
         title: "დღის სწავლება და სწრაფი წვდომა",
         subtitle: "დაფები, კალენდარი, სიდური და სარჩევი",
-        accent: "#F59E0B",
+        accent: "#B58932",
         icon: <Sparkles className="w-3.5 h-3.5 text-amber-200" />,
         items: quickStudyItems,
       },
@@ -360,8 +360,8 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         shortTitle: "წერილი",
         title: "წმინდა წერილი და ჰალახა",
         subtitle: "თანახი, მიშნაიოთი და პოსკიმები",
-        accent: "#38BDF8",
-        icon: <BookOpen className="w-3.5 h-3.5 text-sky-200" />,
+        accent: "#D4A44A",
+        icon: <BookOpen className="w-3.5 h-3.5 text-[#DFC27C]" />,
         items: sacredLibraryItems,
       },
       {
@@ -369,8 +369,8 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         shortTitle: "ბაზა",
         title: "სწავლის ხელსაწყოები და ბაზა",
         subtitle: "ძიება, AI ასისტენტი, ოფლაინ ბაზა და ექსპორტი",
-        accent: "#A855F7",
-        icon: <Compass className="w-3.5 h-3.5 text-violet-200" />,
+        accent: "#C69E4B",
+        icon: <Compass className="w-3.5 h-3.5 text-[#DFC27C]" />,
         items: tools,
       },
       {
@@ -378,8 +378,8 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
         shortTitle: "სისტემა",
         title: "პარამეტრები და საზოგადოება",
         subtitle: "თემა, მიძღვნა და ონლაინ მომხმარებლები",
-        accent: "#10B981",
-        icon: <Settings className="w-3.5 h-3.5 text-emerald-200" />,
+        accent: "#C89B3C",
+        icon: <Settings className="w-3.5 h-3.5 text-[#DFC27C]" />,
         items: accountAndPrefs,
       },
     ].filter((cat) => cat.items.length > 0);
@@ -460,14 +460,14 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
             }
             style={{ willChange: "transform, opacity" }}
             onClick={(e) => e.stopPropagation()}
-            className="h-[100dvh] w-[min(92vw,400px)] flex flex-col border-r border-amber-300/30 bg-[#100A1B]/82 backdrop-blur-2xl text-[#FAF5EB] shadow-[20px_0_68px_rgba(0,0,0,0.78)] overflow-hidden"
+            className="h-[100dvh] w-[min(92vw,400px)] flex flex-col border-r border-[#D4A44A]/35 bg-[#14161B]/90 backdrop-blur-2xl text-[#FAF5EB] shadow-[20px_0_68px_rgba(0,0,0,0.82)] overflow-hidden"
           >
             {/* Header */}
             <div className="px-4 py-3.5 border-b border-white/12 flex items-center justify-between gap-3 bg-white/[0.03]">
               <div className="flex items-center gap-3 min-w-0">
                 <AnimatedGlobeIconWrapper
                   withOrb
-                  orbAccent="#F59E0B"
+                  orbAccent="#B58932"
                   sizeClass="w-10 h-10"
                   duration={5.5}
                 >
@@ -498,7 +498,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
                 <span className="absolute left-2.5 z-10 pointer-events-none">
                   <AnimatedGlobeIconWrapper
                     withOrb
-                    orbAccent="#F59E0B"
+                    orbAccent="#B58932"
                     sizeClass="w-7 h-7"
                     duration={6.5}
                   >
@@ -543,7 +543,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
                 >
                   <AnimatedGlobeIconWrapper
                     withOrb
-                    orbAccent="#F59E0B"
+                    orbAccent="#B58932"
                     sizeClass="w-5 h-5"
                     duration={6}
                   >
@@ -686,7 +686,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
                                   }
                                   className={`min-h-[50px] w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all active:scale-[0.99] ${
                                     item.active
-                                      ? "bg-amber-400/20 border-amber-300 text-white shadow-[0_0_20px_rgba(245,158,11,0.16)]"
+                                      ? "bg-amber-400/20 border-amber-300 text-white shadow-[0_0_20px_rgba(181,137,50,0.16)]"
                                       : "bg-white/[0.05] hover:bg-white/[0.11] border-white/10 text-[#FAF5EB]"
                                   }`}
                                 >
@@ -751,11 +751,11 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
                       <span data-menu-spinning-orb="true" className="shrink-0">
                         <AnimatedGlobeIconWrapper
                           withOrb
-                          orbAccent="#38BDF8"
+                          orbAccent="#D4A44A"
                           sizeClass="w-8 h-8"
                           duration={6}
                         >
-                          <Languages className="w-3.5 h-3.5 text-sky-200" />
+                          <Languages className="w-3.5 h-3.5 text-[#DFC27C]" />
                         </AnimatedGlobeIconWrapper>
                       </span>
                       <div className="min-w-0 text-left">
@@ -831,7 +831,7 @@ export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({
                                 <span className="flex items-center gap-2 min-w-0">
                                   <AnimatedGlobeIconWrapper
                                     withOrb
-                                    orbAccent={active ? "#F59E0B" : "#38BDF8"}
+                                    orbAccent={active ? "#B58932" : "#C89B3C"}
                                     sizeClass="w-6 h-6"
                                     duration={5.8 + idx * 0.45}
                                   >
