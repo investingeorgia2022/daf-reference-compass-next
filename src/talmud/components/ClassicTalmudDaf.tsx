@@ -44,11 +44,23 @@ import {
 import { normalizeHebrewWord } from '../data/lexicon';
 import { TRACTATES, generateDafListForTractate } from '../data/tractates';
 import { CURATED_DAPIM } from '../data/curatedDapim';
-import { getChavrutaCommentaryForDaf } from '../data/chavrutaCommentary';
+import {
+  extractChavrutaAnchorSnippetHe,
+  fetchLiveChavrutaForDaf,
+  findMatchingChavrutaPassageId,
+  getCachedLiveChavruta,
+  getChavrutaCommentaryForDaf,
+  loadChavrutaForDaf,
+  type LiveChavrutaPayload,
+} from '../data/chavrutaCommentary';
 import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { Talmud3DViewer } from './Talmud3DViewer';
 import { ReadingLineGuide } from './ReadingLineGuide';
-import { sanitizeGeorgianText } from '../utils/georgianTranslator';
+import {
+  sanitizeGeorgianText,
+  translateToGeorgianLive,
+  translateWithTorahTalmudSpecServer,
+} from '../utils/georgianTranslator';
 import {
   FullscreenSectionData,
   REFERENCED_DAF_STARTING_TEXTS,
@@ -58,6 +70,18 @@ import {
 import { TalmudBelowDafSections } from './TalmudBelowDafSections';
 import { VilnaPdfInteractiveViewer, type VilnaPdfHotspot } from './VilnaPdfInteractiveViewer';
 import { DafAudioSyncPanel } from './DafAudioSyncPanel';
+import {
+  PerushChavrutaDrawer,
+  PerushChavrutaPanel,
+  PerushChavrutaWindowHeader,
+} from './PerushChavrutaPanel';
+import { SefariaAudioPlayer } from './SefariaAudioPlayer';
+import { sefariaTtsEngine, type SefariaTtsSnapshot } from '../utils/sefariaTtsEngine';
+import {
+  loadSefariaAudioSettings,
+  saveSefariaAudioSettings,
+  type SefariaAudioSettings,
+} from '../utils/sefariaAudioStorage';
 import { readingOrder } from '../utils/dibburHamatchilMatcher';
 import { CrystalDiamondJumpButton, WindowsWindowControls } from './WindowsWindowControls';
 import {
@@ -75,6 +99,10 @@ import {
   type PdfHighlightColor,
   type PdfProgressHighlight,
 } from '../utils/vilnaPdfReadingTools';
+import {
+  loadLastDafStateIfMatches,
+  patchLastDafState,
+} from '../utils/lastDafPersistence';
 
 export type DafLayoutMode = 'vilna-classic' | 'rashi-focus' | 'chavruta-cards' | 'bilingual-flow';
 
@@ -201,6 +229,7 @@ interface ClassicTalmudDafProps {
   enableCommentaryJumpSpotlight?: boolean;
   enableDhInteractionDimming?: boolean;
   enableInPlaceCommentaryPopup?: boolean;
+  enableHoverTooltips?: boolean;
   onLoadAdjacentDafContext?: (
     targetDafId: string
   ) => Promise<{ dafExcerptHe: string; dafReferenceKa?: string } | null>;
@@ -346,11 +375,23 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   enableCommentaryJumpSpotlight = false,
   enableDhInteractionDimming = false,
   enableInPlaceCommentaryPopup = false,
+  enableHoverTooltips = false,
   onLoadAdjacentDafContext,
   onNavigateToAudioSyncDaf,
 }) => {
   const isSiddurDaf = String(dafData.tractateId || '').startsWith('Siddur_');
-  const [dafLayoutMode, setDafLayoutMode] = useState<DafLayoutMode>('vilna-classic');
+  const [dafLayoutMode, setDafLayoutMode] = useState<DafLayoutMode>(() => {
+    const savedMode = loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId)?.dafLayoutMode;
+    if (
+      savedMode === 'vilna-classic' ||
+      savedMode === 'rashi-focus' ||
+      savedMode === 'chavruta-cards' ||
+      savedMode === 'bilingual-flow'
+    ) {
+      return savedMode;
+    }
+    return 'vilna-classic';
+  });
   const [internalFullViewport, setInternalFullViewport] = useState<boolean>(false);
   const isDafFullViewport =
     externalFullViewport !== undefined ? externalFullViewport : internalFullViewport;
@@ -394,13 +435,32 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   const [focusedRashiSegment, setFocusedRashiSegment] = useState<{
     segmentId: string;
     labelHe: string;
-  } | null>(null);
+  } | null>(() => loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId)?.focus?.focusedRashiSegment ?? null);
 
   useEffect(() => {
     setPdfHighlights(loadPdfHighlights(dafData.tractateId, dafData.dafId));
     setIsHighlightsListOpen(false);
-    setFocusedRashiSegment(null);
+    const savedForDaf = loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId);
+    const savedMode = savedForDaf?.dafLayoutMode;
+    if (
+      savedMode === 'vilna-classic' ||
+      savedMode === 'rashi-focus' ||
+      savedMode === 'chavruta-cards' ||
+      savedMode === 'bilingual-flow'
+    ) {
+      setDafLayoutMode(savedMode);
+    }
+    setFocusedRashiSegment(savedForDaf?.focus?.focusedRashiSegment ?? null);
   }, [dafData.tractateId, dafData.dafId]);
+
+  useEffect(() => {
+    patchLastDafState(dafData.tractateId, dafData.dafId, {
+      dafLayoutMode,
+      focus: {
+        focusedRashiSegment,
+      },
+    });
+  }, [dafData.tractateId, dafData.dafId, dafLayoutMode, focusedRashiSegment]);
 
   useEffect(() => {
     if (!enablePdfProgressHighlight) {
@@ -648,6 +708,137 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   }, [dafData.tractateId, dafData.dafId]);
 
   const [audioSyncOpen, setAudioSyncOpen] = useState(false);
+  const [perushChavrutaOpen, setPerushChavrutaOpen] = useState(false);
+  const [chavrutaSplitView, setChavrutaSplitView] = useState(false);
+  const [chavrutaMinimized, setChavrutaMinimized] = useState(false);
+  const [liveChavruta, setLiveChavruta] = useState<LiveChavrutaPayload | null>(() =>
+    getCachedLiveChavruta(dafData.tractateId, dafData.dafId)
+  );
+  const [isLoadingChavruta, setIsLoadingChavruta] = useState<boolean>(false);
+  const [activeDafReadingLine, setActiveDafReadingLine] = useState<{
+    rowId: string;
+    section: string;
+    lineTextHe: string;
+    sentenceId?: string;
+  } | null>(null);
+  const [chavrutaAnchorSyncSeq, setChavrutaAnchorSyncSeq] = useState<number>(0);
+
+  // Sefaria TTS snapshot & audio settings for Perush Chavruta Sefaria-identical audio player
+  const [sefariaAudioSnapshot, setSefariaAudioSnapshot] = useState<SefariaTtsSnapshot>(() =>
+    sefariaTtsEngine.getSnapshot()
+  );
+  const [sefariaAudioSettings, setSefariaAudioSettings] = useState<SefariaAudioSettings>(() =>
+    loadSefariaAudioSettings()
+  );
+
+  useEffect(() => {
+    const unsub = sefariaTtsEngine.subscribe((snap) => {
+      setSefariaAudioSnapshot(snap);
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
+
+  // Measure actual bottom dock clearance (expanded vs collapsed orbs) so audio player never overlaps or gets covered
+  const [audioDockOffsetPx, setAudioDockOffsetPx] = useState<number>(112);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !sefariaAudioSnapshot.isOpen) return;
+
+    const computeDockClearance = () => {
+      const dock = document.querySelector('[data-modern-dock="true"]') as HTMLElement | null;
+      if (!dock) {
+        setAudioDockOffsetPx(16);
+        return;
+      }
+      const isCollapsed = dock.getAttribute('data-collapsed') === 'true';
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      if (isCollapsed) {
+        const searchEl = dock.querySelector('[data-dock-search-slot="true"]') as HTMLElement | null;
+        const kacunaEl = dock.querySelector('[data-kacuna-toggle="true"]') as HTMLElement | null;
+        let highestTop = vh;
+        for (const el of [searchEl, kacunaEl]) {
+          if (!el) continue;
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && r.top > 0) {
+            highestTop = Math.min(highestTop, r.top);
+          }
+        }
+        const measured = highestTop < vh ? vh - highestTop : 74;
+        setAudioDockOffsetPx(Math.max(82, Math.round(measured + 10)));
+      } else {
+        const shell = dock.querySelector('[data-talmud-nav-shell="true"]') as HTMLElement | null;
+        const dockRect = dock.getBoundingClientRect();
+        const shellRect = shell ? shell.getBoundingClientRect() : dockRect;
+        const measured = Math.max(dockRect.height || 0, shellRect.height || 0);
+        setAudioDockOffsetPx(Math.max(104, Math.round((measured > 0 ? measured : 96) + 10)));
+      }
+    };
+
+    computeDockClearance();
+    const rafId = window.requestAnimationFrame(computeDockClearance);
+    window.addEventListener('resize', computeDockClearance, { passive: true });
+
+    const dockEl = document.querySelector('[data-modern-dock="true"]');
+    const mutObs =
+      dockEl && typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(computeDockClearance)
+        : null;
+    if (dockEl && mutObs) {
+      mutObs.observe(dockEl, { attributes: true, attributeFilter: ['data-collapsed', 'style'] });
+    }
+    const resizeObs =
+      dockEl && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(computeDockClearance)
+        : null;
+    if (dockEl && resizeObs) {
+      resizeObs.observe(dockEl);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', computeDockClearance);
+      mutObs?.disconnect();
+      resizeObs?.disconnect();
+    };
+  }, [sefariaAudioSnapshot.isOpen, sefariaAudioSnapshot.isMinimized]);
+
+  const handleUpdateSefariaAudioSettings = useCallback((patch: Partial<SefariaAudioSettings>) => {
+    setSefariaAudioSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveSefariaAudioSettings(next);
+      sefariaTtsEngine.syncSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleActiveReadingLineChange = useCallback(
+    (
+      line: {
+        rowId: string;
+        section: string;
+        lineTextHe: string;
+        sentenceId?: string;
+      } | null
+    ) => {
+      setActiveDafReadingLine(line);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('talmud-daf-reading-line-changed', {
+            detail: {
+              tractateId: dafData.tractateId,
+              dafId: dafData.dafId,
+              lineTextHe: line?.lineTextHe || '',
+              section: line?.section || '',
+              rowId: line?.rowId || '',
+            },
+          })
+        );
+      }
+    },
+    [dafData.tractateId, dafData.dafId]
+  );
+
   const [audioSyncHotspots, setAudioSyncHotspots] = useState<VilnaPdfHotspot[]>([]);
   const [audioSyncHighlightIds, setAudioSyncHighlightIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -780,23 +971,90 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     [effectiveMishnah, effectiveGemara]
   );
 
+  useEffect(() => {
+    const cached = getCachedLiveChavruta(dafData.tractateId, dafData.dafId);
+    setLiveChavruta(cached);
+    if (cached) {
+      setIsLoadingChavruta(false);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setIsLoadingChavruta(true);
+    fetchLiveChavrutaForDaf(dafData.tractateId, dafData.dafId, controller.signal)
+      .then((payload) => {
+        if (active && payload) {
+          setLiveChavruta(payload);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingChavruta(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [dafData.tractateId, dafData.dafId]);
+
+  const loadedChavruta = useMemo(
+    () =>
+      loadChavrutaForDaf(
+        dafData.tractateId,
+        dafData.dafId,
+        dafData.gemara || [],
+        dafData.allCommentaries || [],
+        liveChavruta
+      ),
+    [dafData.tractateId, dafData.dafId, dafData.gemara, dafData.allCommentaries, liveChavruta]
+  );
+
   const effectiveChavruta: TalmudSentence[] = useMemo(() => {
     if (dafData.chavruta && dafData.chavruta.length > 0) {
       return dafData.chavruta;
     }
-    return getChavrutaCommentaryForDaf(
-      dafData.tractateId,
-      dafData.dafId,
-      dafData.gemara,
-      dafData.allCommentaries
-    );
-  }, [
-    dafData.chavruta,
-    dafData.tractateId,
-    dafData.dafId,
-    dafData.gemara,
-    dafData.allCommentaries,
-  ]);
+    return loadedChavruta.items;
+  }, [dafData.chavruta, loadedChavruta.items]);
+
+  const matchedChavrutaPassageId = useMemo(() => {
+    const query = activeDafReadingLine?.lineTextHe || '';
+    if (!query || query.trim().length < 3) return null;
+    return findMatchingChavrutaPassageId(effectiveChavruta, query);
+  }, [effectiveChavruta, activeDafReadingLine]);
+
+  const handleHighlightChavrutaPassage = useCallback(
+    (sentId: string) => {
+      if (!sentId) return;
+      const item = effectiveChavruta.find((c) => c.id === sentId);
+      setDeepLinkedSentenceId(sentId);
+      if (item) {
+        const snippetHe = extractChavrutaAnchorSnippetHe(item);
+        if (snippetHe) {
+          setDeepLinkedSnippet(snippetHe);
+        }
+        setActiveDeepLinkInfo({
+          type: 'gemara-ref',
+          labelHe: item.dibburHamatchil || 'פירוש חברותא',
+          labelKa: 'ფერუშ ხავრუთას მონაკვეთი',
+          targetTractateId: dafData.tractateId,
+          targetDafId: dafData.dafId,
+          targetSnippetHe: snippetHe,
+        });
+      }
+      setDeepLinkTriggerSeq((prev) => prev + 1);
+    },
+    [effectiveChavruta, dafData.tractateId, dafData.dafId]
+  );
+
+  useEffect(() => {
+    if (!highlightedSentenceId || !highlightedSentenceId.startsWith('chav-')) return;
+    handleHighlightChavrutaPassage(highlightedSentenceId);
+  }, [highlightedSentenceId, handleHighlightChavrutaPassage]);
+
+  useEffect(() => {
+    if (perushChavrutaOpen || dafLayoutMode === 'chavruta-cards' || showBelowDaf) {
+      setChavrutaAnchorSyncSeq((prev) => prev + 1);
+    }
+  }, [perushChavrutaOpen, chavrutaSplitView, dafLayoutMode, showBelowDaf]);
 
   // Ensure complete, authentic Vilna Shas Rashi commentary segments so the Upper Column AND Lower Stepped "Knee" (ברך) are always richly populated
   const effectiveRashi: TalmudSentence[] = useMemo(() => {
@@ -3656,6 +3914,17 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     const handleToggleAudioSync = () => {
       setAudioSyncOpen((v) => !v);
     };
+    const handleToggleChavrutaDrawer = () => {
+      setPerushChavrutaOpen((prev) => {
+        if (prev && chavrutaMinimized) {
+          setChavrutaMinimized(false);
+          return true;
+        }
+        const next = !prev;
+        if (!next) setChavrutaMinimized(false);
+        return next;
+      });
+    };
     const handleOtherTopDrawerOpen = (e: Event) => {
       if ((e as CustomEvent<{ open?: boolean }>).detail?.open) {
         setAudioSyncOpen(false);
@@ -3664,16 +3933,18 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     window.addEventListener('global-talmud-bookmark-step', handleBookmarkStep);
     window.addEventListener('talmud-toggle-line-translate', handleToggleTranslate);
     window.addEventListener('talmud-toggle-audio-sync', handleToggleAudioSync);
+    window.addEventListener('talmud-toggle-chavruta-drawer', handleToggleChavrutaDrawer);
     window.addEventListener('talmud-daf-search-state', handleOtherTopDrawerOpen);
     window.addEventListener('talmud-gaze-hud-state', handleOtherTopDrawerOpen);
     return () => {
       window.removeEventListener('global-talmud-bookmark-step', handleBookmarkStep);
       window.removeEventListener('talmud-toggle-line-translate', handleToggleTranslate);
       window.removeEventListener('talmud-toggle-audio-sync', handleToggleAudioSync);
+      window.removeEventListener('talmud-toggle-chavruta-drawer', handleToggleChavrutaDrawer);
       window.removeEventListener('talmud-daf-search-state', handleOtherTopDrawerOpen);
       window.removeEventListener('talmud-gaze-hud-state', handleOtherTopDrawerOpen);
     };
-  }, [toggleAutoTranslateLineMode]);
+  }, [toggleAutoTranslateLineMode, chavrutaMinimized]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -3681,9 +3952,19 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   }, [audioSyncOpen]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('talmud-chavruta-drawer-state', {
+        detail: { open: perushChavrutaOpen },
+      })
+    );
+  }, [perushChavrutaOpen]);
+
+  useEffect(() => {
     return () => {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('talmud-audio-sync-state', { detail: { open: false } }));
+        window.dispatchEvent(new CustomEvent('talmud-chavruta-drawer-state', { detail: { open: false } }));
       }
     };
   }, []);
@@ -3835,11 +4116,30 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           className={
             isDafFullViewport
               ? 'relative w-full max-w-none min-h-full flex flex-col items-center justify-start transition-all p-0 m-0'
-              : 'relative w-full max-w-5xl mx-auto flex flex-col items-center justify-center transition-all'
+              : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
+                ? 'relative w-full max-w-[1600px] mx-auto px-1 sm:px-3 flex flex-col items-center justify-center transition-all'
+                : 'relative w-full max-w-5xl mx-auto flex flex-col items-center justify-center transition-all'
           }
         >
-          <Talmud3DViewer
-            pageKey={`${dafData.tractateId}-${dafData.dafId}`}
+          <div
+            data-chavruta-split-view={
+              perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized ? 'true' : 'false'
+            }
+            className={
+              perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
+                ? 'w-full grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start'
+                : 'w-full flex flex-col items-center'
+            }
+          >
+            <div
+              className={
+                perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
+                  ? 'md:col-span-6 lg:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
+                  : 'w-full flex flex-col items-center'
+              }
+            >
+              <Talmud3DViewer
+                pageKey={`${dafData.tractateId}-${dafData.dafId}`}
           direction={pageTurnDirection}
           isDark={isDark}
           showControlsAboveDaf={false}
@@ -4231,6 +4531,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             enableCommentaryJumpSpotlight={enableCommentaryJumpSpotlight}
             enableDhInteractionDimming={enableDhInteractionDimming}
             enableInPlaceCommentaryPopup={enableInPlaceCommentaryPopup}
+            enableHoverTooltips={enableHoverTooltips}
+            onActiveReadingLineChange={handleActiveReadingLineChange}
             focusedRashiSegmentId={focusedRashiSegment?.segmentId ?? null}
             onChangeFocusedRashiSegment={setFocusedRashiSegment}
             audioSyncHighlightHotspotIds={audioSyncHighlightIds}
@@ -4238,7 +4540,71 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             onHotspotsExtracted={setAudioSyncHotspots}
             onAudioSyncHotspotClick={handleAudioSyncHotspotClick}
           />
-        </Talmud3DViewer>
+              </Talmud3DViewer>
+            </div>
+
+            {/* TRUE SIDE-BY-SIDE SPLIT VIEW FOR PERUSH CHAVRUTA INSIDE CHAVRUTA WINDOW */}
+            {perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized && (
+              <aside
+                data-perush-chavruta-split-pane="true"
+                aria-label="פירוש חברותא — გვერდიგვერდ რეჟიმი"
+                className={`md:col-span-6 lg:col-span-5 w-full min-w-0 flex flex-col rounded-2xl border shadow-xl overflow-hidden max-h-[44dvh] md:max-h-[calc(100dvh-110px)] md:sticky md:top-16 ${
+                  isDark
+                    ? 'bg-[#17100B] border-[#C49A6C]/35 text-[#F6EFE4]'
+                    : 'bg-[#FBF7F0] border-[#8B5A2B]/35 text-[#22170E]'
+                }`}
+              >
+                <PerushChavrutaWindowHeader
+                  tractateNameHe={tractateNameHe}
+                  tractateNameKa={tractateNameKa}
+                  dafId={dafData.dafId}
+                  dafMarkHe={dafMarkHe}
+                  sourceLabelHe={loadedChavruta.sourceLabelHe}
+                  isSplitView={true}
+                  onToggleSplitView={() => setChavrutaSplitView(false)}
+                  onToggleMinimize={() => setChavrutaMinimized(true)}
+                  onClose={() => {
+                    setPerushChavrutaOpen(false);
+                    setChavrutaMinimized(false);
+                  }}
+                  isDark={isDark}
+                />
+                <div className="flex-1 overflow-y-auto p-3 sm:p-3.5">
+                  <PerushChavrutaPanel
+                    tractateId={dafData.tractateId}
+                    dafId={dafData.dafId}
+                    tractateNameHe={tractateNameHe}
+                    tractateNameKa={tractateNameKa}
+                    dafMarkHe={dafMarkHe}
+                    gemaraSentences={effectiveGemara}
+                    chavrutaItems={effectiveChavruta}
+                    hasAuthenticDataset={loadedChavruta.hasDataset}
+                    isLoading={isLoadingChavruta && !loadedChavruta.hasDataset}
+                    sourceLabelHe={loadedChavruta.sourceLabelHe}
+                    headerNoteHe={loadedChavruta.headerNoteHe}
+                    variant="cards"
+                    isDark={isDark}
+                    fontScaleRatio={fontScaleRatio}
+                    compact
+                    activePassageId={matchedChavrutaPassageId}
+                    anchorSyncSeq={chavrutaAnchorSyncSeq}
+                    activeDafAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+                    onHighlightSentence={handleHighlightChavrutaPassage}
+                    onOpenFullscreen={(item) =>
+                      openSectionFullscreen(
+                        `chavruta-${item.id}`,
+                        item.dibburHamatchil || `פירוש חברותא • ${tractateNameHe} ${dafMarkHe}`,
+                        item.commentatorNameKa || 'פירוש חברותא',
+                        [item],
+                        false
+                      )
+                    }
+                  />
+                </div>
+              </aside>
+            )}
+          </div>
+
         <DafAudioSyncPanel
           open={audioSyncOpen}
           tractateId={dafData.tractateId}
@@ -4256,8 +4622,84 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           onAutoScrollChange={setAudioSyncAutoScroll}
           onRegisterSeekHandler={handleRegisterAudioSeek}
         />
+        <PerushChavrutaDrawer
+          open={perushChavrutaOpen}
+          onClose={() => {
+            setPerushChavrutaOpen(false);
+            setChavrutaMinimized(false);
+          }}
+          isSplitView={chavrutaSplitView}
+          onToggleSplitView={() => setChavrutaSplitView((v) => !v)}
+          isMinimized={chavrutaMinimized}
+          onToggleMinimize={() => setChavrutaMinimized((v) => !v)}
+          isLoading={isLoadingChavruta && !loadedChavruta.hasDataset}
+          sourceLabelHe={loadedChavruta.sourceLabelHe}
+          tractateId={dafData.tractateId}
+          dafId={dafData.dafId}
+          tractateNameHe={tractateNameHe}
+          tractateNameKa={tractateNameKa}
+          dafMarkHe={dafMarkHe}
+          gemaraSentences={effectiveGemara}
+          chavrutaItems={effectiveChavruta}
+          hasAuthenticDataset={loadedChavruta.hasDataset}
+          headerNoteHe={loadedChavruta.headerNoteHe}
+          isDark={isDark}
+          fontScaleRatio={fontScaleRatio}
+          activePassageId={matchedChavrutaPassageId}
+          anchorSyncSeq={chavrutaAnchorSyncSeq}
+          activeDafAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+          onHighlightSentence={handleHighlightChavrutaPassage}
+          onOpenFullscreen={(item) =>
+            openSectionFullscreen(
+              `chavruta-${item.id}`,
+              item.dibburHamatchil || `פירוש חברותא • ${tractateNameHe} ${dafMarkHe}`,
+              item.commentatorNameKa || 'פירוש חברותא',
+              [item],
+              false
+            )
+          }
+        />
         </div>
       </div>
+
+      {/* INLINE CLASSIC DAF SIDE-BY-SIDE PERUSH CHAVRUTA VIEW WHEN CHAVRUTA-CARDS MODE IS SELECTED */}
+      {!isDafFullViewport && dafLayoutMode === 'chavruta-cards' && (
+        <div
+          id="daf-chavruta-side-by-side-view"
+          data-chavruta-side-by-side-layout="true"
+          className="w-full max-w-5xl mx-auto mt-2"
+        >
+          <PerushChavrutaPanel
+            tractateId={dafData.tractateId}
+            dafId={dafData.dafId}
+            tractateNameHe={tractateNameHe}
+            tractateNameKa={tractateNameKa}
+            dafMarkHe={dafMarkHe}
+            gemaraSentences={effectiveGemara}
+            chavrutaItems={effectiveChavruta}
+            hasAuthenticDataset={loadedChavruta.hasDataset}
+            isLoading={isLoadingChavruta && !loadedChavruta.hasDataset}
+            sourceLabelHe={loadedChavruta.sourceLabelHe}
+            headerNoteHe={loadedChavruta.headerNoteHe}
+            variant="side-by-side"
+            isDark={isDark}
+            fontScaleRatio={fontScaleRatio}
+            activePassageId={matchedChavrutaPassageId}
+            anchorSyncSeq={chavrutaAnchorSyncSeq}
+            activeDafAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+            onHighlightSentence={handleHighlightChavrutaPassage}
+            onOpenFullscreen={(item) =>
+              openSectionFullscreen(
+                `chavruta-${item.id}`,
+                item.dibburHamatchil || `פירוש חברותא • ${tractateNameHe} ${dafMarkHe}`,
+                item.commentatorNameKa || 'פירוש חברותא',
+                [item],
+                false
+              )
+            }
+          />
+        </div>
+      )}
 
       {/* BELOW-DAF STUDY CENTER & COMMENTARIES (Only shown when explicitly toggled on) */}
       {showBelowDaf && belowDafStudyCenter && (
@@ -4271,6 +4713,15 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           dafData={dafData}
           effectiveRashi={effectiveRashi}
           effectiveTosafot={effectiveTosafot}
+          effectiveChavruta={effectiveChavruta}
+          chavrutaHasAuthenticDataset={loadedChavruta.hasDataset}
+          chavrutaHeaderNoteHe={loadedChavruta.headerNoteHe}
+          chavrutaIsLoading={isLoadingChavruta && !loadedChavruta.hasDataset}
+          chavrutaSourceLabelHe={loadedChavruta.sourceLabelHe}
+          activeChavrutaPassageId={matchedChavrutaPassageId}
+          chavrutaAnchorSyncSeq={chavrutaAnchorSyncSeq}
+          activeChavrutaAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+          dafMarkHe={dafMarkHe}
           tractateNameHe={tractateNameHe}
           tractateNameKa={tractateNameKa}
           isDark={isDark}
@@ -4356,6 +4807,104 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         }}
         isDark={isDark}
       />
+
+      {/* Sefaria-identical Floating Audio Player for Perush Chavruta */}
+      {!isSiddurDaf && (
+        <SefariaAudioPlayer
+          snapshot={sefariaAudioSnapshot}
+          audioSettings={sefariaAudioSettings}
+          onUpdateAudioSettings={handleUpdateSefariaAudioSettings}
+          isCurrentBookmarked={false}
+          onToggleCurrentBookmark={() => {}}
+          onTranslatePassageKa={async (passage) => {
+            const he = String(passage.hebrewText || '').trim();
+            if (!he) return;
+            let ka = '';
+            try {
+              ka = await translateWithTorahTalmudSpecServer(he.slice(0, 5600), {
+                tractateId: dafData.tractateId,
+                dafId: dafData.dafId,
+                dafMarkHe: dafData.dafNumberHe || dafData.dafId,
+                sectionType: 'meforshim',
+                targetLang: 'ka',
+                hebrewOriginal: he.slice(0, 5600),
+              });
+            } catch {
+              ka = '';
+            }
+            if (!ka) {
+              try {
+                ka = await translateToGeorgianLive(he.slice(0, 3200), 'he');
+              } catch {
+                ka = '';
+              }
+            }
+            const cleanKa = sanitizeGeorgianText(ka || '').trim();
+            if (cleanKa) {
+              const updatedQueue = sefariaAudioSnapshot.queue.map((item) =>
+                item.id === passage.id || item.ref === passage.ref
+                  ? { ...item, georgianText: cleanKa }
+                  : item
+              );
+              sefariaTtsEngine.updateQueuePassages(updatedQueue);
+            }
+          }}
+          canPrevSection={Boolean(onPrevAmud)}
+          canNextSection={Boolean(onNextAmud)}
+          onRequestPrevSection={() => onPrevAmud?.()}
+          onRequestNextSection={() => onNextAmud?.()}
+          bottomOffsetPx={audioDockOffsetPx}
+          onTogglePlayPause={() => {
+            void sefariaTtsEngine.togglePlayPause();
+          }}
+          onSeekToTime={(sec) => {
+            void sefariaTtsEngine.seekToTime(sec);
+          }}
+          onSeekBy={(delta) => {
+            void sefariaTtsEngine.seekBy(delta);
+          }}
+          onPrevPassage={() => {
+            void sefariaTtsEngine.prevPassage();
+          }}
+          onNextPassage={() => {
+            void sefariaTtsEngine.nextPassage();
+          }}
+          onJumpToPassage={(idx) => {
+            void sefariaTtsEngine.jumpToPassage(idx);
+          }}
+          onChangeSpeed={(sp) => {
+            handleUpdateSefariaAudioSettings({ defaultSpeed: sp });
+            void sefariaTtsEngine.setSpeed(sp);
+          }}
+          onChangeVolume={(vol) => {
+            handleUpdateSefariaAudioSettings({ volume: vol, muted: vol === 0 });
+            sefariaTtsEngine.setVolume(vol);
+          }}
+          onToggleMute={() => {
+            handleUpdateSefariaAudioSettings({ muted: !sefariaAudioSnapshot.muted });
+            sefariaTtsEngine.toggleMute();
+          }}
+          onChangeReadingMode={(mode) => {
+            void sefariaTtsEngine.setReadingMode(mode);
+          }}
+          onChangeSourceChoice={(choice) => {
+            handleUpdateSefariaAudioSettings({
+              preferredLanguage:
+                choice === 'ka' ? 'ka' : choice === 'en' ? 'en' : 'he',
+            });
+            void sefariaTtsEngine.setSourceChoice(choice);
+          }}
+          onRetry={() => {
+            void sefariaTtsEngine.retry();
+          }}
+          onFallbackLocal={() => {
+            void sefariaTtsEngine.fallbackToLocal();
+          }}
+          onMinimize={() => sefariaTtsEngine.minimize()}
+          onExpand={() => sefariaTtsEngine.expand()}
+          onClose={() => sefariaTtsEngine.close()}
+        />
+      )}
     </div>
   );
 });

@@ -57,6 +57,7 @@ export interface AppSettings {
   enableCommentaryJumpSpotlight?: boolean;
   enableDhInteractionDimming?: boolean;
   enableInPlaceCommentaryPopup?: boolean;
+  enableHoverTooltips?: boolean;
   enableKacunaAutoSpeak?: boolean;
 }
 
@@ -131,6 +132,36 @@ export interface SefariaCommentaryItem {
   explanationKa?: string;
 }
 
+export interface ChavrutaFootnote {
+  marker: string;
+  labelHe?: string;
+  textHe: string;
+  translationKa?: string;
+}
+
+export interface ChavrutaDafPassage {
+  id: string;
+  section?: 'mishnah' | 'gemara';
+  dibburHamatchil: string;
+  sourcePhraseHe?: string;
+  paragraphsHe: string[];
+  footnotes?: ChavrutaFootnote[];
+  translationHe?: string;
+  translationKa: string;
+  explanationKa: string;
+  explanationHe?: string;
+}
+
+export interface ChavrutaDafDataset {
+  key: string;
+  tractateId: string;
+  dafId: string;
+  titleHe: string;
+  subtitleHe?: string;
+  headerNoteHe?: string;
+  passages: ChavrutaDafPassage[];
+}
+
 export interface TalmudSentence {
   id: string;
   source: TalmudSourceType;
@@ -148,6 +179,12 @@ export interface TalmudSentence {
   sagesMentioned?: string[];
   masoretRef?: string;
   einMishpatRef?: string;
+  chavrutaFootnotes?: ChavrutaFootnote[];
+  chavrutaParagraphsHe?: string[];
+  chavrutaSourcePhraseHe?: string;
+  chavrutaSection?: 'mishnah' | 'gemara';
+  chavrutaIsFallback?: boolean;
+  chavrutaHasDataset?: boolean;
 }
 
 export interface MasoretRef {

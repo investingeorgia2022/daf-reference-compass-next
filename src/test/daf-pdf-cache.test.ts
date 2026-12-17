@@ -50,11 +50,11 @@ describe('offline daf database', () => {
     expect(tractateFromDafPdfUrl('/chumash-pdf/Genesis-1.pdf')).toBeNull();
   });
 
-  it('uses processed render cache version 7 in cache keys to invalidate stale pre-tinted bitmaps', async () => {
+  it('uses processed render cache version 10 in cache keys to invalidate stale pre-tinted bitmaps', async () => {
     const { DAF_RENDER_CACHE_VERSION, dafRenderCacheKey } = await import('../talmud/utils/dafRenderCache');
-    expect(DAF_RENDER_CACHE_VERSION).toBe(7);
+    expect(DAF_RENDER_CACHE_VERSION).toBe(10);
     expect(dafRenderCacheKey('/api/talmud/vilna-pdf?tractate=Berakhot&daf=2a', 1200, 1700, false)).toBe(
-      'v7|l|1200x1700|/api/talmud/vilna-pdf?tractate=Berakhot&daf=2a'
+      'v10|l|1200x1700|/api/talmud/vilna-pdf?tractate=Berakhot&daf=2a'
     );
   });
 });

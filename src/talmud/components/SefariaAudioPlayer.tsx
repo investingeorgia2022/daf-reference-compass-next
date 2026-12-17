@@ -374,9 +374,9 @@ export const SefariaAudioPlayer: React.FC<SefariaAudioPlayerProps> = ({
         aria-label="მინი აუდიო დამკვრელი"
         data-sefaria-audio-mini="true"
         style={{
-          bottom: `${bottomOffsetPx}px`,
+          bottom: `${Math.max(12, bottomOffsetPx)}px`,
         }}
-        className="fixed inset-x-0 z-[55] px-2.5 sm:px-4 mb-[env(safe-area-inset-bottom)] pointer-events-none"
+        className="fixed inset-x-0 z-[280] px-2.5 sm:px-4 pointer-events-none"
       >
         <div
           style={{
@@ -513,12 +513,15 @@ export const SefariaAudioPlayer: React.FC<SefariaAudioPlayerProps> = ({
     },
   ];
 
+  const safeBottomPx = Math.max(12, Math.round(bottomOffsetPx));
+
   return (
     <aside
       role="region"
       aria-label="აუდიო დამკვრელი"
       data-sefaria-audio-player="true"
-      className="fixed inset-x-0 bottom-0 z-[60] px-2 sm:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pointer-events-none"
+      style={{ bottom: `${safeBottomPx}px` }}
+      className="fixed inset-x-0 z-[280] px-2 sm:px-4 pointer-events-none"
     >
       <div className="pointer-events-auto relative max-w-[560px] mx-auto pt-4">
         {/* TOP-LEFT FLOATING GOLDEN ORB WITH GLOWING CYAN WAVEFORM */}
@@ -596,7 +599,12 @@ export const SefariaAudioPlayer: React.FC<SefariaAudioPlayerProps> = ({
             </button>
           </div>
 
-          <div className="px-3.5 sm:px-5 pt-3 pb-3.5 space-y-3">
+          <div
+            style={{
+              maxHeight: `calc(100dvh - ${safeBottomPx + 148}px)`,
+            }}
+            className="px-3.5 sm:px-5 pt-3 pb-3.5 space-y-3 overflow-y-auto overscroll-contain"
+          >
             {/* Optional Error / Status Notice */}
             {snapshot.error ? (
               <div

@@ -13,8 +13,12 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiTalmudAiNavigateRouteImport } from './routes/api/talmud/ai-navigate'
 import { Route as ApiTalmudAnalyzeRouteImport } from './routes/api/talmud/analyze'
 import { Route as ApiTalmudAskGeminiRouteImport } from './routes/api/talmud/ask-gemini'
+import { Route as ApiTalmudAudioSyncTranscribeRouteImport } from './routes/api/talmud/audio-sync-transcribe'
 import { Route as ApiTalmudChavrutaRouteImport } from './routes/api/talmud/chavruta'
+import { Route as ApiTalmudChavrutaTextRouteImport } from './routes/api/talmud/chavruta-text'
 import { Route as ApiTalmudMishnahGuideRouteImport } from './routes/api/talmud/mishnah-guide'
+import { Route as ApiTalmudSefariaRouteImport } from './routes/api/talmud/sefaria'
+import { Route as ApiTalmudShasSearchRouteImport } from './routes/api/talmud/shas-search'
 import { Route as ApiTalmudSourceLookupRouteImport } from './routes/api/talmud/source-lookup'
 import { Route as ApiTalmudTranslateProfessionalRouteImport } from './routes/api/talmud/translate-professional'
 import { Route as ApiTalmudTtsRouteImport } from './routes/api/talmud/tts'
@@ -41,14 +45,35 @@ const ApiTalmudAskGeminiRoute = ApiTalmudAskGeminiRouteImport.update({
   path: '/api/talmud/ask-gemini',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTalmudAudioSyncTranscribeRoute =
+  ApiTalmudAudioSyncTranscribeRouteImport.update({
+    id: '/api/talmud/audio-sync-transcribe',
+    path: '/api/talmud/audio-sync-transcribe',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiTalmudChavrutaRoute = ApiTalmudChavrutaRouteImport.update({
   id: '/api/talmud/chavruta',
   path: '/api/talmud/chavruta',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTalmudChavrutaTextRoute = ApiTalmudChavrutaTextRouteImport.update({
+  id: '/api/talmud/chavruta-text',
+  path: '/api/talmud/chavruta-text',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTalmudMishnahGuideRoute = ApiTalmudMishnahGuideRouteImport.update({
   id: '/api/talmud/mishnah-guide',
   path: '/api/talmud/mishnah-guide',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudSefariaRoute = ApiTalmudSefariaRouteImport.update({
+  id: '/api/talmud/sefaria',
+  path: '/api/talmud/sefaria',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudShasSearchRoute = ApiTalmudShasSearchRouteImport.update({
+  id: '/api/talmud/shas-search',
+  path: '/api/talmud/shas-search',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiTalmudSourceLookupRoute = ApiTalmudSourceLookupRouteImport.update({
@@ -84,8 +109,12 @@ export interface FileRoutesByFullPath {
   '/api/talmud/ai-navigate': typeof ApiTalmudAiNavigateRoute
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
+  '/api/talmud/audio-sync-transcribe': typeof ApiTalmudAudioSyncTranscribeRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/chavruta-text': typeof ApiTalmudChavrutaTextRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
+  '/api/talmud/sefaria': typeof ApiTalmudSefariaRoute
+  '/api/talmud/shas-search': typeof ApiTalmudShasSearchRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
   '/api/talmud/tts': typeof ApiTalmudTtsRoute
@@ -97,8 +126,12 @@ export interface FileRoutesByTo {
   '/api/talmud/ai-navigate': typeof ApiTalmudAiNavigateRoute
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
+  '/api/talmud/audio-sync-transcribe': typeof ApiTalmudAudioSyncTranscribeRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/chavruta-text': typeof ApiTalmudChavrutaTextRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
+  '/api/talmud/sefaria': typeof ApiTalmudSefariaRoute
+  '/api/talmud/shas-search': typeof ApiTalmudShasSearchRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
   '/api/talmud/tts': typeof ApiTalmudTtsRoute
@@ -111,8 +144,12 @@ export interface FileRoutesById {
   '/api/talmud/ai-navigate': typeof ApiTalmudAiNavigateRoute
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
+  '/api/talmud/audio-sync-transcribe': typeof ApiTalmudAudioSyncTranscribeRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/chavruta-text': typeof ApiTalmudChavrutaTextRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
+  '/api/talmud/sefaria': typeof ApiTalmudSefariaRoute
+  '/api/talmud/shas-search': typeof ApiTalmudShasSearchRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
   '/api/talmud/tts': typeof ApiTalmudTtsRoute
@@ -126,8 +163,12 @@ export interface FileRouteTypes {
     | '/api/talmud/ai-navigate'
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
+    | '/api/talmud/audio-sync-transcribe'
     | '/api/talmud/chavruta'
+    | '/api/talmud/chavruta-text'
     | '/api/talmud/mishnah-guide'
+    | '/api/talmud/sefaria'
+    | '/api/talmud/shas-search'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
     | '/api/talmud/tts'
@@ -139,8 +180,12 @@ export interface FileRouteTypes {
     | '/api/talmud/ai-navigate'
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
+    | '/api/talmud/audio-sync-transcribe'
     | '/api/talmud/chavruta'
+    | '/api/talmud/chavruta-text'
     | '/api/talmud/mishnah-guide'
+    | '/api/talmud/sefaria'
+    | '/api/talmud/shas-search'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
     | '/api/talmud/tts'
@@ -152,8 +197,12 @@ export interface FileRouteTypes {
     | '/api/talmud/ai-navigate'
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
+    | '/api/talmud/audio-sync-transcribe'
     | '/api/talmud/chavruta'
+    | '/api/talmud/chavruta-text'
     | '/api/talmud/mishnah-guide'
+    | '/api/talmud/sefaria'
+    | '/api/talmud/shas-search'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
     | '/api/talmud/tts'
@@ -166,8 +215,12 @@ export interface RootRouteChildren {
   ApiTalmudAiNavigateRoute: typeof ApiTalmudAiNavigateRoute
   ApiTalmudAnalyzeRoute: typeof ApiTalmudAnalyzeRoute
   ApiTalmudAskGeminiRoute: typeof ApiTalmudAskGeminiRoute
+  ApiTalmudAudioSyncTranscribeRoute: typeof ApiTalmudAudioSyncTranscribeRoute
   ApiTalmudChavrutaRoute: typeof ApiTalmudChavrutaRoute
+  ApiTalmudChavrutaTextRoute: typeof ApiTalmudChavrutaTextRoute
   ApiTalmudMishnahGuideRoute: typeof ApiTalmudMishnahGuideRoute
+  ApiTalmudSefariaRoute: typeof ApiTalmudSefariaRoute
+  ApiTalmudShasSearchRoute: typeof ApiTalmudShasSearchRoute
   ApiTalmudSourceLookupRoute: typeof ApiTalmudSourceLookupRoute
   ApiTalmudTranslateProfessionalRoute: typeof ApiTalmudTranslateProfessionalRoute
   ApiTalmudTtsRoute: typeof ApiTalmudTtsRoute
@@ -205,6 +258,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTalmudAskGeminiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/talmud/audio-sync-transcribe': {
+      id: '/api/talmud/audio-sync-transcribe'
+      path: '/api/talmud/audio-sync-transcribe'
+      fullPath: '/api/talmud/audio-sync-transcribe'
+      preLoaderRoute: typeof ApiTalmudAudioSyncTranscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/talmud/chavruta': {
       id: '/api/talmud/chavruta'
       path: '/api/talmud/chavruta'
@@ -212,11 +272,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTalmudChavrutaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/talmud/chavruta-text': {
+      id: '/api/talmud/chavruta-text'
+      path: '/api/talmud/chavruta-text'
+      fullPath: '/api/talmud/chavruta-text'
+      preLoaderRoute: typeof ApiTalmudChavrutaTextRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/talmud/mishnah-guide': {
       id: '/api/talmud/mishnah-guide'
       path: '/api/talmud/mishnah-guide'
       fullPath: '/api/talmud/mishnah-guide'
       preLoaderRoute: typeof ApiTalmudMishnahGuideRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/sefaria': {
+      id: '/api/talmud/sefaria'
+      path: '/api/talmud/sefaria'
+      fullPath: '/api/talmud/sefaria'
+      preLoaderRoute: typeof ApiTalmudSefariaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/shas-search': {
+      id: '/api/talmud/shas-search'
+      path: '/api/talmud/shas-search'
+      fullPath: '/api/talmud/shas-search'
+      preLoaderRoute: typeof ApiTalmudShasSearchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/talmud/source-lookup': {
@@ -262,8 +343,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTalmudAiNavigateRoute: ApiTalmudAiNavigateRoute,
   ApiTalmudAnalyzeRoute: ApiTalmudAnalyzeRoute,
   ApiTalmudAskGeminiRoute: ApiTalmudAskGeminiRoute,
+  ApiTalmudAudioSyncTranscribeRoute: ApiTalmudAudioSyncTranscribeRoute,
   ApiTalmudChavrutaRoute: ApiTalmudChavrutaRoute,
+  ApiTalmudChavrutaTextRoute: ApiTalmudChavrutaTextRoute,
   ApiTalmudMishnahGuideRoute: ApiTalmudMishnahGuideRoute,
+  ApiTalmudSefariaRoute: ApiTalmudSefariaRoute,
+  ApiTalmudShasSearchRoute: ApiTalmudShasSearchRoute,
   ApiTalmudSourceLookupRoute: ApiTalmudSourceLookupRoute,
   ApiTalmudTranslateProfessionalRoute: ApiTalmudTranslateProfessionalRoute,
   ApiTalmudTtsRoute: ApiTalmudTtsRoute,

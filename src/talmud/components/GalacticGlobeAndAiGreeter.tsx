@@ -26,6 +26,75 @@ import {
 import { SACRED_REALMS, SacredRealmId } from '../data/tanakhAndHalakhaData';
 import type { AppTheme, UILang } from '../types/talmud';
 import { getBackendUrl } from '../utils/georgianTranslator';
+
+export function computeWelcomeStageGeometry(
+  rawW: number,
+  rawH: number,
+  isSymmetricRingMode: boolean,
+  isTapBloomActive: boolean
+) {
+  const w = Math.max(280, rawW);
+  const h = Math.max(280, rawH);
+  const minDim = Math.min(w, h);
+  const topSafePad = Math.max(16, Math.min(28, Math.round(h * 0.028)));
+  const bottomSafePad = Math.max(58, Math.min(88, Math.round(h * 0.11)));
+  const usableH = Math.max(200, h - topSafePad - bottomSafePad);
+
+  // Crown + finial + Magen David halo reach ~2.08 * globeRadius above equator cy.
+  // Shifting cy below exact vertical midpoint keeps the crown completely visible on desktop & landscape viewports.
+  const cy = isSymmetricRingMode
+    ? topSafePad + usableH * 0.53
+    : topSafePad + usableH * 0.61;
+  const galaxyCenterOffsetY = Math.round(cy - h / 2);
+
+  const availAbove = Math.max(96, cy - topSafePad);
+  const availBelow = Math.max(88, h - bottomSafePad - cy);
+
+  const maxGlobeFromTop = availAbove / 2.12;
+  const maxGlobeFromBottom = availBelow / 1.12;
+  const globeRadius = Math.max(
+    46,
+    Math.min(
+      isSymmetricRingMode ? minDim * 0.245 : minDim * 0.265,
+      maxGlobeFromTop,
+      maxGlobeFromBottom
+    )
+  );
+
+  const maxSymExtent = Math.max(90, Math.min(availAbove, availBelow, w * 0.44));
+  const rawSphereD = Math.max(66, Math.min(138, Math.round(minDim * 0.21)));
+  const sphereDiameter = isSymmetricRingMode
+    ? Math.max(54, Math.min(rawSphereD, Math.floor(maxSymExtent / 2.12)))
+    : Math.max(58, Math.min(rawSphereD, Math.floor(usableH * 0.22)));
+
+  const baseSymRingRadius = Math.round(sphereDiameter * 1.52);
+  const symRingRadius = isTapBloomActive
+    ? Math.round(baseSymRingRadius * 1.08)
+    : baseSymRingRadius;
+
+  const orbMargin = sphereDiameter * 0.56;
+  const orbitRadiusX = Math.max(
+    globeRadius * 1.15,
+    Math.min(w * 0.385, minDim * 0.432, w * 0.48 - orbMargin)
+  );
+  const orbitRadiusY = Math.max(
+    globeRadius * 0.85,
+    Math.min(h * 0.34, minDim * 0.385, availAbove - orbMargin, availBelow - orbMargin)
+  );
+
+  return {
+    cx: w / 2,
+    cy,
+    minDim,
+    galaxyCenterOffsetY,
+    globeRadius,
+    sphereDiameter,
+    baseSymRingRadius,
+    symRingRadius,
+    orbitRadiusX,
+    orbitRadiusY,
+  };
+}
 import { GalacticMainMenuModal } from './GalacticMainMenuModal';
 import {
   ALL_CRYSTAL_SHORTCUT_ORBS,
@@ -1893,12 +1962,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Lift the entire galaxy slightly upward so it sits midway between the top header panel and the bottom Kacuna section!
-    const galaxyCenterOffsetY = -Math.round(Math.min(54, h * 0.068));
-    const cx = w / 2;
-    const cy = h / 2 + galaxyCenterOffsetY;
-    const minDim = Math.min(w, h);
-    const globeRadius = isSymmetricRingMode ? minDim * 0.26 : minDim * 0.286;
+    // Fit central globe + tall Royal Crown + orbiting spheres strictly inside stage bounds on both desktop and mobile
+    const stageGeo = computeWelcomeStageGeometry(w, h, isSymmetricRingMode, isTapBloomActive);
+    const { cx, cy, globeRadius, sphereDiameter: symSphereD, symRingRadius: curSymR, orbitRadiusX: orbRX, orbitRadiusY: orbRY } =
+      stageGeo;
     const galaxyMaxR = Math.max(w, h) * 0.66;
 
     ctx.clearRect(0, 0, w, h);
@@ -1931,8 +1998,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
 
     // 3. Luminous 3D Orbital Glass Tracks or Symmetrical Crown Halo around the Central Globe
     if (isSymmetricRingMode) {
-      const sphereD = Math.max(78, Math.min(142, Math.round(minDim * 0.218)));
-      const symRingR = Math.round(sphereD * 1.56);
+      const symRingR = Math.round(symSphereD * 1.52);
 
       // Symmetrical Sacred Geometry Radial Rays from Central Globe to each Sphere
       ctx.save();
@@ -1967,8 +2033,8 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       ctx.ellipse(
         0,
         0,
-        minDim * 0.432,
-        minDim * 0.432 * Math.max(0.32, Math.cos(rotPitch * 0.8)),
+        orbRX,
+        orbRY * Math.max(0.32, Math.cos(rotPitch * 0.8)),
         0,
         0,
         Math.PI * 2
@@ -2166,11 +2232,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     const nowPerf = performance.now();
     const isBoostActive = nowPerf < tailBoostUntilRef.current;
     const totalSpheres = activeOrbsList.length;
-    const sphereD = Math.max(78, Math.min(142, Math.round(minDim * 0.218)));
-    const baseSymR = Math.round(sphereD * 1.56);
-    const curSymR = isTapBloomActive ? Math.round(baseSymR * 1.08) : baseSymR;
-    const orbRX = Math.min(w * 0.385, minDim * 0.432);
-    const orbRY = Math.min(h * 0.36, minDim * 0.398);
 
     activeOrbsList.forEach((realm, idx) => {
       const baseAngle = (idx / totalSpheres) * Math.PI * 2 + rotYaw;
@@ -2472,9 +2533,9 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
                     style={{
-                      width: `${Math.round(Math.min(stageSize.width, stageSize.height) * 0.56)}px`,
-                      height: `${Math.round(Math.min(stageSize.width, stageSize.height) * 0.56)}px`,
-                      marginTop: `${-Math.round(Math.min(52, stageSize.height * 0.068)) * 2}px`,
+                      width: `${Math.round(computeWelcomeStageGeometry(stageSize.width, stageSize.height, isSymmetricRingMode, isTapBloomActive).globeRadius * 2.04)}px`,
+                      height: `${Math.round(computeWelcomeStageGeometry(stageSize.width, stageSize.height, isSymmetricRingMode, isTapBloomActive).globeRadius * 2.04)}px`,
+                      marginTop: `${computeWelcomeStageGeometry(stageSize.width, stageSize.height, isSymmetricRingMode, isTapBloomActive).galaxyCenterOffsetY * 2}px`,
                     }}
                     className="pointer-events-none absolute rounded-full border-2 border-amber-300/80 shadow-[0_0_45px_rgba(251,191,36,0.65)]"
                   />
@@ -2485,25 +2546,23 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
               <div className="relative w-full h-full pointer-events-none flex items-center justify-center">
                 {orbitingGlassSpheres.map(({ orb, idx, nx, ny, nz }) => {
                   const total = activeOrbsList.length;
-                  const minDim = Math.max(280, Math.min(stageSize.width, stageSize.height));
-                  // Vertical offset lifting the entire galaxy midway between the top panel and bottom Kacuna section
-                  const galaxyCenterOffsetY = -Math.round(
-                    Math.min(54, stageSize.height * 0.068)
+                  const stageGeo = computeWelcomeStageGeometry(
+                    stageSize.width,
+                    stageSize.height,
+                    isSymmetricRingMode,
+                    isTapBloomActive
                   );
-                  const sphereDiameter = Math.max(
-                    78,
-                    Math.min(142, Math.round(minDim * 0.218))
-                  );
-                  const baseSymRingRadius = Math.round(sphereDiameter * 1.56);
-                  const symRingRadius = isTapBloomActive
-                    ? Math.round(baseSymRingRadius * 1.08)
-                    : baseSymRingRadius;
+                  const {
+                    galaxyCenterOffsetY,
+                    sphereDiameter,
+                    symRingRadius,
+                    orbitRadiusX,
+                    orbitRadiusY,
+                    globeRadius,
+                  } = stageGeo;
 
                   const symAngle =
                     (((idx + ringStep) % total) / total) * Math.PI * 2 - Math.PI / 2;
-
-                  const orbitRadiusX = Math.min(stageSize.width * 0.385, minDim * 0.432);
-                  const orbitRadiusY = Math.min(stageSize.height * 0.36, minDim * 0.398);
 
                   const chainTargetX = isSymmetricRingMode
                     ? Math.cos(symAngle) * symRingRadius
@@ -2548,7 +2607,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                       ? bottomStartY * (1 - easeJoin) + chainTargetY * easeJoin + skyArcOffsetY
                       : chainTargetY;
 
-                  const globeRadius = isSymmetricRingMode ? minDim * 0.26 : minDim * 0.286;
                   const targetGlobeScale = (globeRadius * 2) / sphereDiameter;
 
                   const isSelectedAnimating = burstingOrbState?.orb.id === orb.id;

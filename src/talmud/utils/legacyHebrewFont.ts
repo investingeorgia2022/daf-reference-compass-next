@@ -31,6 +31,8 @@ const HEB = /^[\u05d0-\u05ea]+$/;
 const NON_FINAL_END = /[כמנפצ]$/;
 const FINAL_END = /[ךםןףץ]$/;
 const CLOSING_LETTER = /^[יוהךםןףץ]$/;
+/** Short trailing fragments of אנ- roots where a lone preceding א belongs to the next word (אנשי). */
+const AN_ROOT_TAIL = /^(ש|שי|שין|פי|פין|סי|תא|תון)$/;
 /** Word endings that never stand alone (שהכה|ים, כדת|יא). */
 const ORPHAN_ENDING = /^(ים|ין|יא|יה)$/;
 
@@ -73,9 +75,14 @@ export function healLostNun(text: string, opts: NunHealOptions = {}): string {
       // Two lone letters are one word split by its נ (ת א → תנא).
       else if (prev.length === 1 && part.length === 1) join = true;
       // A lone letter: word endings נ+י/ו/ה or a final letter close the previous fragment (שא י → שאני);
+      // א closes Aramaic -ינא verbs/forms (אמי א → אמינא, קאמי א → קאמינא) unless next is an אנ- tail (א שי → אנשי);
       // any other letter opens the following one (ד יאל → דניאל) unless it ends the run.
-      else if (part.length === 1) join = CLOSING_LETTER.test(part) || !(next && HEB.test(next));
-      else if (prev.length === 1) join = true;
+      else if (part.length === 1) {
+        join =
+          CLOSING_LETTER.test(part) ||
+          (part === 'א' && prev.endsWith('י') && !(next && AN_ROOT_TAIL.test(next))) ||
+          !(next && HEB.test(next));
+      } else if (prev.length === 1) join = true;
       else if (ORPHAN_ENDING.test(part)) join = true;
     }
     if (join) {

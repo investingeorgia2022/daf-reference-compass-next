@@ -51,12 +51,18 @@ import {
 } from 'lucide-react';
 import { DafPageData, ScholarNote, UILang } from '../types/talmud';
 import { ARAMAIC_KEY_TERMS, TALMUD_SAGES } from '../data/lexicon';
-import { getChavrutaCommentaryForDaf } from '../data/chavrutaCommentary';
+import {
+  fetchLiveChavrutaForDaf,
+  getCachedLiveChavruta,
+  loadChavrutaForDaf,
+  type LiveChavrutaPayload,
+} from '../data/chavrutaCommentary';
 import { INITIAL_FLASHCARDS, TalmudFlashcard } from '../data/worldClassFeaturesData';
 import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { ReadingLineGuide } from './ReadingLineGuide';
 import { OfflineLibraryPanel } from './OfflineLibraryPanel';
 import { WindowsWindowControls } from './WindowsWindowControls';
+import { PerushChavrutaPanel } from './PerushChavrutaPanel';
 import { getBackendUrl, sanitizeGeorgianText } from '../utils/georgianTranslator';
 import {
   AudioShiurKaraokePanel,
@@ -117,6 +123,7 @@ interface SmartStudyPanelsProps {
   onNavigateFromShas?: (item: ShasSearchResultItem, options?: ShasJumpOptions) => void;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
+  initialTab?: PanelTab;
 }
 
 type PanelTab =
@@ -174,8 +181,9 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
   onNavigateFromShas,
   isCollapsed = false,
   onToggleCollapse,
+  initialTab = 'halacha-bridge',
 }) => {
-  const [activeTab, setActiveTab] = useState<PanelTab>('halacha-bridge');
+  const [activeTab, setActiveTab] = useState<PanelTab>(initialTab);
   const [isStudyCenterMaximized, setIsStudyCenterMaximized] = useState<boolean>(false);
   const [isActiveTabMinimized, setIsActiveTabMinimized] = useState<boolean>(false);
   const [isActiveTabMaximized, setIsActiveTabMaximized] = useState<boolean>(false);
@@ -187,6 +195,67 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
   const [editingStudyNoteId, setEditingStudyNoteId] = useState<string | null>(null);
   const [editingStudyNoteText, setEditingStudyNoteText] = useState('');
   const [studyNotesOnlyCurrentDaf, setStudyNotesOnlyCurrentDaf] = useState(true);
+  const [liveChavruta, setLiveChavruta] = useState<LiveChavrutaPayload | null>(() =>
+    getCachedLiveChavruta(dafData.tractateId, dafData.dafId)
+  );
+  const [isLoadingChavruta, setIsLoadingChavruta] = useState<boolean>(false);
+  const [smartDafAnchorQueryHe, setSmartDafAnchorQueryHe] = useState<string>('');
+  const [smartChavrutaSyncSeq, setSmartChavrutaSyncSeq] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onDafLineChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        tractateId?: string;
+        dafId?: string;
+        lineTextHe?: string;
+      }>).detail;
+      if (
+        detail &&
+        detail.tractateId === dafData.tractateId &&
+        detail.dafId === dafData.dafId &&
+        typeof detail.lineTextHe === 'string'
+      ) {
+        setSmartDafAnchorQueryHe(detail.lineTextHe);
+      }
+    };
+    window.addEventListener('talmud-daf-reading-line-changed', onDafLineChanged);
+    return () => {
+      window.removeEventListener('talmud-daf-reading-line-changed', onDafLineChanged);
+    };
+  }, [dafData.tractateId, dafData.dafId]);
+
+  useEffect(() => {
+    if (activeTab === 'chavruta' && smartDafAnchorQueryHe.trim().length >= 3) {
+      setSmartChavrutaSyncSeq((prev) => prev + 1);
+    }
+  }, [activeTab, smartDafAnchorQueryHe]);
+
+  useEffect(() => {
+    const cached = getCachedLiveChavruta(dafData.tractateId, dafData.dafId);
+    setLiveChavruta(cached);
+    if (cached) {
+      setIsLoadingChavruta(false);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setIsLoadingChavruta(true);
+    fetchLiveChavrutaForDaf(dafData.tractateId, dafData.dafId, controller.signal)
+      .then((payload) => {
+        if (active && payload) {
+          setLiveChavruta(payload);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingChavruta(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [dafData.tractateId, dafData.dafId]);
+
   const [flashcards, setFlashcards] = useState<TalmudFlashcard[]>(() => {
     try {
       const saved = localStorage.getItem('talmud-flashcards-srs-v1');
@@ -1075,84 +1144,59 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
           </div>
         )}
 
-        {activeTab === 'chavruta' && (
-          <div className="space-y-3">
-            {/* Built-in Chavruta Running Elucidation of the Current Daf */}
-            <div className="space-y-2">
-              <div
-                className={`text-xs font-extrabold flex items-center justify-between ${
-                  isDark ? 'text-[#EED9B9]' : 'text-[#4A2E1B]'
-                }`}
-              >
-                <span>
-                  פירוש חברותא • ხავრუთას კომენტარი გემარაზე ({tractateNameKa} {dafData.dafId}):
-                </span>
-              </div>
-              {(
-                dafData.chavruta && dafData.chavruta.length > 0
-                  ? dafData.chavruta
-                  : getChavrutaCommentaryForDaf(
-                      dafData.tractateId,
-                      dafData.dafId,
-                      dafData.gemara,
-                      dafData.allCommentaries
-                    )
-              ).map((chav) => (
-                <div
-                  key={chav.id}
-                  onClick={() => onHighlightSentence(chav.id)}
-                  className={`p-3 rounded-xl border text-xs space-y-1.5 cursor-pointer ${
-                    isDark
-                      ? 'bg-[#1D130D]/90 border-[#5C3A21] hover:border-[#C49A6C]'
-                      : 'bg-[#FBF7F0] border-[#8B5A2B]/35 hover:border-[#6B4226]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      dir="rtl"
-                      className={`font-serif font-black text-sm ${
-                        isDark ? 'text-[#EED9B9]' : 'text-[#4A2E1B]'
-                      }`}
-                    >
-                      {chav.dibburHamatchil || 'פירוש חברותא'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setFullscreenModal({
-                          title: chav.commentatorNameKa || 'ხავრუთა (פירוש חברותא)',
-                          subtitle: chav.dibburHamatchil,
-                          hebrewText: chav.hebrewText,
-                          georgianText: `${sanitizeGeorgianText(chav.translationKa)}\n\n${sanitizeGeorgianText(chav.explanationKa)}`,
-                        });
-                      }}
-                      className={`p-1 rounded cursor-pointer shrink-0 ${
-                        isDark
-                          ? 'hover:bg-[#6B4226]/30 text-[#EED9B9]'
-                          : 'hover:bg-[#EFE5D0] text-[#5C3A21]'
-                      }`}
-                      title="მთელ ეკრანზე გახსნა (ისრით)"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div dir="rtl" className="font-serif text-sm leading-relaxed">
-                    {chav.hebrewText}
-                  </div>
-                  <div className="leading-relaxed font-medium">
-                    {sanitizeGeorgianText(chav.translationKa)}
-                  </div>
-                  {chav.explanationKa && (
-                    <div className="text-[11px] opacity-80 pt-1 border-t border-[#8B5A2B]/25">
-                      {sanitizeGeorgianText(chav.explanationKa)}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+        {activeTab === 'chavruta' && (() => {
+          const loadedChavruta = loadChavrutaForDaf(
+            dafData.tractateId,
+            dafData.dafId,
+            dafData.gemara,
+            dafData.allCommentaries,
+            liveChavruta
+          );
+          const chavrutaList =
+            dafData.chavruta && dafData.chavruta.length > 0
+              ? dafData.chavruta
+              : loadedChavruta.items;
+          return (
+            <div className="space-y-3">
+              {/* Built-in & Live Perush Chavruta Running Elucidation + Clickable Footnotes */}
+              <PerushChavrutaPanel
+                tractateId={dafData.tractateId}
+                dafId={dafData.dafId}
+                tractateNameHe={dafData.tractateNameHe || dafData.tractateId}
+                tractateNameKa={tractateNameKa}
+                dafMarkHe={dafData.dafNumberHe ? `${dafData.dafNumberHe} ${dafData.amudHe || ''}`.trim() : dafData.dafId}
+                gemaraSentences={dafData.gemara}
+                chavrutaItems={chavrutaList}
+                hasAuthenticDataset={loadedChavruta.hasDataset}
+                isLoading={isLoadingChavruta && !loadedChavruta.hasDataset}
+                sourceLabelHe={loadedChavruta.sourceLabelHe}
+                headerNoteHe={loadedChavruta.headerNoteHe}
+                variant="cards"
+                isDark={isDark}
+                compact
+                activeDafAnchorQueryHe={smartDafAnchorQueryHe}
+                anchorSyncSeq={smartChavrutaSyncSeq}
+                onHighlightSentence={onHighlightSentence}
+                onOpenFullscreen={(chav) => {
+                  const footnotesTextHe = (chav.chavrutaFootnotes || [])
+                    .map((fn) => `[${fn.marker}] ${fn.labelHe ? `${fn.labelHe}: ` : ''}${fn.textHe}`)
+                    .join('\n');
+                  const fullHe = [
+                    chav.hebrewText,
+                    footnotesTextHe ? `\nהערות וציונים:\n${footnotesTextHe}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
+                  setFullscreenModal({
+                    title: chav.commentatorNameKa || 'ხავრუთა (פירוש חברותא)',
+                    subtitle: chav.dibburHamatchil,
+                    hebrewText: fullHe,
+                    georgianText: `${sanitizeGeorgianText(chav.translationKa)}\n\n${sanitizeGeorgianText(chav.explanationKa)}`,
+                  });
+                }}
+              />
 
-            <div className="text-xs opacity-85 leading-relaxed pt-2 border-t border-[#8B5A2B]/25">
+              <div className="text-xs opacity-85 leading-relaxed pt-2 border-t border-[#8B5A2B]/25">
               დაუსვით კითხვა <strong>AI ხავრუთას (חברותא)</strong> მიმდინარე დაფის (
               {tractateNameKa} {dafData.dafId}) შესახებ:
             </div>
@@ -1243,7 +1287,8 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
               ))}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'lexicon' && (
           <div className="space-y-2.5">

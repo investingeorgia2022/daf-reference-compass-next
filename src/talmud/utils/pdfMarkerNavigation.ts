@@ -80,12 +80,13 @@ export function getIndependentMarkerBoxes<T extends MarkerBox>(spots: T[]): T[] 
 }
 
 interface MarginSpot {
-  section: string; marginCommType?: string; marginEntryKey?: string; word: string; topPct: number; leftPct: number;
+  section: string; marginCommType?: string; marginEntryKey?: string; marginEntryKeys?: string[]; word: string; topPct: number; leftPct: number;
 }
 
 /** Highlight the entire verified entry, including continuation rows, but not neighboring entries. */
 export function getExactMarginEntry<T extends MarginSpot>(spots: T[], type: string, key: string, side: 'left' | 'right'): T[] {
-  return spots.filter(s => s.section === 'margin' && s.marginCommType === type && s.marginEntryKey === key &&
+  return spots.filter(s => s.section === 'margin' && s.marginCommType === type &&
+    (s.marginEntryKey === key || s.marginEntryKeys?.includes(key)) &&
     (side === 'left' ? s.leftPct < 40 : s.leftPct > 60)).sort((a,b) => a.topPct - b.topPct || b.leftPct - a.leftPct);
 }
 

@@ -26,4 +26,9 @@ describe('saved study preferences', () => {
     localStorage.setItem('talmud_app_settings_v2', JSON.stringify({ enableDhInteractionDimming: true }));
     expect(loadAppSettings().enableDhInteractionDimming).toBe(true);
   });
+  it('defaults enableHoverTooltips to true and retains explicit false', () => {
+    expect(loadAppSettings().enableHoverTooltips).toBe(true);
+    localStorage.setItem('talmud_app_settings_v2', JSON.stringify({ enableHoverTooltips: false }));
+    expect(loadAppSettings().enableHoverTooltips).toBe(false);
+  });
 });

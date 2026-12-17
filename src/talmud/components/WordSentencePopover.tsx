@@ -584,11 +584,14 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
     pinchStartDistRef.current = null;
   };
 
+  const [isSpeakingKaAudio, setIsSpeakingKaAudio] = useState(false);
+
   const stopSpeakingHebrew = () => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     setIsSpeakingAudio(false);
+    setIsSpeakingKaAudio(false);
   };
 
   const speakHebrew = (text: string) => {
@@ -598,6 +601,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
         return;
       }
       window.speechSynthesis.cancel();
+      setIsSpeakingKaAudio(false);
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'he-IL';
       utter.rate = 0.88;
@@ -605,6 +609,27 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
       utter.onend = () => setIsSpeakingAudio(false);
       utter.onerror = () => setIsSpeakingAudio(false);
       setIsSpeakingAudio(true);
+      window.speechSynthesis.speak(utter);
+    }
+  };
+
+  const speakGeorgian = (text: string) => {
+    const clean = sanitizeGeorgianText(text).trim();
+    if (!clean) return;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (isSpeakingKaAudio) {
+        stopSpeakingHebrew();
+        return;
+      }
+      window.speechSynthesis.cancel();
+      setIsSpeakingAudio(false);
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = 'ka-GE';
+      utter.rate = 0.94;
+      utter.onstart = () => setIsSpeakingKaAudio(true);
+      utter.onend = () => setIsSpeakingKaAudio(false);
+      utter.onerror = () => setIsSpeakingKaAudio(false);
+      setIsSpeakingKaAudio(true);
       window.speechSynthesis.speak(utter);
     }
   };
@@ -678,6 +703,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
     return (
       <motion.div
         ref={popoverContainerRef}
+        data-word-sentence-popover="true"
         initial={{ opacity: 0, y: placeBelow ? -6 : 6, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, scale: 0.96 }}
@@ -782,18 +808,45 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
                 data-raw-btn="true"
                 data-tone={isSpeakingAudio ? 'rose' : 'sky'}
                 onClick={() => speakHebrew(target.word)}
-                title={isSpeakingAudio ? 'აუდიოს გამორთვა (Stop)' : 'წაკითხვა (Audio)'}
+                title={isSpeakingAudio ? 'ებრაული აუდიოს გამორთვა' : 'ებრაულის წაკითხვა'}
+                aria-label={isSpeakingAudio ? 'ებრაული აუდიოს გამორთვა' : 'ებრაულის წაკითხვა'}
                 className={`crystal-corner-orb cursor-pointer ${
-                  isSpeakingAudio ? 'h-7 px-2 gap-1 animate-pulse' : 'w-7 h-7'
+                  isSpeakingAudio ? 'h-7 px-2 gap-1 animate-pulse' : 'h-7 px-1.5 gap-0.5'
                 }`}
               >
                 {isSpeakingAudio ? (
                   <>
                     <Square className="w-3 h-3 fill-current" />
-                    <span className="text-[9.5px] font-black">Stop</span>
+                    <span className="text-[9px] font-black">ებრ.</span>
                   </>
                 ) : (
-                  <Volume2 className="w-3.5 h-3.5" />
+                  <>
+                    <Volume2 className="w-3 h-3 shrink-0" />
+                    <span className="text-[9px] font-black">ებრ.</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                data-raw-btn="true"
+                data-tone={isSpeakingKaAudio ? 'rose' : 'emerald'}
+                onClick={() => speakGeorgian(`${shortWordMeaning}. ${shortSentenceMeaning}`)}
+                title={isSpeakingKaAudio ? 'ქართული აუდიოს გამორთვა' : 'ქართული თარგმანის წაკითხვა'}
+                aria-label={isSpeakingKaAudio ? 'ქართული აუდიოს გამორთვა' : 'ქართული თარგმანის წაკითხვა'}
+                className={`crystal-corner-orb cursor-pointer ${
+                  isSpeakingKaAudio ? 'h-7 px-2 gap-1 animate-pulse' : 'h-7 px-1.5 gap-0.5'
+                }`}
+              >
+                {isSpeakingKaAudio ? (
+                  <>
+                    <Square className="w-3 h-3 fill-current" />
+                    <span className="text-[9px] font-black">ქარ.</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="w-3 h-3 shrink-0" />
+                    <span className="text-[9px] font-black">ქარ.</span>
+                  </>
                 )}
               </button>
               <WindowsWindowControls
@@ -924,6 +977,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
   return (
     <motion.div
       ref={popoverContainerRef}
+      data-word-sentence-popover="true"
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 10 }}

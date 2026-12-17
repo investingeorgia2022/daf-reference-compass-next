@@ -41,7 +41,9 @@ import { DafSearchPanel } from './DafSearchPanel';
 import { searchDaf, type DafSearchHit } from '../utils/dafSearch';
 import { shouldJoinSplitWordRuns } from '../utils/splitWordRuns';
 import {
+  sanitizeGeorgianText,
   translateToGeorgianLive,
+  translateWithTorahTalmudSpecServer,
   normalizeGeorgianJewishTerms,
   stripTalmudicReferenceHintsForTranslation,
 } from '../utils/georgianTranslator';
@@ -54,6 +56,7 @@ import {
 } from '../utils/siddurPdfCanonicalFixer';
 import { tintCitationHotspotsBlueOnCanvas, tintHotspotsInkOnCanvas, RASHI_INK, TOSAFOT_INK, HACHI_GARSINAN_INK, DUPLICATE_GEMARA_INK } from '../utils/pdfCitationTint';
 import { buildDibburHamatchilLinks, pickDhFocusTargets, readingOrder, splitSideAt } from '../utils/dibburHamatchilMatcher';
+import { buildMusafRashiLinks, type MusafRashiLink } from '../utils/musafRashiMatcher';
 import { decodeLegacyHebrewItems } from '../utils/legacyHebrewFont';
 import {
   CrystalDiamondJumpButton,
@@ -70,6 +73,10 @@ import {
   dispatchOpenDafSefariaDrawer,
   type DafSefariaDrawerRequest,
 } from './DafSefariaSlideUpDrawer';
+import {
+  loadLastDafStateIfMatches,
+  patchLastDafState,
+} from '../utils/lastDafPersistence';
 
 // Configure PDF.js legacy worker: use Vite-managed worker URL so both Web Worker and
 // PDF.js's fake-worker dynamic import() work cleanly (files in /public/ fail Vite ?import).
@@ -104,6 +111,7 @@ export interface VilnaPdfHotspot {
   markerKey?: string;
   marginCommType?: MarginCommentaryType;
   marginEntryKey?: string;
+  marginEntryKeys?: string[];
   targetSentenceId?: string;
   /** Exact glyph box of a marker (hit area may be padded larger); used for blue tinting. */
   inkLeftPct?: number;
@@ -146,6 +154,8 @@ interface BlinkingTargetRegion {
   activatedAt: number;
   originMarker?: string;
   sefariaRequest?: DafSefariaDrawerRequest;
+  secondaryLabelKa?: string;
+  onSecondaryAction?: () => void;
 }
 
 interface VilnaPdfInteractiveViewerProps {
@@ -233,12 +243,45 @@ interface VilnaPdfInteractiveViewerProps {
   enableCommentaryJumpSpotlight?: boolean;
   enableDhInteractionDimming?: boolean;
   enableInPlaceCommentaryPopup?: boolean;
+  enableHoverTooltips?: boolean;
+  onActiveReadingLineChange?: (
+    line: {
+      rowId: string;
+      section: string;
+      lineTextHe: string;
+      sentenceId?: string;
+    } | null
+  ) => void;
   focusedRashiSegmentId?: string | null;
   onChangeFocusedRashiSegment?: (seg: { segmentId: string; labelHe: string } | null) => void;
   audioSyncHighlightHotspotIds?: ReadonlySet<string> | null;
   audioSyncAutoScroll?: boolean;
   onHotspotsExtracted?: (hotspots: VilnaPdfHotspot[]) => void;
   onAudioSyncHotspotClick?: (hotspot: VilnaPdfHotspot) => boolean;
+}
+
+interface VilnaHoverTooltipData {
+  id: string;
+  sourceSpotId?: string;
+  kind: 'rashi' | 'tosafot' | 'gemara' | 'margin' | 'citation' | 'biblical' | 'musaf-rashi';
+  badgeHe: string;
+  badgeKa: string;
+  headingHe?: string;
+  textHe: string;
+  textKa?: string;
+  textKaLoading?: boolean;
+  jumpLabelKa?: string;
+  onJump?: () => void;
+  secondaryJumpLabelKa?: string;
+  onJumpSecondary?: () => void;
+  anchorRect: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  };
 }
 
 // Bundled Vilna PDFs (public/vilna-pdf/). Empty: every daf currently loads from the online scan source.
@@ -475,8 +518,12 @@ function matchPdfHebrewTractate(
   const stripPrefix = (s: string) =>
     s.replace(/^(ובמסכת|במסכת|ממסכת|למסכת|ומסכת|מסכת|וב|דב|שב|מה|ו|ב|ל|מ|ד|כ|ש)/, '');
 
-  const twoWord = `${stripPrefix(clean1)} ${clean2}`;
-  if (twoWord === 'ראש השנה' || (clean1.endsWith('ראש') && clean2 === 'השנה')) {
+  const twoWordCandidates = clean2
+    ? [`${clean1} ${clean2}`, `${stripPrefix(clean1)} ${clean2}`]
+    : [];
+  const hasTwoWord = (target: string) => twoWordCandidates.includes(target);
+
+  if (hasTwoWord('ראש השנה') || (clean1.endsWith('ראש') && clean2 === 'השנה')) {
     return {
       id: 'Rosh_Hashanah',
       defaultDaf: '16a',
@@ -485,7 +532,16 @@ function matchPdfHebrewTractate(
       consumedTwoWords: true,
     };
   }
-  if (twoWord === 'בבא קמא') {
+  if (hasTwoWord('מועד קטן')) {
+    return {
+      id: 'Moed_Katan',
+      defaultDaf: '2a',
+      nameHe: 'מועד קטן',
+      nameKa: 'მოედ კატანი',
+      consumedTwoWords: true,
+    };
+  }
+  if (hasTwoWord('בבא קמא')) {
     return {
       id: 'Bava_Kamma',
       defaultDaf: '2a',
@@ -494,7 +550,7 @@ function matchPdfHebrewTractate(
       consumedTwoWords: true,
     };
   }
-  if (twoWord === 'בבא מציעא') {
+  if (hasTwoWord('בבא מציעא')) {
     return {
       id: 'Bava_Metzia',
       defaultDaf: '2a',
@@ -503,7 +559,7 @@ function matchPdfHebrewTractate(
       consumedTwoWords: true,
     };
   }
-  if (twoWord === 'בבא בתרא') {
+  if (hasTwoWord('בבא בתרא')) {
     return {
       id: 'Bava_Batra',
       defaultDaf: '2a',
@@ -512,7 +568,7 @@ function matchPdfHebrewTractate(
       consumedTwoWords: true,
     };
   }
-  if (twoWord === 'עבודה זרה') {
+  if (hasTwoWord('עבודה זרה')) {
     return {
       id: 'Avodah_Zarah',
       defaultDaf: '2a',
@@ -530,12 +586,14 @@ function matchPdfHebrewTractate(
     שבת: { id: 'Shabbat', defaultDaf: '21b', nameHe: 'שבת', nameKa: 'შაბათი' },
     עירובין: { id: 'Eruvin', defaultDaf: '2a', nameHe: 'עירובין', nameKa: 'ერუვინი' },
     פסחים: { id: 'Pesachim', defaultDaf: '2a', nameHe: 'פסחים', nameKa: 'ფესახიმი' },
+    שקלים: { id: 'Shekalim', defaultDaf: '2a', nameHe: 'שקלים', nameKa: 'შეკალიმი' },
     יומא: { id: 'Yoma', defaultDaf: '2a', nameHe: 'יומא', nameKa: 'იომა' },
     סוכה: { id: 'Sukkah', defaultDaf: '2a', nameHe: 'סוכה', nameKa: 'სუკა' },
     ביצה: { id: 'Beitzah', defaultDaf: '2a', nameHe: 'ביצה', nameKa: 'ბეიცა' },
     רה: { id: 'Rosh_Hashanah', defaultDaf: '16a', nameHe: 'ראש השנה', nameKa: 'როშ ჰაშანა' },
     תענית: { id: 'Taanit', defaultDaf: '2a', nameHe: 'תענית', nameKa: 'თაანითი' },
     מגילה: { id: 'Megillah', defaultDaf: '2a', nameHe: 'מגילה', nameKa: 'მეგილა' },
+    מוק: { id: 'Moed_Katan', defaultDaf: '2a', nameHe: 'מועד קטן', nameKa: 'მოედ კატანი' },
     חגיגה: { id: 'Chagigah', defaultDaf: '2a', nameHe: 'חגיגה', nameKa: 'ხაგიგა' },
     יבמות: { id: 'Yevamot', defaultDaf: '2a', nameHe: 'יבמות', nameKa: 'იევამოთი' },
     כתובות: { id: 'Ketubot', defaultDaf: '2a', nameHe: 'כתובות', nameKa: 'ქეთუბოთი' },
@@ -550,15 +608,31 @@ function matchPdfHebrewTractate(
     סנהדרין: { id: 'Sanhedrin', defaultDaf: '2a', nameHe: 'סנהדרין', nameKa: 'სანჰედრინი' },
     מכות: { id: 'Makkot', defaultDaf: '2a', nameHe: 'מכות', nameKa: 'მაკოთი' },
     שבועות: { id: 'Shevuot', defaultDaf: '2a', nameHe: 'שבועות', nameKa: 'შევუოთი' },
+    עז: { id: 'Avodah_Zarah', defaultDaf: '2a', nameHe: 'עבודה זרה', nameKa: 'ავოდა ზარა' },
+    הוריות: { id: 'Horayot', defaultDaf: '2a', nameHe: 'הוריות', nameKa: 'ჰორაიოთი' },
     זבחים: { id: 'Zevachim', defaultDaf: '2a', nameHe: 'זבחים', nameKa: 'ზევახიმი' },
     מנחות: { id: 'Menachot', defaultDaf: '2a', nameHe: 'מנחות', nameKa: 'მენახოთი' },
     חולין: { id: 'Chullin', defaultDaf: '2a', nameHe: 'חולין', nameKa: 'ხულინი' },
+    בכורות: { id: 'Bekhorot', defaultDaf: '2a', nameHe: 'בכורות', nameKa: 'ბეხოროთი' },
+    ערכין: { id: 'Arakhin', defaultDaf: '2a', nameHe: 'ערכין', nameKa: 'არახინი' },
+    תמורה: { id: 'Temurah', defaultDaf: '2a', nameHe: 'תמורה', nameKa: 'თემურა' },
+    כריתות: { id: 'Keritot', defaultDaf: '2a', nameHe: 'כריתות', nameKa: 'ქერითოთი' },
+    מעילה: { id: 'Meilah', defaultDaf: '2a', nameHe: 'מעילה', nameKa: 'მეილა' },
+    תמיד: { id: 'Tamid', defaultDaf: '25b', nameHe: 'תמיד', nameKa: 'თამიდი' },
     נדה: { id: 'Niddah', defaultDaf: '2a', nameHe: 'נדה', nameKa: 'ნიდა' },
   };
 
-  const hasAbbrevQuote = /["״']/.test(rawWord1);
+  const hasAbbrevQuote = /["״'׳]/.test(rawWord1);
   for (const cand of [clean1, stripPrefix(clean1)]) {
-    if ((cand === 'רה' || cand === 'בק' || cand === 'במ' || cand === 'בב') && !hasAbbrevQuote) {
+    if (
+      (cand === 'רה' ||
+        cand === 'מוק' ||
+        cand === 'בק' ||
+        cand === 'במ' ||
+        cand === 'בב' ||
+        cand === 'עז') &&
+      !hasAbbrevQuote
+    ) {
       continue;
     }
     if (singleMap[cand]) {
@@ -775,6 +849,7 @@ function resolvePdfHotspotDafCitation(
     for (let k = dafWordIdx - 1; k >= Math.max(0, dafWordIdx - 18); k--) {
       const candSpot = allHotspots[k];
       if (!candSpot || candSpot.section !== spot.section) break;
+      if (candSpot.stopAfter === ':' || /:\s*$/.test(candSpot.word)) break;
       const cleanCand = candSpot.word
         .replace(/[\u0591-\u05C7()[\].,:;!?'״"]/g, '')
         .trim();
@@ -841,22 +916,26 @@ function resolvePdfHotspotDafCitation(
       ? allHotspots[numWordIdx].word.replace(/[()[\]]/g, '').trim()
       : parsedDaf;
 
-  // Build contextSnippetHe from surrounding words in the same commentary/gemara section so the Source Note Window can focus on the exact cited sugya segment
+  // Build contextSnippetHe from surrounding words in the same commentary/gemara entry so the Source Note Window can focus on the exact cited sugya segment
   const contextWords: string[] = [];
   const minScan = Math.max(0, startIdx - 10);
   const maxScan = Math.min(allHotspots.length - 1, endIdx + 14);
-  // Prefer words immediately following the citation (usually the quoted phrase itself), then preceding words
+  // Prefer words immediately following the citation (usually the quoted phrase itself), then preceding words; stop at ':' entry boundaries
   for (let k = endIdx + 1; k <= maxScan; k++) {
     const hs = allHotspots[k];
-    if (!hs || hs.section !== spot.section || hs.isSmallMarker) continue;
+    if (!hs || hs.section !== spot.section) break;
+    if (hs.isSmallMarker) continue;
     const cw = hs.cleanWord;
     if (cw.length >= 2 && !isDafWord(hs.word)) {
       contextWords.push(cw);
     }
+    if (hs.stopAfter === ':' || /:\s*$/.test(hs.word)) break;
   }
   for (let k = startIdx - 1; k >= minScan; k--) {
     const hs = allHotspots[k];
-    if (!hs || hs.section !== spot.section || hs.isSmallMarker) continue;
+    if (!hs || hs.section !== spot.section) break;
+    if (hs.stopAfter === ':' || /:\s*$/.test(hs.word)) break;
+    if (hs.isSmallMarker) continue;
     const cw = hs.cleanWord;
     if (cw.length >= 2 && !isDafWord(hs.word)) {
       contextWords.push(cw);
@@ -996,6 +1075,9 @@ function extractHotspotsFromTextContent(
     mainSection?: 'mishnah' | 'gemara';
     marginCommType?: MarginCommentaryType;
     marginEntryKey?: string;
+    marginEntryKeys?: string[];
+    isOuterRambamNumeral?: boolean;
+    isEinMishpatEntryKeyRun?: boolean;
   }
 
   const vpW = Math.max(1, viewport.width);
@@ -1222,8 +1304,10 @@ function extractHotspotsFromTextContent(
   // Vilna layout: Ein Mishpat sits on the OUTER margin (left on amud A, right on amud B).
   let leftMarginComm: MarginCommentaryType = isAmudBet ? 'masoret' : 'ein-mishpat';
   let leftMarginKey: string | undefined;
+  let leftMarginKeys: string[] | undefined;
   let rightMarginComm: MarginCommentaryType = isAmudBet ? 'ein-mishpat' : 'masoret';
   let rightMarginKey: string | undefined;
+  let rightMarginKeys: string[] | undefined;
 
   // Walk each margin column top-to-bottom (right-to-left within a line) so a commentary header
   // applies to the entries printed below it, regardless of the PDF stream order.
@@ -1237,49 +1321,87 @@ function extractHotspotsFromTextContent(
       if (Math.abs(ya - yb) > Math.max(2, Math.min(a.vpHeight, b.vpHeight) * 0.5)) return ya - yb;
       return b.vpLeft + b.vpWidth - (a.vpLeft + a.vpWidth);
     });
-  for (const run of marginWalk) {
+  for (let wi = 0; wi < marginWalk.length; wi++) {
+    const run = marginWalk[wi];
     if (run.section === 'margin') {
       const isRightCol = run.leftPct >= 50;
       let activeMarginComm = isRightCol ? rightMarginComm : leftMarginComm;
       let activeMarginKey = isRightCol ? rightMarginKey : leftMarginKey;
+      let activeMarginKeys = isRightCol ? rightMarginKeys : leftMarginKeys;
 
       const s = run.str;
       if (s.includes('מסורת הש') || s.includes('מסורת הש״ס')) {
         activeMarginComm = 'masoret';
         activeMarginKey = undefined;
+        activeMarginKeys = undefined;
       } else if (s.includes('הגהות הב') || s.includes('הגהות הב״ח')) {
         activeMarginComm = 'bach';
         activeMarginKey = undefined;
+        activeMarginKeys = undefined;
       } else if (s.includes('עין משפט') || s.includes('נר מצוה')) {
         activeMarginComm = 'ein-mishpat';
         activeMarginKey = undefined;
+        activeMarginKeys = undefined;
       } else if (s.includes('תורה אור')) {
         activeMarginComm = 'torah-or';
         activeMarginKey = undefined;
+        activeMarginKeys = undefined;
       } else if (s.includes('גליון הש') || s.includes('גליון הש״ס') || s.includes('גליון הש"ס')) {
         activeMarginComm = 'gilyon-hashas';
         activeMarginKey = 'גליון';
+        activeMarginKeys = undefined;
       } else if (
         s.includes('הגהות הגר') ||
         s.includes('הגהות מהר')
       ) {
         activeMarginComm = 'gra';
         activeMarginKey = undefined;
+        activeMarginKeys = undefined;
       } else if (s.includes('מוסף רש')) {
         activeMarginComm = 'musaf-rashi';
         activeMarginKey = 'א';
+        activeMarginKeys = undefined;
       } else if (s.includes('רבינו חננאל')) {
         activeMarginComm = 'rabbeinu-chananel';
         activeMarginKey = 'א';
+        activeMarginKeys = undefined;
       }
 
-      // Check the first token of the run (or full token) for entry key markers:
-      const firstTok = (s.split(/\s+/)[0] || '').trim();
+      const trimmedS = s.trim();
+      const firstTok = (trimmedS.split(/\s+/)[0] || '').trim();
+      const nextSameRow = marginWalk[wi + 1];
+      const hasSameRowFollower = Boolean(
+        nextSameRow &&
+          (nextSameRow.leftPct >= 50) === isRightCol &&
+          Math.abs(
+            nextSameRow.vpTop + nextSameRow.vpHeight * 0.5 - (run.vpTop + run.vpHeight * 0.5)
+          ) <= Math.max(run.vpHeight, nextSameRow.vpHeight) * 0.55
+      );
+      const nextStrClean = nextSameRow?.str.trim() || '';
+      const isOuterRambam = Boolean(
+        activeMarginComm === 'ein-mishpat' &&
+          hasSameRowFollower &&
+          /^[\u05D0-\u05EA]{1,3}$/.test(trimmedS) &&
+          /^[\u05D0-\u05EA](?:\s+[\u05D0-\u05EA]){0,3}[.,;\-–—־]?$/.test(nextStrClean) &&
+          (run.pdfH >= (nextSameRow?.pdfH || 0) * 1.1 || trimmedS.length >= 2)
+      );
 
       // Check Torah Or digits (e.g. "2.", "2", "2-", "[2]")
       const torahOrKey = activeMarginComm === 'torah-or' ? getTorahOrNumber(firstTok) : undefined;
-      if (torahOrKey) {
+      if (isOuterRambam && nextSameRow) {
+        run.isOuterRambamNumeral = true;
+        nextSameRow.isEinMishpatEntryKeyRun = true;
+        const parsedKeys = nextStrClean
+          .split(/\s+/)
+          .map((t) => t.replace(/[^\u05D0-\u05EA]/g, ''))
+          .filter((t) => t.length === 1);
+        if (parsedKeys.length > 0) {
+          activeMarginKey = parsedKeys[0];
+          activeMarginKeys = parsedKeys.length > 1 ? parsedKeys : undefined;
+        }
+      } else if (torahOrKey) {
         activeMarginKey = torahOrKey;
+        activeMarginKeys = undefined;
         if (!activeMarginComm || activeMarginComm === 'ein-mishpat') {
           activeMarginComm = 'torah-or';
         }
@@ -1288,34 +1410,51 @@ function extractHotspotsFromTextContent(
         /^[\(\)]{1,2}[\u05D0-\u05EA]{1,2}[\(\)]{1,2}$/.test(firstTok)
       ) {
         activeMarginKey = firstTok.replace(/[^\u05D0-\u05EA]/g, '');
+        activeMarginKeys = undefined;
       } else if (
         activeMarginComm === 'masoret' &&
         (/^[\(\)][\u05D0-\u05EA]{1,2}$/.test(firstTok) ||
           /^[\u05D0-\u05EA]{1,2}[\(\)]$/.test(firstTok))
       ) {
         activeMarginKey = firstTok.replace(/[^\u05D0-\u05EA]/g, '');
+        activeMarginKeys = undefined;
       } else if (
         (activeMarginComm === 'ein-mishpat' || !activeMarginComm) &&
-        /^[\u05D0-\u05EA][.,:;\-–—־]?$/.test(firstTok)
+        (run.isEinMishpatEntryKeyRun
+          ? /^[\u05D0-\u05EA](?:\s+[\u05D0-\u05EA]){0,3}[.,;\-–—־]?$/.test(trimmedS)
+          : !firstTok.endsWith(':') &&
+            /^[\u05D0-\u05EA][.,;\-–—־]?$/.test(firstTok) &&
+            (isRightCol ? run.vpLeft + run.vpWidth >= vpW * 0.86 : run.vpLeft <= vpW * 0.08))
       ) {
-        activeMarginKey = firstTok.replace(/[^\u05D0-\u05EA]/g, '');
+        const parsedKeys = run.isEinMishpatEntryKeyRun
+          ? trimmedS
+              .split(/\s+/)
+              .map((t) => t.replace(/[^\u05D0-\u05EA]/g, ''))
+              .filter((t) => t.length === 1)
+          : [firstTok.replace(/[^\u05D0-\u05EA]/g, '')];
+        activeMarginKey = parsedKeys[0] || firstTok.replace(/[^\u05D0-\u05EA]/g, '');
+        activeMarginKeys = parsedKeys.length > 1 ? parsedKeys : undefined;
         activeMarginComm = 'ein-mishpat';
       } else if (
         activeMarginComm === 'gra' &&
         /^[\[\(\]][\u05D0-\u05EA]{1,2}[\]\)]?$/.test(firstTok)
       ) {
         activeMarginKey = firstTok.replace(/[^\u05D0-\u05EA]/g, '');
+        activeMarginKeys = undefined;
       }
 
       run.marginCommType = activeMarginComm;
       run.marginEntryKey = activeMarginKey;
+      run.marginEntryKeys = activeMarginKeys;
 
       if (isRightCol) {
         rightMarginComm = activeMarginComm;
         rightMarginKey = activeMarginKey;
+        rightMarginKeys = activeMarginKeys;
       } else {
         leftMarginComm = activeMarginComm;
         leftMarginKey = activeMarginKey;
+        leftMarginKeys = activeMarginKeys;
       }
     }
   }
@@ -1686,7 +1825,10 @@ function extractHotspotsFromTextContent(
       bodyFontHeight,
       raised: bodyBaseline === null ? false : bodyBaseline - (run.vpTop + run.vpHeight) >= Math.max(0.8, run.vpHeight * 0.15),
       isolated: run.str.trim() === token,
-      isEntryStart: bucket.section === 'margin' && run === bucket.runs[0] && tokenIdx === 0,
+      isEntryStart:
+        bucket.section === 'margin' &&
+        ((run === bucket.runs[0] && tokenIdx === 0 && !run.isOuterRambamNumeral) ||
+          Boolean(run.isEinMishpatEntryKeyRun && /^[\u05D0-\u05EA][.,;\-–—־]?$/.test(token.trim()))),
       abbreviation: abbreviationRuns.has(run) || run.quoteAdjacent === true,
     });
     // Margin columns of Ein Mishpat / Torah Or contain bracketed code numbers ([ד], (קכ"ג)) that are not markers.
@@ -1793,6 +1935,7 @@ function extractHotspotsFromTextContent(
           markerKey: markerCheck.key || run.marginEntryKey,
           marginCommType: run.marginCommType,
           marginEntryKey: run.marginEntryKey,
+          marginEntryKeys: run.marginEntryKeys,
           glyphH: run.pdfH,
           font: run.font,
           ...(markerCheck.isSmallMarker
@@ -1880,6 +2023,7 @@ function extractHotspotsFromTextContent(
               markerKey: markerCheck.key || run.marginEntryKey,
               marginCommType: run.marginCommType,
               marginEntryKey: run.marginEntryKey,
+              marginEntryKeys: run.marginEntryKeys,
               glyphH: run.pdfH,
           font: run.font,
               ...(markerCheck.isSmallMarker
@@ -2108,6 +2252,8 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   enableCommentaryJumpSpotlight = false,
   enableDhInteractionDimming = false,
   enableInPlaceCommentaryPopup = false,
+  enableHoverTooltips = false,
+  onActiveReadingLineChange,
   focusedRashiSegmentId = null,
   onChangeFocusedRashiSegment,
   audioSyncHighlightHotspotIds = null,
@@ -2130,6 +2276,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const [hotspots, setHotspots] = useState<VilnaPdfHotspot[]>([]);
   const [biblicalCitation, setBiblicalCitation] = useState(null);
   const [inPlacePopup, setInPlacePopup] = useState<InPlaceCommentaryPopupData | null>(null);
+  const [hoverTooltip, setHoverTooltip] = useState<VilnaHoverTooltipData | null>(null);
+  const hoverEnterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverSpotIdRef = useRef<string | null>(null);
   const isAmudBet = dafData.dafId.endsWith('b');
   const isSiddurPdf = dafData.tractateId.startsWith('Siddur_');
   const lastAudioScrollIdRef = useRef<string | null>(null);
@@ -2145,19 +2295,46 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const processedShasFocusIdsRef = useRef<Set<string>>(new Set());
   const [shasFocusTick, setShasFocusTick] = useState(0);
 
+  const clearHoverTimers = useCallback(() => {
+    if (hoverEnterTimerRef.current) {
+      clearTimeout(hoverEnterTimerRef.current);
+      hoverEnterTimerRef.current = null;
+    }
+    if (hoverLeaveTimerRef.current) {
+      clearTimeout(hoverLeaveTimerRef.current);
+      hoverLeaveTimerRef.current = null;
+    }
+    hoverSpotIdRef.current = null;
+  }, []);
+
   useEffect(() => {
     onHotspotsExtracted?.(hotspots);
   }, [hotspots, onHotspotsExtracted]);
 
   useEffect(() => {
     setInPlacePopup(null);
-  }, [dafData.tractateId, dafData.dafId]);
+    clearHoverTimers();
+    setHoverTooltip(null);
+  }, [dafData.tractateId, dafData.dafId, clearHoverTimers]);
 
   useEffect(() => {
     if (!enableInPlaceCommentaryPopup) {
       setInPlacePopup(null);
     }
   }, [enableInPlaceCommentaryPopup]);
+
+  useEffect(() => {
+    if (!enableHoverTooltips) {
+      clearHoverTimers();
+      setHoverTooltip(null);
+    }
+  }, [enableHoverTooltips, clearHoverTimers]);
+
+  useEffect(() => {
+    return () => {
+      clearHoverTimers();
+    };
+  }, [clearHoverTimers]);
 
   const audioSyncActiveSpotIds = useMemo(() => {
     if (!audioSyncHighlightHotspotIds || audioSyncHighlightHotspotIds.size === 0) {
@@ -2293,10 +2470,18 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const stoppedRowStorageKey = `talmud_stopped_row_${dafData.tractateId}_${dafData.dafId}`;
   const [stoppedRowId, setStoppedRowId] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
+      const lastDafFocusRow = loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId)?.focus?.stoppedRowId;
+      if (lastDafFocusRow) return lastDafFocusRow;
       return localStorage.getItem(`talmud_stopped_row_${dafData.tractateId}_${dafData.dafId}`);
     }
     return null;
   });
+  const [activeDhLinkMeta, setActiveDhLinkMeta] = useState<{
+    linkKey: string;
+    fromMain: boolean;
+    spotIds: string[];
+  } | null>(null);
+  const restoredFocusDafKeyRef = useRef<string | null>(null);
   const [isDraggingReadingLine, setIsDraggingReadingLine] = useState<boolean>(false);
   const [readingHandleInvScale, setReadingHandleInvScale] = useState<number>(1);
 
@@ -2494,8 +2679,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   // Ensure stoppedRowId defaults to a Mishnah/Gemara line (never a Rashi/Tosafot commentary row)
   useEffect(() => {
     if (mainPdfLines.length === 0) return;
+    const lastFocusRow = loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId)?.focus?.stoppedRowId;
     const saved =
-      typeof window !== 'undefined' ? localStorage.getItem(stoppedRowStorageKey) : null;
+      lastFocusRow ||
+      (typeof window !== 'undefined' ? localStorage.getItem(stoppedRowStorageKey) : null);
     if (saved && mainPdfLines.some((l) => l.rowId === saved)) {
       setStoppedRowId(saved);
     } else {
@@ -2504,7 +2691,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         setStoppedRowId(firstMain.rowId);
       }
     }
-  }, [mainPdfLines, stoppedRowStorageKey]);
+  }, [mainPdfLines, stoppedRowStorageKey, dafData.tractateId, dafData.dafId]);
 
   const updateStoppedRow = useCallback(
     (rowId: string) => {
@@ -2715,7 +2902,42 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       'רשי',
       'תוספות',
       'בתוספות',
-      normalizeHebrewWord(tractateNameHe),
+      'של',
+      'את',
+      'על',
+      'אל',
+      'מן',
+      'כי',
+      'לא',
+      'כל',
+      'אם',
+      'אלא',
+      'הוא',
+      'היא',
+      'זה',
+      'זו',
+      'זאת',
+      'מה',
+      'מי',
+      'בו',
+      'בה',
+      'לו',
+      'לה',
+      'להם',
+      'כמו',
+      'שנאמר',
+      'דכתיב',
+      'כדאמר',
+      'דאמר',
+      'אמר',
+      'תנן',
+      'תניא',
+      'בגמרא',
+      'מתניתין',
+      ...tractateNameHe
+        .split(/\s+/)
+        .map((w) => normalizeHebrewWord(w))
+        .filter(Boolean),
     ]);
 
     const rawTokens = (deepLinkedCitationSnippetHe || '')
@@ -2735,29 +2957,50 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         pdfLines.find((l) => l.sentence.id === deepLinkedSentenceId)) ||
       null;
 
-    // 2. Try matching by Hebrew snippet tokens (exact words + prefix-stripped stems)
+    // 2. Try matching by Hebrew snippet tokens using word-level + stem matching (never 2-letter substring collisions like 'של' inside 'משלהם')
     if (!targetLine && snippetTokens.length > 0) {
       let bestLine: PdfDafLine | null = null;
       let bestScore = 0;
+      const wordMatchesToken = (w: string, tok: string, stem: string): number => {
+        if (w === tok) return tok.length >= 4 ? 6 : 4;
+        const wStem = stripHebrewPrefix(w);
+        if (stem.length >= 3 && (w === stem || wStem === stem || wStem === tok)) {
+          return stem.length >= 4 ? 4.5 : 3;
+        }
+        if (tok.length >= 4 && (w.includes(tok) || (w.length >= 4 && tok.includes(w)))) {
+          return 3;
+        }
+        return 0;
+      };
       for (const line of pdfLines) {
         if (line.section === 'header' || line.section === 'margin') continue;
-        const plainLine = normalizeHebrewWord(
-          `${line.lineTextHe} ${line.sentence.dibburHamatchil || ''} ${
-            line.sentence.hebrewText || ''
-          }`
-        );
-        const lineOnlyPlain = line.lineTextHe.replace(/[\u0591-\u05C7]/g, '');
+        const lineWords = line.lineTextHe
+          .replace(/[\u0591-\u05C7]/g, '')
+          .split(/\s+/)
+          .map((w) => normalizeHebrewWord(w))
+          .filter((w) => w.length >= 2);
+        const sentWords = `${line.sentence.dibburHamatchil || ''} ${line.sentence.hebrewText || ''}`
+          .replace(/[\u0591-\u05C7]/g, '')
+          .split(/\s+/)
+          .map((w) => normalizeHebrewWord(w))
+          .filter((w) => w.length >= 2);
         let score = 0;
         for (const tok of snippetTokens) {
-          if (lineOnlyPlain.includes(tok)) {
-            score += 4;
-          } else if (plainLine.includes(tok)) {
-            score += 2;
+          const stem = stripHebrewPrefix(tok);
+          let lineHit = 0;
+          for (const lw of lineWords) {
+            const pts = wordMatchesToken(lw, tok, stem);
+            if (pts > lineHit) lineHit = pts;
+          }
+          if (lineHit > 0) {
+            score += lineHit;
           } else {
-            const stem = stripHebrewPrefix(tok);
-            if (stem.length >= 3 && lineOnlyPlain.includes(stem)) {
-              score += 2.5;
+            let sentHit = 0;
+            for (const sw of sentWords) {
+              const pts = wordMatchesToken(sw, tok, stem) * 0.45;
+              if (pts > sentHit) sentHit = pts;
             }
+            score += sentHit;
           }
         }
         // Slight preference for Gemara/Mishnah main column when scores are tied
@@ -2769,7 +3012,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           bestLine = line;
         }
       }
-      if (bestLine && bestScore >= 2) {
+      if (bestLine && bestScore >= 2.5) {
         targetLine = bestLine;
       }
     }
@@ -2899,6 +3142,12 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         if (folio && folio.scrollHeight > folio.clientHeight + 10) {
           const targetTop = (centerOy / 100) * folio.scrollHeight - folio.clientHeight * 0.40;
           folio.scrollTo({ top: Math.max(0, targetTop), behavior });
+          return;
+        }
+        const firstSpotId = focusSpots[0]?.id || rowHotspots[0]?.id;
+        const targetEl = firstSpotId ? document.getElementById(`pdf-hotspot-${firstSpotId}`) : null;
+        if (targetEl instanceof HTMLElement) {
+          scrollToTarget(targetEl);
         }
       }
     };
@@ -3026,11 +3275,13 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   }, [selectedTarget]);
 
   useEffect(() => {
+    restoredFocusDafKeyRef.current = null;
     setSelectedRange(null);
     setShowRangeHandles(false);
     setBlinkingTarget(null);
     setInternalPdfReturnPoint(null);
     setJumpSpotlightSegment(null);
+    setActiveDhLinkMeta(null);
   }, [dafKey]);
 
   useEffect(() => {
@@ -3038,6 +3289,218 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       setJumpSpotlightSegment(null);
     }
   }, [enableCommentaryJumpSpotlight, enableDhInteractionDimming]);
+
+  // Signal parent App when hotspots finish extracting for this Daf, and restore exact last-daf focus without auto-scrolling
+  useEffect(() => {
+    if (hotspots.length === 0) return;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('talmud-pdf-hotspots-ready', {
+          detail: { dafKey, tractateId: dafData.tractateId, dafId: dafData.dafId },
+        })
+      );
+    }
+    if (isEmbeddedInNoteWindow) return;
+    if (restoredFocusDafKeyRef.current === dafKey) return;
+    restoredFocusDafKeyRef.current = dafKey;
+
+    const saved = loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId);
+    const savedFocus = saved?.focus;
+    if (!savedFocus) return;
+
+    if (savedFocus.stoppedRowId) {
+      const hasRow = hotspots.some((h) => h.rowId === savedFocus.stoppedRowId);
+      if (hasRow) {
+        setStoppedRowId(savedFocus.stoppedRowId);
+        try {
+          localStorage.setItem(stoppedRowStorageKey, savedFocus.stoppedRowId);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    if (
+      savedFocus.selectedRange &&
+      savedFocus.selectedRange.startIdx >= 0 &&
+      savedFocus.selectedRange.endIdx >= 0 &&
+      savedFocus.selectedRange.startIdx < hotspots.length &&
+      savedFocus.selectedRange.endIdx < hotspots.length
+    ) {
+      setSelectedRange(savedFocus.selectedRange);
+      setShowRangeHandles(false);
+    }
+
+    let restoredSpotlight = false;
+    if (savedFocus.jumpSpotlightSegmentId) {
+      const segId = savedFocus.jumpSpotlightSegmentId;
+      if (segId.startsWith('rashi-seg-') || segId.startsWith('tosafot-seg-')) {
+        const sec = segId.startsWith('tosafot-seg-') ? 'tosafot' : 'rashi';
+        const seg = segmentCommentaryHotspots(hotspots, sec).find(
+          (s) => s.segmentId === segId
+        );
+        if (seg) {
+          setJumpSpotlightSegment(seg);
+          restoredSpotlight = true;
+        }
+      } else if (segId.startsWith('dh-main-jump-')) {
+        const spotIdSet = new Set(savedFocus.activeDhSpotIds || []);
+        const mainSpots = hotspots.filter((x) => spotIdSet.has(x.id) && !x.isSmallMarker);
+        const mainBoxes = mergeSpotsIntoRowBoxes(mainSpots);
+        if (mainBoxes.length > 0) {
+          setJumpSpotlightSegment({
+            segmentId: segId,
+            spotIds: new Set(mainSpots.map((s) => s.id)),
+            lineBoxes: mainBoxes,
+            labelHe: mainSpots.map((s) => s.word).join(' '),
+          });
+          restoredSpotlight = true;
+        }
+      }
+    }
+
+    if (savedFocus.activeDhLinkKey) {
+      const spotIdSet = new Set(savedFocus.activeDhSpotIds || []);
+      const validSpots = hotspots.filter((x) => spotIdSet.has(x.id));
+      const validIds = validSpots.map((x) => x.id);
+      if (validIds.length > 0) {
+        setActiveDhLinkMeta({
+          linkKey: savedFocus.activeDhLinkKey,
+          fromMain: Boolean(savedFocus.activeDhFromMain),
+          spotIds: validIds,
+        });
+        if (!restoredSpotlight && enableDhInteractionDimming) {
+          const spots = validSpots.filter((x) => !x.isSmallMarker);
+          const boxes = mergeSpotsIntoRowBoxes(spots);
+          if (boxes.length > 0) {
+            setJumpSpotlightSegment({
+              segmentId: `dh-main-jump-${savedFocus.activeDhLinkKey}`,
+              spotIds: new Set(spots.map((s) => s.id)),
+              lineBoxes: boxes,
+              labelHe: spots.map((s) => s.word).join(' '),
+            });
+          }
+        }
+        if (!savedFocus.selectedRange && !restoredSpotlight) {
+          const left = Math.min(...validSpots.map((t) => t.leftPct));
+          const top = Math.min(...validSpots.map((t) => t.topPct));
+          const right = Math.max(...validSpots.map((t) => t.leftPct + t.widthPct));
+          const bottom = Math.max(...validSpots.map((t) => t.topPct + t.heightPct));
+          const isRashi = savedFocus.activeDhLinkKey.startsWith('rashi:');
+          setBlinkingTarget({
+            key: `restored-dh:${savedFocus.activeDhLinkKey}`,
+            labelHe: isRashi ? 'רש״י' : 'תוספות',
+            labelKa: savedFocus.activeDhFromMain
+              ? isRashi
+                ? 'რაში'
+                : 'თოსაფოთი'
+              : 'გემარა',
+            leftPct: left,
+            topPct: top,
+            widthPct: right - left,
+            heightPct: bottom - top,
+            hotspotIds: new Set(validIds),
+            activatedAt: Date.now(),
+          });
+        }
+      }
+    }
+  }, [
+    hotspots,
+    dafKey,
+    dafData.tractateId,
+    dafData.dafId,
+    isEmbeddedInNoteWindow,
+    stoppedRowStorageKey,
+    enableDhInteractionDimming,
+  ]);
+
+  // Persist focus state for the current Daf once hotspots have mounted and restored
+  useEffect(() => {
+    if (isEmbeddedInNoteWindow) return;
+    if (hotspots.length === 0) return;
+    if (restoredFocusDafKeyRef.current !== dafKey) return;
+
+    patchLastDafState(dafData.tractateId, dafData.dafId, {
+      focus: {
+        stoppedRowId,
+        selectedRange,
+        jumpSpotlightSegmentId: jumpSpotlightSegment?.segmentId ?? null,
+        activeDhLinkKey: activeDhLinkMeta?.linkKey ?? null,
+        activeDhFromMain: activeDhLinkMeta?.fromMain,
+        activeDhSpotIds: activeDhLinkMeta?.spotIds ?? null,
+      },
+    });
+  }, [
+    dafKey,
+    dafData.tractateId,
+    dafData.dafId,
+    hotspots.length,
+    isEmbeddedInNoteWindow,
+    stoppedRowId,
+    selectedRange,
+    jumpSpotlightSegment,
+    activeDhLinkMeta,
+  ]);
+
+  // Clear selection/focus cleanly when pressing Escape
+  useEffect(() => {
+    if (typeof window === 'undefined' || isEmbeddedInNoteWindow) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedRange(null);
+        setShowRangeHandles(false);
+        setJumpSpotlightSegment(null);
+        setActiveDhLinkMeta(null);
+        setBlinkingTarget(null);
+        if (focusedRashiSegmentId && onChangeFocusedRashiSegment) {
+          onChangeFocusedRashiSegment(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isEmbeddedInNoteWindow, focusedRashiSegmentId, onChangeFocusedRashiSegment]);
+
+  // Dismiss active PDF selection capsule & handles when navigating/clicking/scrolling inside Chavruta or outside Daf popups
+  useEffect(() => {
+    if (typeof document === 'undefined' || isEmbeddedInNoteWindow || !selectedRange) return;
+    const isInsideInteractivePopupOrDaf = (target: EventTarget | null) => {
+      const el = target instanceof Element ? target : null;
+      if (!el) return false;
+      return Boolean(
+        el.closest(
+          '[data-pdf-selection-popover="true"], [data-floating-copy-explain="true"], [data-word-sentence-popover="true"], [data-word-note-pointer="true"], [data-vilna-pdf-page="true"]'
+        )
+      );
+    };
+    const onOutsidePointerDown = (e: Event) => {
+      if (isInsideInteractivePopupOrDaf(e.target)) return;
+      setSelectedRange(null);
+      setShowRangeHandles(false);
+      if (typeof document !== 'undefined') {
+        delete document.body.dataset.talmudWordSelecting;
+      }
+    };
+    const onOutsideScroll = (e: Event) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest('[data-perush-chavruta-panel="true"], [data-perush-chavruta-drawer="true"]')) {
+        setSelectedRange(null);
+        setShowRangeHandles(false);
+        if (typeof document !== 'undefined') {
+          delete document.body.dataset.talmudWordSelecting;
+        }
+      }
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+    document.addEventListener('mousedown', onOutsidePointerDown);
+    window.addEventListener('scroll', onOutsideScroll, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', onOutsidePointerDown);
+      document.removeEventListener('mousedown', onOutsidePointerDown);
+      window.removeEventListener('scroll', onOutsideScroll, { capture: true } as EventListenerOptions);
+    };
+  }, [isEmbeddedInNoteWindow, selectedRange]);
 
   // Restore exact PDF row / word range when returning from a cited source via the Return button
   const lastRestoredSeqRef = useRef<number>(0);
@@ -3114,8 +3577,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   }, [pendingReturnRestore, hotspots, updateStoppedRow]);
 
   // Stop the blinking target commentary box as soon as the user touches/presses anywhere on the screen
+  // (keep deep-linked citation highlights visible inside embedded source-daf windows while scrolling/zooming)
   useEffect(() => {
     if (!blinkingTarget) return;
+    if (isEmbeddedInNoteWindow && blinkingTarget.key.startsWith('cite-seg-')) return;
     const stopBlinkingOnTouchOrPress = () => {
       if (Date.now() - blinkingTarget.activatedAt < 360) return;
       setBlinkingTarget(null);
@@ -3136,7 +3601,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         capture: true,
       } as EventListenerOptions);
     };
-  }, [blinkingTarget]);
+  }, [blinkingTarget, isEmbeddedInNoteWindow]);
 
   const lastPdfTextLayerRef = useRef<{
     dafKey: string;
@@ -4091,6 +4556,49 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     return () => cancelAnimationFrame(rafId);
   }, [autoTranslateLineMode, activeStoppedLine, activeLineTranslationTarget]);
 
+  // Report currently focused Daf reading line/selection so Perush Chavruta syncs automatically to the stopped line
+  const lastReportedActiveLineKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!onActiveReadingLineChange || isEmbeddedInNoteWindow) return;
+    if (!activeStoppedLine) {
+      if (lastReportedActiveLineKeyRef.current !== '') {
+        lastReportedActiveLineKeyRef.current = '';
+        onActiveReadingLineChange(null);
+      }
+      return;
+    }
+    const selWords =
+      selectedRange && hotspots.length > 0
+        ? hotspots
+            .slice(
+              Math.min(selectedRange.startIdx, selectedRange.endIdx),
+              Math.max(selectedRange.startIdx, selectedRange.endIdx) + 1
+            )
+            .filter((h) => !h.isSmallMarker && h.section === activeStoppedLine.section)
+            .map((h) => h.word)
+            .join(' ')
+            .trim()
+        : '';
+    const lineTextHe = selWords.length >= 4 ? selWords : activeStoppedLine.lineTextHe;
+    const key = `${dafData.tractateId}:${dafData.dafId}:${activeStoppedLine.rowId}:${lineTextHe}`;
+    if (lastReportedActiveLineKeyRef.current === key) return;
+    lastReportedActiveLineKeyRef.current = key;
+    onActiveReadingLineChange({
+      rowId: activeStoppedLine.rowId,
+      section: activeStoppedLine.section,
+      lineTextHe,
+      sentenceId: activeStoppedLine.sentence?.id,
+    });
+  }, [
+    onActiveReadingLineChange,
+    isEmbeddedInNoteWindow,
+    activeStoppedLine,
+    selectedRange,
+    hotspots,
+    dafData.tractateId,
+    dafData.dafId,
+  ]);
+
   // Detect all hotspots on the PDF page that belong to a Talmudic Daf citation (like (.דף לג)) or linked commentary marker so their letters are colored green from the start!
   const citationHotspotIdsSet = useMemo(() => {
     const set = new Set<string>();
@@ -4341,6 +4849,11 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       }
       setSelectedRange(null);
       setShowRangeHandles(false);
+      setActiveDhLinkMeta({
+        linkKey: link.key,
+        fromMain,
+        spotIds: Array.from(ids),
+      });
       if (fromMain && (enableCommentaryJumpSpotlight || enableDhInteractionDimming)) {
         setJumpSpotlightSegment(commSeg);
       } else if (!fromMain && enableDhInteractionDimming) {
@@ -5209,6 +5722,332 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     }
     pointerDownPosRef.current = null;
   };
+
+  const resolveHoverTooltipForHotspot = useCallback(
+    (
+      h: VilnaPdfHotspot,
+      idx: number,
+      clientX: number,
+      rect: DOMRect
+    ): VilnaHoverTooltipData | null => {
+      if (!enableHoverTooltips) return null;
+      const anchorRect = {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+
+      const isGenericKa = (ka?: string) =>
+        !ka ||
+        /კომენტარი იხილეთ|რაშის კლასიკური განმარტება|თოსაფოთის შედარებითი ანალიზი/.test(ka);
+
+      // 1. Biblical verse citation hover
+      const rowSpots = hotspots
+        .filter((r) => r.rowId === h.rowId)
+        .sort((a, b) => b.leftPct - a.leftPct);
+      const bibCite = parseBiblicalCitation(rowSpots.map((s) => s.word).join(' '));
+      if (bibCite) {
+        const bookIdx = rowSpots.findIndex((s) => s.word.includes(bibCite.bookHe));
+        const spotIdx = rowSpots.findIndex((s) => s.id === h.id);
+        const citationEndIdx = bookIdx + (bibCite.verse ? 2 : 1);
+        if (bookIdx >= 0 && spotIdx >= bookIdx && spotIdx <= citationEndIdx) {
+          return {
+            id: `hover-bib-${h.id}`,
+            kind: 'biblical',
+            badgeHe: 'פסוק בתנ״ך',
+            badgeKa: 'ბიბლიური ფასუკი',
+            headingHe: `${bibCite.bookHe} ${bibCite.chapter}${bibCite.verse ? `:${bibCite.verse}` : ''}`,
+            textHe: rowSpots.map((s) => s.word).join(' '),
+            anchorRect,
+          };
+        }
+      }
+
+      // 2. Small / marginal reference markers (Ein Mishpat, Masoret HaShas, Torah Or, Bach, Gilyon HaShas, Gra)
+      if (h.isSmallMarker || h.marginEntryKey) {
+        const resolved = resolveMarkerTargetHotspots(h);
+        if (resolved && resolved.targetHotspots.length > 0) {
+          const meta = MARGIN_COMM_LABELS[resolved.commType] || {
+            he: 'מראה מקום',
+            ka: 'მითითებული წყარო',
+          };
+          const orderedTargets = readingOrder(resolved.targetHotspots);
+          const textHe = orderedTargets.map((s) => s.word).join(' ').trim();
+          const cleanKey = (resolved.key || '').replace(/[()[\]\s.'״"]/g, '').trim();
+          let matchedKa: string | undefined;
+          const marginLists = [
+            ...(dafData.masoretHaShas || []),
+            ...(dafData.einMishpat || []),
+            ...(dafData.torahOr || []),
+            ...(dafData.hagahotHaBach || []),
+          ];
+          for (const item of marginLists) {
+            const itemKey = String((item as any).marker || '')
+              .replace(/[()[\]\s.'״"]/g, '')
+              .trim();
+            const kaText = String((item as any).translationKa || (item as any).refKa || '').trim();
+            if (itemKey && cleanKey && itemKey === cleanKey && kaText && /[\u10A0-\u10FF]/.test(kaText)) {
+              matchedKa = kaText;
+              break;
+            }
+          }
+          const badgeSym = h.word === '$' ? '⦸' : h.word;
+          return {
+            id: `hover-marker-${h.id}`,
+            kind: 'margin',
+            badgeHe: meta.he,
+            badgeKa: meta.ka,
+            headingHe: badgeSym && badgeSym !== cleanKey ? `${badgeSym} (${cleanKey})` : badgeSym,
+            textHe: textHe || h.lineTextHe || badgeSym,
+            textKa: matchedKa,
+            anchorRect,
+          };
+        }
+
+        // Structured fallback lookup when scan margin hotspots weren't linked
+        const cleanMarkerKey = (h.markerKey || h.marginEntryKey || h.cleanWord || '')
+          .replace(/[()[\]\s.'״"]/g, '')
+          .trim();
+        if (cleanMarkerKey) {
+          const allStructured: Array<{
+            commType: MarginCommentaryType;
+            marker?: string;
+            refHe?: string;
+            noteHe?: string;
+            refKa?: string;
+            translationKa?: string;
+          }> = [
+            ...(dafData.einMishpat || []).map((x) => ({ commType: 'ein-mishpat' as const, ...x })),
+            ...(dafData.masoretHaShas || []).map((x) => ({ commType: 'masoret' as const, ...x })),
+            ...(dafData.torahOr || []).map((x) => ({ commType: 'torah-or' as const, ...x })),
+            ...(dafData.hagahotHaBach || []).map((x) => ({ commType: 'bach' as const, ...x })),
+          ];
+          const found = allStructured.find(
+            (x) =>
+              String(x.marker || '')
+                .replace(/[()[\]\s.'״"]/g, '')
+                .trim() === cleanMarkerKey
+          );
+          if (found) {
+            const meta = MARGIN_COMM_LABELS[found.commType];
+            return {
+              id: `hover-marker-struct-${h.id}`,
+              kind: 'margin',
+              badgeHe: meta.he,
+              badgeKa: meta.ka,
+              headingHe: h.word,
+              textHe: found.refHe || found.noteHe || h.word,
+              textKa: found.translationKa || found.refKa,
+              anchorRect,
+            };
+          }
+        }
+        if (h.isSmallMarker && h.markerTargetType && MARGIN_COMM_LABELS[h.markerTargetType]) {
+          const meta = MARGIN_COMM_LABELS[h.markerTargetType];
+          return {
+            id: `hover-marker-type-${h.id}`,
+            kind: 'margin',
+            badgeHe: meta.he,
+            badgeKa: meta.ka,
+            headingHe: h.word === '$' ? '⦸' : h.word,
+            textHe: h.lineTextHe || (h.word === '$' ? '⦸' : h.word),
+            anchorRect,
+          };
+        }
+      }
+
+      // 3. Talmudic Daf citation hover (e.g. "(.דף לג)")
+      if (citationHotspotIdsSet.has(h.id)) {
+        const cit = resolvePdfHotspotDafCitation(
+          idx,
+          hotspots,
+          dafData.tractateId,
+          tractateNameHe,
+          tractateNameKa
+        );
+        if (cit) {
+          return {
+            id: `hover-cite-${h.id}`,
+            kind: 'citation',
+            badgeHe: 'מראה מקום בש״ס',
+            badgeKa: 'ციტატა თალმუდში',
+            headingHe: cit.citeHe,
+            textHe: cit.contextSnippetHe || h.lineTextHe || cit.citeHe,
+            anchorRect,
+          };
+        }
+      }
+
+      // 4. Rashi & Tosafot Dibbur Hamatchil hover (in Gemara/Mishnah OR commentary text)
+      const role = dibburLinks.roles.get(h.id);
+      if (role && !h.isSmallMarker && !citationHotspotIdsSet.has(h.id)) {
+        let side: 'rashi' | 'tosafot' | 'hachiGarsinan' | undefined;
+        if (role.splitWord && rect) {
+          side = splitSideAt(clientX, rect);
+        } else {
+          side = role.rashi
+            ? 'rashi'
+            : role.tosafot
+              ? 'tosafot'
+              : role.hachiGarsinan
+                ? 'hachiGarsinan'
+                : undefined;
+        }
+        const key = side ? role[side] : undefined;
+        const link = key ? dibburLinks.byKey.get(key) : undefined;
+        if (link) {
+          const fromMain = h.section === 'gemara' || h.section === 'mishnah';
+          const isRashi = link.commentator === 'rashi';
+          const ids = new Set(fromMain ? link.dhIds : link.mainIds);
+          const targets = hotspots.filter((x) => ids.has(x.id));
+          if (targets.length > 0) {
+            const focusTargets = pickDhFocusTargets(targets, fromMain);
+            const dhSpots = hotspots.filter((x) => link.dhIds.includes(x.id));
+            const dhText = readingOrder(dhSpots)
+              .map((x) => x.word)
+              .join(' ')
+              .trim();
+            const commSeg = fromMain
+              ? findCommentarySegmentForHotspot(
+                  focusTargets[0]?.id || link.dhIds[0],
+                  hotspots,
+                  link.commentator
+                )
+              : null;
+            const segSpots = fromMain
+              ? commSeg
+                ? hotspots.filter((x) => commSeg.spotIds.has(x.id))
+                : targets
+              : targets.filter((t) => !t.isSmallMarker);
+            const orderedText = readingOrder(segSpots)
+              .map((s) => s.word)
+              .join(' ')
+              .trim();
+
+            const matchList = fromMain
+              ? isRashi
+                ? effectiveRashi
+                : effectiveTosafot
+              : [...effectiveGemara, ...effectiveMishnah];
+            const tokenize = (s: string) =>
+              (s || '')
+                .replace(/[\u0591-\u05C7"״׳'.:,()[\]]/g, ' ')
+                .split(/\s+/)
+                .map((w) => normalizeHebrewWord(w))
+                .filter((w) => w.length >= 2);
+            const needle = tokenize(fromMain ? dhText || orderedText : orderedText).slice(0, 6);
+            let matchedKa: string | undefined;
+            if (needle.length > 0 && matchList.length > 0) {
+              let bestRatio = 0;
+              let bestSent: TalmudSentence | null = null;
+              for (const item of matchList) {
+                const hay = new Set(
+                  tokenize(`${item.dibburHamatchil || ''} ${item.hebrewText || item.translationHe || ''}`)
+                );
+                let hits = 0;
+                for (const tok of needle) {
+                  if (hay.has(tok)) hits++;
+                }
+                const ratio = hits / needle.length;
+                if (hits >= Math.min(2, needle.length) && ratio > bestRatio) {
+                  bestRatio = ratio;
+                  bestSent = item;
+                }
+              }
+              if (bestSent && !isGenericKa(bestSent.translationKa)) {
+                matchedKa = bestSent.translationKa;
+              }
+            }
+
+            return {
+              id: `hover-dh-${link.key}-${h.id}`,
+              kind: fromMain ? (isRashi ? 'rashi' : 'tosafot') : 'gemara',
+              badgeHe: fromMain ? (isRashi ? 'רש״י' : 'תוספות') : 'גמרא',
+              badgeKa: fromMain
+                ? isRashi
+                  ? 'რაში'
+                  : 'თოსაფოთი'
+                : isRashi
+                  ? 'გემარა (რაშის წყარო)'
+                  : 'გემარა (თოსაფოთის წყარო)',
+              headingHe: dhText || commSeg?.labelHe || undefined,
+              textHe: orderedText || dhText,
+              textKa: matchedKa,
+              anchorRect,
+            };
+          }
+        }
+      }
+
+      return null;
+    },
+    [
+      enableHoverTooltips,
+      hotspots,
+      resolveMarkerTargetHotspots,
+      dafData,
+      citationHotspotIdsSet,
+      tractateNameHe,
+      tractateNameKa,
+      dibburLinks,
+      effectiveRashi,
+      effectiveTosafot,
+      effectiveGemara,
+      effectiveMishnah,
+    ]
+  );
+
+  const handleWordMouseEnter = useCallback(
+    (e: React.MouseEvent<HTMLElement>, idx: number) => {
+      if (!enableHoverTooltips) return;
+      if (Date.now() - lastMarkerTouchRef.current < 800) return;
+      if (isDraggingSelection) return;
+      if (
+        typeof document !== 'undefined' &&
+        (document.body.dataset.talmudPanning === 'true' ||
+          document.body.dataset.talmudWordSelecting === 'true')
+      ) {
+        return;
+      }
+      const spot = hotspots[idx];
+      if (!spot) return;
+      if (hoverLeaveTimerRef.current) {
+        clearTimeout(hoverLeaveTimerRef.current);
+        hoverLeaveTimerRef.current = null;
+      }
+      if (hoverEnterTimerRef.current) {
+        clearTimeout(hoverEnterTimerRef.current);
+      }
+      hoverSpotIdRef.current = spot.id;
+      const clientX = e.clientX;
+      const rect = e.currentTarget.getBoundingClientRect();
+      hoverEnterTimerRef.current = setTimeout(() => {
+        if (hoverSpotIdRef.current !== spot.id) return;
+        const resolved = resolveHoverTooltipForHotspot(spot, idx, clientX, rect);
+        if (resolved) {
+          setHoverTooltip(resolved);
+        }
+      }, 450);
+    },
+    [enableHoverTooltips, isDraggingSelection, hotspots, resolveHoverTooltipForHotspot]
+  );
+
+  const handleWordMouseLeave = useCallback(() => {
+    if (hoverEnterTimerRef.current) {
+      clearTimeout(hoverEnterTimerRef.current);
+      hoverEnterTimerRef.current = null;
+    }
+    hoverSpotIdRef.current = null;
+    if (hoverLeaveTimerRef.current) {
+      clearTimeout(hoverLeaveTimerRef.current);
+    }
+    hoverLeaveTimerRef.current = setTimeout(() => {
+      setHoverTooltip(null);
+    }, 160);
+  }, []);
 
   // Trigger jump + continuous blinking on the target commentary spot for a small index marker ((א), (א, א, 1..9)
   const triggerJumpAndBlinkForMarker = useCallback(
@@ -6194,6 +7033,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       <div className={`w-full flex justify-center ${isFullScreen ? 'w-full min-h-full p-0 m-0' : 'overflow-x-auto py-0'}`}>
         <div
           ref={pageContainerRef}
+          data-vilna-pdf-page="true"
           onClick={() => {
             if (inPlacePopup) {
               setInPlacePopup(null);
@@ -6203,6 +7043,13 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             }
             if (jumpSpotlightSegment) {
               setJumpSpotlightSegment(null);
+            }
+            if (activeDhLinkMeta) {
+              setActiveDhLinkMeta(null);
+            }
+            if (selectedRange) {
+              setSelectedRange(null);
+              setShowRangeHandles(false);
             }
             if (enableRashiFocusMode && focusedRashiSegmentId && onChangeFocusedRashiSegment) {
               onChangeFocusedRashiSegment(null);
@@ -6538,7 +7385,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             </div>
           )}
 
-          {/* BLINKING TARGET COMMENTARY / FOCUSED SOURCE SEGMENT BOX — CLEAN GLOWING FRAME WITHOUT INTRUSIVE MESSAGE BADGES */}
+          {/* BLINKING TARGET COMMENTARY / FOCUSED SOURCE SEGMENT BOX — LUMINOUS HIGHLIGHT FOR CROSS-DAF CITATION FOCUS */}
           {blinkingTarget && (
             <div
               id="active-blinking-marker-target"
@@ -6548,6 +7395,15 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
                 top: `${blinkingTarget.topPct}%`,
                 width: `${blinkingTarget.widthPct}%`,
                 height: `${blinkingTarget.heightPct}%`,
+                ...(blinkingTarget.key.startsWith('cite-seg-')
+                  ? {
+                      background: 'rgba(251, 191, 36, 0.26)',
+                      border: '1.5px solid rgba(217, 119, 6, 0.78)',
+                      boxShadow:
+                        '0 0 0 2px rgba(251, 191, 36, 0.22), 0 0 14px rgba(245, 158, 11, 0.42)',
+                      borderRadius: '4px',
+                    }
+                  : {}),
               }}
               className="absolute z-28 pointer-events-none"
             />
@@ -6953,6 +7809,8 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
                   data-marker-key={h.markerKey}
                   aria-label={h.word}
                   onMouseDown={(e) => {
+                    clearHoverTimers();
+                    setHoverTooltip(null);
                     if (isDirectNavHotspot) {
                       suppressNextClickRef.current = false;
                       e.stopPropagation();
@@ -6960,6 +7818,8 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
                     }
                     handleWordPointerDown(idx, e.clientX, e.clientY, false);
                   }}
+                  onMouseEnter={(e) => handleWordMouseEnter(e, idx)}
+                  onMouseLeave={handleWordMouseLeave}
                   onMouseMove={(e) => handleWordMouseMove(e, idx)}
                   onMouseUp={clearLongPressTimer}
                   onTouchStart={(e) => {
@@ -7384,6 +8244,117 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             pdfPageRef={pdfPageRef}
             onClose={() => setInPlacePopup(null)}
           />
+
+          {/* Hover Tooltip Window (DH links in Gemara & marginal reference markers) */}
+          {typeof document !== 'undefined' &&
+            enableHoverTooltips &&
+            hoverTooltip &&
+            createPortal(
+              (() => {
+                const vw = window.innerWidth || 1024;
+                const vh = window.innerHeight || 768;
+                const tipW = Math.min(390, Math.max(240, vw - 24));
+                const estH = hoverTooltip.textKa ? 245 : 185;
+                const spaceBelow = vh - hoverTooltip.anchorRect.bottom;
+                const showAbove = spaceBelow < estH && hoverTooltip.anchorRect.top > estH;
+                const left = Math.max(
+                  12,
+                  Math.min(
+                    vw - tipW - 12,
+                    hoverTooltip.anchorRect.left + hoverTooltip.anchorRect.width * 0.5 - tipW * 0.5
+                  )
+                );
+                const top = showAbove
+                  ? Math.max(10, hoverTooltip.anchorRect.top - estH - 8)
+                  : Math.min(vh - estH - 10, hoverTooltip.anchorRect.bottom + 8);
+                const badgeClass =
+                  hoverTooltip.kind === 'rashi'
+                    ? 'bg-emerald-700/90 text-emerald-50 border-emerald-400/50'
+                    : hoverTooltip.kind === 'tosafot'
+                      ? 'bg-rose-800/90 text-rose-50 border-rose-400/50'
+                      : hoverTooltip.kind === 'citation' || hoverTooltip.kind === 'biblical'
+                        ? 'bg-sky-800/90 text-sky-50 border-sky-400/50'
+                        : 'bg-[#8B4D18] text-[#FAF5EB] border-[#DFC27C]/60';
+                return (
+                  <div
+                    role="tooltip"
+                    data-vilna-hover-tooltip="true"
+                    data-tooltip-kind={hoverTooltip.kind}
+                    onMouseEnter={() => {
+                      if (hoverLeaveTimerRef.current) {
+                        clearTimeout(hoverLeaveTimerRef.current);
+                        hoverLeaveTimerRef.current = null;
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      if (hoverLeaveTimerRef.current) clearTimeout(hoverLeaveTimerRef.current);
+                      hoverLeaveTimerRef.current = setTimeout(() => setHoverTooltip(null), 120);
+                    }}
+                    style={{
+                      position: 'fixed',
+                      left: `${left}px`,
+                      top: `${top}px`,
+                      width: `${tipW}px`,
+                      zIndex: 320,
+                    }}
+                    className={`rounded-xl border shadow-2xl backdrop-blur-md p-3 pointer-events-auto transition-opacity ${
+                      isDark
+                        ? 'bg-[#1A120D]/96 border-[#C49A6C]/50 text-[#F6EFE4]'
+                        : 'bg-[#FFFDF8]/97 border-[#8B5A2B]/45 text-[#22170E]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-current/15">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${badgeClass}`}
+                        >
+                          {hoverTooltip.badgeKa}
+                        </span>
+                        <span
+                          dir="rtl"
+                          lang="he"
+                          className="text-xs font-bold truncate opacity-85"
+                        >
+                          {hoverTooltip.badgeHe}
+                        </span>
+                      </div>
+                      {hoverTooltip.headingHe && (
+                        <span
+                          dir="rtl"
+                          lang="he"
+                          className="text-[11px] font-bold text-[#B45309] dark:text-[#F5B951] truncate max-w-[165px]"
+                        >
+                          {hoverTooltip.headingHe}
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      dir="rtl"
+                      lang="he"
+                      style={{
+                        fontFamily:
+                          "'Frank Ruhl Libre', 'David Libre', 'Noto Serif Hebrew', Georgia, serif",
+                      }}
+                      className="text-sm leading-[1.7] text-right max-h-[165px] overflow-y-auto pr-1"
+                    >
+                      {hoverTooltip.textHe}
+                    </div>
+
+                    {hoverTooltip.textKa && (
+                      <div
+                        dir="ltr"
+                        lang="ka"
+                        className="mt-2 pt-1.5 border-t border-current/15 text-[11.5px] leading-snug opacity-90 max-h-[90px] overflow-y-auto"
+                      >
+                        {hoverTooltip.textKa}
+                      </div>
+                    )}
+                  </div>
+                );
+              })(),
+              document.body
+            )}
 
           {/* Copy Confirmation Toast */}
           {typeof document !== 'undefined' &&

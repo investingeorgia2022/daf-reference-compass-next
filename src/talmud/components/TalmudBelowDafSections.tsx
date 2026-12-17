@@ -32,6 +32,13 @@ import { VoiceSearchMicButton } from './VoiceSearchMicButton';
 import { PoskimHalachaMasterGrid } from './PoskimHalachaMasterGrid';
 import { TosafotDeepLinkRef } from './TalmudModals';
 import { CrystalDiamondJumpButton } from './WindowsWindowControls';
+import { PerushChavrutaPanel } from './PerushChavrutaPanel';
+import {
+  fetchLiveChavrutaForDaf,
+  getCachedLiveChavruta,
+  loadChavrutaForDaf,
+  type LiveChavrutaPayload,
+} from '../data/chavrutaCommentary';
 import {
   containsLatinButNoGeorgian,
   translateToGeorgianLive,
@@ -41,6 +48,15 @@ interface TalmudBelowDafSectionsProps {
   dafData: DafPageData;
   effectiveRashi?: TalmudSentence[];
   effectiveTosafot?: TalmudSentence[];
+  effectiveChavruta?: TalmudSentence[];
+  chavrutaHasAuthenticDataset?: boolean;
+  chavrutaHeaderNoteHe?: string;
+  chavrutaIsLoading?: boolean;
+  chavrutaSourceLabelHe?: string;
+  activeChavrutaPassageId?: string | null;
+  chavrutaAnchorSyncSeq?: number;
+  activeChavrutaAnchorQueryHe?: string;
+  dafMarkHe?: string;
   tractateNameHe: string;
   tractateNameKa: string;
   isDark: boolean;
@@ -159,6 +175,14 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
   dafData,
   effectiveRashi,
   effectiveTosafot,
+  effectiveChavruta: effectiveChavrutaProp,
+  chavrutaHasAuthenticDataset,
+  chavrutaHeaderNoteHe,
+  chavrutaIsLoading = false,
+  chavrutaSourceLabelHe,
+  activeChavrutaPassageId = null,
+  chavrutaAnchorSyncSeq = 0,
+  activeChavrutaAnchorQueryHe = '',
   tractateNameHe,
   tractateNameKa,
   isDark,
@@ -188,6 +212,36 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
   fontScaleRatio = 1,
 }) => {
   const prefersReducedMotion = useReducedMotion();
+  const [liveChavruta, setLiveChavruta] = useState<LiveChavrutaPayload | null>(() =>
+    getCachedLiveChavruta(dafData.tractateId, dafData.dafId)
+  );
+  const [isLoadingLocalChavruta, setIsLoadingLocalChavruta] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (effectiveChavrutaProp && chavrutaHasAuthenticDataset) return;
+    const cached = getCachedLiveChavruta(dafData.tractateId, dafData.dafId);
+    setLiveChavruta(cached);
+    if (cached) {
+      setIsLoadingLocalChavruta(false);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setIsLoadingLocalChavruta(true);
+    fetchLiveChavrutaForDaf(dafData.tractateId, dafData.dafId, controller.signal)
+      .then((payload) => {
+        if (active && payload) {
+          setLiveChavruta(payload);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingLocalChavruta(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [dafData.tractateId, dafData.dafId, effectiveChavrutaProp, chavrutaHasAuthenticDataset]);
 
   // --- Personal Comments Panel State ---
   const [notesScope, setNotesScope] = useState<'daf' | 'all'>('daf');
@@ -2601,6 +2655,72 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
           </div>
         )}
       </section>
+
+      {/* ===================================================================== */}
+      {/* 4. PERUSH CHAVRUTA SECTION (פירוש חברותא — SIDE BY SIDE + FOOTNOTES)   */}
+      {/* ===================================================================== */}
+      {(() => {
+        const chavrutaData = loadChavrutaForDaf(
+          dafData.tractateId,
+          dafData.dafId,
+          dafData.gemara || [],
+          dafData.allCommentaries || [],
+          liveChavruta
+        );
+        const chavrutaItems =
+          dafData.chavruta && dafData.chavruta.length > 0
+            ? dafData.chavruta
+            : effectiveChavrutaProp && effectiveChavrutaProp.length > 0
+              ? effectiveChavrutaProp
+              : chavrutaData.items;
+        const resolvedHasDataset = Boolean(chavrutaHasAuthenticDataset ?? chavrutaData.hasDataset);
+        const resolvedLoading = Boolean(
+          (chavrutaIsLoading || isLoadingLocalChavruta) && !resolvedHasDataset
+        );
+        return (
+          <section
+            id="daf-section-chavruta"
+            aria-label="פירוש חברותא — ხავრუთას კომენტარი"
+            className="min-w-0"
+          >
+            <PerushChavrutaPanel
+              tractateId={dafData.tractateId}
+              dafId={dafData.dafId}
+              tractateNameHe={tractateNameHe}
+              tractateNameKa={tractateNameKa}
+              dafMarkHe={
+                dafData.dafNumberHe
+                  ? `${dafData.dafNumberHe} ${dafData.amudHe || ''}`.trim()
+                  : dafData.dafId
+              }
+              gemaraSentences={dafData.gemara || []}
+              chavrutaItems={chavrutaItems}
+              hasAuthenticDataset={resolvedHasDataset}
+              isLoading={resolvedLoading}
+              sourceLabelHe={chavrutaSourceLabelHe ?? chavrutaData.sourceLabelHe}
+              headerNoteHe={chavrutaHeaderNoteHe ?? chavrutaData.headerNoteHe}
+              variant="side-by-side"
+              isDark={isDark}
+              fontScaleRatio={fontScaleRatio}
+              activePassageId={activeChavrutaPassageId}
+              anchorSyncSeq={chavrutaAnchorSyncSeq}
+              activeDafAnchorQueryHe={activeChavrutaAnchorQueryHe}
+              onHighlightSentence={(sentId) => {
+                if (sentId) onSetDeepLinkedSentenceId(sentId);
+              }}
+              onOpenFullscreen={(item) =>
+                onOpenSectionFullscreen(
+                  `chavruta-${item.id}`,
+                  item.dibburHamatchil || `פירוש חברותא • ${tractateNameHe} ${dafData.dafId}`,
+                  item.commentatorNameKa || 'פירוש חברותא',
+                  [item],
+                  false
+                )
+              }
+            />
+          </section>
+        );
+      })()}
     </div>
   );
 });
