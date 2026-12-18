@@ -167,7 +167,11 @@ describe('Talmud bottom navigation panel: 3-sphere collapse & groove controls', 
       expect(btn).not.toHaveAttribute('tabindex', '-1');
     }
 
-    for (const switchLabel of ['დიბურ ჰამათხილის ინტერაქცია', 'ადგილზე ფანჯარა']) {
+    for (const switchLabel of [
+      'დიბურ ჰამათხილის ინტერაქცია',
+      'ადგილზე ფანჯარა',
+      'მაუსის მინიშნებები',
+    ]) {
       const sw = within(groove).getByRole('switch', { name: switchLabel });
       expect(sw).toBeEnabled();
       expect(sw).not.toHaveAttribute('tabindex', '-1');
@@ -188,6 +192,14 @@ describe('Talmud bottom navigation panel: 3-sphere collapse & groove controls', 
     expect(dhSwitch).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(dhSwitch);
     expect(dhSwitch).toHaveAttribute('aria-checked', 'true');
+
+    const hoverSwitch = within(groove).getByTestId('dock-hover-tooltips-toggle');
+    expect(hoverSwitch).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(hoverSwitch);
+    expect(hoverSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(JSON.parse(window.localStorage.getItem('talmud_app_settings_v2') || '{}')).toMatchObject({
+      enableHoverTooltips: false,
+    });
 
     const zoomStepDeltas = [];
     const zoomHandler = (e) => zoomStepDeltas.push(e.detail?.delta);
@@ -265,12 +277,44 @@ describe('Talmud bottom navigation panel: 3-sphere collapse & groove controls', 
     expect(afterLabel).not.toBe(beforeLabel);
     expect(dock).toHaveAttribute('data-collapsed', 'true');
 
-    // Upward pull from bottom swipe strip restores the full panel
+    // Collapsed buttons rest at maximally transparent ghost opacity (0.12) and progressively reveal as mouse approaches
+    expect(kacunaBtn.getAttribute('data-dock-proximity-opacity')).toBe('0.12');
+    expect(topBtn.getAttribute('data-dock-proximity-opacity')).toBe('0.12');
+    vi.spyOn(kacunaBtn, 'getBoundingClientRect').mockReturnValue({
+      left: 20,
+      top: 730,
+      right: 60,
+      bottom: 770,
+      width: 40,
+      height: 40,
+      x: 20,
+      y: 730,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(topBtn, 'getBoundingClientRect').mockReturnValue({
+      left: 680,
+      top: 730,
+      right: 720,
+      bottom: 770,
+      width: 40,
+      height: 40,
+      x: 680,
+      y: 730,
+      toJSON: () => ({}),
+    });
+    fireEvent(window, new MouseEvent('mousemove', { clientX: 40, clientY: 750 }));
+    expect(Number(kacunaBtn.getAttribute('data-dock-proximity-opacity'))).toBeCloseTo(1, 1);
+    expect(Number(topBtn.getAttribute('data-dock-proximity-opacity'))).toBe(0.12);
+    fireEvent(window, new MouseEvent('mousemove', { clientX: 350, clientY: 120 }));
+    expect(Number(kacunaBtn.getAttribute('data-dock-proximity-opacity'))).toBe(0.12);
+
+    // Upward pull from bottom swipe strip restores the full panel & restores full opacity
     fireEvent.touchStart(strip, { touches: [{ clientX: 180, clientY: 785 }] });
     fireEvent.touchMove(strip, { touches: [{ clientX: 180, clientY: 750 }] });
     fireEvent.touchEnd(strip, { changedTouches: [{ clientX: 180, clientY: 745 }] });
 
     expect(dock).toHaveAttribute('data-collapsed', 'false');
     expect(crystalBar).not.toHaveAttribute('aria-hidden', 'true');
+    expect(kacunaBtn.getAttribute('data-dock-proximity-opacity')).toBe('1.00');
   });
 });

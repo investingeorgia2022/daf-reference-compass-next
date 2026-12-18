@@ -326,11 +326,12 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
 
                 {searchScopeMode === 'daf' ? (
                   <>
-                    <div className="crystal-window-trough order-last basis-full sm:order-none sm:basis-auto sm:flex-1 flex min-h-[42px] w-full min-w-0 items-center gap-2 rounded-xl px-3">
+                    <div className="crystal-window-trough order-last basis-full sm:order-none sm:basis-auto sm:flex-1 flex h-[42px] py-0 w-full min-w-0 items-center gap-2 rounded-xl px-3">
                       <Search className={`h-4 w-4 shrink-0 sm:h-5 sm:w-5 ${resolvedIsDark ? 'text-amber-300' : 'text-amber-700'}`} />
                       <input
                         ref={inputRef}
                         data-crystal-input="true"
+                        dir="rtl"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         onFocus={() => setShowList(true)}
@@ -343,12 +344,17 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                           if (e.key === 'ArrowUp' && hits.length) { e.preventDefault(); pick(Math.max(0, active - 1)); }
                         }}
                         placeholder="חפש בדף… / მოძებნე დაფზე"
-                        className={`min-w-0 flex-1 w-full !bg-transparent !border-0 font-serif text-base outline-none ${
+                        className={`min-w-0 flex-1 w-full h-9 py-0 leading-[36px] text-right whitespace-nowrap !bg-transparent !border-0 font-serif text-base outline-none ${
                           resolvedIsDark ? '!text-slate-100 placeholder:!text-amber-200/55' : '!text-[#202430] placeholder:!text-[#202430]/55'
                         }`}
                       />
                       {hits.length > 0 && (
-                        <span className="shrink-0 text-xs font-bold tabular-nums opacity-80" dir="ltr">{active + 1}/{hits.length}</span>
+                        <span
+                          className="shrink-0 inline-flex items-center justify-center h-6 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold tabular-nums leading-none"
+                          dir="ltr"
+                        >
+                          {active + 1}/{hits.length}
+                        </span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 mr-auto sm:mr-0 shrink-0">

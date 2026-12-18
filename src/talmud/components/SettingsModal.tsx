@@ -1200,6 +1200,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     checked: Boolean(settings.enableInPlaceCommentaryPopup),
                   },
                   {
+                    key: 'enableHoverTooltips' as const,
+                    title: 'მაუსის მინიშნებები დაფზე (დიბურ ჰამათხილი და ნიშნულები)',
+                    desc: 'გემარაში რაშის/თოსაფოთის დიბურ ჰამათხილზე ან დაფის ყველა ნიშნულზე მაუსის მიტანით გამოჩნდება შესაბამისი ტექსტის მინიშნება (tooltip)',
+                    icon: <BookOpen className="w-4 h-4 text-amber-500 shrink-0" />,
+                    checked: settings.enableHoverTooltips ?? true,
+                  },
+                  {
                     key: 'enableDhInteractionDimming' as const,
                     title: 'რაშისა და თოსაფოთის დიბურ ჰამათხილის ინტერაქცია',
                     desc: 'რაშის ან თოსაფოთის დიბურ ჰამათხილზე შეხებისას ან გემარიდან გადასვლისას გამუქდება თუ არა დანარჩენი დაფი',

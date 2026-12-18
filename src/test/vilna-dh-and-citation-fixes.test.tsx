@@ -298,7 +298,7 @@ describe('Vilna PDF Dibbur HaMatchil & Blue Citation Fixes (6 user items)', () =
       expect(document.querySelector('[data-blue-citation-menu="true"]')).toBeNull();
       expect(onNavigateToCitation).toHaveBeenCalledTimes(1);
       expect(onNavigateToCitation).toHaveBeenCalledWith(
-        expect.any(String),
+        'Moed_Katan',
         '28a',
         expect.stringContaining('כח'),
         expect.objectContaining({

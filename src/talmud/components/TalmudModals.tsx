@@ -885,6 +885,23 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                       )}
                     </div>
 
+                    {sent.chavrutaFootnotes && sent.chavrutaFootnotes.length > 0 && (
+                      <ol
+                        dir="rtl"
+                        className={`pt-2 border-t space-y-1.5 text-sm font-serif ${
+                          isDark ? 'border-[#5C3A21] text-[#EED9B9]' : 'border-[#B89F7D] text-[#2B1B10]'
+                        }`}
+                      >
+                        {sent.chavrutaFootnotes.map((fn) => (
+                          <li key={fn.marker} className="leading-relaxed">
+                            <span className="font-bold ml-1.5">[{fn.marker}]</span>
+                            {fn.labelHe && <span className="font-bold ml-1.5">{fn.labelHe}:</span>}
+                            <span>{fn.textHe}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+
                     {sent.translationKa && (
                       <div
                         style={{

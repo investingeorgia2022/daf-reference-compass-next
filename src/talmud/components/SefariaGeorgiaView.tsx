@@ -1728,9 +1728,9 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
         data-sefaria-top-panel="true"
         className={`sticky top-0 z-40 border-b backdrop-blur-md px-3 sm:px-6 ${headerSurface}`}
       >
-        <div className="max-w-7xl mx-auto flex flex-wrap md:flex-nowrap items-center justify-between gap-x-3 gap-y-0 min-h-[50px] md:h-14 py-1 md:py-0">
+        <div className="max-w-7xl mx-auto flex flex-nowrap items-center justify-between gap-x-2 min-h-[50px] md:h-14 py-1 md:py-0">
           {/* Zone 1: Menu + Back to Globe + Wordmark */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 order-1">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink order-1">
             <button
               type="button"
               onClick={onOpenMainMenu}
@@ -1762,35 +1762,25 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 setSelectedBookToc(null);
                 setCatalogTrail([]);
               }}
-              className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 cursor-pointer hover:opacity-80"
+              className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap truncate cursor-pointer hover:opacity-80"
             >
               სეფარია
             </button>
-            {onReturnToDaf && (
-              <button
-                type="button"
-                data-sefaria-return-to-daf="true"
-                onClick={onReturnToDaf}
-                className="min-h-[32px] px-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-800 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                title="ვილნის დაფზე დაბრუნება"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                <span>{returnToDafLabel ? `დაფი · ${returnToDafLabel}` : 'დაფზე დაბრუნება'}</span>
-              </button>
-            )}
           </div>
 
-          {/* Zone 2: Primary Reader Display Settings ("აა") Trigger */}
-          <div className="relative shrink-0 order-2">
+          {/* Zone 2: Top-Right Display Settings Sphere Pill + Titleless Return Crystal Sphere */}
+          <div className="relative flex items-center gap-2 shrink-0 order-2">
             <button
               type="button"
               aria-expanded={settingsPopoverOpen}
               aria-label="კითხვის და თარგმანის პარამეტრები"
               onClick={() => setSettingsPopoverOpen((v) => !v)}
-              className={`min-h-[36px] sm:min-h-[38px] pl-1 pr-2.5 sm:pr-3 rounded-full border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all hover:brightness-105 active:scale-95 ${
+              className={`min-h-[34px] sm:min-h-[38px] pl-1 pr-2 sm:pr-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all hover:brightness-105 active:scale-95 ${
                 settingsPopoverOpen
                   ? 'bg-[#1E4E79] text-white border-[#1E4E79]'
-                  : cardSurface
+                  : isDark
+                    ? 'bg-[#251B14] border-white/55 text-[#F6EFE4]'
+                    : 'bg-[#FFFDF8] border-[#8B5A2B]/45 text-[#22170E]'
               }`}
             >
               <span
@@ -1804,6 +1794,22 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               </span>
               <span>აა</span>
             </button>
+
+            {onReturnToDaf && (
+              <button
+                type="button"
+                data-sefaria-return-to-daf="true"
+                onClick={onReturnToDaf}
+                aria-label={returnToDafLabel ? `უკან · ${returnToDafLabel}` : 'წინა ინტერფეისში დაბრუნება'}
+                title={returnToDafLabel ? `უკან · ${returnToDafLabel}` : 'წინა ინტერფეისში დაბრუნება'}
+                className="crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none"
+              >
+                <AxialRotatingSphereCanvas accentColor="#DFC27C" idx={4} />
+                <AnimatedGlobeIconWrapper duration={5.2}>
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                </AnimatedGlobeIconWrapper>
+              </button>
+            )}
 
             {/* Display & 3-Mode Reading Settings Popover */}
             {settingsPopoverOpen && (
@@ -4101,7 +4107,10 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                     alt=""
                     aria-hidden="true"
                     draggable={false}
-                    style={{ clipPath: 'url(#sefaria-search-3d-cradle-clip)' }}
+                    style={{
+                      clipPath:
+                        'polygon(12.0% 46.2%, 15.6% 46.0%, 17.2% 46.2%, 23.9% 53.8%, 30.9% 59.6%, 38.2% 63.8%, 45.6% 66.4%, 49.5% 67.2%, 53.4% 66.4%, 60.8% 63.8%, 68.1% 59.6%, 75.1% 53.8%, 81.8% 46.2%, 86.6% 46.2%, 87.2% 47.4%, 84.3% 61.4%, 76.2% 73.2%, 63.9% 81.1%, 49.5% 83.9%, 35.1% 81.1%, 22.8% 73.2%, 14.7% 61.4%, 11.8% 47.4%)',
+                    }}
                     className="relative z-20 w-full h-full object-fill pointer-events-none select-none"
                   />
                 </span>

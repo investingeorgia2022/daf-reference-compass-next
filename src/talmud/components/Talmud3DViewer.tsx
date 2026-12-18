@@ -12,6 +12,10 @@ import {
 } from 'lucide-react';
 import { WindowsWindowControls } from './WindowsWindowControls';
 import { PageFlip3DWrapper } from './PageFlip3DWrapper';
+import {
+  loadLastDafTransformForPageKey,
+  patchLastDafTransformForPageKey,
+} from '../utils/lastDafPersistence';
 
 export interface Talmud3DViewerProps {
   pageKey: string;
@@ -61,7 +65,8 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
   const [isToolbarMinimized, setIsToolbarMinimized] = useState<boolean>(false);
 
   // Gesture & 3D Transform State (Fixed transform-origin to eliminate content jitter during pinch-zoom & pan)
-  const initialSavedTransform = sessionDafTransformMap.get(pageKey);
+  const initialSavedTransform =
+    sessionDafTransformMap.get(pageKey) ?? loadLastDafTransformForPageKey(pageKey) ?? undefined;
   const [scale, setScale] = useState<number>(() => initialSavedTransform?.scale ?? 1);
   const [panX, setPanX] = useState<number>(() => initialSavedTransform?.panX ?? 0);
   const [panY, setPanY] = useState<number>(() => initialSavedTransform?.panY ?? 0);
@@ -186,18 +191,22 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
   useEffect(() => {
     const prevKey = prevPageKeyRef.current;
     if (prevKey !== pageKey) {
-      sessionDafTransformMap.set(prevKey, {
+      const snap: SessionDafTransformState = {
         scale: viewStateRef.current.scale,
-        panX: viewStateRef.current.panX,
-        panY: viewStateRef.current.panY,
+        panX: livePanRef.current ? livePanRef.current.x : viewStateRef.current.panX,
+        panY: livePanRef.current ? livePanRef.current.y : viewStateRef.current.panY,
         tiltX: tiltStateRef.current.tiltX,
         tiltY: tiltStateRef.current.tiltY,
         is3DTiltActive: tiltStateRef.current.is3DTiltActive,
         focusedAreaName: tiltStateRef.current.focusedAreaName,
-      });
+      };
+      sessionDafTransformMap.set(prevKey, snap);
       prevPageKeyRef.current = pageKey;
-      const saved = sessionDafTransformMap.get(pageKey);
+      const saved =
+        sessionDafTransformMap.get(pageKey) ?? loadLastDafTransformForPageKey(pageKey) ?? undefined;
       if (saved) {
+        livePanRef.current = null;
+        viewStateRef.current = { scale: saved.scale, panX: saved.panX, panY: saved.panY };
         setScale(saved.scale);
         setPanX(saved.panX);
         setPanY(saved.panY);
@@ -215,17 +224,51 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
     }
   }, [pageKey, resetTransform]);
 
+  // Continuously persist the active daf's transform (debounced) + urgent flush on exit/unmount.
   useEffect(() => {
-    return () => {
-      sessionDafTransformMap.set(prevPageKeyRef.current, {
+    const buildSnap = (): SessionDafTransformState => ({
+      scale: viewStateRef.current.scale,
+      panX: livePanRef.current ? livePanRef.current.x : viewStateRef.current.panX,
+      panY: livePanRef.current ? livePanRef.current.y : viewStateRef.current.panY,
+      tiltX: tiltStateRef.current.tiltX,
+      tiltY: tiltStateRef.current.tiltY,
+      is3DTiltActive: tiltStateRef.current.is3DTiltActive,
+      focusedAreaName: tiltStateRef.current.focusedAreaName,
+    });
+    const t = window.setTimeout(() => {
+      const snap = buildSnap();
+      sessionDafTransformMap.set(pageKey, snap);
+      patchLastDafTransformForPageKey(pageKey, snap);
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [pageKey, scale, panX, panY, tiltX, tiltY, is3DTiltActive, focusedAreaName]);
+
+  useEffect(() => {
+    const flushNow = () => {
+      const key = prevPageKeyRef.current;
+      const snap: SessionDafTransformState = {
         scale: viewStateRef.current.scale,
-        panX: viewStateRef.current.panX,
-        panY: viewStateRef.current.panY,
+        panX: livePanRef.current ? livePanRef.current.x : viewStateRef.current.panX,
+        panY: livePanRef.current ? livePanRef.current.y : viewStateRef.current.panY,
         tiltX: tiltStateRef.current.tiltX,
         tiltY: tiltStateRef.current.tiltY,
         is3DTiltActive: tiltStateRef.current.is3DTiltActive,
         focusedAreaName: tiltStateRef.current.focusedAreaName,
-      });
+      };
+      sessionDafTransformMap.set(key, snap);
+      patchLastDafTransformForPageKey(key, snap);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      flushNow();
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (typeof document !== 'undefined') {
         delete document.body.dataset.talmudPanning;
       }

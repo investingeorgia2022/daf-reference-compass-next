@@ -31,6 +31,7 @@ export function loadAppSettings(): AppSettings {
     enableCommentaryJumpSpotlight: saved.enableCommentaryJumpSpotlight ?? false,
     enableDhInteractionDimming: saved.enableDhInteractionDimming ?? false,
     enableInPlaceCommentaryPopup: saved.enableInPlaceCommentaryPopup ?? false,
+    enableHoverTooltips: saved.enableHoverTooltips ?? true,
     enableKacunaAutoSpeak: saved.enableKacunaAutoSpeak ?? false,
   };
 }

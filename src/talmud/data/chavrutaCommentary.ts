@@ -1,152 +1,229 @@
 // @ts-nocheck
-import { SefariaCommentaryItem, TalmudSentence } from '../types/talmud';
+import type {
+  ChavrutaDafDataset,
+  ChavrutaDafPassage,
+  SefariaCommentaryItem,
+  TalmudSentence,
+} from '../types/talmud';
+import taanit6aJson from './chavruta/taanit-6a.json';
+import legacyDapimJson from './chavruta/legacy-dapim.json';
 
-export const BUILTIN_CHAVRUTA_COMMENTARY: Record<string, TalmudSentence[]> = {
-  'Taanit:2a': [
-    {
-      id: 'chav-taanit-2a-1',
-      source: 'chavruta',
-      dibburHamatchil: 'חברותא • תנא היכא קאי דקתני מאימתי',
-      commentatorNameHe: 'פירוש חברותא',
-      commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-      hebrewText:
-        'ביאור חברותא: הגמרא פותחת בשאלה מבנית — על איזו מצווה או משנה קודמת נסמך התנא של מסכת תענית כשהוא פותח במילת השאלה "מאימתי מזכירין גבורות גשמים", הרי עדיין לא הוזכר כלל חיוב ההזכרה עצמו! ומשיבה הגמרא: "תנא אקרא קאי" — התנא נסמך על משנה במסכת ראש השנה (פרק א׳ משנה ב׳): "ובחג נידונין על המים", ומכיוון שבחג הסוכות נגזר דין הגשמים בעולם, שואל התנא מאימתי מזכירין גבורות גשמים בתפילה.',
-      translationHe:
-        'פירוש חברותא: התנא של מסכת תענית נסמך על המשנה במסכת ראש השנה הקובעת שבחג הסוכות נידונים על המים, ולכן פותח בשאלה מאימתי מזכירים גבורות גשמים.',
-      translationKa:
-        'ხავრუთას ახსნა (გემარის ნაბიჯი 1): გემარა სვამს სტრუქტურულ კითხვას — რას ეყრდნობა თანა (მიშნის ავტორი), როდესაც ტრაქტატს პირდაპირ კითხვით იწყებს: „რა დროიდან იხსენიებენ წვიმის ძლიერებას?“, ისე რომ ჯერ არ უთქვამს, საერთოდ რატომ არის სავალდებულო წვიმის ხსენება! ხავრუთას პასუხი: თანა ეყრდნობა როშ ჰაშანას ტრაქტატის მიშნას — „სუკოთის დღესასწაულზე სამყარო განისჯება წყლის (წვიმის) თაობაზე“, და სწორედ ამიტომ კითხულობს, სუკოთის რომელი მომენტიდან ვიწყებთ წვიმის ძლიერების ხსენებას ლოცვაში.',
-      explanationKa:
-        'ხავრუთას მეთოდოლოგია: აკავშირებს ტრაქტატ თაანითის დასაწყისს ტრაქტატ როშ ჰაშანასთან და ბერახოთის პირველ სუგიასთან.',
-      explanationHe:
-        'חברותא מבאר את הקשר בין פתיחת מסכת תענית למשנה במסכת ראש השנה.',
-    },
-    {
-      id: 'chav-taanit-2a-2',
-      source: 'chavruta',
-      dibburHamatchil: 'חברותא • מאי גבורות גשמים? שיורדין בגבורה',
-      commentatorNameHe: 'פירוש חברותא',
-      commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-      hebrewText:
-        'ביאור חברותא: מדוע נקראת הזכרת הגשמים בתפילת שמונה עשרה בשם "גבורות גשמים"? אמר רבי יוחנן: מפני שהגשמים יורדים בגבורה מאת הקב״ה — במדה מדויקת ובכוח עליון, שנאמר באיוב: "עושה גדולות עד אין חקר... הנותן מטר על פני ארץ". ולומדים בגזירה שווה של המילה "חקר" מבריאת העולם שכשם שבריאת העולם היא בגבורה ("עושה גדולות עד אין חקר"), כך ירידת הגשמים היא בגבורה.',
-      translationHe:
-        'פירוש חברותא: רבי יוחנן מבאר שהגשמים נקראים "גבורות" משום שהם יורדים בגבורת הבורא ובתבונה כבריאת שמים וארץ.',
-      translationKa:
-        'ხავრუთას ახსნა (გემარის ნაბიჯი 2): რატომ ეწოდება ამიდის მეორე კურთხევაში წვიმის ხსენებას „გვუროთ გშამიმ“ (წვიმის ძლიერება)? რაბი იოხანანი ხსნის: იმიტომ, რომ წვიმა ჩამოდის გამჩენის უზენაესი ძლიერებითა და ზუსტი საზომით. გემარას მოჰყავს გზერა შავა (სიტყვა „ხეკერ“-ის შედარება) იობისა და ესაიას ფასუკებიდან: როგორც სამყაროს შექმნა მოხდა ღვთაებრივი ძლიერებით (გვურა), ისევე წვიმის მოსვლაც სამყაროს შექმნის ტოლფასი ძლიერებაა.',
-      explanationKa:
-        'ხავრუთა ნაბიჯ-ნაბიჯ შლის გზერა შავას (სიტყვათა შედარებით დერაშას) წვიმასა და სამყაროს შექმნას შორის.',
-      explanationHe:
-        'חברותא מפרט את הגזירה שווה "חקר–חקר" בין ירידת גשמים לבריאת העולם.',
-    },
-    {
-      id: 'chav-taanit-2a-3',
-      source: 'chavruta',
-      dibburHamatchil: 'חברותא • שלושה מפתחות ביד הקב״ה ולא נמסרו ביד שליח',
-      commentatorNameHe: 'פירוש חברותא',
-      commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-      hebrewText:
-        'ביאור חברותא: אמר רבי יוחנן: שלושה מפתחות מסורים אך ורק בידו של הקדוש ברוך הוא בכבודו ובעצמו ולא נמסרו לשום מלאך או שליח: א) מפתח של גשמים — שנאמר "יפתח ה׳ לך את אוצרו הטוב את השמים לתת מטר ארצך"; ב) מפתח של חיה (יולדת) — שנאמר "ויזכור אלהים את רחל... ויפתח את רחמה"; ג) מפתח של תחיית המתים — שנאמר "בפתחי את קברותיכם".',
-      translationHe:
-        'פירוש חברותא: שלושת המפתחות (גשמים, לידה, תחיית המתים) נמצאים תמיד בהשגחה ישירה של הקב״ה בלא שליח.',
-      translationKa:
-        'ხავრუთას ახსნა (გემარის ნაბიჯი 3): რაბი იოხანანის ცნობილი სწავლება „სამი გასაღების“ შესახებ — სამყაროში არსებობს სამი სასიცოცხლო გასაღები, რომლებიც გამჩენმა არცერთ ანგელოზს ან შუამავალს არ გადასცა და თავად განაგებს: 1) წვიმის გასაღები (დვარიმ 28:12), 2) შვილიერების / მშობიარობის გასაღები (ბერეშით 30:22), 3) მკვდრეთით აღდგომის გასაღები (იეხეზკელი 37:13). ამიტომ იხსენიება წვიმა სწორედ „მეხაიე ჰამეთიმ“-ის (მკვდრეთით აღმდგენის) კურთხევაში!',
-      explanationKa:
-        'ხავრუთას შეჯამება: ნათელს ჰფენს, რატომ დააწესეს ბრძენებმა წვიმის ხსენება („მაშივ ჰარუახ უმორიდ ჰაგეშემ“) სწორედ მკვდრეთით აღდგომის კურთხევაში.',
-      explanationHe:
-        'סיכום חברותא: מבאר מדוע נקבעה הזכרת גשמים בברכת תחיית המתים.',
-    },
-  ],
-  'Taanit:2b': [
-    {
-      id: 'chav-taanit-2b-1',
-      source: 'chavruta',
-      dibburHamatchil: 'חברותא • במערבא אמרי אף מפתח של פרנסה — גשמים היינו פרנסה',
-      commentatorNameHe: 'פירוש חברותא',
-      commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-      hebrewText:
-        'ביאור חברותא: בדף ב׳ ע״ב משלימה הגמרא את פסוקי שלושת המפתחות ("ויפתח את רחמה", "בפתחי את קברותיכם"), ומביאה שבארץ ישראל ("במערבא") הוסיפו מפתח רביעי — מפתח של פרנסה ("פותח את ידך"). ושואלת הגמרא: מדוע רבי יוחנן לא מנה את מפתח הפרנסה? תשובת הגמרא: לשיטת רבי יוחנן "גשמים היינו פרנסה" — מפתח הגשמים כבר כולל בתוכו את כל שפע הפרנסה והכלכלה.',
-      translationHe:
-        'פירוש חברותא: חכמי ארץ ישראל מונים גם מפתח של פרנסה, ואילו רבי יוחנן סובר שמפתח הגשמים הוא עצמו מפתח הפרנסה.',
-      translationKa:
-        'ხავრუთას ახსნა (გემარის ნაბიჯი 1): ამუდ ბეთზე გემარა ასრულებს სამი გასაღების ფასუკებს და აღნიშნავს, რომ ერეც-ისრაელში („ბემაარავა“) მეოთხე გასაღებსაც ასახელებდნენ — ფარნასის (საზრდოს) გასაღებს („ფოთეახ ეთ იადეხა“). კითხვა: რატომ არ ჩათვალა რაბი იოხანანმა ფარნასა ცალკე? ხავრუთას პასუხი: რაბი იოხანანის აზრით „გშამიმ ჰაინუ ფარნასა“ — წვიმა და საზრდო ერთი და იგივეა, რადგან წვიმაზეა დამოკიდებული მთელი მოსავალი და კეთილდღეობა.',
-      explanationKa:
-        'ხავრუთა განმარტავს ბაბილონისა და ერეც-ისრაელის იეშივებს შორის დიალოგს წვიმისა და ფარნასის კავშირზე.',
-      explanationHe:
-        'חברותא מבאר את שיטת רבי יוחנן שגשמים ופרנסה דבר אחד הם.',
-    },
-    {
-      id: 'chav-taanit-2b-2',
-      source: 'chavruta',
-      dibburHamatchil: 'חברותא • איבעיא להו: רבי אליעזר מלולב גמר לה או מניסוך המים',
-      commentatorNameHe: 'פירוש חברותא',
-      commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-      hebrewText:
-        'ביאור חברותא: הגמרא עוברת לנתח את שיטת רבי אליעזר במשנה (שמזכירין גבורות גשמים מיום טוב הראשון של סוכות). נשאלה שאלה בבית המדרש ("איבעיא להו"): מהו מקורו של רבי אליעזר? צד א׳: שלמד זאת ממצוות נטילת לולב וארבעת המינים (שבאים לרצות על המים ומתחילים ביום הראשון ביום). צד ב׳: שלמד זאת ממצוות ניסוך המים על המזבח בחג הסוכות.',
-      translationHe:
-        'פירוש חברותא: חקירת הגמרא אם רבי אליעזר למד את זמן הזכרת גשמים ממצוות ארבעת המינים (לולב) או ממצוות ניסוך המים.',
-      translationKa:
-        'ხავრუთას ახსნა (გემარის ნაბიჯი 2): გემარა გადადის მიშნაში მოყვანილი რაბი ელიეზერის პოზიციის განხილვაზე (რომ წვიმას სუკოთის პირველივე დღიდან ვიხსენიებთ). ბეთ-მიდრაშში დაისვა კითხვა („იბაია ლეჰუ“): საიდან გამოიყვანა ეს რაბი ელიეზერმა? 1) ლულაბისა და ოთხი მცენარის მცნებიდან (რომლებიც წყლის კურთხევისთვის სრულდება დღისით), თუ 2) ტაძარში სამსხვერპლოზე წყლის საღვრელის (ნისუხ ჰამაიმის) მსახურებიდან? გემარა აჩვენებს, რა პრაქტიკული განსხვავება („ნაფკა მინა“) გამომდინარეობს ამ ორი წყაროდან.',
-      explanationKa:
-        'ხავრუთა ხსნის თალმუდური „იბაია ლეჰუ“-ს (კვლევითი დილემის) ორ მხარეს და მათ ჰალახურ შედეგს.',
-      explanationHe:
-        'חברותא מציג את שני צדדי הספק בגמרא והנפקא מינה ביניהם.',
-    },
-  ],
-  'Berakhot:2a': [
-    {
-      id: 'chav-berakhot-2a-1',
-      source: 'chavruta',
-      dibburHamatchil: 'חברותא • תנא היכא קאי דקתני מאימתי? תנא אקרא קאי',
-      commentatorNameHe: 'פירוש חברותא',
-      commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-      hebrewText:
-        'ביאור חברותא: הגמרא פותחת בשאלה על המשנה הראשונה: היכן עומד התנא שהוא שואל מיד "מאימתי קורין את שמע בערבית" בלא להקדים שיש מצווה לקרוא קריאת שמע? ומשיבה הגמרא: "תנא אקרא קאי" — התנא נסמך על הפסוק בתורה "בשכבך ובקומך", שממנו כבר ידוע עצם החיוב מהתורה לקרוא שמע בערב ובבוקר, ובאה המשנה לפרש כיצד מקיימים זאת הלכה למעשה.',
-      translationHe:
-        'פירוש חברותא: התנא מתבסס על פסוק התורה "בשכבך ובקומך" ומפרש את גדרי הזמן של קריאת שמע של ערבית.',
-      translationKa:
-        'ხავრუთას ახსნა (გემარის ნაბიჯი 1): გემარა იწყებს კითხვით — რას ეყრდნობა მიშნის ავტორი (თანა), როცა პირდაპირ კითხულობს „რა დროიდან კითხულობენ შმას საღამოს?“. ხავრუთას განმარტება: თანა ეყრდნობა თორის წერილობით ფასუკს „ბეშოხბეხა უვკუმეხა“ (დაწოლისას და ადგომისას), საიდანაც უკვე ცნობილია თორის ვალდებულება, ხოლო ზეპირი თორა (მიშნა) განსაზღვრავს მის ზუსტ დროს — ვარსკვლავების გამოსვლიდან (როცა ქოჰენები შედიან თრუმის საჭმელად).',
-      explanationKa:
-        'ხავრუთა განმარტავს კავშირს წერილობით თორასა (תורה שבכתב) და ზეპირ თორას (תורה שבעל פה) შორის.',
-      explanationHe:
-        'חברותא מבאר את הקשר בין הפסוק בתורה לבין פתיחת המשנה.',
-    },
-  ],
-  'Berakhot:2b': [
-    {
-      id: 'chav-berakhot-2b-1',
-      source: 'chavruta',
-      dibburHamatchil: 'חברותא • מאי ובא השמש? ביאת אורו. ומאי וטהר? טהר יומא',
-      commentatorNameHe: 'פירוש חברותא',
-      commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-      hebrewText:
-        'ביאור חברותא: הגמרא מבארת את הפסוק בפרשת אמור "ובא השמש וטהר ואחר יאכל מן הקדשים": "ובא השמש" היינו ביאת אורו (צאת הכוכבים), ו"וטהר" היינו שיטהר היום מן האור לגמרי, כלשון בני אדם בארמית: "איערב שמשא ואדכי יומא" — שקעה השמש ונטהר היום.',
-      translationHe:
-        'פירוש חברותא: ביאור הפסוק "ובא השמש וטהר" — שקיעת האור לגמרי בצאת הכוכבים.',
-      translationKa:
-        'ხავრუთას ახსნა: გემარა შლის ვაიკრას (22:7) ფასუკს „უვა ჰაშემეშ ვეტაჰერ“ — „მზის ჩასვლა“ ნიშნავს მისი სინათლის სრულ ჩასვლას (ვარსკვლავების გამოსვლას), ხოლო „ვეტაჰერ“ ნიშნავს დღის სრულ დაცლას სინათლისგან, როგორც ხალხურ არამეულში ამბობენ: „ჩავიდა მზე და განიწმინდა დღე“.',
-      explanationKa:
-        'ხავრუთა ნათელს ჰფენს, როგორ მტკიცდება თორის ფასუკიდან ქოჰენების მიერ თრუმის ჭამისა და კრიათ შმას დრო.',
-      explanationHe:
-        'חברותא מסכם את הראיה מן הפסוק לזמן צאת הכוכבים.',
-    },
-  ],
-};
+export interface ChavrutaTextToken {
+  type: 'text' | 'footnote';
+  value: string;
+}
 
-export function getChavrutaCommentaryForDaf(
+export interface LoadedChavrutaDaf {
+  key: string;
+  hasDataset: boolean;
+  isFallback: boolean;
+  isLoading?: boolean;
+  sourceTier?: 'curated' | 'torat-emet' | 'sefaria-biur' | 'fallback';
+  sourceLabelHe?: string;
+  titleHe: string;
+  subtitleHe?: string;
+  headerNoteHe?: string;
+  items: TalmudSentence[];
+}
+
+export interface LiveChavrutaPayload extends ChavrutaDafDataset {
+  sourceTier: 'torat-emet' | 'sefaria-biur';
+  sourceLabelHe: string;
+}
+
+const ALL_DATASETS: ChavrutaDafDataset[] = [
+  taanit6aJson as ChavrutaDafDataset,
+  ...(legacyDapimJson as ChavrutaDafDataset[]),
+];
+
+export function normalizeChavrutaKey(tractateId: string, dafId: string): string {
+  const cleanTr = String(tractateId || '')
+    .trim()
+    .replace(/[\s-]+/g, '_');
+  const cleanDaf = String(dafId || '')
+    .trim()
+    .toLowerCase();
+  return `${cleanTr.toLowerCase()}:${cleanDaf}`;
+}
+
+const DATASET_BY_NORMALIZED_KEY = new Map<string, ChavrutaDafDataset>();
+for (const ds of ALL_DATASETS) {
+  if (!ds?.tractateId || !ds?.dafId) continue;
+  DATASET_BY_NORMALIZED_KEY.set(normalizeChavrutaKey(ds.tractateId, ds.dafId), ds);
+}
+
+const LIVE_MEMORY_CACHE = new Map<string, LiveChavrutaPayload>();
+const LIVE_INFLIGHT = new Map<string, Promise<LiveChavrutaPayload | null>>();
+const LIVE_STORAGE_KEY = 'talmud_chavruta_live_cache_v1';
+const MAX_LOCAL_CACHE_ENTRIES = 8;
+
+function readLocalChavrutaCache(normKey: string): LiveChavrutaPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LIVE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, LiveChavrutaPayload>;
+    const hit = parsed && typeof parsed === 'object' ? parsed[normKey] : null;
+    return hit && Array.isArray(hit.passages) && hit.passages.length > 0 ? hit : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalChavrutaCache(normKey: string, payload: LiveChavrutaPayload): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(LIVE_STORAGE_KEY);
+    const parsed: Record<string, LiveChavrutaPayload> =
+      raw && typeof JSON.parse(raw) === 'object' ? JSON.parse(raw) : {};
+    delete parsed[normKey];
+    const entries = Object.entries(parsed).slice(-(MAX_LOCAL_CACHE_ENTRIES - 1));
+    const next: Record<string, LiveChavrutaPayload> = Object.fromEntries(entries);
+    next[normKey] = payload;
+    window.localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function getCachedLiveChavruta(
+  tractateId: string,
+  dafId: string
+): LiveChavrutaPayload | null {
+  const normKey = normalizeChavrutaKey(tractateId, dafId);
+  const mem = LIVE_MEMORY_CACHE.get(normKey);
+  if (mem) return mem;
+  const local = readLocalChavrutaCache(normKey);
+  if (local) {
+    LIVE_MEMORY_CACHE.set(normKey, local);
+    return local;
+  }
+  return null;
+}
+
+export async function fetchLiveChavrutaForDaf(
   tractateId: string,
   dafId: string,
-  gemaraSentences: TalmudSentence[],
-  allCommentaries: SefariaCommentaryItem[] = []
-): TalmudSentence[] {
-  const key = `${tractateId}:${dafId}`;
-  const builtin = BUILTIN_CHAVRUTA_COMMENTARY[key] || [];
+  signal?: AbortSignal
+): Promise<LiveChavrutaPayload | null> {
+  const normKey = normalizeChavrutaKey(tractateId, dafId);
+  const cached = getCachedLiveChavruta(tractateId, dafId);
+  if (cached) return cached;
 
-  // Also check if Sefaria returned Steinsaltz / Biur items for this Daf
-  const steinsaltzItems = allCommentaries
+  const inflight = LIVE_INFLIGHT.get(normKey);
+  if (inflight) return inflight;
+
+  const task = (async (): Promise<LiveChavrutaPayload | null> => {
+    try {
+      const url = `/api/talmud/chavruta-text?tractate=${encodeURIComponent(
+        tractateId
+      )}&daf=${encodeURIComponent(dafId)}`;
+      const res = await fetch(url, { signal });
+      if (!res.ok) return null;
+      const json = (await res.json()) as LiveChavrutaPayload;
+      if (!json || !Array.isArray(json.passages) || json.passages.length === 0) {
+        return null;
+      }
+      LIVE_MEMORY_CACHE.set(normKey, json);
+      writeLocalChavrutaCache(normKey, json);
+      return json;
+    } catch {
+      return null;
+    } finally {
+      LIVE_INFLIGHT.delete(normKey);
+    }
+  })();
+
+  LIVE_INFLIGHT.set(normKey, task);
+  return task;
+}
+
+function passageToTalmudSentence(
+  passage: ChavrutaDafPassage,
+  dataset: ChavrutaDafDataset
+): TalmudSentence {
+  const paragraphs = Array.isArray(passage.paragraphsHe)
+    ? passage.paragraphsHe.filter((p) => typeof p === 'string' && p.trim().length > 0)
+    : [];
+  const joinedHe = paragraphs.join('\n\n');
+  return {
+    id: passage.id,
+    source: 'chavruta',
+    dibburHamatchil: `חברותא • ${passage.dibburHamatchil}`,
+    commentatorNameHe: 'פירוש חברותא',
+    commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
+    hebrewText: joinedHe,
+    translationHe: passage.translationHe || joinedHe,
+    translationKa: passage.translationKa || '',
+    explanationKa: passage.explanationKa || '',
+    explanationHe: passage.explanationHe || dataset.subtitleHe || joinedHe,
+    chavrutaFootnotes: Array.isArray(passage.footnotes) ? passage.footnotes : [],
+    chavrutaParagraphsHe: paragraphs,
+    chavrutaSourcePhraseHe: passage.sourcePhraseHe,
+    chavrutaSection: passage.section || 'gemara',
+    chavrutaHasDataset: true,
+    chavrutaIsFallback: false,
+  };
+}
+
+export const BUILTIN_CHAVRUTA_COMMENTARY: Record<string, TalmudSentence[]> = ALL_DATASETS.reduce(
+  (acc, ds) => {
+    const key = ds.key || `${ds.tractateId}:${ds.dafId}`;
+    acc[key] = (ds.passages || []).map((p) => passageToTalmudSentence(p, ds));
+    return acc;
+  },
+  {} as Record<string, TalmudSentence[]>
+);
+
+/**
+ * Splits a Chavruta Hebrew paragraph into plain text segments and inline footnote marker tokens (`[1]`, `[258]`, `[א]`).
+ */
+export function parseChavrutaParagraphTokens(text: string): ChavrutaTextToken[] {
+  const raw = String(text || '');
+  if (!raw) return [];
+  const pattern = /\[([0-9]{1,4}|[א-ת]{1,3})\]/g;
+  const tokens: ChavrutaTextToken[] = [];
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(raw)) !== null) {
+    if (match.index > lastIdx) {
+      tokens.push({ type: 'text', value: raw.slice(lastIdx, match.index) });
+    }
+    tokens.push({ type: 'footnote', value: match[1] });
+    lastIdx = pattern.lastIndex;
+  }
+
+  if (lastIdx < raw.length) {
+    tokens.push({ type: 'text', value: raw.slice(lastIdx) });
+  }
+  return tokens;
+}
+
+export function hasBuiltinChavrutaDataset(tractateId: string, dafId: string): boolean {
+  return (
+    DATASET_BY_NORMALIZED_KEY.has(normalizeChavrutaKey(tractateId, dafId)) ||
+    Boolean(getCachedLiveChavruta(tractateId, dafId))
+  );
+}
+
+export function loadChavrutaForDaf(
+  tractateId: string,
+  dafId: string,
+  gemaraSentences: TalmudSentence[] = [],
+  allCommentaries: SefariaCommentaryItem[] = [],
+  liveOverride?: LiveChavrutaPayload | null
+): LoadedChavrutaDaf {
+  const normKey = normalizeChavrutaKey(tractateId, dafId);
+  const dataset = DATASET_BY_NORMALIZED_KEY.get(normKey);
+  const liveDataset = liveOverride || getCachedLiveChavruta(tractateId, dafId);
+
+  const steinsaltzItems: TalmudSentence[] = (allCommentaries || [])
     .filter(
       (c) =>
-        c.commentatorEn.toLowerCase().includes('steinsaltz') ||
-        c.commentatorHe.includes('שטיינזלץ') ||
-        c.commentatorHe.includes('ביאור')
+        c?.commentatorEn?.toLowerCase().includes('steinsaltz') ||
+        c?.commentatorHe?.includes('שטיינזלץ') ||
+        c?.commentatorHe?.includes('ביאור')
     )
     .map((c, idx): TalmudSentence => ({
       id: `chav-sef-${tractateId}-${dafId}-${idx + 1}`,
@@ -154,38 +231,267 @@ export function getChavrutaCommentaryForDaf(
       dibburHamatchil: c.anchorText
         ? `חברותא / ביאור • ${c.anchorText}`
         : `חברותא / ביאור על הדף (${idx + 1})`,
-      commentatorNameHe: 'פירוש חברותא / שטיינזלץ',
+      commentatorNameHe: 'פירוש חברותא / ביאור',
       commentatorNameKa: 'ხავრუთა — გემარის გაშლილი ახსნა (חברותא)',
       hebrewText: c.he,
       translationHe: c.he,
       translationKa:
-        c.translationKa ||
-        `ხავრუთას განმარტება გემარის მუხლზე (${c.heRef || c.ref}).`,
+        c.translationKa || `ხავრუთას განმარტება გემარის მუხლზე (${c.heRef || c.ref}).`,
       explanationKa: `ხავრუთას ნაბიჯ-ნაბიჯ ახსნა გემარის სუგიაზე (${c.heRef || c.ref}).`,
       explanationHe: c.he,
+      chavrutaParagraphsHe: c.he ? [c.he] : [],
+      chavrutaFootnotes: [],
+      chavrutaSourcePhraseHe: c.anchorText,
+      chavrutaSection: 'gemara',
+      chavrutaHasDataset: Boolean(dataset || liveDataset),
+      chavrutaIsFallback: !(dataset || liveDataset),
     }));
 
-  if (builtin.length > 0 || steinsaltzItems.length > 0) {
-    return [...builtin, ...steinsaltzItems];
+  // Curated Taanit 6a and full curated datasets take immediate priority; if live full Torat Emet
+  // has richer complete coverage beyond starter snippets (e.g. any other tractate/daf or Taanit full),
+  // expose authentic passages while retaining curated lead commentary when curated has full notes.
+  if (dataset) {
+    const curated = (dataset.passages || []).map((p) => passageToTalmudSentence(p, dataset));
+    if (liveDataset && liveDataset.passages.length > curated.length + 3) {
+      const liveItems = liveDataset.passages.map((p) => passageToTalmudSentence(p, liveDataset));
+      return {
+        key: liveDataset.key || `${tractateId}:${dafId}`,
+        hasDataset: true,
+        isFallback: false,
+        sourceTier: liveDataset.sourceTier,
+        sourceLabelHe: liveDataset.sourceLabelHe,
+        titleHe: liveDataset.titleHe,
+        subtitleHe: liveDataset.subtitleHe,
+        headerNoteHe: liveDataset.headerNoteHe,
+        items: [...curated, ...liveItems.filter((l) => !curated.some((c) => c.id === l.id))],
+      };
+    }
+    return {
+      key: dataset.key || `${tractateId}:${dafId}`,
+      hasDataset: true,
+      isFallback: false,
+      sourceTier: 'curated',
+      sourceLabelHe: 'פירוש חברותא',
+      titleHe: dataset.titleHe,
+      subtitleHe: dataset.subtitleHe,
+      headerNoteHe: dataset.headerNoteHe,
+      items: [...curated, ...steinsaltzItems],
+    };
   }
 
-  // Dynamically generate Chavruta running elucidation from the current Daf's Gemara sentences
-  return gemaraSentences.map((g, idx) => ({
-    id: `chav-dyn-${tractateId}-${dafId}-${idx + 1}`,
-    source: 'chavruta',
-    dibburHamatchil: `חברותא • שלב ${idx + 1} בסוגיה (${
-      g.hebrewText.split(/\s+/).slice(0, 4).join(' ')
-    })`,
-    commentatorNameHe: 'פירוש חברותא',
-    commentatorNameKa: 'ხავრუთა (חברותא — გემარის ახსნა)',
-    hebrewText: `לשון הגמרא וביאור חברותא: ${g.hebrewText} — ביאור השקלא וטריא: קטע זה בגמרא מבאר את המשך הדיון ההלכתי בסוגיה ומקשר בין דברי התנאים והאמוראים בדף ${dafId}.`,
-    translationHe: g.translationHe || g.hebrewText,
-    translationKa: `ხავრუთას ახსნა (ნაბიჯი ${idx + 1}): ${
-      g.translationKa || g.explanationKa
-    }`,
-    explanationKa: `ხავრუთას სასწავლო ანალიზი: ${
-      g.explanationKa || g.translationKa
-    }`,
-    explanationHe: g.explanationHe || g.hebrewText,
-  }));
+  if (liveDataset && liveDataset.passages.length > 0) {
+    const liveItems = liveDataset.passages.map((p) => passageToTalmudSentence(p, liveDataset));
+    return {
+      key: liveDataset.key || `${tractateId}:${dafId}`,
+      hasDataset: true,
+      isFallback: false,
+      sourceTier: liveDataset.sourceTier,
+      sourceLabelHe: liveDataset.sourceLabelHe,
+      titleHe: liveDataset.titleHe,
+      subtitleHe: liveDataset.subtitleHe,
+      headerNoteHe: liveDataset.headerNoteHe,
+      items: liveItems,
+    };
+  }
+
+  if (steinsaltzItems.length > 0) {
+    return {
+      key: `${tractateId}:${dafId}`,
+      hasDataset: true,
+      isFallback: false,
+      sourceTier: 'sefaria-biur',
+      sourceLabelHe: 'ביאור ספריא',
+      titleHe: `פירוש חברותא / ביאור • ${tractateId} ${dafId}`,
+      headerNoteHe: 'מוצג ביאור הדף הזמין ממקור ספריא.',
+      items: steinsaltzItems,
+    };
+  }
+
+  const safeGemara = Array.isArray(gemaraSentences) ? gemaraSentences : [];
+  const fallbackItems: TalmudSentence[] = safeGemara.map((g, idx) => {
+    const heRaw = g.hebrewText || g.hebrew || '';
+    const snippet = heRaw.split(/\s+/).filter(Boolean).slice(0, 4).join(' ');
+    const elulHe = `לשון הגמרא וביאור כללי: ${heRaw} — קטע זה מבאר את המשך השקלא וטריא בדף ${dafId}.`;
+    return {
+      id: `chav-dyn-${tractateId}-${dafId}-${idx + 1}`,
+      source: 'chavruta',
+      dibburHamatchil: snippet
+        ? `חברותא (כללי) • שלב ${idx + 1}: ${snippet}`
+        : `חברותא (כללי) • שלב ${idx + 1}`,
+      commentatorNameHe: 'פירוש חברותא (מצב גיבוי)',
+      commentatorNameKa: 'ხავრუთა — სუგიის მიმოხილვა',
+      hebrewText: elulHe,
+      translationHe: g.translationHe || heRaw,
+      translationKa: `ხავრუთას მიმოხილვა (ნაბიჯი ${idx + 1}): ${
+        g.translationKa || g.explanationKa || ''
+      }`,
+      explanationKa: `ხავრუთას სასწავლო ანალიზი: ${g.explanationKa || g.translationKa || ''}`,
+      explanationHe: g.explanationHe || heRaw,
+      chavrutaParagraphsHe: [elulHe],
+      chavrutaFootnotes: [],
+      chavrutaSourcePhraseHe: heRaw,
+      chavrutaSection: 'gemara',
+      chavrutaHasDataset: false,
+      chavrutaIsFallback: true,
+    };
+  });
+
+  return {
+    key: `${tractateId}:${dafId}`,
+    hasDataset: false,
+    isFallback: true,
+    sourceTier: 'fallback',
+    titleHe: `פירוש חברותא • ${tractateId} ${dafId}`,
+    headerNoteHe:
+      'פירוש חברותא המלא לדף זה טרם נטען. ניתן לעיין ברצף הגמרא כאן או לטעון מחדש עם חיבור לרשת.',
+    items: fallbackItems,
+  };
+}
+
+export function getChavrutaCommentaryForDaf(
+  tractateId: string,
+  dafId: string,
+  gemaraSentences: TalmudSentence[] = [],
+  allCommentaries: SefariaCommentaryItem[] = [],
+  liveOverride?: LiveChavrutaPayload | null
+): TalmudSentence[] {
+  return loadChavrutaForDaf(tractateId, dafId, gemaraSentences, allCommentaries, liveOverride)
+    .items;
+}
+
+const CHAVRUTA_STOP_TOKENS = new Set([
+  'את',
+  'על',
+  'של',
+  'לא',
+  'או',
+  'אם',
+  'כי',
+  'זה',
+  'כל',
+  'בו',
+  'לו',
+  'לה',
+  'הוא',
+  'היא',
+  'אל',
+  'מן',
+  'עד',
+  'אין',
+  'יש',
+  'גמ',
+  'גמרא',
+  'מתני',
+  'מתניתין',
+]);
+
+function normalizeAnchorTokens(raw: string): string[] {
+  const cleaned = String(raw || '')
+    .replace(/\[[^\]]{1,8}\]/g, ' ')
+    .replace(/[\u0591-\u05C7"״׳'.:,;?!()[\]{}\-–—/\\]/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  return cleaned
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => /[\u05D0-\u05EA]/.test(w) && w.length >= 2 && !CHAVRUTA_STOP_TOKENS.has(w));
+}
+
+function stripLeadingHePrefix(token: string): string {
+  if (token.length <= 3) return token;
+  return token.replace(/^(וב|דב|שב|מה|וה|ול|וכ|ומ|ה|ו|ב|ל|מ|ד|כ|ש)/, '');
+}
+
+export function extractChavrutaAnchorSnippetHe(item: TalmudSentence | null | undefined): string {
+  if (!item) return '';
+  const sourcePhrase = String(item.chavrutaSourcePhraseHe || '')
+    .replace(/\[[^\]]{1,8}\]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (sourcePhrase.length >= 4) return sourcePhrase.slice(0, 220);
+
+  const dh = String(item.dibburHamatchil || '')
+    .replace(/^(חברותא[^•]*•\s*(?:שלב\s*\d+:?\s*)?|ד״ה\s*)/, '')
+    .replace(/\[[^\]]{1,8}\]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (dh.length >= 4) return dh.slice(0, 180);
+
+  const fallbackHe = String(item.hebrewText || item.translationHe || '')
+    .replace(/\[[^\]]{1,8}\]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return fallbackHe.split(/\s+/).slice(0, 12).join(' ');
+}
+
+export function findMatchingChavrutaPassageId(
+  items: TalmudSentence[],
+  dafQueryHe: string
+): string | null {
+  if (!items || items.length === 0) return null;
+  const queryTokens = normalizeAnchorTokens(dafQueryHe);
+  if (queryTokens.length === 0) return null;
+
+  const queryNormSet = new Set<string>();
+  const queryStemSet = new Set<string>();
+  for (const t of queryTokens) {
+    queryNormSet.add(t);
+    const stem = stripLeadingHePrefix(t);
+    if (stem.length >= 2) queryStemSet.add(stem);
+  }
+
+  let bestId: string | null = null;
+  let bestScore = 0;
+
+  for (const item of items) {
+    const primaryHe = `${item.chavrutaSourcePhraseHe || ''} ${item.dibburHamatchil || ''}`.trim();
+    const fullHe = `${primaryHe} ${(item.chavrutaParagraphsHe || []).join(' ') || item.hebrewText || ''}`;
+
+    const primaryTokens = normalizeAnchorTokens(primaryHe);
+    const fullTokens = normalizeAnchorTokens(fullHe);
+    if (fullTokens.length === 0) continue;
+
+    let score = 0;
+    const seenPrimary = new Set<string>();
+    for (const pt of primaryTokens) {
+      const stem = stripLeadingHePrefix(pt);
+      if (queryNormSet.has(pt) && !seenPrimary.has(pt)) {
+        seenPrimary.add(pt);
+        score += 4.5;
+      } else if (stem.length >= 3 && queryStemSet.has(stem) && !seenPrimary.has(stem)) {
+        seenPrimary.add(stem);
+        score += 2.5;
+      }
+    }
+
+    const seenBody = new Set<string>();
+    for (const bt of fullTokens) {
+      const stem = stripLeadingHePrefix(bt);
+      if (queryNormSet.has(bt) && !seenBody.has(bt)) {
+        seenBody.add(bt);
+        score += 1.6;
+      } else if (stem.length >= 3 && queryStemSet.has(stem) && !seenBody.has(stem)) {
+        seenBody.add(stem);
+        score += 0.9;
+      }
+    }
+
+    // Bigram consecutive bonus for multi-word quote alignment
+    for (let i = 0; i < queryTokens.length - 1; i++) {
+      const a = queryTokens[i];
+      const b = queryTokens[i + 1];
+      if (primaryHe.includes(`${a} ${b}`)) {
+        score += 6;
+      } else if (fullHe.includes(`${a} ${b}`)) {
+        score += 2.5;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = item.id;
+    }
+  }
+
+  return bestScore >= 2.5 ? bestId : null;
 }

@@ -74,10 +74,10 @@ export function detectSmallMarkerToken(
     return { isSmallMarker: true, key: singleParenMatch[1], displayWord: clean, targetType: 'masoret' };
   }
 
-  // Ein Mishpat: a bare small letter (optionally followed by a dot) standing alone between words.
+  // Ein Mishpat: a bare small letter (optionally followed by a dot, never a prose-ending colon) standing alone between words.
   const marginEntry = section === 'margin' && context.isEntryStart === true;
-  const bare = clean.match(/^([\u05D0-\u05EA])[.,:;\-–—־]?$/);
-  if (bare?.[1] && context.isolated !== false && ((small && context.raised !== false) || marginEntry)) {
+  const bare = !clean.endsWith(':') && clean.match(/^([\u05D0-\u05EA])[.,;\-–—־]?$/);
+  if (bare && bare[1] && context.isolated !== false && ((small && context.raised !== false) || marginEntry)) {
     return { isSmallMarker: true, key: bare[1], displayWord: clean, targetType: 'ein-mishpat' };
   }
 

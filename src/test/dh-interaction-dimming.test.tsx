@@ -56,6 +56,7 @@ const SYNTHETIC_PDF_ITEMS = [
   { str: "סימן", transform: [8, 0, 0, 8, 30, 550], width: 20, height: 8, fontName: "m_font" },
   { str: "אות", transform: [8, 0, 0, 8, 540, 550], width: 18, height: 8, fontName: "m_font" },
   // Gemara main row at y=550 (topPct ~38.8% >= 31.2%, pdfH = 14 inside MAIN_MIN_H..MAIN_MAX_H [12.6..15.8])
+  { str: "(א)", transform: [9, 0, 0, 9, 340, 550], width: 12, height: 9, fontName: "g_body" },
   { str: "אמר", transform: [14, 0, 0, 14, 310, 550], width: 22, height: 14, fontName: "g_body" },
   { str: "רבא", transform: [14, 0, 0, 14, 280, 550], width: 22, height: 14, fontName: "g_body" },
   { str: "מילתא", transform: [14, 0, 0, 14, 240, 550], width: 30, height: 14, fontName: "g_body" },
@@ -122,7 +123,14 @@ const SYNTHETIC_DAF_DATA: DafPageData = {
     },
   ],
   tosafot: [],
-  masoretHaShas: [],
+  masoretHaShas: [
+    {
+      id: "masoret-1",
+      marker: "א",
+      refHe: "ברכות דף ב ע״ב",
+      refKa: "ბერახოთი 2ბ",
+    },
+  ],
   einMishpat: [],
 };
 
@@ -263,5 +271,123 @@ describe("Rashi & Tosafot Dibbur HaMatchil interaction dimming switch", () => {
     await waitFor(() => {
       expect(document.querySelector('[data-rashi-focus-backdrop="true"]')).toBeNull();
     });
+  });
+
+  it("shows hover tooltips on Gemara DH words and marginal/small markers ONLY when enableHoverTooltips is enabled", async () => {
+    const fakeCtx = {
+      fillStyle: "#fff",
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => ({
+        data: new Uint8ClampedArray(64).fill(0),
+      })),
+      putImageData: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillText: vi.fn(),
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fakeCtx);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => cb(null));
+
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(pdfBytes, { status: 200, headers: { "Content-Type": "application/pdf" } }),
+    );
+
+    // SettingsModal exposes enableHoverTooltips switch right before enableDhInteractionDimming
+    const onUpdateSettings = vi.fn();
+    const initial = loadAppSettings();
+    expect(initial.enableHoverTooltips).toBe(true);
+    const settingsRender = render(
+      <SettingsModal
+        isOpen={true}
+        onClose={vi.fn()}
+        settings={initial}
+        onUpdateSettings={onUpdateSettings}
+        showAboveDaf={false}
+        onToggleAboveDaf={vi.fn()}
+        showBelowDaf={false}
+        onToggleBelowDaf={vi.fn()}
+        theme="parchment-day"
+        onToggleTheme={vi.fn()}
+        isDark={false}
+      />,
+    );
+    const switches = screen.getAllByRole("switch");
+    const hoverSwitch = switches[switches.length - 2]!;
+    expect(hoverSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(hoverSwitch);
+    expect(onUpdateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ enableHoverTooltips: false }),
+    );
+    settingsRender.unmount();
+
+    const baseProps = {
+      dafData: SYNTHETIC_DAF_DATA,
+      effectiveMishnah: [],
+      effectiveGemara: SYNTHETIC_DAF_DATA.gemara,
+      effectiveRashi: SYNTHETIC_DAF_DATA.rashi,
+      effectiveTosafot: [],
+      tractateNameHe: "ברכות",
+      tractateNameKa: "ბერახოთი",
+      dafMarkHe: "ב׳",
+      zoomScale: 1,
+      fontScaleRatio: 1,
+      showOriginalTextLayer: true,
+      isDark: false,
+      selectedTarget: null,
+      onSelectWordOrSentence: vi.fn(),
+      enableRashiFocusMode: false,
+      enableCommentaryJumpSpotlight: false,
+      enableDhInteractionDimming: false,
+      enableHoverTooltips: true,
+    };
+
+    const { rerender } = render(<VilnaPdfInteractiveViewer {...baseProps} />);
+    await waitFor(() => {
+      expect(document.querySelectorAll('[id^="pdf-hotspot-"]').length).toBeGreaterThanOrEqual(7);
+    });
+
+    // Hovering a Gemara Dibbur Hamatchil hotspot uses a comfortable dwell delay before showing tooltip
+    const gemaraDhBtn = document.querySelector(
+      '[id^="pdf-hotspot-"][data-dibbur-link="true"][data-section="gemara"]',
+    ) as HTMLElement;
+    expect(gemaraDhBtn).toBeTruthy();
+    fireEvent.mouseEnter(gemaraDhBtn);
+
+    await new Promise((r) => setTimeout(r, 120));
+    expect(document.querySelector('[data-vilna-hover-tooltip="true"]')).toBeNull();
+
+    await waitFor(() => {
+      const tip = document.querySelector('[data-vilna-hover-tooltip="true"]');
+      expect(tip).not.toBeNull();
+      expect(tip?.getAttribute("data-tooltip-kind")).toBe("rashi");
+      expect(tip?.textContent).toContain("פירוש");
+    });
+
+    // Hovering a marginal / small reference marker shows marker tooltip with Georgian label
+    const smallMarkerBtn = document.querySelector(
+      '[id^="pdf-hotspot-"][data-small-marker="true"]',
+    ) as HTMLElement;
+    expect(smallMarkerBtn).toBeTruthy();
+    fireEvent.mouseLeave(gemaraDhBtn);
+    fireEvent.mouseEnter(smallMarkerBtn);
+
+    await waitFor(() => {
+      const tip = document.querySelector('[data-vilna-hover-tooltip="true"]');
+      expect(tip).not.toBeNull();
+      expect(tip?.getAttribute("data-tooltip-kind")).toBe("margin");
+      expect(tip?.textContent).toContain("ברכות דף ב ע״ב");
+      expect(tip?.textContent).toContain("ბერახოთი 2ბ");
+    });
+
+    // Disabling enableHoverTooltips removes tooltip and blocks hover popup
+    rerender(<VilnaPdfInteractiveViewer {...baseProps} enableHoverTooltips={false} />);
+    await waitFor(() => {
+      expect(document.querySelector('[data-vilna-hover-tooltip="true"]')).toBeNull();
+    });
+    fireEvent.mouseEnter(gemaraDhBtn);
+    await new Promise((r) => setTimeout(r, 520));
+    expect(document.querySelector('[data-vilna-hover-tooltip="true"]')).toBeNull();
   });
 });

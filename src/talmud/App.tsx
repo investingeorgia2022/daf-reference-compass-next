@@ -121,6 +121,14 @@ import { SiddurInteractiveView } from './components/SiddurInteractiveView';
 import { DailyTwoHalakhotView } from './components/DailyTwoHalakhotView';
 import { SefariaGeorgiaView } from './components/SefariaGeorgiaView';
 import {
+  loadLastDafState,
+  loadLastDafStateIfMatches,
+  patchLastDafState,
+  switchLastDafTo,
+  loadSefariaReturnTarget,
+  saveSefariaReturnTarget,
+} from './utils/lastDafPersistence';
+import {
   buildTalmudSefariaRef,
   DAF_SEFARIA_DRAWER_EVENT,
   DAF_SEFARIA_FULL_EVENT,
@@ -672,7 +680,6 @@ export function App() {
   );
   const [showAboveDaf, setShowAboveDaf] = useState<boolean>(false);
   const [showBelowDaf, setShowBelowDaf] = useState<boolean>(false);
-  const [isDafMobileFullscreen, setIsDafMobileFullscreen] = useState<boolean>(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
   const [isLangDropdownOpen, setIsLangDropdownOpen] = useState<boolean>(false);
@@ -680,13 +687,13 @@ export function App() {
   const [showReturnToDafPearl, setShowReturnToDafPearl] = useState<boolean>(false);
   const [pearlDirection, setPearlDirection] = useState<'up' | 'down'>('up');
 
-  const LAST_DAF_SESSION_KEY = 'talmud_last_daf_state_v1';
   const initialSessionInfo = useMemo(() => {
     let hasUrlTractate = false;
     let hasUrlDaf = false;
     let tractateId = 'Taanit';
     let dafId = '2a';
     let savedScroll: { scrollY: number; folioScrollTop: number; folioRatio: number } | null = null;
+    let savedLastDaf: ReturnType<typeof loadLastDafState> = null;
 
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -703,24 +710,17 @@ export function App() {
 
       if (!hasUrlTractate && !hasUrlDaf) {
         try {
-          const rawLast = localStorage.getItem(LAST_DAF_SESSION_KEY);
-          if (rawLast) {
-            const parsed = JSON.parse(rawLast);
-            if (
-              parsed &&
-              typeof parsed.tractateId === 'string' &&
-              TRACTATES.some((tr) => tr.id === parsed.tractateId) &&
-              typeof parsed.dafId === 'string' &&
-              /^\d+[ab]$/.test(parsed.dafId)
-            ) {
-              tractateId = parsed.tractateId;
-              dafId = parsed.dafId;
-              const sY = Math.max(0, Number(parsed.scrollY) || 0);
-              const fTop = Math.max(0, Number(parsed.folioScrollTop) || 0);
-              const fRatio = Math.max(0, Math.min(1, Number(parsed.folioRatio) || 0));
-              if (sY > 10 || fTop > 10 || fRatio > 0.01) {
-                savedScroll = { scrollY: sY, folioScrollTop: fTop, folioRatio: fRatio };
-              }
+          const parsed = loadLastDafState();
+          if (parsed && TRACTATES.some((tr) => tr.id === parsed.tractateId)) {
+            tractateId = parsed.tractateId;
+            dafId = parsed.dafId;
+            savedLastDaf = parsed;
+            if (parsed.scrollY > 10 || parsed.folioScrollTop > 10 || parsed.folioRatio > 0.01) {
+              savedScroll = {
+                scrollY: parsed.scrollY,
+                folioScrollTop: parsed.folioScrollTop,
+                folioRatio: parsed.folioRatio,
+              };
             }
           } else {
             const rawRecent = localStorage.getItem('talmud_recently_viewed_v1');
@@ -741,46 +741,31 @@ export function App() {
       }
     }
     const trObj = TRACTATES.find((tr) => tr.id === tractateId) || TRACTATES[0];
-    return { tractateId: trObj.id, trObj, dafId, savedScroll };
+    return {
+      tractateId: trObj.id,
+      trObj,
+      dafId,
+      savedScroll,
+      savedLastDaf,
+      hasUrlOverride: hasUrlTractate || hasUrlDaf,
+    };
   }, []);
 
+  const [isDafMobileFullscreen, setIsDafMobileFullscreen] = useState<boolean>(() =>
+    Boolean(!initialSessionInfo.hasUrlOverride && initialSessionInfo.savedLastDaf?.isDafFullViewport)
+  );
   const [selectedSederId, setSelectedSederId] = useState<string>('all');
   const [selectedTractateId, setSelectedTractateId] = useState<string>(initialSessionInfo.tractateId);
   const [selectedDafId, setSelectedDafId] = useState<string>(initialSessionInfo.dafId);
   const [pageTurnDirection, setPageTurnDirection] = useState<1 | -1>(1);
   const [restoreScrollTrigger, setRestoreScrollTrigger] = useState<number>(0);
-  const pendingSessionScrollRef = useRef<{
-    tractateId: string;
-    dafId: string;
-    scrollY: number;
-    folioScrollTop: number;
-    folioRatio: number;
-  } | null>(
-    initialSessionInfo.savedScroll
-      ? {
-          tractateId: initialSessionInfo.tractateId,
-          dafId: initialSessionInfo.dafId,
-          ...initialSessionInfo.savedScroll,
-        }
-      : null
-  );
-  const latestDafScrollRef = useRef<{
-    tractateId: string;
-    dafId: string;
-    scrollY: number;
-    folioScrollTop: number;
-    folioRatio: number;
-  }>({
-    tractateId: initialSessionInfo.tractateId,
-    dafId: initialSessionInfo.dafId,
-    scrollY: initialSessionInfo.savedScroll?.scrollY || 0,
-    folioScrollTop: initialSessionInfo.savedScroll?.folioScrollTop || 0,
-    folioRatio: initialSessionInfo.savedScroll?.folioRatio || 0,
-  });
   const prevDafSessionKeyRef = useRef<string>(`${initialSessionInfo.tractateId}:${initialSessionInfo.dafId}`);
-  const sessionDafScrollMapRef = useRef<
-    Map<string, { tractateId: string; dafId: string; scrollY: number; folioScrollTop: number; folioRatio: number }>
-  >(new Map());
+  const isDafMobileFullscreenRef = useRef<boolean>(isDafMobileFullscreen);
+  isDafMobileFullscreenRef.current = isDafMobileFullscreen;
+  const selectedTractateIdRef = useRef<string>(selectedTractateId);
+  selectedTractateIdRef.current = selectedTractateId;
+  const selectedDafIdRef = useRef<string>(selectedDafId);
+  selectedDafIdRef.current = selectedDafId;
 
   // Recently Viewed Talmud Pages persisted in localStorage
   const [recentlyViewedDapim, setRecentlyViewedDapim] = useState<RecentlyViewedDaf[]>(() => {
@@ -1022,6 +1007,11 @@ export function App() {
   const suppressNavClickRef = useRef<boolean>(false);
   // Bottom dock stays visible; a downward pull folds the panel so Kacuna, Prev, Search, Next, and Back-to-Top spheres remain at the bottom edge.
   const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(false);
+  const collapsedDockElRefs = useRef<(HTMLElement | null)[]>([null, null, null, null, null]);
+  const lastCollapsedOpacitiesRef = useRef<[number, number, number, number, number]>([
+    0.12, 0.12, 0.12, 0.12, 0.12,
+  ]);
+  const isCollapsedDockVisible = isDockCollapsed && !isGlobalBottomSheetOpen;
   const [talmudNavWidth, setTalmudNavWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? Math.min(760, Math.max(316, window.innerWidth - 16)) : 720
   );
@@ -1038,6 +1028,65 @@ export function App() {
     ro.observe(el);
     dockObserverRef.current = ro;
   }, []);
+
+  // Proximity-based opacity for collapsed bottom dock controls: maximally transparent at rest (0.12), smoothly revealing as cursor approaches.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const applyOpacity = (idx: number, val: number) => {
+      lastCollapsedOpacitiesRef.current[idx] = val;
+      const el = collapsedDockElRefs.current[idx];
+      if (el) {
+        el.style.opacity = String(val);
+        el.setAttribute('data-dock-proximity-opacity', val.toFixed(2));
+      }
+    };
+
+    if (!isCollapsedDockVisible) {
+      for (let i = 0; i < 5; i++) applyOpacity(i, 1);
+      return;
+    }
+
+    for (let i = 0; i < 5; i++) applyOpacity(i, 0.12);
+
+    const MIN_DIST = 8;
+    const MAX_DIST = 190;
+    const IDLE_OPACITY = 0.12;
+
+    const updateForCursor = (clientX: number, clientY: number) => {
+      for (let i = 0; i < 5; i++) {
+        const el = collapsedDockElRefs.current[i];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+        const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+        const dist = Math.hypot(dx, dy);
+        const t = 1 - Math.min(1, Math.max(0, (dist - MIN_DIST) / (MAX_DIST - MIN_DIST)));
+        const eased = t * t * (3 - 2 * t);
+        const nextOpacity = Number((IDLE_OPACITY + (1 - IDLE_OPACITY) * eased).toFixed(2));
+        applyOpacity(i, nextOpacity);
+      }
+    };
+
+    const onMouseMove = (e: MouseEvent) => updateForCursor(e.clientX, e.clientY);
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') updateForCursor(e.clientX, e.clientY);
+    };
+    const onResetIdle = () => {
+      for (let i = 0; i < 5; i++) applyOpacity(i, IDLE_OPACITY);
+    };
+
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.addEventListener('mouseleave', onResetIdle);
+    window.addEventListener('blur', onResetIdle);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('mouseleave', onResetIdle);
+      window.removeEventListener('blur', onResetIdle);
+    };
+  }, [isCollapsedDockVisible]);
 
   const talmudNavGeo = useMemo(() => {
     const W = Math.max(316, talmudNavWidth);
@@ -1551,6 +1600,23 @@ export function App() {
     returnRealm: SacredRealmId;
     returnLabelKa: string;
   } | null>(null);
+  const [sefariaReturnTarget, setSefariaReturnTarget] = useState<{
+    returnRealm: SacredRealmId;
+    returnLabelKa: string;
+  }>(() => {
+    const saved = loadSefariaReturnTarget();
+    if (saved && saved.returnRealm && saved.returnRealm !== 'sefaria-ka') {
+      return {
+        returnRealm: saved.returnRealm as SacredRealmId,
+        returnLabelKa: saved.returnLabelKa,
+      };
+    }
+    return {
+      returnRealm: 'talmud',
+      returnLabelKa: `${initialSessionInfo.trObj.nameKa.split(' (')[0]} ${initialSessionInfo.dafId}`,
+    };
+  });
+  const prevNonSefariaRealmRef = useRef<SacredRealmId>('talmud');
   const [isLogoMenuOpen, setIsLogoMenuOpen] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isDedicationModalOpen, setIsDedicationModalOpen] = useState<boolean>(false);
@@ -1782,7 +1848,7 @@ export function App() {
     if (directTarget) {
       recordTractateSearch(directTarget.tractate.id);
       setTopTractates30Days(getTopSearchedTractates30Days(5));
-      if (activeRealm !== 'talmud') setActiveRealm('talmud');
+      if (activeRealm !== 'talmud') navigateRealm('talmud');
       setSelectedTractateId(directTarget.tractate.id);
       setSelectedDafId(directTarget.dafId);
       setGlobalBottomSearchQuery('');
@@ -1801,7 +1867,7 @@ export function App() {
     if (matchTr) {
       recordTractateSearch(matchTr.id);
       setTopTractates30Days(getTopSearchedTractates30Days(5));
-      if (activeRealm !== 'talmud') setActiveRealm('talmud');
+      if (activeRealm !== 'talmud') navigateRealm('talmud');
       if (matchTr.id !== selectedTractateId) {
         setSelectedTractateId(matchTr.id);
         setSelectedDafId('2a');
@@ -1934,7 +2000,12 @@ export function App() {
   }, []);
 
   const handleToggleSettingFlag = useCallback(
-    (key: 'enableDhInteractionDimming' | 'enableInPlaceCommentaryPopup') => {
+    (
+      key:
+        | 'enableDhInteractionDimming'
+        | 'enableInPlaceCommentaryPopup'
+        | 'enableHoverTooltips'
+    ) => {
       setSettings((prev) => {
         const updated = {
           ...prev,
@@ -2026,6 +2097,9 @@ export function App() {
   const isGazeHudOpenRef = useRef<boolean>(false);
   const [isAudioSyncOpen, setIsAudioSyncOpen] = useState<boolean>(false);
   const isAudioSyncOpenRef = useRef<boolean>(false);
+  const [isChavrutaDrawerOpen, setIsChavrutaDrawerOpen] = useState<boolean>(false);
+  const [isChavrutaSplitActive, setIsChavrutaSplitActive] = useState<boolean>(false);
+  const [dockSplitStyle, setDockSplitStyle] = useState<{ left: number; width: number } | null>(null);
   const hideBarsBeforeSearchRef = useRef<boolean>(false);
   const [isScrolledCompact, setIsScrolledCompact] = useState<boolean>(false);
   const lastScrollPosRef = useRef<Map<EventTarget, number>>(new Map());
@@ -2080,15 +2154,54 @@ export function App() {
         isDafSearchOpenRef.current || isGazeHudOpenRef.current || isAudioSyncOpenRef.current;
       syncTopDrawerBars(wasAny, isAny);
     };
+    const onChavrutaDrawerState = (e: Event) => {
+      const detail = (e as CustomEvent<{ open?: boolean; splitView?: boolean }>).detail;
+      setIsChavrutaDrawerOpen(Boolean(detail?.open));
+      setIsChavrutaSplitActive(Boolean(detail?.splitView));
+    };
     window.addEventListener('talmud-daf-search-state', onDafSearchState);
     window.addEventListener('talmud-gaze-hud-state', onGazeHudState);
     window.addEventListener('talmud-audio-sync-state', onAudioSyncState);
+    window.addEventListener('talmud-chavruta-drawer-state', onChavrutaDrawerState);
     return () => {
       window.removeEventListener('talmud-daf-search-state', onDafSearchState);
       window.removeEventListener('talmud-gaze-hud-state', onGazeHudState);
       window.removeEventListener('talmud-audio-sync-state', onAudioSyncState);
+      window.removeEventListener('talmud-chavruta-drawer-state', onChavrutaDrawerState);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isChavrutaSplitActive || isGlobeOpen || activeRealm !== 'talmud') {
+      setDockSplitStyle(null);
+      return;
+    }
+    const measureDafPane = () => {
+      const dafPane = document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]') as HTMLElement | null;
+      if (!dafPane) {
+        setDockSplitStyle(null);
+        return;
+      }
+      const rect = dafPane.getBoundingClientRect();
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      if (rect.width > 200 && rect.width < vw * 0.85) {
+        setDockSplitStyle({ left: Math.round(rect.left), width: Math.round(rect.width) });
+      } else {
+        setDockSplitStyle(null);
+      }
+    };
+    measureDafPane();
+    const raf = window.requestAnimationFrame(measureDafPane);
+    window.addEventListener('resize', measureDafPane, { passive: true });
+    const dafEl = document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]');
+    const ro = dafEl && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureDafPane) : null;
+    if (ro && dafEl) ro.observe(dafEl);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measureDafPane);
+      ro?.disconnect();
+    };
+  }, [isChavrutaSplitActive, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId]);
 
   const handleRevealBothBars = useCallback(() => {
     manualRevealLockUntilRef.current = Date.now() + 900;
@@ -2098,6 +2211,94 @@ export function App() {
     setHideBarsOnScroll(false);
     setIsScrolledCompact(false);
   }, []);
+
+  const getRealmReturnLabelKa = useCallback(
+    (realmId: SacredRealmId, tractateNameKa: string, dafId: string): string => {
+      if (realmId === 'talmud') {
+        return `${tractateNameKa.split(' (')[0]} ${dafId}`;
+      }
+      const found = SACRED_REALMS.find((r) => r.id === realmId);
+      if (found?.nameKa) return found.nameKa;
+      if (realmId === 'calendar') return 'კალენდარი';
+      if (realmId === 'blessings') return 'ყოველდღიური კურთხევები';
+      if (realmId === 'daily-halakhot') return 'ყოველდღიური 2 ჰალახა';
+      return 'მთავარი ინტერფეისი';
+    },
+    []
+  );
+
+  const flushCurrentDafSnapshot = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (activeRealmRef.current !== 'talmud' || isGlobeOpenRef.current) return;
+    const trId = selectedTractateIdRef.current;
+    const dId = selectedDafIdRef.current;
+    const currentKey = `${trId}:${dId}`;
+    if ((window as any).__talmudRestoringLastSessionScroll === currentKey) return;
+    const scrollY = Math.max(0, Math.round(window.scrollY || document.documentElement.scrollTop || 0));
+    const folioEl = document.getElementById('talmud-daf-folio-anchor');
+    const folioScrollTop = folioEl ? Math.max(0, Math.round(folioEl.scrollTop)) : 0;
+    const folioMax = folioEl ? Math.max(1, folioEl.scrollHeight - folioEl.clientHeight) : 1;
+    const folioRatio = folioEl ? Number(Math.min(1, Math.max(0, folioEl.scrollTop / folioMax)).toFixed(4)) : 0;
+    const snapOut: Record<string, any> = {};
+    window.dispatchEvent(new CustomEvent('talmud-view-snapshot', { detail: { out: snapOut } }));
+    const existing = loadLastDafStateIfMatches(trId, dId);
+    const hasTransform = typeof snapOut.scale === 'number' && Number.isFinite(snapOut.scale);
+    patchLastDafState(trId, dId, {
+      scrollY,
+      folioScrollTop,
+      folioRatio,
+      isDafFullViewport: isDafMobileFullscreenRef.current,
+      transform: hasTransform
+        ? {
+            scale: snapOut.scale,
+            panX: Number(snapOut.panX) || 0,
+            panY: Number(snapOut.panY) || 0,
+            tiltX: Number(snapOut.tiltX) || 0,
+            tiltY: Number(snapOut.tiltY) || 0,
+            is3DTiltActive: Boolean(snapOut.is3DTiltActive),
+            focusedAreaName:
+              typeof snapOut.focusedAreaName === 'string' ? snapOut.focusedAreaName : null,
+          }
+        : existing?.transform ?? null,
+    });
+  }, []);
+
+  const openGlobeSafely = useCallback(() => {
+    flushCurrentDafSnapshot();
+    setIsGlobeOpen(true);
+  }, [flushCurrentDafSnapshot]);
+
+  const navigateRealm = useCallback(
+    (nextOrUpdater: SacredRealmId | ((prev: SacredRealmId) => SacredRealmId)) => {
+      const current = activeRealmRef.current;
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(current) : nextOrUpdater;
+      if (current === 'talmud' && next !== 'talmud') {
+        flushCurrentDafSnapshot();
+      }
+      if (next === 'sefaria-ka') {
+        const originRealm: SacredRealmId =
+          current !== 'sefaria-ka' ? current : prevNonSefariaRealmRef.current;
+        const trObj =
+          TRACTATES.find((tr) => tr.id === selectedTractateIdRef.current) || TRACTATES[0];
+        const labelKa = getRealmReturnLabelKa(
+          originRealm,
+          trObj.nameKa,
+          selectedDafIdRef.current
+        );
+        setSefariaReturnTarget({ returnRealm: originRealm, returnLabelKa: labelKa });
+        saveSefariaReturnTarget({
+          returnRealm: originRealm,
+          returnLabelKa: labelKa,
+          tractateId: selectedTractateIdRef.current,
+          dafId: selectedDafIdRef.current,
+        });
+      } else {
+        prevNonSefariaRealmRef.current = next;
+      }
+      setActiveRealm(next);
+    },
+    [flushCurrentDafSnapshot, getRealmReturnLabelKa]
+  );
 
   // Guarantee top panel is visible by default whenever entering Torah interface (or switching realms / closing Globe)
   useEffect(() => {
@@ -2109,31 +2310,32 @@ export function App() {
     setIsScrolledCompact(false);
 
     const currentKey = `${selectedTractateId}:${selectedDafId}`;
-    if (prevDafSessionKeyRef.current !== currentKey) {
-      const prevSnap = latestDafScrollRef.current;
-      if (`${prevSnap.tractateId}:${prevSnap.dafId}` === prevDafSessionKeyRef.current) {
-        sessionDafScrollMapRef.current.set(prevDafSessionKeyRef.current, { ...prevSnap });
-      }
-      const savedIncoming = sessionDafScrollMapRef.current.get(currentKey);
-      if (
-        activeRealm === 'talmud' &&
-        !isGlobeOpen &&
-        savedIncoming &&
-        (savedIncoming.scrollY > 10 || savedIncoming.folioScrollTop > 10 || savedIncoming.folioRatio > 0.01)
-      ) {
-        pendingSessionScrollRef.current = { ...savedIncoming };
-      } else {
-        pendingSessionScrollRef.current = null;
-      }
+    const isDifferentDaf = prevDafSessionKeyRef.current !== currentKey;
+    if (isDifferentDaf) {
+      prevDafSessionKeyRef.current = currentKey;
+      switchLastDafTo(selectedTractateId, selectedDafId, {
+        isDafFullViewport: isDafMobileFullscreenRef.current,
+      });
     }
 
-    const hasPendingRestore =
+    const saved = loadLastDafStateIfMatches(selectedTractateId, selectedDafId);
+    const hasSavedPos =
       activeRealm === 'talmud' &&
       !isGlobeOpen &&
-      pendingSessionScrollRef.current &&
-      pendingSessionScrollRef.current.tractateId === selectedTractateId &&
-      pendingSessionScrollRef.current.dafId === selectedDafId;
-    if (typeof window !== 'undefined' && !hasPendingRestore) {
+      saved &&
+      (saved.scrollY > 10 || saved.folioScrollTop > 10 || saved.folioRatio > 0.01);
+
+    if (
+      activeRealm === 'talmud' &&
+      !isGlobeOpen &&
+      !isDifferentDaf &&
+      typeof saved?.isDafFullViewport === 'boolean' &&
+      saved.isDafFullViewport !== isDafMobileFullscreenRef.current
+    ) {
+      setIsDafMobileFullscreen(saved.isDafFullViewport);
+    }
+
+    if (typeof window !== 'undefined' && !hasSavedPos) {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       const fEl = document.getElementById('talmud-daf-folio-anchor');
       if (fEl) {
@@ -2146,98 +2348,39 @@ export function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const currentKey = `${selectedTractateId}:${selectedDafId}`;
-    if (prevDafSessionKeyRef.current !== currentKey) {
-      prevDafSessionKeyRef.current = currentKey;
-      const savedIncoming = sessionDafScrollMapRef.current.get(currentKey);
-      latestDafScrollRef.current = savedIncoming
-        ? { ...savedIncoming }
-        : {
-            tractateId: selectedTractateId,
-            dafId: selectedDafId,
-            scrollY: 0,
-            folioScrollTop: 0,
-            folioRatio: 0,
-          };
-      try {
-        localStorage.setItem(
-          LAST_DAF_SESSION_KEY,
-          JSON.stringify({ ...latestDafScrollRef.current, timestamp: Date.now() })
-        );
-      } catch {
-        // ignore
-      }
-    }
 
     const captureAndSave = () => {
-      if (activeRealm !== 'talmud' || isGlobeOpen) return;
+      if (activeRealmRef.current !== 'talmud' || isGlobeOpenRef.current) return;
+      if ((window as any).__talmudRestoringLastSessionScroll === currentKey) return;
       const scrollY = Math.max(0, Math.round(window.scrollY || document.documentElement.scrollTop || 0));
       const folioEl = document.getElementById('talmud-daf-folio-anchor');
       const folioScrollTop = folioEl ? Math.max(0, Math.round(folioEl.scrollTop)) : 0;
       const folioMax = folioEl ? Math.max(1, folioEl.scrollHeight - folioEl.clientHeight) : 1;
       const folioRatio = folioEl ? Number(Math.min(1, Math.max(0, folioEl.scrollTop / folioMax)).toFixed(4)) : 0;
-      const snapshot = {
-        tractateId: selectedTractateId,
-        dafId: selectedDafId,
+      patchLastDafState(selectedTractateId, selectedDafId, {
         scrollY,
         folioScrollTop,
         folioRatio,
-      };
-      latestDafScrollRef.current = snapshot;
-      sessionDafScrollMapRef.current.set(currentKey, snapshot);
-      try {
-        localStorage.setItem(LAST_DAF_SESSION_KEY, JSON.stringify({ ...snapshot, timestamp: Date.now() }));
-      } catch {
-        // ignore
-      }
+        isDafFullViewport: isDafMobileFullscreenRef.current,
+      });
     };
 
-    if (activeRealm === 'talmud' && !isGlobeOpen) {
-      try {
-        localStorage.setItem(
-          LAST_DAF_SESSION_KEY,
-          JSON.stringify({
-            ...latestDafScrollRef.current,
-            tractateId: selectedTractateId,
-            dafId: selectedDafId,
-            timestamp: Date.now(),
-          })
-        );
-      } catch {
-        // ignore
-      }
-    } else if (
-      latestDafScrollRef.current.tractateId === selectedTractateId &&
-      latestDafScrollRef.current.dafId === selectedDafId &&
-      (latestDafScrollRef.current.scrollY > 10 ||
-        latestDafScrollRef.current.folioScrollTop > 10 ||
-        latestDafScrollRef.current.folioRatio > 0.01)
-    ) {
-      pendingSessionScrollRef.current = { ...latestDafScrollRef.current };
+    if (activeRealm === 'talmud' && !isGlobeOpen && !loadLastDafStateIfMatches(selectedTractateId, selectedDafId)) {
+      switchLastDafTo(selectedTractateId, selectedDafId, {
+        isDafFullViewport: isDafMobileFullscreenRef.current,
+      });
     }
 
     let timer: number | null = null;
     const onScrollDebounced = () => {
-      if (activeRealm !== 'talmud' || isGlobeOpen) return;
-      const scrollY = Math.max(0, Math.round(window.scrollY || document.documentElement.scrollTop || 0));
-      const fEl = document.getElementById('talmud-daf-folio-anchor');
-      const folioScrollTop = fEl ? Math.max(0, Math.round(fEl.scrollTop)) : 0;
-      const folioMax = fEl ? Math.max(1, fEl.scrollHeight - fEl.clientHeight) : 1;
-      const folioRatio = fEl ? Number(Math.min(1, Math.max(0, fEl.scrollTop / folioMax)).toFixed(4)) : 0;
-      const snapshot = {
-        tractateId: selectedTractateId,
-        dafId: selectedDafId,
-        scrollY,
-        folioScrollTop,
-        folioRatio,
-      };
-      latestDafScrollRef.current = snapshot;
-      sessionDafScrollMapRef.current.set(currentKey, snapshot);
+      if (activeRealmRef.current !== 'talmud' || isGlobeOpenRef.current) return;
+      if ((window as any).__talmudRestoringLastSessionScroll === currentKey) return;
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(captureAndSave, 140);
     };
-    const onUrgentExit = () => captureAndSave();
+    const onUrgentExit = () => flushCurrentDafSnapshot();
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') captureAndSave();
+      if (document.visibilityState === 'hidden') flushCurrentDafSnapshot();
     };
 
     const folioEl = document.getElementById('talmud-daf-folio-anchor');
@@ -2255,26 +2398,24 @@ export function App() {
       window.removeEventListener('beforeunload', onUrgentExit);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [activeRealm, isGlobeOpen, selectedTractateId, selectedDafId]);
+  }, [activeRealm, isGlobeOpen, selectedTractateId, selectedDafId, isDafMobileFullscreen, flushCurrentDafSnapshot]);
 
-  // Restore saved scroll position when entering/returning to the last-visited Talmud Daf
+  // Restore saved scroll position when entering/returning to the last-visited Talmud Daf (including after async Vilna PDF layout settles)
   useEffect(() => {
     if (typeof window === 'undefined' || activeRealm !== 'talmud' || isGlobeOpen) return;
-    const pending = pendingSessionScrollRef.current;
-    if (!pending || pending.tractateId !== selectedTractateId || pending.dafId !== selectedDafId) {
+    const saved = loadLastDafStateIfMatches(selectedTractateId, selectedDafId);
+    if (!saved || (saved.scrollY <= 10 && saved.folioScrollTop <= 10 && saved.folioRatio <= 0.01)) {
       return;
     }
-    if (pending.scrollY <= 10 && pending.folioScrollTop <= 10 && pending.folioRatio <= 0.01) {
-      pendingSessionScrollRef.current = null;
-      return;
-    }
-    pendingSessionScrollRef.current = null;
     const sessionKey = `${selectedTractateId}:${selectedDafId}`;
     (window as any).__talmudRestoringLastSessionScroll = sessionKey;
 
     let cancelled = false;
     const cancelOnUserScroll = () => {
       cancelled = true;
+      if ((window as any).__talmudRestoringLastSessionScroll === sessionKey) {
+        delete (window as any).__talmudRestoringLastSessionScroll;
+      }
     };
     window.addEventListener('wheel', cancelOnUserScroll, { passive: true, once: true });
     window.addEventListener('touchstart', cancelOnUserScroll, { passive: true, once: true });
@@ -2282,36 +2423,48 @@ export function App() {
     const applyScrollRestore = () => {
       if (cancelled) return;
       const folioEl = document.getElementById('talmud-daf-folio-anchor');
-      if (isDafMobileFullscreen && folioEl) {
+      const useFull = typeof saved.isDafFullViewport === 'boolean' ? saved.isDafFullViewport : isDafMobileFullscreenRef.current;
+      if (useFull && folioEl) {
         const targetTop =
-          pending.folioScrollTop > 10
-            ? pending.folioScrollTop
-            : Math.round(pending.folioRatio * Math.max(0, folioEl.scrollHeight - folioEl.clientHeight));
+          saved.folioScrollTop > 10
+            ? saved.folioScrollTop
+            : Math.round(saved.folioRatio * Math.max(0, folioEl.scrollHeight - folioEl.clientHeight));
         if (targetTop > 0) folioEl.scrollTo({ top: targetTop, behavior: 'auto' });
-      } else if (pending.scrollY > 10) {
-        window.scrollTo({ top: pending.scrollY, behavior: 'auto' });
+      } else if (saved.scrollY > 10) {
+        window.scrollTo({ top: saved.scrollY, behavior: 'auto' });
       }
     };
+
+    const onHotspotsReady = (e: Event) => {
+      const detail = (e as CustomEvent<{ tractateId?: string; dafId?: string }>).detail;
+      if (detail?.tractateId === selectedTractateId && detail?.dafId === selectedDafId) {
+        window.requestAnimationFrame(applyScrollRestore);
+      }
+    };
+    window.addEventListener('talmud-pdf-hotspots-ready', onHotspotsReady);
 
     const rafId = window.requestAnimationFrame(applyScrollRestore);
     const t1 = window.setTimeout(applyScrollRestore, 160);
     const t2 = window.setTimeout(applyScrollRestore, 480);
+    const t3 = window.setTimeout(applyScrollRestore, 950);
     const tClear = window.setTimeout(() => {
       if ((window as any).__talmudRestoringLastSessionScroll === sessionKey) {
         delete (window as any).__talmudRestoringLastSessionScroll;
       }
-    }, 750);
+    }, 1450);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('talmud-pdf-hotspots-ready', onHotspotsReady);
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      window.clearTimeout(t3);
       window.clearTimeout(tClear);
       window.removeEventListener('wheel', cancelOnUserScroll);
       window.removeEventListener('touchstart', cancelOnUserScroll);
     };
-  }, [activeRealm, isGlobeOpen, selectedTractateId, selectedDafId, isDafMobileFullscreen]);
+  }, [activeRealm, isGlobeOpen, selectedTractateId, selectedDafId, isDafMobileFullscreen, restoreScrollTrigger]);
 
   useEffect(() => {
     const handleRevealAndScrollTop = () => {
@@ -2361,7 +2514,14 @@ export function App() {
 
   // Fullscreen Daf on Mobile & Desktop (დაფის გაშლა მთლიან მობილურის ეკრანზე — In-App Pure Viewport Fullscreen)
   const handleToggleDafFullscreen = useCallback(() => {
-    setIsDafMobileFullscreen((prev) => !prev);
+    setIsDafMobileFullscreen((prev) => {
+      const next = !prev;
+      isDafMobileFullscreenRef.current = next;
+      patchLastDafState(selectedTractateIdRef.current, selectedDafIdRef.current, {
+        isDafFullViewport: next,
+      });
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -2597,9 +2757,20 @@ export function App() {
     (targetRef: string, customReturnLabelKa?: string) => {
       const cleanRef = (targetRef || '').trim();
       if (!cleanRef) return;
-      const returnRealm: SacredRealmId = activeRealm === 'sefaria-ka' ? 'talmud' : activeRealm;
+      const returnRealm: SacredRealmId =
+        activeRealmRef.current === 'sefaria-ka' ? 'talmud' : activeRealmRef.current;
       const returnLabelKa =
         customReturnLabelKa || `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`;
+      if (activeRealmRef.current === 'talmud') {
+        flushCurrentDafSnapshot();
+      }
+      setSefariaReturnTarget({ returnRealm, returnLabelKa });
+      saveSefariaReturnTarget({
+        returnRealm,
+        returnLabelKa,
+        tractateId: selectedTractateIdRef.current,
+        dafId: selectedDafIdRef.current,
+      });
       setDafSefariaDrawerRequest(null);
       setSefariaFullDeepLink({
         ref: cleanRef,
@@ -2610,7 +2781,7 @@ export function App() {
       setIsGlobeOpen(false);
       setActiveRealm('sefaria-ka');
     },
-    [activeRealm, currentTractate.nameKa, selectedDafId]
+    [currentTractate.nameKa, selectedDafId, flushCurrentDafSnapshot]
   );
 
   useEffect(() => {
@@ -2676,7 +2847,7 @@ export function App() {
       manualRevealLockUntilRef.current = Date.now() + 900;
       scrollDeltaAccumRef.current = 0;
       setHideBarsOnScroll(false);
-      setActiveRealm(realmId);
+      navigateRealm(realmId);
       if (bookId || chapter) {
         setRealmTarget({ bookId, chapter });
       }
@@ -2698,7 +2869,7 @@ export function App() {
         if (dafId) setSelectedDafId(dafId);
       }
     },
-    []
+    [navigateRealm]
   );
 
   // Record current Daf in Recently Viewed list
@@ -3153,12 +3324,8 @@ export function App() {
                     dibburHamatchil: isFirstDaf2a ? undefined : `מתני׳ דף ${selectedDafId}`,
                     hebrewText: seg.he,
                     translationHe: seg.he,
-                    translationKa:
-                      baseData.mishnah[idx]?.translationKa ||
-                      `მიშნა (${currentTractate.nameKa} ${selectedDafId}, მონაკვეთი ${idx + 1}).`,
-                    explanationKa:
-                      baseData.mishnah[idx]?.explanationKa ||
-                      `მიშნა (${currentTractate.nameKa} ${selectedDafId}).`,
+                    translationKa: `მიშნა (${currentTractate.nameKa} ${selectedDafId}, მონაკვეთი ${idx + 1}).`,
+                    explanationKa: `მიშნა (${currentTractate.nameKa} ${selectedDafId}).`,
                     explanationHe: `משנה בדף ${selectedDafId} במסכת ${currentTractate.nameHe}.`,
                     sugyaStage: {
                       type: 'mishnah',
@@ -3177,12 +3344,8 @@ export function App() {
                     source: 'gemara',
                     hebrewText: seg.he,
                     translationHe: seg.he,
-                    translationKa:
-                      baseData.gemara[idx % Math.max(1, baseData.gemara.length)]?.translationKa ||
-                      `გემარის სუგია (${currentTractate.nameKa} ${selectedDafId}, მონაკვეთი ${idx + 1}).`,
-                    explanationKa:
-                      baseData.gemara[idx % Math.max(1, baseData.gemara.length)]?.explanationKa ||
-                      `გემარის სუგია (მონაკვეთი ${idx + 1}) — ${currentTractate.nameKa} ${selectedDafId}.`,
+                    translationKa: `კომენტარი იხილეთ — გემარა (${currentTractate.nameKa} ${selectedDafId}, მონაკვეთი ${idx + 1}).`,
+                    explanationKa: `გემარის სუგია (მონაკვეთი ${idx + 1}) — ${currentTractate.nameKa} ${selectedDafId}.`,
                     explanationHe: `סוגיית הגמרא בדף ${selectedDafId} (קטע ${idx + 1}).`,
                     sugyaStage: {
                       type: idx % 2 === 0 ? 'question' : 'answer',
@@ -3209,10 +3372,8 @@ export function App() {
                       dibburHamatchil: dibbur,
                       hebrewText: body,
                       translationHe: cleanHe,
-                      translationKa:
-                        baseData.rashi[idx % Math.max(1, baseData.rashi.length)]?.translationKa ||
-                        'რაშის კლასიკური განმარტება გემარის მოცემულ სტრიქონზე.',
-                      explanationKa: `რაშის განმარტება (${r.heRef || r.ref}).`,
+                      translationKa: 'კომენტარი იხილეთ — რაშის განმარტება ითარგმნება მოთხოვნით.',
+                      explanationKa: `რაშის განმარტება (${currentTractate.nameKa} ${selectedDafId}).`,
                       explanationHe: `פירוש רש"י על הסוגיה בדף ${selectedDafId}.`,
                     };
                   })
@@ -3235,10 +3396,8 @@ export function App() {
                       dibburHamatchil: dibbur,
                       hebrewText: body,
                       translationHe: cleanHe,
-                      translationKa:
-                        baseData.tosafot[idx % Math.max(1, baseData.tosafot.length)]
-                          ?.translationKa || 'თოსაფოთის შედარებითი ანალიზი და კითხვა-პასუხი.',
-                      explanationKa: `თოსაფოთის დიალექტიკური განმარტება (${tos.heRef || tos.ref}).`,
+                      translationKa: 'კომენტარი იხილეთ — თოსაფოთის განმარტება ითარგმნება მოთხოვნით.',
+                      explanationKa: `თოსაფოთის განმარტება (${currentTractate.nameKa} ${selectedDafId}).`,
                       explanationHe: `חידושי התוספות על הסוגיה בדף ${selectedDafId}.`,
                     };
                   })
@@ -3278,7 +3437,6 @@ export function App() {
                 translationHe: seg.he,
                 translationKa:
                   ka ||
-                  baseData.mishnah[idx]?.translationKa ||
                   `მიშნა (${currentTractate.nameKa} ${selectedDafId}, მონაკვეთი ${idx + 1}).`,
                 explanationKa: `${labelKa}: ${
                   ka || `${currentTractate.nameKa} ${selectedDafId}`
@@ -3333,9 +3491,7 @@ export function App() {
 
           const gemaraItems: TalmudSentence[] = await Promise.all(
             gemaraSegments.map(async (seg, idx) => {
-              const fallbackKa =
-                baseData.gemara[idx % Math.max(1, baseData.gemara.length)]?.translationKa ||
-                `გემარის სუგია (${currentTractate.nameKa} ${selectedDafId}, მონაკვეთი ${idx + 1}).`;
+              const fallbackKa = `კომენტარი იხილეთ — გემარა (${currentTractate.nameKa} ${selectedDafId}, მონაკვეთი ${idx + 1}).`;
               const kaText =
                 idx < 8
                   ? (await translateToGeorgianLive(
@@ -3362,9 +3518,7 @@ export function App() {
 
           const rashiTranslations = await Promise.all(
             rashiLinks.map(async (r, idx) => {
-              const fallbackKa =
-                baseData.rashi[idx % Math.max(1, baseData.rashi.length)]?.translationKa ||
-                'რაშის კლასიკური განმარტება გემარის მოცემულ სტრიქონზე.';
+              const fallbackKa = 'კომენტარი იხილეთ — რაშის განმარტება ითარგმნება მოთხოვნით.';
               if (idx >= 8) return fallbackKa;
               const ka = await translateToGeorgianLive(r.en || r.he, r.en ? 'en' : 'iw');
               return ka || fallbackKa;
@@ -3389,7 +3543,7 @@ export function App() {
                     hebrewText: body,
                     translationHe: cleanHe,
                     translationKa: rashiTranslations[idx],
-                    explanationKa: `რაშის განმარტება (${r.heRef || r.ref}): ${rashiTranslations[idx]}`,
+                    explanationKa: `რაშის განმარტება (${currentTractate.nameKa} ${selectedDafId}): ${rashiTranslations[idx]}`,
                     explanationHe: `פירוש רש"י על הסוגיה בדף ${selectedDafId}.`,
                   };
                 })
@@ -3397,9 +3551,7 @@ export function App() {
 
           const tosafotTranslations = await Promise.all(
             tosafotLinks.map(async (tos, idx) => {
-              const fallbackKa =
-                baseData.tosafot[idx % Math.max(1, baseData.tosafot.length)]?.translationKa ||
-                'თოსაფოთის შედარებითი ანალიზი და კითხვა-პასუხი.';
+              const fallbackKa = 'კომენტარი იხილეთ — თოსაფოთის განმარტება ითარგმნება მოთხოვნით.';
               if (idx >= 6) return fallbackKa;
               const ka = await translateToGeorgianLive(tos.en || tos.he, tos.en ? 'en' : 'iw');
               return ka || fallbackKa;
@@ -3424,7 +3576,7 @@ export function App() {
                     hebrewText: body,
                     translationHe: cleanHe,
                     translationKa: tosafotTranslations[idx],
-                    explanationKa: `თოსაფოთის დიალექტიკური განმარტება (${tos.heRef || tos.ref}): ${tosafotTranslations[idx]}`,
+                    explanationKa: `თოსაფოთის განმარტება (${currentTractate.nameKa} ${selectedDafId}): ${tosafotTranslations[idx]}`,
                     explanationHe: `חידושי התוספות על הסוגיה בדף ${selectedDafId}.`,
                   };
                 })
@@ -3561,6 +3713,65 @@ export function App() {
   // Tap 2 (on already marked word/sentence): Opens compact Note window right below/above the word.
   // From Note window: User can open the full Deep Explanation Screen.
   const latestSelectReqIdRef = useRef(0);
+  const selectionOpenedAtRef = useRef(0);
+
+  // Auto-close floating explanation/selection capsule & WordSentencePopover when clicking elsewhere, scrolling away, or pressing Escape
+  useEffect(() => {
+    if (typeof document === 'undefined' || (!selectedTarget && wordExplainStage === 'none')) return;
+
+    const dismissExplainPopup = () => {
+      setSelectedTarget(null);
+      setWordExplainStage('none');
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        dismissExplainPopup();
+      }
+    };
+
+    const onOutsidePointer = (e: Event) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (
+        el?.closest(
+          '[data-floating-copy-explain="true"], [data-word-sentence-popover="true"], [data-word-note-pointer="true"], [data-pdf-selection-popover="true"], [data-daf-word="true"], [data-interactive-word="true"]'
+        )
+      ) {
+        return;
+      }
+      dismissExplainPopup();
+    };
+
+    const onOutsideScroll = (e: Event) => {
+      if (Date.now() - selectionOpenedAtRef.current < 260) return;
+      if (wordExplainStage === 'deep') return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (
+        el?.closest('[data-floating-copy-explain="true"], [data-word-sentence-popover="true"]')
+      ) {
+        return;
+      }
+      dismissExplainPopup();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onOutsidePointer);
+    document.addEventListener('mousedown', onOutsidePointer);
+    window.addEventListener('scroll', onOutsideScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onOutsidePointer);
+      document.removeEventListener('mousedown', onOutsidePointer);
+      window.removeEventListener('scroll', onOutsideScroll, { capture: true } as EventListenerOptions);
+    };
+  }, [selectedTarget, wordExplainStage]);
+
+  useEffect(() => {
+    if (isGlobalBottomSheetOpen || isSettingsModalOpen) {
+      setSelectedTarget(null);
+      setWordExplainStage('none');
+    }
+  }, [activeRealm, isGlobalBottomSheetOpen, isSettingsModalOpen]);
 
   const handleSelectWordOrSentence = useCallback(
     async (
@@ -3569,6 +3780,7 @@ export function App() {
       rect: DOMRect,
       initialMode?: AnalysisMode
     ) => {
+      selectionOpenedAtRef.current = Date.now();
       const reqId = ++latestSelectReqIdRef.current;
       const cleanWord = normalizeHebrewWord(word);
       const isSameTarget =
@@ -4599,7 +4811,7 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              setIsGlobeOpen(true);
+              openGlobeSafely();
               setIsRecentDropdownOpen(false);
               setIsLangDropdownOpen(false);
             }}
@@ -4759,7 +4971,7 @@ export function App() {
           {/* 3a) Direct Torah / Chumash Access (Icon-only) */}
           <button
             type="button"
-            onClick={() => setActiveRealm((prev) => (prev === 'torah' ? 'talmud' : 'torah'))}
+            onClick={() => navigateRealm((prev) => (prev === 'torah' ? 'talmud' : 'torah'))}
             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
               activeRealm === 'torah'
                 ? 'bg-[#C89456] text-[#140A02] border-[#8C5D2A] shadow-sm ring-1 ring-[#C89456]/40'
@@ -4776,7 +4988,7 @@ export function App() {
           {/* 3a-1) Direct Siddur Access (Icon-only) */}
           <button
             type="button"
-            onClick={() => setActiveRealm((prev) => (prev === 'siddur' ? 'talmud' : 'siddur'))}
+            onClick={() => navigateRealm((prev) => (prev === 'siddur' ? 'talmud' : 'siddur'))}
             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
               activeRealm === 'siddur'
                 ? 'bg-[#C89456] text-[#140A02] border-[#8C5D2A] shadow-sm ring-1 ring-[#C89456]/40'
@@ -4794,7 +5006,7 @@ export function App() {
           <button
             type="button"
             onClick={() =>
-              setActiveRealm((prev) => (prev === 'yalkut-yosef' ? 'talmud' : 'yalkut-yosef'))
+              navigateRealm((prev) => (prev === 'yalkut-yosef' ? 'talmud' : 'yalkut-yosef'))
             }
             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
               activeRealm === 'yalkut-yosef'
@@ -4813,7 +5025,7 @@ export function App() {
           <button
             type="button"
             onClick={() =>
-              setActiveRealm((prev) => (prev === 'daily-halakhot' ? 'talmud' : 'daily-halakhot'))
+              navigateRealm((prev) => (prev === 'daily-halakhot' ? 'talmud' : 'daily-halakhot'))
             }
             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
               activeRealm === 'daily-halakhot'
@@ -4832,7 +5044,7 @@ export function App() {
           <button
             type="button"
             onClick={() =>
-              setActiveRealm((prev) => (prev === 'blessings' ? 'talmud' : 'blessings'))
+              navigateRealm((prev) => (prev === 'blessings' ? 'talmud' : 'blessings'))
             }
             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
               activeRealm === 'blessings'
@@ -5061,7 +5273,7 @@ export function App() {
           activeDedication={activeDedication}
           onOpenDedicationModal={() => setIsDedicationModalOpen(true)}
           activeRealm={activeRealm}
-          onSelectRealm={(r) => setActiveRealm(r)}
+          onSelectRealm={(r) => navigateRealm(r)}
           isDark={isDark}
         />
       )}
@@ -5086,20 +5298,23 @@ export function App() {
         {activeRealm === 'sefaria-ka' ? (
           <SefariaGeorgiaView
             isDark={isDark}
-            onBackToGlobe={() => setIsGlobeOpen(true)}
+            onBackToGlobe={openGlobeSafely}
             onOpenMainMenu={() => setIsLogoMenuOpen((v) => !v)}
             initialRef={sefariaFullDeepLink?.ref ?? null}
             initialRefSeq={sefariaFullDeepLink?.seq ?? 0}
-            returnToDafLabel={sefariaFullDeepLink?.returnLabelKa ?? null}
-            onReturnToDaf={
-              sefariaFullDeepLink
-                ? () => {
-                    const targetRealm = sefariaFullDeepLink.returnRealm;
-                    setSefariaFullDeepLink(null);
-                    setActiveRealm(targetRealm);
-                  }
-                : undefined
+            returnToDafLabel={
+              sefariaFullDeepLink?.returnLabelKa ?? sefariaReturnTarget.returnLabelKa
             }
+            onReturnToDaf={() => {
+              const targetRealm =
+                sefariaFullDeepLink?.returnRealm ?? sefariaReturnTarget.returnRealm ?? 'talmud';
+              setSefariaFullDeepLink(null);
+              setIsGlobeOpen(false);
+              navigateRealm(targetRealm);
+              if (targetRealm === 'talmud') {
+                setRestoreScrollTrigger((v) => v + 1);
+              }
+            }}
           />
         ) : activeRealm === 'calendar' ? (
           <HebrewHalakhicCalendarView
@@ -5296,6 +5511,7 @@ export function App() {
             enableCommentaryJumpSpotlight={Boolean(settings.enableCommentaryJumpSpotlight)}
             enableDhInteractionDimming={Boolean(settings.enableDhInteractionDimming)}
             enableInPlaceCommentaryPopup={Boolean(settings.enableInPlaceCommentaryPopup)}
+            enableHoverTooltips={settings.enableHoverTooltips ?? true}
             onLoadAdjacentDafContext={handleLoadAdjacentDafContext}
             onNavigateToAudioSyncDaf={handleAudioSyncNavigateToDaf}
             belowDafStudyCenter={
@@ -5355,8 +5571,8 @@ export function App() {
         isOpen={isLogoMenuOpen}
         onClose={() => setIsLogoMenuOpen(false)}
         activeRealm={activeRealm}
-        onSelectRealm={(r) => setActiveRealm(r)}
-        onOpenGlobe={() => setIsGlobeOpen(true)}
+        onSelectRealm={(r) => navigateRealm(r)}
+        onOpenGlobe={openGlobeSafely}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onOpenDedicationModal={() => setIsDedicationModalOpen(true)}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
@@ -5380,7 +5596,7 @@ export function App() {
       <GalacticGlobeAndAiGreeter
         isGlobeOpen={isGlobeOpen}
         onCloseGlobe={() => setIsGlobeOpen(false)}
-        onOpenGlobe={() => setIsGlobeOpen(true)}
+        onOpenGlobe={openGlobeSafely}
         onSelectRealm={handleNavigateRealmOrTalmud}
         activeRealm={activeRealm}
         bottomSheetExpanded={isGlobalBottomSheetOpen}
@@ -5470,7 +5686,18 @@ export function App() {
             aria-label="ქვედა ნავიგაციის პანელი"
             initial={false}
             animate={{ opacity: 1 }}
-            className="fixed bottom-0 left-0 right-0 z-[290] pointer-events-none flex flex-col items-center px-1.5 sm:px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] w-full transition-opacity"
+            style={
+              dockSplitStyle
+                ? {
+                    left: `${dockSplitStyle.left}px`,
+                    width: `${dockSplitStyle.width}px`,
+                    right: 'auto',
+                  }
+                : undefined
+            }
+            className={`fixed bottom-0 z-[290] pointer-events-none flex flex-col items-center px-1.5 sm:px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] transition-opacity ${
+              dockSplitStyle ? '' : 'left-0 right-0 w-full'
+            }`}
           >
             {/* EXPANDABLE DRAWER (Glides slowly out from behind the bottom dock with zero jump) */}
             <div
@@ -6099,7 +6326,7 @@ export function App() {
                               data-flat-btn="true"
                               aria-pressed={isActive}
                               onClick={() => {
-                                setActiveRealm(realmItem.id);
+                                navigateRealm(realmItem.id);
                                 setIsGlobalBottomSheetOpen(false);
                               }}
                               className={`min-w-[68px] min-h-[54px] px-2 py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer transition-all active:scale-95 border select-none ${
@@ -6738,18 +6965,37 @@ export function App() {
 
               {/* A. LEFT FLOATING CIRCULAR SPHERE — ORIGINAL AI ASSISTANT (KACUNA) */}
               <button
+                ref={(el) => {
+                  collapsedDockElRefs.current[0] = el;
+                }}
                 type="button"
                 data-raw-btn="true"
                 data-flat-btn="true"
                 data-kacuna-toggle="true"
+                data-dock-proximity-opacity={
+                  isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[0].toFixed(2) : '1.00'
+                }
                 aria-label="AI ასისტენტი"
                 title="AI ასისტენტი"
                 onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna'))}
+                onTouchStart={() => {
+                  if (isCollapsedDockVisible && collapsedDockElRefs.current[0]) {
+                    lastCollapsedOpacitiesRef.current[0] = 1;
+                    collapsedDockElRefs.current[0].style.opacity = '1';
+                  }
+                }}
+                onFocus={() => {
+                  if (isCollapsedDockVisible && collapsedDockElRefs.current[0]) {
+                    lastCollapsedOpacitiesRef.current[0] = 1;
+                    collapsedDockElRefs.current[0].style.opacity = '1';
+                  }
+                }}
                 style={{
                   left: `${talmudNavGeo.cxL - talmudNavGeo.orbR}px`,
                   top: `${talmudNavGeo.orbCy - talmudNavGeo.orbR}px`,
                   width: `${talmudNavGeo.orbD}px`,
                   height: `${talmudNavGeo.orbD}px`,
+                  opacity: isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[0] : 1,
                   transform: `translateY(${
                     isDockCollapsed && !isGlobalBottomSheetOpen
                       ? talmudNavGeo.orbDyCollapsed + Math.round(navDragOffsetY * 0.4)
@@ -6764,7 +7010,7 @@ export function App() {
                     ? 'border-[#7DD3FC]/95 bg-[#07183B] focus-visible:ring-[#38BDF8]'
                     : 'border-[#C69E4B]/95 bg-[#121419] focus-visible:ring-[#C69E4B]'
                 } flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 ${
-                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
+                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : 'transition-opacity duration-200 ease-out'
                 }`}
               >
                 <LifelikeGlassOrbKacunaAvatar speaking={false} stopped={false} sizeClass="w-full h-full" />
@@ -6772,17 +7018,37 @@ export function App() {
 
               {/* B. RIGHT FLOATING CIRCULAR SPHERE — ORIGINAL BACK TO TOP ("თავში") */}
               <button
+                ref={(el) => {
+                  collapsedDockElRefs.current[1] = el;
+                }}
                 type="button"
                 data-raw-btn="true"
                 data-flat-btn="true"
+                data-dock-top-btn="true"
+                data-dock-proximity-opacity={
+                  isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[1].toFixed(2) : '1.00'
+                }
                 aria-label="თავში დაბრუნება"
                 title="თავში დაბრუნება (Return to Top)"
                 onClick={handleTalmudScrollToTop}
+                onTouchStart={() => {
+                  if (isCollapsedDockVisible && collapsedDockElRefs.current[1]) {
+                    lastCollapsedOpacitiesRef.current[1] = 1;
+                    collapsedDockElRefs.current[1].style.opacity = '1';
+                  }
+                }}
+                onFocus={() => {
+                  if (isCollapsedDockVisible && collapsedDockElRefs.current[1]) {
+                    lastCollapsedOpacitiesRef.current[1] = 1;
+                    collapsedDockElRefs.current[1].style.opacity = '1';
+                  }
+                }}
                 style={{
                   left: `${talmudNavGeo.cxR - talmudNavGeo.orbR}px`,
                   top: `${talmudNavGeo.orbCy - talmudNavGeo.orbR}px`,
                   width: `${talmudNavGeo.orbD}px`,
                   height: `${talmudNavGeo.orbD}px`,
+                  opacity: isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[1] : 1,
                   transform: `translateY(${
                     isDockCollapsed && !isGlobalBottomSheetOpen
                       ? talmudNavGeo.orbDyCollapsed + Math.round(navDragOffsetY * 0.4)
@@ -6794,7 +7060,7 @@ export function App() {
                     ? 'bg-[#07183B] focus-visible:ring-[#38BDF8]'
                     : 'bg-[#121419] focus-visible:ring-[#C69E4B]'
                 } ${
-                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
+                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : 'transition-opacity duration-200 ease-out'
                 }`}
               >
                 <span
@@ -6821,11 +7087,18 @@ export function App() {
 
               {/* D. CENTRAL RAISED ENLARGED SEARCH SPHERE WITH ORIGINAL GOLDEN CRESCENT CRADLE */}
               <div
+                ref={(el) => {
+                  collapsedDockElRefs.current[2] = el;
+                }}
                 data-dock-search-slot="true"
+                data-dock-proximity-opacity={
+                  isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[2].toFixed(2) : '1.00'
+                }
                 style={{
                   top: `${talmudNavGeo.searchTop}px`,
                   width: `${talmudNavGeo.searchD}px`,
                   height: `${talmudNavGeo.searchD}px`,
+                  opacity: isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[2] : 1,
                   transform: `translate(-50%, ${
                     isDockCollapsed && !isGlobalBottomSheetOpen
                       ? Math.max(0, talmudNavGeo.H - talmudNavGeo.searchD - talmudNavGeo.searchTop + 4) +
@@ -6834,7 +7107,7 @@ export function App() {
                   }px)`,
                 }}
                 className={`pointer-events-none absolute left-1/2 z-30 flex items-center justify-center ${
-                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
+                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : 'transition-opacity duration-200 ease-out'
                 }`}
               >
                 <svg width="0" height="0" className="absolute pointer-events-none" aria-hidden="true">
@@ -6953,7 +7226,10 @@ export function App() {
                       src="/assets/aistudio/Screenshot_2026-11-16-15-32-33-867_com.android.chrome-edit_6e09314e.jpg"
                       alt="ძებნა დაფზე"
                       draggable={false}
-                      style={{ clipPath: 'url(#dock-search-3d-cradle-clip)' }}
+                      style={{
+                        clipPath:
+                          'polygon(12.0% 46.2%, 15.6% 46.0%, 17.2% 46.2%, 23.9% 53.8%, 30.9% 59.6%, 38.2% 63.8%, 45.6% 66.4%, 49.5% 67.2%, 53.4% 66.4%, 60.8% 63.8%, 68.1% 59.6%, 75.1% 53.8%, 81.8% 46.2%, 86.6% 46.2%, 87.2% 47.4%, 84.3% 61.4%, 76.2% 73.2%, 63.9% 81.1%, 49.5% 83.9%, 35.1% 81.1%, 22.8% 73.2%, 14.7% 61.4%, 11.8% 47.4%)',
+                      }}
                       className="relative z-20 w-full h-full object-fill pointer-events-none select-none"
                     />
                   </span>
@@ -6962,13 +7238,20 @@ export function App() {
 
               {/* C-LEFT: PREVIOUS PAGE SPHERE (Remains docked directly below Kacuna when collapsed) */}
               <div
+                ref={(el) => {
+                  collapsedDockElRefs.current[3] = el;
+                }}
                 data-dock-prev-slot="true"
+                data-dock-proximity-opacity={
+                  isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[3].toFixed(2) : '1.00'
+                }
                 style={{
                   position: 'absolute',
                   left: `${talmudNavGeo.barInset}px`,
                   top: `${talmudNavGeo.pageTopExpanded}px`,
                   width: `${talmudNavGeo.socketD}px`,
                   height: `${talmudNavGeo.socketD}px`,
+                  opacity: isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[3] : 1,
                   transform: `translate(${
                     isDockCollapsed && !isGlobalBottomSheetOpen ? talmudNavGeo.pageDxLeftCollapsed : 0
                   }px, ${
@@ -6978,7 +7261,7 @@ export function App() {
                   }px)`,
                 }}
                 className={`pointer-events-auto touch-none z-20 flex items-center justify-center ${
-                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
+                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : 'transition-opacity duration-200 ease-out'
                 }`}
               >
                 <div className="crystal-sphere-socket shrink-0">
@@ -7027,13 +7310,20 @@ export function App() {
 
               {/* C-RIGHT: NEXT PAGE SPHERE (Remains docked directly below თავში when collapsed) */}
               <div
+                ref={(el) => {
+                  collapsedDockElRefs.current[4] = el;
+                }}
                 data-dock-next-slot="true"
+                data-dock-proximity-opacity={
+                  isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[4].toFixed(2) : '1.00'
+                }
                 style={{
                   position: 'absolute',
                   right: `${talmudNavGeo.barInset}px`,
                   top: `${talmudNavGeo.pageTopExpanded}px`,
                   width: `${talmudNavGeo.socketD}px`,
                   height: `${talmudNavGeo.socketD}px`,
+                  opacity: isCollapsedDockVisible ? lastCollapsedOpacitiesRef.current[4] : 1,
                   transform: `translate(${
                     isDockCollapsed && !isGlobalBottomSheetOpen ? talmudNavGeo.pageDxRightCollapsed : 0
                   }px, ${
@@ -7043,7 +7333,7 @@ export function App() {
                   }px)`,
                 }}
                 className={`pointer-events-auto touch-none z-20 flex items-center justify-center ${
-                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : ''
+                  navDragOffsetY === 0 ? 'transition-all duration-300 ease-out' : 'transition-opacity duration-200 ease-out'
                 }`}
               >
                 <div className="crystal-sphere-socket shrink-0">
@@ -7714,6 +8004,68 @@ export function App() {
                       </div>
                     ) : (
                     <div className="flex items-center gap-1.5 pr-1.5 shrink-0">
+                      {/* 3rd from left: Expand Daf to Full Screen */}
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
+                        data-testid="dock-fullscreen-toggle"
+                        tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                        onClick={handleToggleDafFullscreen}
+                        className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                          isDafMobileFullscreen ? 'ring-2 ring-[#DFC27C]/85' : ''
+                        }`}
+                        title={
+                          isDafMobileFullscreen
+                            ? 'მთლიანი ეკრანიდან გამოსვლა'
+                            : 'დაფის გაშლა მთლიან ეკრანზე (Fullscreen)'
+                        }
+                        aria-label="მთლიან ეკრანზე გაშლა"
+                      >
+                        <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={13} />
+                        <AnimatedGlobeIconWrapper duration={5.6}>
+                          {isDafMobileFullscreen ? (
+                            <Minimize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
+                          ) : (
+                            <Maximize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
+                          )}
+                        </AnimatedGlobeIconWrapper>
+                      </button>
+
+                      {/* 4th from left: Perush Chavruta (חברותא) Drawer Toggle */}
+                      {activeRealm === 'talmud' && (
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          data-testid="vilna-chavruta-drawer-toggle"
+                          data-dock-chavruta-toggle="true"
+                          tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                          aria-pressed={isChavrutaDrawerOpen}
+                          onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-chavruta-drawer'))}
+                          className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                            isChavrutaDrawerOpen
+                              ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C] ring-1 ring-[#DFC27C]/60'
+                              : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
+                          }`}
+                          title="פירוש חברותא — კომენტარის პანელი"
+                          aria-label="פירוש חברותא"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
+                          >
+                            <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={24} />
+                            <AnimatedGlobeIconWrapper duration={5.3}>
+                              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            </AnimatedGlobeIconWrapper>
+                          </span>
+                          <span dir="rtl" lang="he" className="font-serif text-[12px] font-bold whitespace-nowrap">
+                            חברותא
+                          </span>
+                        </button>
+                      )}
+
                       <span aria-hidden="true" className="w-px h-5 bg-[#D4A44A]/28 mx-0.5 shrink-0" />
 
                       {/* Toggle Daf / Siman Completed */}
@@ -7893,33 +8245,6 @@ export function App() {
                           </AnimatedGlobeIconWrapper>
                         </button>
                       </div>
-
-                      {/* Expand Daf to Full Screen */}
-                      <button
-                        type="button"
-                        data-raw-btn="true"
-                        data-flat-btn="true"
-                        tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
-                        onClick={handleToggleDafFullscreen}
-                        className={`crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
-                          isDafMobileFullscreen ? 'ring-2 ring-[#DFC27C]/85' : ''
-                        }`}
-                        title={
-                          isDafMobileFullscreen
-                            ? 'მთლიანი ეკრანიდან გამოსვლა'
-                            : 'დაფის გაშლა მთლიან ეკრანზე (Fullscreen)'
-                        }
-                        aria-label="მთლიან ეკრანზე გაშლა"
-                      >
-                        <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={13} />
-                        <AnimatedGlobeIconWrapper duration={5.6}>
-                          {isDafMobileFullscreen ? (
-                            <Minimize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
-                          ) : (
-                            <Maximize2 className="w-4 h-4 stroke-[2.25] shrink-0" />
-                          )}
-                        </AnimatedGlobeIconWrapper>
-                      </button>
 
                       {/* Active-Field Collapse / Expand */}
                       {globalFocusedPane && (
@@ -8144,6 +8469,35 @@ export function App() {
                               </AnimatedGlobeIconWrapper>
                             </span>
                             <span className="text-[11px] font-bold whitespace-nowrap">ადგილზე ფანჯარა</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            data-raw-btn="true"
+                            data-flat-btn="true"
+                            data-testid="dock-hover-tooltips-toggle"
+                            tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                            role="switch"
+                            aria-checked={Boolean(settings.enableHoverTooltips)}
+                            onClick={() => handleToggleSettingFlag('enableHoverTooltips')}
+                            className={`h-[34px] sm:h-[38px] pl-1 pr-2.5 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs active:scale-95 ${
+                              settings.enableHoverTooltips
+                                ? 'bg-gradient-to-b from-[#C69E4B] to-[#B88624] text-[#111215] font-black border-[#DFC27C] ring-1 ring-[#DFC27C]/60'
+                                : 'bg-[#1C1E25]/92 hover:bg-[#2A2D36] text-[#F4F1EA] border-[#D4A44A]/35'
+                            }`}
+                            title="მაუსის მინიშნებები (რაში, თოსაფოთი და ყველა ნიშნული)"
+                            aria-label="მაუსის მინიშნებები"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="crystal-orb relative overflow-hidden w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full inline-flex items-center justify-center shrink-0"
+                            >
+                              <AxialRotatingSphereCanvas accentColor="#C69E4B" idx={23} />
+                              <AnimatedGlobeIconWrapper duration={6.2}>
+                                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                              </AnimatedGlobeIconWrapper>
+                            </span>
+                            <span className="text-[11px] font-bold whitespace-nowrap">მინიშნებები</span>
                           </button>
                         </>
                       )}

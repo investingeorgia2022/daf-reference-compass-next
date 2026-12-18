@@ -146,6 +146,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
   const [noteZoom, setNoteZoom] = useState<number>(100);
   const [viewTab, setViewTab] = useState<'classic' | 'text'>('classic');
   const [autoTranslateInNote, setAutoTranslateInNote] = useState<boolean>(false);
+  const [focusedLiveKa, setFocusedLiveKa] = useState<string>('');
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [resizeDelta, setResizeDelta] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [fallbackDomAnchorRect, setFallbackDomAnchorRect] = useState<{
@@ -226,6 +227,48 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
       }
     }
   }, [request, resolveTractateMeta]);
+
+  const scrollNoteViewportToPct = useCallback(
+    (
+      box: { topPct: number; leftPct: number; widthPct: number; heightPct: number },
+      behavior: ScrollBehavior = 'smooth'
+    ) => {
+      const vp = noteViewportRef.current;
+      if (!vp) return;
+      const pageEl = vp.querySelector('[data-vilna-pdf-page="true"]') as HTMLElement | null;
+      const targetEl = pageEl || (vp.firstElementChild as HTMLElement | null);
+      if (!targetEl) return;
+      const vpRect = vp.getBoundingClientRect();
+      const pageRect = targetEl.getBoundingClientRect();
+      if (pageRect.width <= 20 || pageRect.height <= 20) return;
+
+      const centerY = ((box.topPct + box.heightPct * 0.5) / 100) * pageRect.height;
+      const centerX = ((box.leftPct + box.widthPct * 0.5) / 100) * pageRect.width;
+      const pageTopInScroll = pageRect.top - vpRect.top + vp.scrollTop;
+      const pageLeftInScroll = pageRect.left - vpRect.left + vp.scrollLeft;
+
+      const desiredTop = Math.max(0, pageTopInScroll + centerY - vpRect.height * 0.42);
+      const desiredLeft = Math.max(0, pageLeftInScroll + centerX - vpRect.width * 0.5);
+      vp.scrollTo({ top: desiredTop, left: desiredLeft, behavior });
+    },
+    []
+  );
+
+  // Whenever a deep-linked context target resolves (or Focus is re-triggered), zoom in so the
+  // target passage is clearly readable and center-scroll the note viewport directly onto it.
+  useEffect(() => {
+    if (!focusedSegmentInfo || viewTab !== 'classic') return;
+    const targetZoom = viewportDims.vw < 640 ? 180 : 155;
+    setNoteZoom((z) => (z < targetZoom ? targetZoom : z));
+    const raf = requestAnimationFrame(() => scrollNoteViewportToPct(focusedSegmentInfo, 'auto'));
+    const t1 = setTimeout(() => scrollNoteViewportToPct(focusedSegmentInfo, 'smooth'), 110);
+    const t2 = setTimeout(() => scrollNoteViewportToPct(focusedSegmentInfo, 'smooth'), 280);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [focusedSegmentInfo, deepLinkSeq, viewTab, viewportDims.vw, scrollNoteViewportToPct]);
 
   const currentTractate = useMemo(
     () => resolveTractateMeta(activeTractateId),
@@ -358,20 +401,32 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
         }
 
         // Find the segment in Sefaria's array that best matches activeSnippetHe
+        const stopWords = new Set([
+          'דף', 'בדף', 'פרק', 'בפרק', 'מסכת', 'במסכת', 'שם', 'וכו', 'לקמן', 'לעיל',
+          'של', 'את', 'על', 'אל', 'מן', 'כי', 'לא', 'כל', 'אם', 'אלא', 'הוא', 'היא',
+          'זה', 'זו', 'זאת', 'כמו', 'שנאמר', 'דכתיב', 'דאמר', 'אמר', 'תנן', 'תניא',
+        ]);
         const snippetTokens = (activeSnippetHe || '')
           .replace(/[\u0591-\u05C7]/g, '')
           .split(/\s+/)
           .map((w) => w.replace(/[^א-ת]/g, ''))
-          .filter((w) => w.length >= 3);
+          .filter((w) => w.length >= 3 && !stopWords.has(w));
 
         let bestMatchIndex = 0;
         let bestMatchScore = 0;
         if (snippetTokens.length > 0) {
           heArr.forEach((rawSeg, idx) => {
-            const plainSeg = rawSeg.replace(/[\u0591-\u05C7]/g, '');
+            const segWords = rawSeg
+              .replace(/[\u0591-\u05C7]/g, '')
+              .split(/\s+/)
+              .map((w) => w.replace(/[^א-ת]/g, ''))
+              .filter(Boolean);
             let score = 0;
             for (const tok of snippetTokens) {
-              if (plainSeg.includes(tok)) score += 3;
+              const weight = tok.length >= 4 ? 5 : 3;
+              if (segWords.some((sw) => sw === tok || (tok.length >= 4 && sw.includes(tok)))) {
+                score += weight;
+              }
             }
             if (score > bestMatchScore) {
               bestMatchScore = score;
@@ -391,12 +446,13 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
             let kaText = '';
             if (origIdx >= translateStart && origIdx <= translateEnd) {
               try {
-                kaText = await translateToGeorgianLive(
+                const translated = await translateToGeorgianLive(
                   enText || heText,
                   enText ? 'en' : 'iw'
                 );
+                kaText = /[\u10A0-\u10FF]/.test(translated) ? translated : '';
               } catch {
-                kaText = normalizeGeorgianJewishTerms(enText);
+                kaText = '';
               }
             }
             return {
@@ -406,7 +462,6 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
               translationHe: heText,
               translationKa:
                 kaText ||
-                normalizeGeorgianJewishTerms(enText) ||
                 `${tr.nameKa} ${activeDafId} — გემარის სუგია (მუხლი ${origIdx + 1}).`,
               explanationKa: `${tr.nameKa} ${activeDafId} (${tr.nameHe})`,
               explanationHe: heText,
@@ -544,6 +599,35 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
     };
   }, []);
 
+  const primarySentence =
+    focusedSegmentInfo?.sentence ||
+    citedDafData.gemara[matchedGemaraIndex] ||
+    citedDafData.gemara[0] ||
+    citedDafData.mishnah[0] ||
+    citedDafData.rashi[0];
+
+  const focusedSourceHe = request
+    ? (focusedSegmentInfo?.lineTextHe || primarySentence?.hebrewText || '').trim()
+    : '';
+
+  // Translate the actual focused Hebrew line directly into Georgian so the bottom focus strip
+  // always matches the highlighted passage and never shows raw English or a generic placeholder.
+  useEffect(() => {
+    setFocusedLiveKa('');
+    if (!focusedSourceHe) return;
+    let cancelled = false;
+    translateToGeorgianLive(focusedSourceHe, 'iw')
+      .then((res) => {
+        if (!cancelled && res && /[\u10A0-\u10FF]/.test(res)) {
+          setFocusedLiveKa(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [focusedSourceHe]);
+
   if (!request || typeof document === 'undefined') return null;
 
   const dafNumInt = parseInt(activeDafId, 10) || 2;
@@ -559,12 +643,11 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
         tosafot: [],
       };
 
-  const primarySentence =
-    focusedSegmentInfo?.sentence ||
-    citedDafData.gemara[matchedGemaraIndex] ||
-    citedDafData.gemara[0] ||
-    citedDafData.mishnah[0] ||
-    citedDafData.rashi[0];
+  const displayedFocusKa =
+    focusedLiveKa ||
+    (primarySentence?.translationKa && /[\u10A0-\u10FF]/.test(primarySentence.translationKa)
+      ? primarySentence.translationKa
+      : '');
 
   // Dynamic, non-fullscreen sizing that adapts to content & available space around the clicked link
   const { vw, vh } = viewportDims;
@@ -955,7 +1038,14 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                     type="button"
                     data-raw-btn="true"
                     data-tone="amber"
-                    onClick={() => setDeepLinkSeq((s) => s + 1)}
+                    onClick={() => {
+                      const targetZoom = viewportDims.vw < 640 ? 180 : 155;
+                      setNoteZoom((z) => (z < targetZoom ? targetZoom : z));
+                      setDeepLinkSeq((s) => s + 1);
+                      if (focusedSegmentInfo) {
+                        setTimeout(() => scrollNoteViewportToPct(focusedSegmentInfo, 'smooth'), 80);
+                      }
+                    }}
                     className="crystal-action-orb h-6 px-2 text-[10px] font-black cursor-pointer shrink-0"
                     title="ზუსტად ციტირებულ მონაკვეთზე ფოკუსირება"
                   >
@@ -1185,9 +1275,11 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                       {focusedSegmentInfo?.lineTextHe || activeCiteHe}
                     </span>
                   </div>
-                  <p className="text-[11px] leading-snug font-medium opacity-95">
-                    {primarySentence.translationKa}
-                  </p>
+                  {displayedFocusKa && (
+                    <p className="text-[11px] leading-snug font-medium opacity-95">
+                      {displayedFocusKa}
+                    </p>
+                  )}
                 </div>
               )}
             </>

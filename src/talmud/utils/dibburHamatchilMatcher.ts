@@ -156,11 +156,13 @@ function matchInternalMatres(a: string, b: string): boolean {
   return i === a.length && j === b.length && matched >= minMatched;
 }
 
-/** Unambiguous Talmudic spelling/dialect variants (e.g. אימתי / אמתי ↔ מתי). */
+/** Unambiguous Talmudic spelling/dialect variants (e.g. אימתי / אמתי ↔ מתי, הוה ↔ הוו). */
 const TALMUDIC_VARIANT_CANON = new Map<string, string>([
   ['אימתי', 'מתי'],
   ['אמתי', 'מתי'],
   ['מתי', 'מתי'],
+  ['הוה', 'הוה'],
+  ['הוו', 'הוה'],
 ]);
 
 function isTalmudicVariant(a: string, b: string): boolean {
@@ -268,7 +270,16 @@ export function wordsMatch(a: string, b: string): boolean {
   // דכתיב ↔ וכתיב while keeping verbal/prepositional prefixes distinct (מזכיר ≠ להזכיר).
   const ca = stripClausePrefixes(pa);
   const cb = stripClausePrefixes(pb);
-  return (ca !== pa || cb !== pb) && ca.length >= 3 && cb.length >= 3 && stemMatches(ca, cb);
+  if ((ca !== pa || cb !== pb) && ca.length >= 3 && cb.length >= 3 && stemMatches(ca, cb)) return true;
+  // Coordinated conjunctive preposition omission ("ביודעה ומכירה" ↔ "ביודעה ובמכירה"):
+  // both begin with ו-, and one carries a single repeated preposition before a >=4-letter stem.
+  if (pa.length >= 5 && pb.length >= 5 && pa[0] === 'ו' && pb[0] === 'ו') {
+    const ra = pa.slice(1);
+    const rb = pb.slice(1);
+    if (rb.length >= 5 && PREFIXES.includes(rb[0]) && stemMatches(ra, rb.slice(1))) return true;
+    if (ra.length >= 5 && PREFIXES.includes(ra[0]) && stemMatches(rb, ra.slice(1))) return true;
+  }
+  return false;
 }
 
 /** Collapses letters the scans' OCR confuses (ש/ס, א/ל, ב/כ, ה/ח/ת, ד/ר/ו, י/ז/נ, מ/ם, ע/צ). */
@@ -304,6 +315,32 @@ export function matchTokenAt(token: string, main: string[], pos: number): number
 }
 
 /**
+ * Closed canonical expansions for high-frequency fixed Talmudic acronyms so a 2-letter acronym
+ * like ת"ר (תנו רבנן) can never falsely expand onto unrelated phrases sharing its initials
+ * (e.g. Taanit 6a Rashi "תלמיה רוה." matching Gemara "ת"ר").
+ */
+const CANONICAL_ABBREV_EXPANSIONS: Record<string, string[][]> = {
+  תר: [['תנו', 'רבנן']],
+  תש: [['תא', 'שמע']],
+  תל: [['תלמוד', 'לומר']],
+  אל: [['אמר', 'ליה'], ['אמר', 'לו'], ['אמרי', 'לה'], ['אמר', 'לה'], ['אמר', 'להו'], ['אמרו', 'לו'], ['אמרו', 'לה']],
+  מט: [['מאי', 'טעמא']],
+  ממ: [['מכל', 'מקום']],
+  קמל: [['קא', 'משמע', 'לן']],
+  שמ: [['שמע', 'מינה']],
+  הנ: [['הכי', 'נמי']],
+  המ: [['הני', 'מילי']],
+  הה: [['הוא', 'הדין']],
+  אה: [['אי', 'הכי']],
+  בש: [['בית', 'שמאי']],
+  בה: [['בית', 'הלל']],
+  יא: [['יש', 'אומרים']],
+  סד: [['סלקא', 'דעתך']],
+  סל: [['סבירא', 'ליה'], ['סבירא', 'להו']],
+  דא: [['דבר', 'אחר'], ['דאמר', 'אביי']],
+};
+
+/**
  * How many full words at words[pos…] an abbreviation stands for (0 = none). The abbreviation's
  * letters are split into consecutive pieces, each beginning one of the words: אע"פ = אף על פי,
  * ק"ש = קריאת שמע, אדר"מ = אדר' מאיר (piece "אדר" begins the shortened אדר').
@@ -312,6 +349,25 @@ export function abbreviationSpan(abbr: string, words: string[], pos: number): nu
   const norm = normalizeHebrewWord(abbr);
   if (!isAbbreviation(norm)) return 0;
   const full = plain(norm);
+  // An attached prefix (ואע"פ) may stand outside the expanded words.
+  const options = PREFIXES.includes(full[0]) && full.length > 2 ? [full, full.slice(1)] : [full];
+
+  // If this is a fixed canonical Talmudic acronym, only allow its real canonical expansion(s).
+  for (const letters of options) {
+    const canonical = CANONICAL_ABBREV_EXPANSIONS[letters];
+    if (canonical) {
+      for (const exp of canonical) {
+        if (
+          pos + exp.length <= words.length &&
+          exp.every((ew, idx) => wordsMatch(ew, words[pos + idx]))
+        ) {
+          return exp.length;
+        }
+      }
+      return 0;
+    }
+  }
+
   // Pieces begin the words themselves; prefixes are written inside the abbreviation (וק"ש).
   const variants = (w: string) => {
     const p = plainWord(w);
@@ -329,8 +385,6 @@ export function abbreviationSpan(abbr: string, words: string[], pos: number): nu
     };
     return split(0, 0);
   };
-  // An attached prefix (ואע"פ) may stand outside the expanded words.
-  const options = PREFIXES.includes(full[0]) && full.length > 2 ? [full, full.slice(1)] : [full];
   for (const letters of options) {
     for (let n = 2; n <= letters.length && pos + n <= words.length; n++) {
       if (fits(letters, pos, n)) return n;
@@ -343,17 +397,25 @@ export function abbreviationSpan(abbr: string, words: string[], pos: number): nu
  * Aligns a quotation with the main text starting at main[pos]. Abbreviations may appear on either
  * side (Rashi אדר' מאיר ↔ Gemara אדר"מ). Returns the index after the last main word, or -1.
  */
-function alignAt(tokens: string[], main: string[], pos: number, strict = false): number {
+function alignAt(
+  tokens: string[],
+  main: string[],
+  pos: number,
+  strict = false,
+  allowAbbrev = true
+): number {
   let i = 0;
   let p = pos;
   const matchWord = strict ? wordsMatchStrict : wordsMatch;
   while (i < tokens.length) {
     if (p >= main.length) return -1;
     if (matchWord(tokens[i], main[p])) { i++; p++; continue; }
-    const mainUsed = abbreviationSpan(tokens[i], main, p);
-    if (mainUsed) { i++; p += mainUsed; continue; }
-    const tokUsed = abbreviationSpan(main[p], tokens, i);
-    if (tokUsed) { i += tokUsed; p++; continue; }
+    if (allowAbbrev) {
+      const mainUsed = abbreviationSpan(tokens[i], main, p);
+      if (mainUsed) { i++; p += mainUsed; continue; }
+      const tokUsed = abbreviationSpan(main[p], tokens, i);
+      if (tokUsed) { i += tokUsed; p++; continue; }
+    }
     return -1;
   }
   return p;
@@ -661,16 +723,23 @@ function findAllInMain(
   strict = false
 ): Array<{ start: number; end: number }> {
   if (tokens.length === 0) return [];
-  const out: Array<{ start: number; end: number }> = [];
-  for (let s = 0; s < main.length; s++) {
-    if (enforceFree && claimed.has(s)) continue;
-    const p = alignAt(tokens, main, s, strict);
-    if (p > s && (!enforceFree || free(s, p - 1, claimed))) {
-      out.push({ start: s, end: p - 1 });
-      s = p - 1;
+  const collect = (allowAbbrev: boolean) => {
+    const out: Array<{ start: number; end: number }> = [];
+    for (let s = 0; s < main.length; s++) {
+      if (enforceFree && claimed.has(s)) continue;
+      const p = alignAt(tokens, main, s, strict, allowAbbrev);
+      if (p > s && (!enforceFree || free(s, p - 1, claimed))) {
+        out.push({ start: s, end: p - 1 });
+        s = p - 1;
+      }
     }
-  }
-  return out;
+    return out;
+  };
+  // Always prefer verbatim word-for-word matches over abbreviation expansions so an acronym
+  // in the Gemara can never steal a quotation or create false duplicates when the exact words exist.
+  const verbatim = collect(false);
+  if (verbatim.length > 0) return verbatim;
+  return collect(true);
 }
 
 function findFramedSingleMismatchInWindow(
@@ -694,6 +763,231 @@ function findFramedSingleMismatchInWindow(
     }
   }
   return out;
+}
+
+/**
+ * Context-only word equivalence for chronological Pass 1.5 matching inside prev..next brackets:
+ * 1) Strict wordsMatch
+ * 2) Aramaic/Hebrew verb plural -י / -ו suffix inflection on >=4-letter stems (מיפטר ↔ מיפטרי)
+ * 3) Scan-dropped initial נ on >=2-letter tails (נאה ↔ אה, נקרי ↔ קרי, נטיעות ↔ טיעות)
+ */
+function wordsMatchRelaxedInContext(
+  a: string,
+  b: string
+): { match: boolean; strict: boolean } {
+  if (wordsMatch(a, b)) return { match: true, strict: true };
+  const pa = plainWord(a);
+  const pb = plainWord(b);
+  if (!pa || !pb) return { match: false, strict: false };
+  const trimPluralVowel = (w: string) =>
+    w.length >= 5 && (w.endsWith('י') || w.endsWith('ו')) ? w.slice(0, -1) : w;
+  const ta = trimPluralVowel(pa);
+  const tb = trimPluralVowel(pb);
+  if ((ta !== pa || tb !== pb) && ta.length >= 4 && tb.length >= 4 && wordsMatch(ta, tb)) {
+    return { match: true, strict: false };
+  }
+  if (pa.length >= 3 && pa[0] === 'נ' && wordsMatchStrict(pa.slice(1), pb)) {
+    return { match: true, strict: false };
+  }
+  if (pb.length >= 3 && pb[0] === 'נ' && wordsMatchStrict(pa, pb.slice(1))) {
+    return { match: true, strict: false };
+  }
+  return { match: false, strict: false };
+}
+
+/**
+ * Finds a consecutive match inside [winLo, winHi] allowing verb sg/pl inflections or scan-dropped
+ * initial נ, requiring at least one strict verbatim anchor word so unrelated words never collide.
+ */
+function findInflectedOrLostNunInWindow(
+  tokens: string[],
+  main: string[],
+  winLo: number,
+  winHi: number,
+  claimed: Set<number>
+): Array<{ start: number; end: number }> {
+  if (tokens.length < 2 || main.length === 0) return [];
+  const lo = Math.max(0, winLo);
+  const hi = Math.min(main.length - 1, winHi);
+  if (lo > hi) return [];
+  const out: Array<{ start: number; end: number }> = [];
+  for (let s = lo; s + tokens.length - 1 <= hi; s++) {
+    if (!free(s, s + tokens.length - 1, claimed)) continue;
+    let ok = true;
+    let strictAnchors = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const m = wordsMatchRelaxedInContext(tokens[i], main[s + i]);
+      if (!m.match) {
+        ok = false;
+        break;
+      }
+      if (m.strict) strictAnchors++;
+    }
+    if (ok && strictAnchors >= 1) {
+      out.push({ start: s, end: s + tokens.length - 1 });
+      s += tokens.length - 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Short explanatory gloss particles inserted inside a DH quotation (e.g. "נחת הוא לגדודיה").
+ * Skipped only as an interior word strictly inside a chronological prev..next bracket.
+ */
+const DH_GLOSS_PARTICLES = new Set(['הוא', 'היא', 'הם', 'הן', 'זה', 'זאת', 'את', 'הוי']);
+
+const LONG_ROOT_SUFFIXES = [
+  'יהם', 'יהן', 'יכם', 'יכן', 'ינו',
+  'יה', 'ות', 'ים', 'ין', 'הם', 'הן', 'יו', 'יך',
+  'ה', 'י', 'ו', 'ם', 'ן',
+];
+
+/**
+ * Extracts normalized consonant stems of length >= 4 by stripping optional proclitic prefixes
+ * and nominal/possessive suffixes (e.g. "לגדודיה" -> "גדוד", "גדודה" -> "גדוד").
+ */
+function extractLongCoreRoots(raw: string): string[] {
+  const p = plainWord(raw);
+  if (p.length < 4) return [];
+  const afterPrefixes = [p];
+  if (p.length >= 5 && PREFIXES.includes(p[0])) {
+    const p1 = p.slice(1);
+    afterPrefixes.push(p1);
+    if (p1.length >= 5 && PREFIXES.includes(p1[0])) {
+      afterPrefixes.push(p1.slice(1));
+    }
+  }
+  const roots = new Set<string>();
+  for (const cand of afterPrefixes) {
+    if (cand.length >= 4) roots.add(cand);
+    for (const suf of LONG_ROOT_SUFFIXES) {
+      if (cand.endsWith(suf) && cand.length - suf.length >= 4) {
+        roots.add(cand.slice(0, -suf.length));
+      }
+    }
+  }
+  return Array.from(roots);
+}
+
+function wordsMatchRootAffixInContext(a: string, b: string): boolean {
+  if (wordsMatch(a, b)) return true;
+  const ra = extractLongCoreRoots(a);
+  const rb = extractLongCoreRoots(b);
+  if (ra.length === 0 || rb.length === 0) return false;
+  return ra.some((sa) => rb.some((sb) => wordsMatchStrict(sa, sb)));
+}
+
+/**
+ * Matches a DH paraphrase inside [winLo, winHi] when Rashi inserts at most one interior
+ * explanatory gloss particle (DH_GLOSS_PARTICLES) and/or changes prefix+suffix inflections
+ * on a >=4-letter root alongside at least one strict verbatim anchor word (e.g. "נחת הוא לגדודיה."
+ * <-> "נחת גדודה").
+ */
+function findGlossParaphraseInWindow(
+  tokens: string[],
+  main: string[],
+  winLo: number,
+  winHi: number,
+  claimed: Set<number>
+): Array<{ start: number; end: number }> {
+  if (tokens.length < 2 || main.length === 0) return [];
+  const lo = Math.max(0, winLo);
+  const hi = Math.min(main.length - 1, winHi);
+  if (lo > hi) return [];
+
+  const out: Array<{ start: number; end: number }> = [];
+  for (let s = lo; s <= hi; s++) {
+    if (claimed.has(s)) continue;
+    let i = 0;
+    let p = s;
+    let strictAnchors = 0;
+    let affixMatches = 0;
+    let skippedGloss = 0;
+    let ok = true;
+
+    while (i < tokens.length) {
+      if (p > hi || claimed.has(p)) {
+        ok = false;
+        break;
+      }
+      if (wordsMatch(tokens[i], main[p])) {
+        strictAnchors++;
+        i++;
+        p++;
+        continue;
+      }
+      if (i > 0 && i < tokens.length - 1 && skippedGloss === 0 && DH_GLOSS_PARTICLES.has(plainWord(tokens[i]))) {
+        skippedGloss = 1;
+        i++;
+        continue;
+      }
+      if (affixMatches === 0 && wordsMatchRootAffixInContext(tokens[i], main[p])) {
+        affixMatches = 1;
+        i++;
+        p++;
+        continue;
+      }
+      ok = false;
+      break;
+    }
+
+    if (
+      ok &&
+      p > s &&
+      strictAnchors >= 1 &&
+      (skippedGloss === 0 || strictAnchors + affixMatches >= 2) &&
+      free(s, p - 1, claimed)
+    ) {
+      out.push({ start: s, end: p - 1 });
+      s = p - 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Finds a gapped opening (e.g. "והיה ... צילו נאה") inside [winLo, winHi] where the opening's
+ * very first word aligns at s1 and the consecutive remainder aligns shortly after at s2 (up to
+ * 18 words ahead). Returns the full Gemara phrase span [s1..th.end] plus the matched anchor positions.
+ */
+function findGappedLeadInWindow(
+  tokens: string[],
+  main: string[],
+  winLo: number,
+  winHi: number,
+  claimed: Set<number>
+): Array<{ start: number; end: number; anchorPositions: number[] }> {
+  if (tokens.length < 3 || main.length === 0) return [];
+  const lo = Math.max(0, winLo);
+  const hi = Math.min(main.length - 1, winHi);
+  if (lo > hi) return [];
+  const lead = tokens[0];
+  const tail = tokens.slice(1);
+  const byTail = new Map<string, { start: number; end: number; anchorPositions: number[]; exactLead: boolean; gap: number }>();
+  for (let s1 = lo; s1 <= hi; s1++) {
+    if (claimed.has(s1) || !wordsMatch(lead, main[s1])) continue;
+    const tailHits = findInflectedOrLostNunInWindow(
+      tail,
+      main,
+      s1 + 1,
+      Math.min(hi, s1 + 18),
+      claimed
+    );
+    if (tailHits.length > 0) {
+      const th = tailHits[0];
+      const tailKey = `${th.start}:${th.end}`;
+      const exactLead = plainWord(lead) === plainWord(main[s1]);
+      const gap = th.start - s1;
+      const prev = byTail.get(tailKey);
+      if (!prev || (exactLead && !prev.exactLead) || (exactLead === prev.exactLead && gap < prev.gap)) {
+        const anchorPositions = [s1];
+        for (let k = th.start; k <= th.end; k++) anchorPositions.push(k);
+        byTail.set(tailKey, { start: s1, end: th.end, anchorPositions, exactLead, gap });
+      }
+    }
+  }
+  return Array.from(byTail.values()).map(({ start, end, anchorPositions }) => ({ start, end, anchorPositions }));
 }
 
 function pickCandidateByContextOrChronology<T>(
@@ -1045,6 +1339,7 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
   const claimed: Record<DhCommentator, Set<number>> = { rashi: new Set(), tosafot: new Set() };
   const spans: Array<{ key: string; start: number; end: number }> = [];
   const subPhraseLinkKeys = new Set<string>();
+  const gappedLinkKeys = new Set<string>();
   const duplicateCandidateSpans: Array<{ start: number; end: number }> = [];
   const pieces = extractDibburimInternal(hotspots, true);
   const emptyClaimed = new Set<number>();
@@ -1058,7 +1353,7 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
       toks: Token<T>[];
       hg: { isHg: boolean; positive: Token<T>[]; negative: Token<T>[] };
       uniqueAnchorStart: number | null;
-      found: { start: number; end: number } | null;
+      found: { start: number; end: number; anchorPositions?: number[] } | null;
       isSubPhrase?: boolean;
     }
     const prepared: PreparedPiece[] = [];
@@ -1208,6 +1503,35 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
       }
 
       cursor = found.start + 1;
+      // If a trailing DH word(s) sit immediately before the matched span due to word-order
+      // transposition (e.g. Tosafot "ביודעה ומכירה קאמינא." ↔ Gemara "קאמינא ביודעה ובמכירה"),
+      // include them in the Gemara span too.
+      if (
+        matchedTokens.length >= 2 &&
+        matchedTokens.length < toks.length &&
+        toks.length - matchedTokens.length <= 2
+      ) {
+        const rem = toks.slice(matchedTokens.length);
+        const canPrepend =
+          rem.every((t) => plainWord(t.text).length >= 3) &&
+          found.start - rem.length >= 0 &&
+          free(found.start - rem.length, found.start - 1, claimed[commentator]) &&
+          rem.every((t, ri) => wordsMatch(t.text, mainWords[found.start - rem.length + ri]));
+        if (canPrepend) {
+          found = { start: found.start - rem.length, end: found.end };
+        }
+      }
+      // Also extend forward by 1 word if a trailing DH word lost its initial נ in the scan
+      // (e.g. "כל האומר רחב רחב מיד נקרי" ↔ Gemara "כל האומר רחב רחב מיד קרי").
+      if (
+        matchedTokens.length >= 2 &&
+        matchedTokens.length + 1 === toks.length &&
+        found.end + 1 < mainWords.length &&
+        !claimed[commentator].has(found.end + 1) &&
+        wordsMatchRelaxedInContext(toks[toks.length - 1].text, mainWords[found.end + 1]).match
+      ) {
+        found = { start: found.start, end: found.end + 1 };
+      }
       // וכו׳: a Tosafot opening that starts where a longer Rashi quotation starts quotes all of it.
       if (commentator === 'tosafot' && hasEtc) {
         const r = spans.find((x) => x.start === found.start && x.end > found.end);
@@ -1220,12 +1544,13 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
       prevParentSubClaimed = new Set<number>();
     }
 
-    // Pass 1.5: Chronological framed-anchor bridge for unmatched >=3-word standard openings
-    // whose first and last words match verbatim inside the prev..next linked DH bracket while
-    // one interior word is paraphrased/substituted (e.g. "עד שיצא ניסן" ↔ "עד שיעבור ניסן").
+    // Pass 1.5: Chronological bracketed bridges for unmatched standard openings:
+    //  a) Aramaic verb sg/pl inflection or scan-dropped initial נ (כי הוה מיפטר ↔ כי הוו מיפטרי)
+    //  b) Gapped lead-word + verbatim/lost-nun tail (והיה צילו נאה ↔ והיה ... וצילו נאה)
+    //  c) Framed single interior mismatch (עד שיצא ניסן ↔ עד שיעבור ניסן)
     for (let idx = 0; idx < prepared.length; idx++) {
       const item = prepared[idx];
-      if (item.hg.isHg || item.found || item.toks.length < 3) continue;
+      if (item.hg.isHg || item.found || item.toks.length < 2) continue;
 
       let prevEnd = -1;
       for (let j = idx - 1; j >= 0; j--) {
@@ -1235,42 +1560,119 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
         }
       }
       let nextStart = mainWords.length;
+      let next2Start = mainWords.length;
       for (let j = idx + 1; j < prepared.length; j++) {
         if (prepared[j].found) {
-          nextStart = prepared[j].found!.start;
-          break;
+          if (nextStart === mainWords.length) {
+            nextStart = prepared[j].found!.start;
+          } else {
+            next2Start = prepared[j].found!.start;
+            break;
+          }
         }
       }
       const winLo = prevEnd + 1;
       const winHi = nextStart - 1;
-      if (winLo > winHi) continue;
+      const tokTexts = item.toks.map((t) => t.text);
 
-      let framedCandidates: Array<{ start: number; end: number }> = [];
-      for (let k = item.toks.length; k >= 3; k--) {
-        const slice = item.toks.slice(0, k).map((t) => t.text);
-        const hits = findFramedSingleMismatchInWindow(slice, mainWords, winLo, winHi, claimed[commentator]);
-        if (hits.length > 0) {
-          framedCandidates = hits;
-          break;
+      let resolved: { start: number; end: number; anchorPositions?: number[] } | null = null;
+      if (winLo <= winHi) {
+        const inflectedHits = findInflectedOrLostNunInWindow(
+          tokTexts,
+          mainWords,
+          winLo,
+          winHi,
+          claimed[commentator]
+        );
+        if (inflectedHits.length > 0) {
+          resolved = pickCandidateByContextOrChronology(
+            inflectedHits,
+            item.piece.bodyWords || [],
+            main,
+            winLo,
+            prevEnd,
+            nextStart
+          );
+        } else if (item.toks.length >= 3) {
+          for (let k = item.toks.length; k >= 3; k--) {
+            const slice = tokTexts.slice(0, k);
+            const hits = findFramedSingleMismatchInWindow(slice, mainWords, winLo, winHi, claimed[commentator]);
+            if (hits.length > 0) {
+              resolved = pickCandidateByContextOrChronology(
+                hits,
+                item.piece.bodyWords || [],
+                main,
+                winLo,
+                prevEnd,
+                nextStart
+              );
+              break;
+            }
+          }
+        }
+        if (!resolved) {
+          const glossHits = findGlossParaphraseInWindow(
+            tokTexts,
+            mainWords,
+            winLo,
+            winHi,
+            claimed[commentator]
+          );
+          if (glossHits.length > 0) {
+            resolved = pickCandidateByContextOrChronology(
+              glossHits,
+              item.piece.bodyWords || [],
+              main,
+              winLo,
+              prevEnd,
+              nextStart
+            );
+          }
         }
       }
-      if (framedCandidates.length === 0) continue;
 
-      let found = pickCandidateByContextOrChronology(
-        framedCandidates,
-        item.piece.bodyWords || [],
-        main,
-        winLo,
-        prevEnd,
-        nextStart
-      );
-      if (commentator === 'tosafot' && item.hasEtc) {
-        const r = spans.find((x) => x.start === found.start && x.end > found.end);
-        if (r && free(found.start, r.end, claimed.tosafot)) found = { start: found.start, end: r.end };
+      if (!resolved && item.toks.length >= 3) {
+        // When a commentary entry skips intervening words and sits inside the chronological
+        // bracket (or immediately spans across one swapped neighbor like "והיה צילו נאה." before
+        // "ופירותיו מתוקין."), allow gapped-lead lookup up to next2Start - 1.
+        const gappedHi = Math.min(mainWords.length - 1, Math.max(winHi, next2Start - 1));
+        if (winLo <= gappedHi) {
+          const gappedHits = findGappedLeadInWindow(
+            tokTexts,
+            mainWords,
+            winLo,
+            gappedHi,
+            claimed[commentator]
+          );
+          if (gappedHits.length > 0) {
+            const picked = pickCandidateByContextOrChronology(
+              gappedHits,
+              item.piece.bodyWords || [],
+              main,
+              winLo,
+              prevEnd,
+              gappedHi + 1
+            ) as { start: number; end: number; anchorPositions?: number[] };
+            resolved = picked;
+            gappedLinkKeys.add(item.key);
+          }
+        }
       }
-      for (let i = found.start; i <= found.end; i++) claimed[commentator].add(i);
-      if (commentator === 'rashi') spans.push({ key: item.key, start: found.start, end: found.end });
-      item.found = found;
+
+      if (!resolved) continue;
+      if (commentator === 'tosafot' && item.hasEtc) {
+        const r = spans.find((x) => x.start === resolved!.start && x.end > resolved!.end);
+        if (r && free(resolved.start, r.end, claimed.tosafot)) {
+          resolved = { start: resolved.start, end: r.end };
+        }
+      }
+      if (resolved.anchorPositions) {
+        for (const i of resolved.anchorPositions) claimed[commentator].add(i);
+      } else {
+        for (let i = resolved.start; i <= resolved.end; i++) claimed[commentator].add(i);
+      }
+      if (commentator === 'rashi') spans.push({ key: item.key, start: resolved.start, end: resolved.end });
+      item.found = resolved;
     }
 
     // Pass 2: Resolve הכי גרסינן / ה"ג openings using contextual brackets between resolved anchors.
@@ -1370,13 +1772,17 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
   }
 
   // Main-text roles: Rashi green, Tosafot bordeaux, הכי גרסינן / ה"ג purple, shared words split in half.
-  // A strict sub-phrase DH inside the immediately preceding DH of the same commentator owns tap
+  // A strict sub-phrase DH (or non-gapped exact DH inside a wider gapped phrase) owns tap
   // navigation on its own narrower sub-span while outer words keep pointing to the parent DH.
   for (const l of links) {
     const isSubPhrase = subPhraseLinkKeys.has(l.key);
+    const isGapped = gappedLinkKeys.has(l.key);
     for (const id of l.mainIds) {
       const r: DhHotspotRole = { ...(roles.get(id) || {}) };
-      if (!r[l.commentator] || isSubPhrase) r[l.commentator] = l.key;
+      const existingKey = r[l.commentator];
+      if (!existingKey || isSubPhrase || (!isGapped && gappedLinkKeys.has(existingKey))) {
+        r[l.commentator] = l.key;
+      }
       if (l.hachiGarsinan) {
         r.hachiGarsinan = true;
         if (l.commentator === 'rashi') r.rashiHachi = true;

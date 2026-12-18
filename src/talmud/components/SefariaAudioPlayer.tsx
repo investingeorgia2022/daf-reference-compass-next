@@ -1,5 +1,6 @@
 // @ts-nocheck
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Bookmark,
@@ -272,6 +273,7 @@ interface SefariaAudioPlayerProps {
   canPrevSection?: boolean;
   canNextSection?: boolean;
   bottomOffsetPx?: number;
+  anchorPaneRect?: { left: number; top: number; bottom: number; width: number } | null;
   // Engine actions
   onTogglePlayPause: () => void;
   onSeekToTime: (sec: number) => void;
@@ -305,6 +307,7 @@ export const SefariaAudioPlayer: React.FC<SefariaAudioPlayerProps> = ({
   canPrevSection = false,
   canNextSection = false,
   bottomOffsetPx = 94,
+  anchorPaneRect = null,
   onTogglePlayPause,
   onSeekToTime,
   onSeekBy,
@@ -365,18 +368,34 @@ export const SefariaAudioPlayer: React.FC<SefariaAudioPlayerProps> = ({
   const isPlaying = snapshot.status === 'playing';
   const isLoading = snapshot.status === 'loading';
 
+  const hasAnchorPane = Boolean(anchorPaneRect && anchorPaneRect.width >= 200);
+  const renderInPortal = (node: React.ReactElement) =>
+    typeof document !== 'undefined' ? createPortal(node, document.body) : node;
+
   // =========================================================================
-  // MINIMIZED FLOATING MINI-PLAYER (Strictly ABOVE bottom nav bar)
+  // MINIMIZED FLOATING MINI-PLAYER (Strictly ABOVE bottom nav bar / Sefaria drawer)
   // =========================================================================
   if (snapshot.isMinimized) {
-    return (
+    return renderInPortal(
       <aside
         aria-label="მინი აუდიო დამკვრელი"
         data-sefaria-audio-mini="true"
-        style={{
-          bottom: `${bottomOffsetPx}px`,
-        }}
-        className="fixed inset-x-0 z-[55] px-2.5 sm:px-4 mb-[env(safe-area-inset-bottom)] pointer-events-none"
+        data-chavruta-anchored={hasAnchorPane ? 'true' : undefined}
+        style={
+          hasAnchorPane && anchorPaneRect
+            ? {
+                left: `${anchorPaneRect.left}px`,
+                width: `${anchorPaneRect.width}px`,
+                right: 'auto',
+                bottom: `${Math.max(10, bottomOffsetPx)}px`,
+              }
+            : {
+                bottom: `${Math.max(12, bottomOffsetPx)}px`,
+              }
+        }
+        className={`fixed z-[420] pointer-events-none ${
+          hasAnchorPane ? 'px-1.5' : 'inset-x-0 px-2.5 sm:px-4'
+        }`}
       >
         <div
           style={{
@@ -513,12 +532,27 @@ export const SefariaAudioPlayer: React.FC<SefariaAudioPlayerProps> = ({
     },
   ];
 
-  return (
+  const safeBottomPx = Math.max(10, Math.round(bottomOffsetPx));
+
+  return renderInPortal(
     <aside
       role="region"
       aria-label="აუდიო დამკვრელი"
       data-sefaria-audio-player="true"
-      className="fixed inset-x-0 bottom-0 z-[60] px-2 sm:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pointer-events-none"
+      data-chavruta-anchored={hasAnchorPane ? 'true' : undefined}
+      style={
+        hasAnchorPane && anchorPaneRect
+          ? {
+              left: `${anchorPaneRect.left}px`,
+              width: `${anchorPaneRect.width}px`,
+              right: 'auto',
+              bottom: `${safeBottomPx}px`,
+            }
+          : { bottom: `${safeBottomPx}px` }
+      }
+      className={`fixed z-[420] pointer-events-none ${
+        hasAnchorPane ? 'px-1.5' : 'inset-x-0 px-2 sm:px-4'
+      }`}
     >
       <div className="pointer-events-auto relative max-w-[560px] mx-auto pt-4">
         {/* TOP-LEFT FLOATING GOLDEN ORB WITH GLOWING CYAN WAVEFORM */}
@@ -596,7 +630,12 @@ export const SefariaAudioPlayer: React.FC<SefariaAudioPlayerProps> = ({
             </button>
           </div>
 
-          <div className="px-3.5 sm:px-5 pt-3 pb-3.5 space-y-3">
+          <div
+            style={{
+              maxHeight: `calc(100dvh - ${safeBottomPx + 148}px)`,
+            }}
+            className="px-3.5 sm:px-5 pt-3 pb-3.5 space-y-3 overflow-y-auto overscroll-contain"
+          >
             {/* Optional Error / Status Notice */}
             {snapshot.error ? (
               <div
