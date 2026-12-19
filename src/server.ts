@@ -2,6 +2,98 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError, isAbortError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import {
+  CHAVRUTA_LIVE_WS_PATH,
+  attachChavrutaLiveBridge,
+  isAllowedWsOrigin,
+  type LiveBridgeClientSocket,
+} from "./server/chavrutaLiveBridge";
+
+interface WorkersWebSocket {
+  accept: () => void;
+  send: (data: string) => void;
+  close: (code?: number, reason?: string) => void;
+  addEventListener: (
+    type: string,
+    listener: (event: { data?: unknown }) => void,
+  ) => void;
+}
+
+type WebSocketPairConstructor = new () => { 0: WorkersWebSocket; 1: WorkersWebSocket };
+
+function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response | null {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(request.url);
+  } catch {
+    return null;
+  }
+  if (parsed.pathname !== CHAVRUTA_LIVE_WS_PATH) return null;
+
+  if (
+    !isAllowedWsOrigin(
+      request.headers.get("origin"),
+      request.headers.get("host"),
+      request.headers.get("x-forwarded-host"),
+    )
+  ) {
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  const WebSocketPairCtor = (globalThis as { WebSocketPair?: WebSocketPairConstructor })
+    .WebSocketPair;
+  if (typeof WebSocketPairCtor !== "function") {
+    return new Response("WebSocket upgrade unavailable in this runtime", { status: 501 });
+  }
+
+  const pair = new WebSocketPairCtor();
+  const client = pair[0];
+  const server = pair[1];
+  server.accept();
+
+  const adapter: LiveBridgeClientSocket = {
+    send(data: string) {
+      server.send(data);
+    },
+    close(code?: number, reason?: string) {
+      try {
+        server.close(code, reason);
+      } catch {
+        // Ignore close errors
+      }
+    },
+    onMessage(handler: (raw: string) => void) {
+      server.addEventListener("message", (event) => {
+        if (typeof event.data === "string") {
+          handler(event.data);
+        }
+      });
+    },
+    onClose(handler: () => void) {
+      server.addEventListener("close", () => handler());
+      server.addEventListener("error", () => handler());
+    },
+  };
+
+  const envObj =
+    env && typeof env === "object" ? (env as Record<string, unknown>) : undefined;
+  const envKey =
+    typeof envObj?.["GEMINI_API_KEY"] === "string"
+      ? envObj["GEMINI_API_KEY"]
+      : undefined;
+
+  attachChavrutaLiveBridge(adapter, {
+    voice: parsed.searchParams.get("voice"),
+    model: parsed.searchParams.get("model"),
+    apiKeyOverride: envKey ?? null,
+  });
+
+  return new Response(null, {
+    status: 101,
+    webSocket: client,
+  } as ResponseInit);
+}
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -58,6 +150,8 @@ export default {
       return new Response(null, { status: 499 });
     }
     try {
+      const wsResponse = tryHandleChavrutaLiveUpgrade(request, env);
+      if (wsResponse) return wsResponse;
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response, request);

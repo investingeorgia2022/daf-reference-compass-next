@@ -75,6 +75,11 @@ import {
   PerushChavrutaPanel,
   PerushChavrutaWindowHeader,
 } from './PerushChavrutaPanel';
+import { ChavrutaPanel } from '../../features/chavruta/ChavrutaPanel';
+import type {
+  ChavrutaMarginaliaItem,
+  ChavrutaPassageContext,
+} from '../../features/chavruta/chavrutaTypes';
 import { SefariaAudioPlayer } from './SefariaAudioPlayer';
 import { sefariaTtsEngine, type SefariaTtsSnapshot } from '../utils/sefariaTtsEngine';
 import {
@@ -722,6 +727,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     sentenceId?: string;
   } | null>(null);
   const [chavrutaAnchorSyncSeq, setChavrutaAnchorSyncSeq] = useState<number>(0);
+  const [aiChavrutaOpen, setAiChavrutaOpen] = useState<boolean>(false);
+  const [aiChavrutaWide, setAiChavrutaWide] = useState<boolean>(false);
 
   // Sefaria TTS snapshot & audio settings for Perush Chavruta Sefaria-identical audio player
   const [sefariaAudioSnapshot, setSefariaAudioSnapshot] = useState<SefariaTtsSnapshot>(() =>
@@ -4030,10 +4037,15 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         setAudioSyncOpen(false);
       }
     };
+    const handleToggleAiChavruta = (e: Event) => {
+      const requested = (e as CustomEvent<{ open?: boolean }>).detail?.open;
+      setAiChavrutaOpen((prev) => (typeof requested === 'boolean' ? requested : !prev));
+    };
     window.addEventListener('global-talmud-bookmark-step', handleBookmarkStep);
     window.addEventListener('talmud-toggle-line-translate', handleToggleTranslate);
     window.addEventListener('talmud-toggle-audio-sync', handleToggleAudioSync);
     window.addEventListener('talmud-toggle-chavruta-drawer', handleToggleChavrutaDrawer);
+    window.addEventListener('talmud-toggle-ai-chavruta', handleToggleAiChavruta);
     window.addEventListener('talmud-daf-search-state', handleOtherTopDrawerOpen);
     window.addEventListener('talmud-gaze-hud-state', handleOtherTopDrawerOpen);
     return () => {
@@ -4041,10 +4053,123 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
       window.removeEventListener('talmud-toggle-line-translate', handleToggleTranslate);
       window.removeEventListener('talmud-toggle-audio-sync', handleToggleAudioSync);
       window.removeEventListener('talmud-toggle-chavruta-drawer', handleToggleChavrutaDrawer);
+      window.removeEventListener('talmud-toggle-ai-chavruta', handleToggleAiChavruta);
       window.removeEventListener('talmud-daf-search-state', handleOtherTopDrawerOpen);
       window.removeEventListener('talmud-gaze-hud-state', handleOtherTopDrawerOpen);
     };
   }, [toggleAutoTranslateLineMode, chavrutaMinimized]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('talmud-ai-chavruta-state', { detail: { open: aiChavrutaOpen } }));
+  }, [aiChavrutaOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('talmud-ai-chavruta-state', { detail: { open: false } }));
+      }
+    };
+  }, []);
+
+  const aiChavrutaPassageContext = useMemo<ChavrutaPassageContext>(() => {
+    const cleanTractate = (tractateNameKa || dafData.tractateId || '').split(' (')[0].trim();
+    const folioLabel = `${cleanTractate} ${dafData.dafId}`.trim();
+    const selectedSentence = selectedTarget?.sentence;
+    const focusedLineHe =
+      activeDafReadingLine?.lineTextHe ||
+      selectedSentence?.hebrewText ||
+      selectedSentence?.hebrew ||
+      '';
+    const gemaraJoined = [...effectiveMishnah, ...effectiveGemara]
+      .slice(0, 6)
+      .map((s) => (s.hebrewText || s.hebrew || '').trim())
+      .filter(Boolean)
+      .join(' ');
+    const marginalia: ChavrutaMarginaliaItem[] = [];
+    for (const r of effectiveRashi.slice(0, 4)) {
+      const textHe = (r.hebrewText || r.hebrew || '').trim();
+      if (!textHe) continue;
+      marginalia.push({
+        category: 'Rashi',
+        label: r.dibburHamatchil || undefined,
+        textHe,
+        translation: r.translationKa || undefined,
+      });
+    }
+    for (const t of effectiveTosafot.slice(0, 3)) {
+      const textHe = (t.hebrewText || t.hebrew || '').trim();
+      if (!textHe) continue;
+      marginalia.push({
+        category: 'Tosafot',
+        label: t.dibburHamatchil || undefined,
+        textHe,
+        translation: t.translationKa || undefined,
+      });
+    }
+    for (const m of (dafData.masoretHaShas || []).slice(0, 3)) {
+      const textHe = (m.hebrewText || m.refHe || '').trim();
+      if (!textHe) continue;
+      marginalia.push({
+        category: 'Masoret HaShas',
+        label: m.marker || undefined,
+        textHe,
+        translation: m.refKa || undefined,
+      });
+    }
+    for (const e of (dafData.einMishpat || []).slice(0, 3)) {
+      const textHe = (e.hebrewText || e.halachaHe || '').trim();
+      if (!textHe) continue;
+      marginalia.push({
+        category: 'Ein Mishpat',
+        label: e.marker || undefined,
+        textHe,
+        translation: e.halachaKa || undefined,
+      });
+    }
+    for (const to of (dafData.torahOr || []).slice(0, 2)) {
+      const textHe = (to.hebrewText || to.hebrew || '').trim();
+      if (!textHe) continue;
+      marginalia.push({
+        category: 'Torah Or',
+        label: to.dibburHamatchil || undefined,
+        textHe,
+      });
+    }
+    return {
+      folioLabel,
+      tractateId: dafData.tractateId,
+      dafId: dafData.dafId,
+      tractateNameHe,
+      tractateNameKa: cleanTractate,
+      dafMarkHe,
+      activeSection: activeDafReadingLine?.section || selectedSentence?.source,
+      selectedHotspotWord: selectedTarget?.word || undefined,
+      selectedLineTextHe: focusedLineHe || undefined,
+      gemaraTextHe: gemaraJoined || undefined,
+      marginalia,
+    };
+  }, [
+    tractateNameKa,
+    tractateNameHe,
+    dafMarkHe,
+    dafData.tractateId,
+    dafData.dafId,
+    dafData.masoretHaShas,
+    dafData.einMishpat,
+    dafData.torahOr,
+    selectedTarget,
+    activeDafReadingLine,
+    effectiveMishnah,
+    effectiveGemara,
+    effectiveRashi,
+    effectiveTosafot,
+  ]);
+
+  const getVisibleVilnaPdfCanvas = useCallback((): HTMLCanvasElement | null => {
+    if (typeof document === 'undefined') return null;
+    return document.querySelector('[data-vilna-pdf-page="true"] canvas') as HTMLCanvasElement | null;
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -4220,17 +4345,19 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           className={
             isDafFullViewport
               ? 'relative w-full max-w-none min-h-full flex flex-col items-center justify-start transition-all p-0 m-0'
-              : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
+              : (aiChavrutaOpen || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized))
                 ? 'relative w-full max-w-[1600px] mx-auto px-1 sm:px-3 flex flex-col items-center justify-center transition-all'
                 : 'relative w-full max-w-5xl mx-auto flex flex-col items-center justify-center transition-all'
           }
         >
           <div
             data-chavruta-split-view={
-              perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized ? 'true' : 'false'
+              aiChavrutaOpen || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)
+                ? 'true'
+                : 'false'
             }
             className={
-              perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
+              aiChavrutaOpen || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)
                 ? 'w-full grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start'
                 : 'w-full flex flex-col items-center'
             }
@@ -4238,9 +4365,13 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             <div
               data-daf-split-pane="true"
               className={
-                perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
-                  ? 'md:col-span-6 lg:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
-                  : 'w-full flex flex-col items-center'
+                aiChavrutaOpen
+                  ? aiChavrutaWide
+                    ? 'md:col-span-6 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
+                    : 'md:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
+                  : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
+                    ? 'md:col-span-6 lg:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
+                    : 'w-full flex flex-col items-center'
               }
             >
               <Talmud3DViewer
@@ -4648,8 +4779,29 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
               </Talmud3DViewer>
             </div>
 
+            {/* CHAVRUTA AI RABBI RESPONSIVE SPLIT PANE (stacked on mobile, side-by-side on desktop) */}
+            {aiChavrutaOpen && (
+              <div
+                data-ai-chavruta-split-pane="true"
+                className={
+                  aiChavrutaWide
+                    ? 'md:col-span-6 w-full min-w-0 md:sticky md:top-16'
+                    : 'md:col-span-5 w-full min-w-0 md:sticky md:top-16'
+                }
+              >
+                <ChavrutaPanel
+                  open={aiChavrutaOpen}
+                  isWide={aiChavrutaWide}
+                  onToggleWide={() => setAiChavrutaWide((v) => !v)}
+                  onClose={() => setAiChavrutaOpen(false)}
+                  passageContext={aiChavrutaPassageContext}
+                  getPdfCanvas={getVisibleVilnaPdfCanvas}
+                />
+              </div>
+            )}
+
             {/* TRUE SIDE-BY-SIDE SPLIT VIEW FOR PERUSH CHAVRUTA INSIDE CHAVRUTA WINDOW */}
-            {perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized && (
+            {!aiChavrutaOpen && perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized && (
               <aside
                 data-perush-chavruta-split-pane="true"
                 aria-label="פירוש חברותא — გვერდიგვერდ რეჟიმი"

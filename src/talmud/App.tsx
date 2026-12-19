@@ -2099,6 +2099,7 @@ export function App() {
   const isAudioSyncOpenRef = useRef<boolean>(false);
   const [isChavrutaDrawerOpen, setIsChavrutaDrawerOpen] = useState<boolean>(false);
   const [isChavrutaSplitActive, setIsChavrutaSplitActive] = useState<boolean>(false);
+  const [isAiChavrutaOpen, setIsAiChavrutaOpen] = useState<boolean>(false);
   const [dockSplitStyle, setDockSplitStyle] = useState<{ left: number; width: number } | null>(null);
   const hideBarsBeforeSearchRef = useRef<boolean>(false);
   const [isScrolledCompact, setIsScrolledCompact] = useState<boolean>(false);
@@ -2159,20 +2160,26 @@ export function App() {
       setIsChavrutaDrawerOpen(Boolean(detail?.open));
       setIsChavrutaSplitActive(Boolean(detail?.splitView));
     };
+    const onAiChavrutaState = (e: Event) => {
+      const detail = (e as CustomEvent<{ open?: boolean }>).detail;
+      setIsAiChavrutaOpen(Boolean(detail?.open));
+    };
     window.addEventListener('talmud-daf-search-state', onDafSearchState);
     window.addEventListener('talmud-gaze-hud-state', onGazeHudState);
     window.addEventListener('talmud-audio-sync-state', onAudioSyncState);
     window.addEventListener('talmud-chavruta-drawer-state', onChavrutaDrawerState);
+    window.addEventListener('talmud-ai-chavruta-state', onAiChavrutaState);
     return () => {
       window.removeEventListener('talmud-daf-search-state', onDafSearchState);
       window.removeEventListener('talmud-gaze-hud-state', onGazeHudState);
       window.removeEventListener('talmud-audio-sync-state', onAudioSyncState);
       window.removeEventListener('talmud-chavruta-drawer-state', onChavrutaDrawerState);
+      window.removeEventListener('talmud-ai-chavruta-state', onAiChavrutaState);
     };
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !isChavrutaSplitActive || isGlobeOpen || activeRealm !== 'talmud') {
+    if (typeof window === 'undefined' || (!isChavrutaSplitActive && !isAiChavrutaOpen) || isGlobeOpen || activeRealm !== 'talmud') {
       setDockSplitStyle(null);
       return;
     }
@@ -2201,7 +2208,7 @@ export function App() {
       window.removeEventListener('resize', measureDafPane);
       ro?.disconnect();
     };
-  }, [isChavrutaSplitActive, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId]);
+  }, [isChavrutaSplitActive, isAiChavrutaOpen, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId]);
 
   const handleRevealBothBars = useCallback(() => {
     manualRevealLockUntilRef.current = Date.now() + 900;
@@ -4765,6 +4772,32 @@ export function App() {
               <Settings className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
             </AnimatedGlobeIconWrapper>
             <span className="hidden sm:inline">პარამეტრები</span>
+          </button>
+
+          {/* Chavruta AI Rabbi Split-Pane Toggle */}
+          <button
+            type="button"
+            data-testid="chavruta-ai-header-toggle"
+            aria-pressed={isAiChavrutaOpen}
+            onClick={() => {
+              if (activeRealm !== 'talmud') {
+                navigateRealm('talmud');
+                window.setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('talmud-toggle-ai-chavruta', { detail: { open: true } }));
+                }, 120);
+                return;
+              }
+              window.dispatchEvent(new CustomEvent('talmud-toggle-ai-chavruta'));
+            }}
+            className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-black flex items-center gap-1.5 transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
+              isAiChavrutaOpen
+                ? 'bg-gradient-to-b from-amber-400 to-amber-500 border-amber-200 text-stone-950 shadow-[0_0_16px_rgba(245,198,92,0.45)]'
+                : 'border-[#D4A44A]/45 bg-[#1C1E25]/88 hover:bg-[#2A2D37] text-[#F2D89D]'
+            }`}
+            title="Chavruta AI Rabbi — Real-time Beit Midrash study partner (Imaginary AI, Not a Posek)"
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>Chavruta</span>
           </button>
 
           {/* Export & Download Trigger inside scrollable toolbar */}

@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { geminiHeaders } from '../utils/geminiSettings';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -1390,8 +1389,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     }
 
     const spokenPhrase = text || greetingInfo.spokenTextKa;
-    // Preset greetings are pre-recorded (male). Free text uses the user's Gemini male voice when a key is saved.
-    const hasUserKey = Object.keys(geminiHeaders()).length > 0;
+    // Preset greetings are pre-recorded (male). Free text uses the server-side Gemini male voice endpoint.
     const primarySrc = preset ? `/tts-cache/${preset}.wav` : '';
     const fallbackApiSrc = '';
 
@@ -1429,10 +1427,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     };
 
     if (!primarySrc) {
-      if (!hasUserKey) {
-        playWithBrowserSpeechFallback(spokenPhrase);
-        return;
-      }
       fetch('/api/talmud/tts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

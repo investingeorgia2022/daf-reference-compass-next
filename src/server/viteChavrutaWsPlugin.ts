@@ -1,0 +1,108 @@
+import { loadEnv, type Plugin } from "vite";
+import { WebSocketServer, type WebSocket } from "ws";
+import type { IncomingMessage } from "node:http";
+import type { LiveBridgeClientSocket } from "./chavrutaLiveBridge";
+
+const CHAVRUTA_WS_PATH = "/api/chavruta/live-ws";
+
+function firstHeader(value: string | string[] | undefined): string | null {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+  return null;
+}
+
+function adaptNodeWs(ws: WebSocket): LiveBridgeClientSocket {
+  return {
+    send(data: string) {
+      if (ws.readyState === ws.OPEN) {
+        ws.send(data);
+      }
+    },
+    close(code?: number, reason?: string) {
+      try {
+        if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) {
+          ws.close(code, reason);
+        }
+      } catch {
+        // Ignore close errors
+      }
+    },
+    onMessage(handler: (raw: string) => void) {
+      ws.on("message", (data, isBinary) => {
+        if (isBinary) return;
+        handler(typeof data === "string" ? data : data.toString("utf8"));
+      });
+    },
+    onClose(handler: () => void) {
+      ws.on("close", () => handler());
+      ws.on("error", () => handler());
+    },
+  };
+}
+
+export function chavrutaLiveWsDevPlugin(): Plugin {
+  return {
+    name: "chavruta:live-ws-bridge",
+    apply: "serve",
+    configureServer(server) {
+      const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
+
+      const onUpgrade = (req: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => {
+        const rawUrl = req.url ?? "";
+        let parsed: URL;
+        try {
+          parsed = new URL(rawUrl, "http://localhost");
+        } catch {
+          return;
+        }
+        if (parsed.pathname !== CHAVRUTA_WS_PATH) return;
+
+        void (async () => {
+          try {
+            const bridge = (await server.ssrLoadModule(
+              "/src/server/chavrutaLiveBridge.ts",
+            )) as typeof import("./chavrutaLiveBridge");
+
+            const origin = firstHeader(req.headers.origin);
+            const host = firstHeader(req.headers.host);
+            const forwardedHost = firstHeader(req.headers["x-forwarded-host"]);
+            if (!bridge.isAllowedWsOrigin(origin, host, forwardedHost)) {
+              socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+              socket.destroy();
+              return;
+            }
+
+            const envFromFile = loadEnv(server.config.mode, process.cwd(), "");
+            const serverKey = (
+              process.env["GEMINI_API_KEY"] ||
+              envFromFile["GEMINI_API_KEY"] ||
+              ""
+            ).trim();
+
+            wss.handleUpgrade(req, socket, head, (ws) => {
+              bridge.attachChavrutaLiveBridge(adaptNodeWs(ws), {
+                voice: parsed.searchParams.get("voice"),
+                model: parsed.searchParams.get("model"),
+                apiKeyOverride: serverKey || null,
+              });
+            });
+          } catch (err) {
+            console.error("[chavruta-live-ws] upgrade error:", err);
+            try {
+              socket.write("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
+              socket.destroy();
+            } catch {
+              // ignore
+            }
+          }
+        })();
+      };
+
+      server.httpServer?.on("upgrade", onUpgrade);
+      server.httpServer?.once("close", () => {
+        server.httpServer?.off("upgrade", onUpgrade);
+        wss.close();
+      });
+    },
+  };
+}

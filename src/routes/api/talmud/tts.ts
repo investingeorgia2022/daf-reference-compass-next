@@ -190,11 +190,12 @@ export const Route = createFileRoute("/api/talmud/tts")({
 
         // Preserve legacy Kacuna greeter & key-test contract when mode !== "sefaria"
         if (mode !== "sefaria") {
-          if (!user) return Response.json({ error: "no_key" }, { status: 400 });
+          const apiKey = (user?.key || process.env["GEMINI_API_KEY"] || "").trim();
+          if (!apiKey) return Response.json({ error: "no_key" }, { status: 503 });
           const text = str(b["text"], 1200).trim();
           if (!text) return Response.json({ error: "no_text" }, { status: 400 });
           try {
-            const wav = await geminiSpeak(user.key, text);
+            const wav = await geminiSpeak(apiKey, text);
             const buf = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer;
             return new Response(buf, {
               headers: { "content-type": "audio/wav", "cache-control": "no-store" },
