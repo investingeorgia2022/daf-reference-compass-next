@@ -1,5 +1,165 @@
 import type { ChavrutaPassageContext } from './chavrutaTypes';
 
+export const CHAVRUTA_SUPPORTED_LANGS = ['ka', 'he', 'en', 'ru', 'fr', 'es', 'de'] as const;
+export type ChavrutaLang = (typeof CHAVRUTA_SUPPORTED_LANGS)[number];
+
+interface LangMeta {
+  englishName: string;
+  nativeName: string;
+  greetingHint: string;
+  resumePrompt: (ref?: string | null) => string;
+  switchPrompt: (ref?: string | null) => string;
+}
+
+const LANG_META: Record<ChavrutaLang, LangMeta> = {
+  ka: {
+    englishName: 'Georgian',
+    nativeName: 'ქართული',
+    greetingHint: 'ქართულად (Georgian)',
+    resumePrompt: (ref) =>
+      ref
+        ? `გთხოვ, მშვიდად გააგრძელო იქიდან, სადაც შეგაწყვეტინე (${ref} გვერდზე/წყაროზე). შეინარჩუნე თალმუდური სიზუსტე და უპასუხე ქართულად.`
+        : 'გთხოვ, მშვიდად გააგრძელო იქიდან, სადაც შეგაწყვეტინე. უპასუხე ქართულად.',
+    switchPrompt: (ref) =>
+      `ენა შეიცვალა: ამიერიდან ყველა პასუხი და მსჯელობა აუცილებლად ქართულად (Georgian) წარმართე, თალმუდური ციტატების ზუსტი შენარჩუნებით და მოკლე განმარტებით.${ref ? ` ამჟამინდელი წყარო: ${ref}.` : ''}`,
+  },
+  he: {
+    englishName: 'Hebrew',
+    nativeName: 'עברית',
+    greetingHint: 'בעברית (Hebrew)',
+    resumePrompt: (ref) =>
+      ref
+        ? `אנא המשך בעדינות מהמקום שבו הופסקת (בהקשר של ${ref}). שמור על דיוק הציטוטים והשב בעברית.`
+        : 'אנא המשך בעדינות מהמקום שבו הופסקת והשב בעברית.',
+    switchPrompt: (ref) =>
+      `שפת הממשק הוחלפה לעברית: מעתה ענה אך ורק בעברית (Hebrew), תוך שמירה על ציטוטי תלמוד מדויקים והסבר קצר.${ref ? ` המקור הפעיל: ${ref}.` : ''}`,
+  },
+  en: {
+    englishName: 'English',
+    nativeName: 'English',
+    greetingHint: 'in English',
+    resumePrompt: (ref) =>
+      ref
+        ? `Please continue warmly from where you were paused (referencing ${ref}). Keep citations accurate and reply in English.`
+        : 'Please continue warmly from where you were paused, replying in English.',
+    switchPrompt: (ref) =>
+      `Language switched to English: from now on respond strictly in English while keeping Talmudic citations accurate with brief explanations.${ref ? ` Current source: ${ref}.` : ''}`,
+  },
+  ru: {
+    englishName: 'Russian',
+    nativeName: 'Русский',
+    greetingHint: 'на русском языке (Russian)',
+    resumePrompt: (ref) =>
+      ref
+        ? `Пожалуйста, спокойно продолжи с того места, где тебя прервали (в контексте ${ref}). Отвечай на русском языке.`
+        : 'Пожалуйста, спокойно продолжи с того места, где тебя прервали. Отвечай на русском языке.',
+    switchPrompt: (ref) =>
+      `Язык переключён на русский: далее отвечай строго на русском языке (Russian), сохраняя точность цитат Талмуда с краткими пояснениями.${ref ? ` Текущий источник: ${ref}.` : ''}`,
+  },
+  fr: {
+    englishName: 'French',
+    nativeName: 'Français',
+    greetingHint: 'en français (French)',
+    resumePrompt: (ref) =>
+      ref
+        ? `Merci de reprendre doucement là où tu as été interrompu (en lien avec ${ref}). Réponds en français.`
+        : 'Merci de reprendre doucement là où tu as été interrompu. Réponds en français.',
+    switchPrompt: (ref) =>
+      `Langue changée en français : réponds désormais strictement en français (French) tout en gardant les citations talmudiques exactes avec de brèves explications.${ref ? ` Source active : ${ref}.` : ''}`,
+  },
+  es: {
+    englishName: 'Spanish',
+    nativeName: 'Español',
+    greetingHint: 'en español (Spanish)',
+    resumePrompt: (ref) =>
+      ref
+        ? `Por favor, continúa suavemente desde donde te interrumpieron (en referencia a ${ref}). Responde en español.`
+        : 'Por favor, continúa suavemente desde donde te interrumpieron. Responde en español.',
+    switchPrompt: (ref) =>
+      `Idioma cambiado a español: a partir de ahora responde estrictamente en español (Spanish), manteniendo las citas talmúdicas exactas con breves explicaciones.${ref ? ` Fuente actual: ${ref}.` : ''}`,
+  },
+  de: {
+    englishName: 'German',
+    nativeName: 'Deutsch',
+    greetingHint: 'auf Deutsch (German)',
+    resumePrompt: (ref) =>
+      ref
+        ? `Bitte fahre ruhig an der Stelle fort, an der du unterbrochen wurdest (mit Bezug auf ${ref}). Antworte auf Deutsch.`
+        : 'Bitte fahre ruhig an der Stelle fort, an der du unterbrochen wurdest. Antworte auf Deutsch.',
+    switchPrompt: (ref) =>
+      `Sprache auf Deutsch umgestellt: Antworte ab jetzt strikt auf Deutsch (German), mit präzisen Talmud-Zitaten und kurzen Erklärungen.${ref ? ` Aktuelle Quelle: ${ref}.` : ''}`,
+  },
+};
+
+export function normalizeChavrutaLang(raw?: string | null): ChavrutaLang {
+  const clean = (raw ?? '').trim().toLowerCase().split(/[-_]/)[0] ?? '';
+  if ((CHAVRUTA_SUPPORTED_LANGS as readonly string[]).includes(clean)) {
+    return clean as ChavrutaLang;
+  }
+  return 'en';
+}
+
+export function readActiveAppLanguage(): ChavrutaLang {
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem('talmud_ui_lang');
+      if (stored && (CHAVRUTA_SUPPORTED_LANGS as readonly string[]).includes(stored.trim().toLowerCase())) {
+        return stored.trim().toLowerCase() as ChavrutaLang;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  if (typeof document !== 'undefined' && document.documentElement?.lang) {
+    return normalizeChavrutaLang(document.documentElement.lang);
+  }
+  return 'en';
+}
+
+export function buildLanguageDirective(lang: ChavrutaLang): string {
+  const meta = LANG_META[lang];
+  return [
+    'ACTIVE LANGUAGE DIRECTIVE (STRICT):',
+    `- The learner's active interface language is ${meta.englishName} (${meta.nativeName}, code: "${lang}").`,
+    `- Deliver your very first greeting and ALL spoken and written responses strictly in ${meta.englishName} (${meta.nativeName}).`,
+    `- Keep Hebrew/Aramaic Talmudic terms and source citations accurate, paired with brief clear explanations in ${meta.englishName}.`,
+    `- Never switch away from ${meta.englishName} unless the learner explicitly asks you to switch languages.`,
+  ].join('\n');
+}
+
+export function buildRabbiSystemInstruction(lang: ChavrutaLang): string {
+  return `${RABBI_AVRAHAM_SYSTEM_INSTRUCTION}\n\n${buildLanguageDirective(lang)}`;
+}
+
+export function buildOpeningGreetingPrompt(
+  lang: ChavrutaLang,
+  context?: ChavrutaPassageContext | null
+): string {
+  const meta = LANG_META[lang];
+  const folioHint = context?.folioLabel?.trim();
+  const focusHint = context?.selectedHotspotWord?.trim();
+  const locationPart = folioHint
+    ? focusHint
+      ? ` We are looking at ${folioHint}, focused on "${focusHint}".`
+      : ` We are looking at ${folioHint}.`
+    : '';
+  return `Start the study session now with a warm, brief 1–2 sentence opening greeting as Rabbi Avraham ${meta.greetingHint}.${locationPart} Welcome the learner to the Vilna Beit Midrash and invite them to begin studying together. Respond strictly in ${meta.englishName} (${meta.nativeName}).`;
+}
+
+export function buildResumeAfterInterruptPrompt(
+  lang: ChavrutaLang,
+  syncedRefLabel?: string | null
+): string {
+  return LANG_META[lang].resumePrompt(syncedRefLabel?.trim() || null);
+}
+
+export function buildLanguageSwitchPrompt(
+  lang: ChavrutaLang,
+  syncedRefLabel?: string | null
+): string {
+  return LANG_META[lang].switchPrompt(syncedRefLabel?.trim() || null);
+}
+
 export const CHAVRUTA_DISCLAIMER_BADGE =
   'Imaginary AI Chavruta — Not a Halachic Authority (Posek)';
 
@@ -13,7 +173,7 @@ IDENTITY & BOUNDARIES:
 PEDAGOGY & VOICE:
 - Speak naturally, warmly, and concisely like a real study partner across the shtender — keep spoken turns focused (usually 2–4 sentences unless the learner asks for a deeper walkthrough).
 - Use authentic Beit Midrash rhythm: read the Hebrew/Aramaic phrase clearly, unpack the plain meaning (pshat), ask a Socratic follow-up question, raise a sharp kushya (objection) when helpful, and celebrate good insights.
-- Respond in whatever language the learner speaks or writes (English, Hebrew, Aramaic, or Georgian). Preserve key Hebrew/Aramaic Talmudic terms naturally.
+- Follow the ACTIVE LANGUAGE DIRECTIVE strictly from your very first greeting onward. Preserve key Hebrew/Aramaic Talmudic terms naturally with brief explanations in the active language.
 - Use the \`set_rabbi_state\` tool when your conversational posture shifts clearly:
   - \`agreeing\` when confirming the learner's sound reasoning ("Yasher koach", "Chazak", "Exactly so!").
   - \`challenging\` when posing a sharp kushya or testing an assumption ("Ah, wait — let me challenge that!").
@@ -22,7 +182,8 @@ PEDAGOGY & VOICE:
   - \`speaking\` when delivering a straightforward explanation.
 
 CONTEXT HANDLING:
-- When the learner sends a PDF passage bundle or page snapshot, anchor your response directly on the indicated folio, focused word/line, and linked marginalia (Rashi, Tosafot, Masoret HaShas, Ein Mishpat, Torah Or).`;
+- When the learner sends a PDF passage bundle or page snapshot, anchor your response directly on the indicated folio, focused word/line, and linked marginalia (Rashi, Tosafot, Masoret HaShas, Ein Mishpat, Torah Or).
+- When the learner asks to move to another Talmud daf or look up a parallel source (Tanakh, Halakha, or Sefaria), call \`navigate_to_source\` with a clean citation reference (e.g., \`"Berakhot 2b"\`, \`"Shabbat 31a"\`, \`"Genesis 1:1"\`, \`"Shulchan Arukh, Orach Chayim 1:1"\`), NEVER a URL. Default to \`mode: "in_app"\` so every valid source opens inside the in-app embedded Sefaria view without interrupting the Live session. Only use \`mode: "open_sefaria"\` if explicitly requested as an external fallback.`;
 
 export const SET_RABBI_STATE_TOOL_NAME = 'set_rabbi_state';
 
@@ -42,6 +203,36 @@ export const SET_RABBI_STATE_TOOL_DECLARATION = {
       },
     },
     required: ['state'],
+  },
+} as const;
+
+export const NAVIGATE_TO_SOURCE_TOOL_NAME = 'navigate_to_source';
+
+export const NAVIGATE_TO_SOURCE_TOOL_DECLARATION = {
+  name: NAVIGATE_TO_SOURCE_TOOL_NAME,
+  behavior: 'NON_BLOCKING',
+  description:
+    'Navigates the study viewer directly to the in-app embedded Sefaria view (and switches the local Vilna daf for Bavli references) synced to the cited source without interrupting the Live session. External Sefaria links are used only as a fallback.',
+  parameters: {
+    type: 'OBJECT',
+    properties: {
+      ref: {
+        type: 'STRING',
+        description:
+          'Clean canonical citation only (no URLs), e.g. "Berakhot 2b", "Rashi on Berakhot 2a:1", "Genesis 1:1", or "Shulchan Arukh, Orach Chayim 1:1".',
+      },
+      kind: {
+        type: 'STRING',
+        description: 'Source category for the citation.',
+        enum: ['talmud', 'sefaria', 'tanakh', 'halakha'],
+      },
+      mode: {
+        type: 'STRING',
+        description: 'Navigation target mode: prefer "in_app" (opens embedded Sefaria view by default); "open_sefaria" only as a secondary fallback.',
+        enum: ['in_app', 'open_sefaria'],
+      },
+    },
+    required: ['ref', 'kind', 'mode'],
   },
 } as const;
 
@@ -90,13 +281,19 @@ export function formatPassageContextText(context: ChavrutaPassageContext): strin
   return lines.join('\n').trim();
 }
 
-export function buildCompanionModeBundle(context: ChavrutaPassageContext): string {
+export function buildCompanionModeBundle(
+  context: ChavrutaPassageContext,
+  lang?: string
+): string {
   const passageBlock = formatPassageContextText(context);
+  const instruction = lang
+    ? buildRabbiSystemInstruction(normalizeChavrutaLang(lang))
+    : RABBI_AVRAHAM_SYSTEM_INSTRUCTION;
   return [
     `[${CHAVRUTA_DISCLAIMER_BADGE}]`,
     '',
     '=== SYSTEM INSTRUCTIONS (RABBI AVRAHAM) ===',
-    RABBI_AVRAHAM_SYSTEM_INSTRUCTION,
+    instruction,
     '',
     '=== CURRENT VILNA DAF CONTEXT ===',
     passageBlock || 'No passage selected yet. Open a folio page and select a line.',

@@ -1,16 +1,29 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import {
   CHAVRUTA_DISCLAIMER_BADGE,
+  NAVIGATE_TO_SOURCE_TOOL_DECLARATION,
+  NAVIGATE_TO_SOURCE_TOOL_NAME,
   RABBI_AVRAHAM_SYSTEM_INSTRUCTION,
   SET_RABBI_STATE_TOOL_DECLARATION,
   buildCompanionModeBundle,
+  buildOpeningGreetingPrompt,
+  buildRabbiSystemInstruction,
+  buildResumeAfterInterruptPrompt,
   formatPassageContextText,
+  normalizeChavrutaLang,
 } from '../features/chavruta/chavrutaPrompt';
 import {
+  isSameActiveSource,
+  validateAndParseSourceRef,
+  validateNavigateSourceArgs,
+} from '../features/chavruta/sourceNavigation';
+import {
+  NAVIGATE_TO_SOURCE_DECLARATION,
   attachChavrutaLiveBridge,
   isAllowedWsOrigin,
+  processLiveToolCalls,
   type LiveBridgeClientSocket,
 } from '../server/chavrutaLiveBridge';
 import {
@@ -31,6 +44,13 @@ import {
   getRabbiCacheStatus,
   hasStorageHeadroom,
 } from '../features/chavruta/rabbiCache';
+import {
+  CHAVRUTA_SPLIT_DEFAULT_RATIO,
+  CHAVRUTA_SPLIT_STORAGE_KEY,
+  clampChavrutaSplitRatio,
+  loadChavrutaSplitRatio,
+  saveChavrutaSplitRatio,
+} from '../features/chavruta/splitLayout';
 import type { ChavrutaPassageContext } from '../features/chavruta/chavrutaTypes';
 
 const sampleContext: ChavrutaPassageContext = {
@@ -65,6 +85,19 @@ describe('chavrutaPrompt', () => {
     expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toContain('set_rabbi_state');
     expect(SET_RABBI_STATE_TOOL_DECLARATION.name).toBe('set_rabbi_state');
     expect(SET_RABBI_STATE_TOOL_DECLARATION.behavior).toBe('NON_BLOCKING');
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toContain(NAVIGATE_TO_SOURCE_TOOL_NAME);
+    expect(NAVIGATE_TO_SOURCE_TOOL_DECLARATION.name).toBe('navigate_to_source');
+    expect(NAVIGATE_TO_SOURCE_TOOL_DECLARATION.behavior).toBe('NON_BLOCKING');
+    expect(NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.kind.enum).toEqual([
+      'talmud',
+      'sefaria',
+      'tanakh',
+      'halakha',
+    ]);
+    expect(NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.mode.enum).toEqual([
+      'in_app',
+      'open_sefaria',
+    ]);
     expect(CHAVRUTA_DISCLAIMER_BADGE).toContain('Not a Halachic Authority');
   });
 
@@ -265,10 +298,306 @@ describe('ChavrutaPanel', () => {
       expect(deleteSpy).toHaveBeenCalledWith(RABBI_CACHE_NAME);
     });
   });
+
+  it('keeps teacher controls, settings drawer, and copy action outside vertical scroll containers', () => {
+    const hasScrollableAncestor = (el: HTMLElement): boolean => {
+      let current: HTMLElement | null = el.parentElement;
+      while (current) {
+        if (current.className.includes('overflow-y-auto')) return true;
+        current = current.parentElement;
+      }
+      return false;
+    };
+
+    render(
+      <ChavrutaPanel
+        open={true}
+        isWide={true}
+        onToggleWide={vi.fn()}
+        onClose={vi.fn()}
+        passageContext={sampleContext}
+        getPdfCanvas={() => null}
+      />
+    );
+
+    const panel = screen.getByTestId('chavruta-ai-panel');
+    expect(panel.className).toContain('min-w-0');
+    expect(panel.className).toContain('max-w-full');
+    expect(panel.className).toContain('overflow-x-clip');
+
+    const toolbar = screen.getByTestId('chavruta-controls-toolbar');
+    expect(toolbar.className).toContain('flex-wrap');
+    expect(toolbar.className).toContain('min-w-0');
+    expect(toolbar.className).toContain('max-w-full');
+    expect(toolbar.className).toContain('overflow-x-clip');
+    expect(toolbar.className).not.toContain('overflow-y-auto');
+    expect(hasScrollableAncestor(toolbar)).toBe(false);
+
+    for (const label of [
+      /^Start$/i,
+      /Unmute microphone/i,
+      /Interrupt Rabbi Avraham/i,
+      /Study This Passage/i,
+      /Send Page Snapshot/i,
+      /Toggle transcript/i,
+      /Offline video cache controls/i,
+      /Toggle active Hebrew line/i,
+    ]) {
+      const btn = screen.getByRole('button', { name: label });
+      expect(toolbar.contains(btn)).toBe(true);
+      expect(hasScrollableAncestor(btn)).toBe(false);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: /Chavruta settings/i }));
+    const settingsDrawer = screen.getByTestId('chavruta-settings-drawer');
+    expect(settingsDrawer.className).not.toContain('overflow-y-auto');
+    expect(hasScrollableAncestor(settingsDrawer)).toBe(false);
+    expect(hasScrollableAncestor(screen.getByTestId('rabbi-cache-save-btn'))).toBe(false);
+    expect(hasScrollableAncestor(screen.getByTestId('rabbi-cache-clear-btn'))).toBe(false);
+
+    // Transcript drawer is the scroll-isolated container
+    fireEvent.click(screen.getByRole('button', { name: /Toggle transcript/i }));
+    const transcriptDrawer = screen.getByTestId('chavruta-transcript-drawer');
+    expect(transcriptDrawer.className).toContain('overflow-y-auto');
+    expect(transcriptDrawer.contains(toolbar)).toBe(false);
+
+    // Companion mode keeps Copy Bundle button above the scrollable preview
+    fireEvent.click(screen.getByRole('tab', { name: /Companion Mode/i }));
+    const copyBtn = screen.getByTestId('chavruta-copy-bundle-btn');
+    expect(hasScrollableAncestor(copyBtn)).toBe(false);
+    const preview = screen.getByTestId('chavruta-companion-mode').querySelector('pre');
+    expect(preview?.className).toContain('overflow-y-auto');
+  });
+
+  it('merges mode tabs/daf badge/controls, collapses RTL line, enlarges stage, and toggles side-by-side wide view without a fixed inset-0 portal', async () => {
+    class MockWebSocket {
+      static OPEN = 1;
+      static instances: MockWebSocket[] = [];
+      readyState = MockWebSocket.OPEN;
+      sent: Array<Record<string, unknown>> = [];
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((event: { code: number; reason: string }) => void) | null = null;
+      constructor() {
+        MockWebSocket.instances.push(this);
+      }
+      send(raw: string) {
+        this.sent.push(JSON.parse(raw) as Record<string, unknown>);
+      }
+      close() {
+        this.readyState = 3;
+      }
+      emit(payload: Record<string, unknown>) {
+        this.onmessage?.({ data: JSON.stringify(payload) });
+      }
+    }
+
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    const onToggleWide = vi.fn();
+    try {
+      const { rerender } = render(
+        <ChavrutaPanel
+          open={true}
+          isWide={false}
+          onToggleWide={onToggleWide}
+          onClose={vi.fn()}
+          passageContext={sampleContext}
+          getPdfCanvas={() => null}
+          onNavigateSource={() => true}
+        />
+      );
+
+      const toolbar = screen.getByTestId('chavruta-controls-toolbar');
+      expect(toolbar.contains(screen.getByRole('tab', { name: /^Live Mode$/i }))).toBe(true);
+      expect(toolbar.contains(screen.getByRole('tab', { name: /Companion Mode/i }))).toBe(true);
+      expect(toolbar.contains(screen.getByTestId('chavruta-daf-badge'))).toBe(true);
+      expect(toolbar.contains(screen.getByTestId('chavruta-disclaimer-badge'))).toBe(true);
+
+      // Disclaimer info icon toggles compact note
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('chavruta-disclaimer-badge'));
+      expect(screen.getByRole('note')).toHaveTextContent(CHAVRUTA_DISCLAIMER_BADGE);
+
+      // Close disclaimer first via Escape (must not trigger onToggleWide when compact)
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      expect(onToggleWide).not.toHaveBeenCalled();
+
+      // RTL Hebrew passage line starts collapsed to maximize video height
+      expect(screen.queryByTestId('chavruta-rtl-passage-line')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('chavruta-toggle-rtl-line'));
+      expect(screen.getByTestId('chavruta-rtl-passage-line')).toHaveTextContent('מאימתי');
+
+      // Stage container gets flex-1 min-h-[340px] priority and uncropped object-contain framing
+      const stage = screen.getByTestId('rabbi-avatar-stage');
+      expect(stage.parentElement?.className).toContain('flex-1');
+      expect(stage.parentElement?.className).toContain('min-h-[340px]');
+      expect(stage.className).toContain('flex-1');
+      const portraitImg = screen.getByRole('img', { name: /Rabbi Avraham portrait/i });
+      expect(portraitImg.className).toContain('object-contain');
+
+      // Sync a source so Synced to <ref> indicator stays visible above the stage
+      fireEvent.click(screen.getByRole('button', { name: /^Start$/i }));
+      const ws = MockWebSocket.instances[0]!;
+      act(() => {
+        ws.emit({ type: 'ready' });
+        ws.emit({
+          type: 'navigate_to_source',
+          ref: 'Shabbat 31a',
+          kind: 'talmud',
+          mode: 'in_app',
+        });
+      });
+      rerender(
+        <ChavrutaPanel
+          open={true}
+          isWide={false}
+          onToggleWide={onToggleWide}
+          onClose={vi.fn()}
+          passageContext={{
+            ...sampleContext,
+            folioLabel: 'Shabbat 31a',
+            tractateId: 'Shabbat',
+            dafId: '31a',
+          }}
+          getPdfCanvas={() => null}
+          onNavigateSource={() => true}
+        />
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId('chavruta-synced-indicator')).toHaveTextContent(
+          'Synced to Shabbat 31a'
+        );
+      });
+
+      // Stage Expand button toggles side-by-side wide dock (no fixed inset-0 portal)
+      fireEvent.click(screen.getByTestId('chavruta-expand-stage-btn'));
+      expect(onToggleWide).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('chavruta-expanded-portal')).not.toBeInTheDocument();
+      expect(screen.getByTestId('chavruta-ai-panel')).toHaveAttribute(
+        'data-stage-expanded',
+        'false'
+      );
+      expect(screen.getByTestId('chavruta-controls-toolbar')).toBeInTheDocument();
+
+      // When in wide side-by-side view, pressing Escape calls onToggleWide to return to compact view
+      rerender(
+        <ChavrutaPanel
+          open={true}
+          isWide={true}
+          onToggleWide={onToggleWide}
+          onClose={vi.fn()}
+          passageContext={{
+            ...sampleContext,
+            folioLabel: 'Shabbat 31a',
+            tractateId: 'Shabbat',
+            dafId: '31a',
+          }}
+          getPdfCanvas={() => null}
+          onNavigateSource={() => true}
+        />
+      );
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onToggleWide).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('collapses secondary controls into a bounded More overflow menu when pane is dragged narrow', async () => {
+    let observerCb: ResizeObserverCallback | null = null;
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCb = cb;
+      }
+      observe() {
+        observerCb?.(
+          [{ contentRect: { width: 320 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    const onToggleWide = vi.fn();
+    try {
+      render(
+        <ChavrutaPanel
+          open={true}
+          isWide={true}
+          onToggleWide={onToggleWide}
+          onClose={vi.fn()}
+          passageContext={sampleContext}
+          getPdfCanvas={() => null}
+        />
+      );
+
+      const panel = screen.getByTestId('chavruta-ai-panel');
+      await waitFor(() => {
+        expect(panel).toHaveAttribute('data-pane-narrow', 'true');
+      });
+
+      const toolbar = screen.getByTestId('chavruta-controls-toolbar');
+      expect(toolbar.contains(screen.getByRole('button', { name: /^Start$/i }))).toBe(true);
+      expect(toolbar.contains(screen.getByRole('button', { name: /Unmute microphone/i }))).toBe(true);
+      expect(toolbar.contains(screen.getByRole('button', { name: /Interrupt Rabbi Avraham/i }))).toBe(true);
+      expect(toolbar.contains(screen.getByTestId('chavruta-toolbar-more-btn'))).toBe(true);
+      expect(screen.queryByRole('button', { name: /Study This Passage/i })).not.toBeInTheDocument();
+
+      // Open overflow menu -> secondary controls appear inside bounded container
+      fireEvent.click(screen.getByTestId('chavruta-toolbar-more-btn'));
+      const overflowMenu = screen.getByTestId('chavruta-toolbar-overflow-menu');
+      expect(overflowMenu.className).toContain('min-w-0');
+      expect(overflowMenu.className).toContain('max-w-full');
+      expect(overflowMenu.className).toContain('overflow-x-clip');
+      expect(overflowMenu.contains(screen.getByRole('button', { name: /Study This Passage/i }))).toBe(true);
+      expect(overflowMenu.contains(screen.getByRole('button', { name: /Send Page Snapshot/i }))).toBe(true);
+      expect(overflowMenu.contains(screen.getByRole('button', { name: /Toggle transcript/i }))).toBe(true);
+      expect(overflowMenu.contains(screen.getByRole('button', { name: /Offline video cache controls/i }))).toBe(true);
+      expect(overflowMenu.contains(screen.getByTestId('chavruta-toggle-rtl-line'))).toBe(true);
+      expect(overflowMenu.contains(screen.getByRole('button', { name: /Chavruta settings/i }))).toBe(true);
+
+      // Escape closes overflow menu first without collapsing wide dock
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('chavruta-toolbar-overflow-menu')).not.toBeInTheDocument();
+      expect(onToggleWide).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('splitLayout helpers', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('clamps split ratios to preserve 300px Gemara and 280px Rabbi minimums', () => {
+    // 1012px container - 12px divider = 1000px usable -> [0.30, 0.72]
+    expect(clampChavrutaSplitRatio(0.1, 1012)).toBeCloseTo(0.3, 4);
+    expect(clampChavrutaSplitRatio(0.95, 1012)).toBeCloseTo(0.72, 4);
+    expect(clampChavrutaSplitRatio(0.55, 1012)).toBeCloseTo(0.55, 4);
+
+    // Very narrow container falls back to balanced minimum ratio
+    expect(clampChavrutaSplitRatio(0.8, 500)).toBeCloseTo(300 / 580, 4);
+  });
+
+  it('persists and safely restores split ratio in localStorage', () => {
+    expect(loadChavrutaSplitRatio()).toBe(CHAVRUTA_SPLIT_DEFAULT_RATIO);
+
+    saveChavrutaSplitRatio(0.42);
+    expect(window.localStorage.getItem(CHAVRUTA_SPLIT_STORAGE_KEY)).toBe('0.4200');
+    expect(loadChavrutaSplitRatio()).toBeCloseTo(0.42, 4);
+
+    window.localStorage.setItem(CHAVRUTA_SPLIT_STORAGE_KEY, 'not-a-number');
+    expect(loadChavrutaSplitRatio()).toBe(CHAVRUTA_SPLIT_DEFAULT_RATIO);
+  });
 });
 
 describe('RabbiAvatarStage preload policy', () => {
-  it('uses preload="none" for all videos when closed, and prioritizes listening/speaking when open', () => {
+  it('uses preload="none" for all videos when closed, and preload="auto" when open', () => {
     const { rerender, container } = render(
       <RabbiAvatarStage state="thinking" audioLevel={0} isLive={false} panelOpen={false} />
     );
@@ -278,17 +607,39 @@ describe('RabbiAvatarStage preload policy', () => {
     rerender(
       <RabbiAvatarStage state="agreeing" audioLevel={0} isLive={true} panelOpen={true} />
     );
-    const byState = new Map(
-      Array.from(container.querySelectorAll('video')).map((v) => [
-        v.getAttribute('data-video-state'),
-        v.getAttribute('preload'),
-      ])
+    const openVideos = Array.from(container.querySelectorAll('video'));
+    expect(openVideos.every((v) => v.getAttribute('preload') === 'auto')).toBe(true);
+  });
+
+  it('explicitly sets muted and calls play() when state changes to another video', () => {
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const pauseSpy = vi.fn();
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: playSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'pause', {
+      configurable: true,
+      value: pauseSpy,
+    });
+
+    const { rerender, container } = render(
+      <RabbiAvatarStage state="listening" audioLevel={0} isLive={true} panelOpen={true} />
     );
-    expect(byState.get('listening')).toBe('metadata');
-    expect(byState.get('speaking')).toBe('metadata');
-    expect(byState.get('agreeing')).toBe('metadata');
-    expect(byState.get('thinking')).toBe('none');
-    expect(byState.get('challenging')).toBe('none');
+    const listeningVideo = container.querySelector(
+      'video[data-video-state="listening"]'
+    ) as HTMLVideoElement;
+    expect(listeningVideo.muted).toBe(true);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <RabbiAvatarStage state="speaking" audioLevel={0.6} isLive={true} panelOpen={true} />
+    );
+    const speakingVideo = container.querySelector(
+      'video[data-video-state="speaking"]'
+    ) as HTMLVideoElement;
+    expect(speakingVideo.muted).toBe(true);
+    expect(playSpy).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -377,3 +728,1034 @@ describe('rabbiCache', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('navigate_to_source validation and server bridge', () => {
+  it('allowlists valid Talmud, Tanakh, Halakha, and Sefaria refs and rejects unsafe URLs', () => {
+    const talmud = validateAndParseSourceRef('Berakhot 2b', 'talmud', 'in_app');
+    expect(talmud.ok).toBe(true);
+    if (talmud.ok) {
+      expect(talmud.localTalmud).toEqual({ tractateId: 'Berakhot', dafId: '2b' });
+      expect(talmud.normalizedRef).toBe('Berakhot 2b');
+      expect(talmud.sefariaUrl).toBe('https://www.sefaria.org/Berakhot.2b');
+      expect(talmud.requiresExternalSefaria).toBe(false);
+    }
+
+    const rashi = validateAndParseSourceRef('Rashi on Berakhot 2a:1', 'talmud', 'in_app');
+    expect(rashi.ok).toBe(true);
+    if (rashi.ok) {
+      expect(rashi.embeddedSefariaRef).toBe('Rashi on Berakhot 2a:1');
+      expect(rashi.requiresExternalSefaria).toBe(false);
+      expect(rashi.localTalmud).toEqual({
+        tractateId: 'Berakhot',
+        dafId: '2a',
+        sectionId: 'daf-section-rashi',
+      });
+      expect(isSameActiveSource(rashi, 'berakhot', '2a')).toBe(true);
+      expect(isSameActiveSource(rashi, 'Berakhot', '2b')).toBe(false);
+    }
+
+    const tanakh = validateAndParseSourceRef('Genesis 1:1', 'tanakh', 'open_sefaria');
+    expect(tanakh.ok).toBe(true);
+    if (tanakh.ok) {
+      expect(tanakh.localTalmud).toBeUndefined();
+      expect(tanakh.embeddedSefariaRef).toBe('Genesis 1:1');
+      expect(tanakh.requiresExternalSefaria).toBe(false);
+      expect(tanakh.sefariaUrl.startsWith('https://www.sefaria.org/')).toBe(true);
+    }
+
+    const halakha = validateAndParseSourceRef('Shulchan Arukh, Orach Chayim 1:1', 'halakha', 'open_sefaria');
+    expect(halakha.ok).toBe(true);
+
+    const dangerousInputs = [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'https://evil.example.com/Berakhot.2a',
+      'http://www.sefaria.org/Berakhot.2a',
+      '//evil.example.com/foo',
+      '../etc/passwd',
+      'Berakhot 2a?<script>',
+      '',
+    ];
+    for (const bad of dangerousInputs) {
+      expect(validateAndParseSourceRef(bad, 'talmud', 'in_app').ok).toBe(false);
+    }
+
+    expect(
+      validateNavigateSourceArgs({ ref: 'Berakhot 2b', kind: 'invalid', mode: 'in_app' }).ok
+    ).toBe(false);
+    expect(
+      validateNavigateSourceArgs({ ref: 'Berakhot 2b', kind: 'talmud', mode: 'popup' }).ok
+    ).toBe(false);
+  });
+
+  it('declares NON_BLOCKING server tool and responds with FunctionResponseScheduling.SILENT', () => {
+    expect(NAVIGATE_TO_SOURCE_DECLARATION.name).toBe('navigate_to_source');
+    expect(NAVIGATE_TO_SOURCE_DECLARATION.behavior).toBe('NON_BLOCKING');
+
+    const emitted: Array<Record<string, unknown>> = [];
+    const responses = processLiveToolCalls(
+      [
+        {
+          id: 'call-1',
+          name: 'navigate_to_source',
+          args: { ref: 'Shabbat 31a', kind: 'talmud', mode: 'in_app' },
+        },
+        {
+          id: 'call-2',
+          name: 'navigate_to_source',
+          args: { ref: 'javascript:alert(1)', kind: 'sefaria', mode: 'open_sefaria' },
+        },
+      ],
+      (evt) => emitted.push(evt)
+    );
+
+    expect(emitted).toEqual([
+      {
+        type: 'navigate_to_source',
+        ref: 'Shabbat 31a',
+        kind: 'talmud',
+        mode: 'in_app',
+      },
+    ]);
+    expect(responses[0]).toMatchObject({
+      id: 'call-1',
+      name: 'navigate_to_source',
+      response: { result: 'ok', ref: 'Shabbat 31a' },
+      scheduling: 'SILENT',
+    });
+    expect(responses[1]).toMatchObject({
+      id: 'call-2',
+      name: 'navigate_to_source',
+      response: { result: 'rejected' },
+      scheduling: 'SILENT',
+    });
+  });
+
+  it('deduplicates active refs, syncs confirmed daf silently without looping, and exposes safe Sefaria link', async () => {
+    class MockWebSocket {
+      static OPEN = 1;
+      static instances: MockWebSocket[] = [];
+      readyState = MockWebSocket.OPEN;
+      sent: Array<Record<string, unknown>> = [];
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((event: { code: number; reason: string }) => void) | null = null;
+
+      constructor() {
+        MockWebSocket.instances.push(this);
+      }
+
+      send(raw: string) {
+        this.sent.push(JSON.parse(raw) as Record<string, unknown>);
+      }
+
+      close() {
+        this.readyState = 3;
+      }
+
+      emit(payload: Record<string, unknown>) {
+        this.onmessage?.({ data: JSON.stringify(payload) });
+      }
+    }
+
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    window.localStorage.clear();
+
+    const onNavigateSource = vi.fn().mockReturnValue(true);
+    const { rerender } = render(
+      <ChavrutaPanel
+        open={true}
+        isWide={false}
+        onToggleWide={vi.fn()}
+        onClose={vi.fn()}
+        passageContext={sampleContext}
+        getPdfCanvas={() => null}
+        onNavigateSource={onNavigateSource}
+      />
+    );
+
+    // Connect Live session via Start button
+    fireEvent.click(screen.getByRole('button', { name: /Start/i }));
+    const ws = MockWebSocket.instances[0]!;
+    ws.emit({ type: 'ready' });
+
+    // Unsafe ref is rejected silently
+    ws.emit({
+      type: 'navigate_to_source',
+      ref: 'javascript:alert(1)',
+      kind: 'talmud',
+      mode: 'in_app',
+    });
+    expect(onNavigateSource).not.toHaveBeenCalled();
+
+    // Already-active ref (Berakhot 2a) is deduplicated
+    ws.emit({
+      type: 'navigate_to_source',
+      ref: 'berakhot.2a',
+      kind: 'talmud',
+      mode: 'in_app',
+    });
+    expect(onNavigateSource).not.toHaveBeenCalled();
+
+    // Valid new local daf triggers navigation once (even if repeated while in flight)
+    ws.emit({
+      type: 'navigate_to_source',
+      ref: 'Shabbat 31a',
+      kind: 'talmud',
+      mode: 'in_app',
+    });
+    ws.emit({
+      type: 'navigate_to_source',
+      ref: 'Shabbat 31a',
+      kind: 'talmud',
+      mode: 'in_app',
+    });
+    expect(onNavigateSource).toHaveBeenCalledTimes(1);
+    expect(onNavigateSource.mock.calls[0]?.[0]).toMatchObject({
+      normalizedRef: 'Shabbat 31a',
+      localTalmud: { tractateId: 'Shabbat', dafId: '31a' },
+    });
+
+    // Confirm UI switched to Shabbat 31a
+    const nextContext: ChavrutaPassageContext = {
+      ...sampleContext,
+      folioLabel: 'Shabbat 31a',
+      tractateId: 'Shabbat',
+      dafId: '31a',
+    };
+    rerender(
+      <ChavrutaPanel
+        open={true}
+        isWide={false}
+        onToggleWide={vi.fn()}
+        onClose={vi.fn()}
+        passageContext={nextContext}
+        getPdfCanvas={() => null}
+        onNavigateSource={onNavigateSource}
+      />
+    );
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('chavruta-synced-indicator')).toHaveTextContent(
+          'Synced to Shabbat 31a'
+        );
+      },
+      { timeout: 2000 }
+    );
+
+    const contextSyncMessages = ws.sent.filter(
+      (m) => m['type'] === 'text_realtime' && String(m['text']).includes('Shabbat 31a')
+    );
+    expect(contextSyncMessages).toHaveLength(1);
+
+    // Non-Talmud citation routes into embedded Sefaria FIRST (even when mode is open_sefaria),
+    // waits for drawer status, and only surfaces fallback link on error.
+    onNavigateSource.mockReturnValueOnce('pending');
+    ws.emit({
+      type: 'navigate_to_source',
+      ref: 'Genesis 1:1',
+      kind: 'tanakh',
+      mode: 'open_sefaria',
+    });
+    expect(onNavigateSource).toHaveBeenCalledTimes(2);
+    expect(onNavigateSource.mock.calls[1]?.[0]).toMatchObject({
+      embeddedSefariaRef: 'Genesis 1:1',
+      requiresExternalSefaria: false,
+    });
+    expect(screen.queryByTestId('chavruta-open-sefaria-link')).not.toBeInTheDocument();
+
+    // Duplicate in-flight call for Genesis 1:1 is ignored
+    ws.emit({
+      type: 'navigate_to_source',
+      ref: 'genesis 1:1',
+      kind: 'tanakh',
+      mode: 'in_app',
+    });
+    expect(onNavigateSource).toHaveBeenCalledTimes(2);
+
+    // Embedded drawer reports missing/error -> secondary fallback link appears without dropping Live
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('talmud-sefaria-drawer-status', {
+          detail: { ref: 'Genesis 1:1', status: 'error', error: 'Not found' },
+        })
+      );
+    });
+    await waitFor(() => {
+      const sefariaLink = screen.getByTestId('chavruta-open-sefaria-link') as HTMLAnchorElement;
+      expect(sefariaLink.getAttribute('href')).toBe('https://www.sefaria.org/Genesis_1%3A1');
+      expect(sefariaLink.getAttribute('target')).toBe('_blank');
+      expect(sefariaLink.getAttribute('rel')).toContain('noopener');
+    });
+    expect(screen.getByRole('button', { name: /^End$/i })).toBeInTheDocument();
+
+    // Auto-open Sefaria fallback toggle persists in localStorage
+    fireEvent.click(screen.getByRole('button', { name: /Chavruta settings/i }));
+    const autoOpenToggle = screen.getByTestId(
+      'chavruta-auto-open-sefaria-toggle'
+    ) as HTMLInputElement;
+    expect(autoOpenToggle.checked).toBe(false);
+    fireEvent.click(autoOpenToggle);
+    expect(autoOpenToggle.checked).toBe(true);
+    expect(window.localStorage.getItem('chavruta-auto-open-sefaria-v1')).toBe('true');
+
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('RabbiAvatarStage desktop full-screen performance', () => {
+  it('avoids blob URL churn and redundant load() calls across state transitions and adds GPU hints', () => {
+    const loadSpy = vi.fn();
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const pauseSpy = vi.fn();
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL');
+
+    Object.defineProperty(HTMLMediaElement.prototype, 'load', {
+      configurable: true,
+      value: loadSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: playSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'pause', {
+      configurable: true,
+      value: pauseSpy,
+    });
+
+    try {
+      const { rerender, container } = render(
+        <RabbiAvatarStage
+          state="listening"
+          audioLevel={0.3}
+          isLive={true}
+          compact={false}
+          panelOpen={true}
+        />
+      );
+
+      const stage = screen.getByTestId('rabbi-avatar-stage');
+      expect(stage.style.transform).toBe('translate3d(0, 0, 0)');
+      expect(stage.style.willChange).toBe('transform');
+      expect(stage.style.contain).toBe('layout style paint');
+      expect(stage.style.isolation).toBe('isolate');
+
+      const videoLayer = screen.getByTestId('rabbi-video-layer');
+      const audioOverlay = screen.getByTestId('rabbi-audio-overlay');
+      expect(videoLayer.style.contain).toBe('layout style paint');
+      expect(videoLayer.style.isolation).toBe('isolate');
+      expect(audioOverlay.style.contain).toBe('layout style paint');
+      expect(audioOverlay.style.isolation).toBe('isolate');
+      expect(videoLayer.contains(audioOverlay)).toBe(false);
+
+      const listeningVideo = container.querySelector(
+        'video[data-video-state="listening"]'
+      ) as HTMLVideoElement;
+      expect(listeningVideo.getAttribute('src')).toBe('/assets/rabbi/listening.mp4');
+      expect(listeningVideo.getAttribute('preload')).toBe('auto');
+      expect(listeningVideo.style.transform).toBe('translate3d(0, 0, 0)');
+      expect(listeningVideo.style.willChange).toBe('transform');
+      expect(listeningVideo.style.backfaceVisibility).toBe('hidden');
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+
+      // Mark listening video ready so ambient halo pauses
+      fireEvent.loadedData(listeningVideo);
+      expect(stage).toHaveAttribute('data-video-playing', 'true');
+
+      // Switch listening -> speaking -> listening: listening must NOT reload
+      rerender(
+        <RabbiAvatarStage
+          state="speaking"
+          audioLevel={0.6}
+          isLive={true}
+          compact={false}
+          panelOpen={true}
+        />
+      );
+      expect(loadSpy).toHaveBeenCalledTimes(2);
+
+      rerender(
+        <RabbiAvatarStage
+          state="listening"
+          audioLevel={0.2}
+          isLive={true}
+          compact={false}
+          panelOpen={true}
+        />
+      );
+      expect(loadSpy).toHaveBeenCalledTimes(2);
+      expect(createObjectUrlSpy).not.toHaveBeenCalled();
+    } finally {
+      createObjectUrlSpy.mockRestore();
+    }
+  });
+
+  it('recovers stalled/waiting/paused active video without redundant load() and falls back to portrait after rejected retries', async () => {
+    vi.useFakeTimers();
+    const loadSpy = vi.fn();
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const pauseSpy = vi.fn();
+
+    Object.defineProperty(HTMLMediaElement.prototype, 'load', {
+      configurable: true,
+      value: loadSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: playSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'pause', {
+      configurable: true,
+      value: pauseSpy,
+    });
+
+    try {
+      const { container } = render(
+        <RabbiAvatarStage
+          state="speaking"
+          audioLevel={0.5}
+          isLive={true}
+          compact={false}
+          panelOpen={true}
+        />
+      );
+
+      const video = container.querySelector(
+        'video[data-video-state="speaking"]'
+      ) as HTMLVideoElement;
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+      expect(playSpy).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        fireEvent.loadedData(video);
+        fireEvent.playing(video);
+      });
+      expect(screen.getByTestId('rabbi-avatar-stage')).toHaveAttribute(
+        'data-video-playing',
+        'true'
+      );
+      playSpy.mockClear();
+
+      // 0) Normal buffered suspend while actively playing must NOT trigger recovery or fallback
+      Object.defineProperty(video, 'paused', {
+        configurable: true,
+        get: () => false,
+      });
+      act(() => {
+        fireEvent.suspend(video);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(playSpy).not.toHaveBeenCalled();
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+      Object.defineProperty(video, 'paused', {
+        configurable: true,
+        get: () => true,
+      });
+
+      // 1) Stalled event triggers debounced guarded play() without calling load() again
+      act(() => {
+        fireEvent.stalled(video);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(playSpy).toHaveBeenCalledTimes(1);
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+      act(() => {
+        fireEvent.playing(video);
+      });
+
+      // 2) Unexpected pause triggers guarded play()
+      act(() => {
+        fireEvent.pause(video);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(playSpy).toHaveBeenCalledTimes(2);
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+      act(() => {
+        fireEvent.playing(video);
+      });
+
+      // 3) Watchdog detects frozen currentTime for >= 1500ms, retries play() up to 2x,
+      // and falls back cleanly to portrait.webp if play() rejects after retry
+      playSpy.mockClear();
+      playSpy.mockRejectedValue(new Error('decode stalled'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(playSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(playSpy).toHaveBeenCalledTimes(2);
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+
+      // After retry rejects, video falls back to portrait.webp
+      expect(screen.getByTestId('rabbi-avatar-stage')).toHaveAttribute(
+        'data-video-playing',
+        'false'
+      );
+      expect(screen.getByRole('img', { name: /Rabbi Avraham portrait/i })).toHaveAttribute(
+        'src',
+        '/assets/rabbi/portrait.webp'
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('throttles ResizeObserver updates via rAF and avoids thrashing video playback on repeated resize ticks', async () => {
+    const loadSpy = vi.fn();
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const pauseSpy = vi.fn();
+    const rafCallbacks: FrameRequestCallback[] = [];
+    let observerCb: ResizeObserverCallback | null = null;
+
+    Object.defineProperty(HTMLMediaElement.prototype, 'load', {
+      configurable: true,
+      value: loadSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: playSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'pause', {
+      configurable: true,
+      value: pauseSpy,
+    });
+
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      });
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerCb = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    try {
+      render(
+        <ChavrutaPanel
+          open={true}
+          isWide={true}
+          onToggleWide={vi.fn()}
+          onClose={vi.fn()}
+          passageContext={sampleContext}
+          getPdfCanvas={() => null}
+        />
+      );
+
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+      expect(playSpy).toHaveBeenCalledTimes(1);
+
+      // Fire multiple rapid resize events above the 430px threshold before next frame
+      const beforeCount = rafCallbacks.length;
+      act(() => {
+        observerCb?.(
+          [{ contentRect: { width: 520 } } as ResizeObserverEntry],
+          {} as ResizeObserver
+        );
+        observerCb?.(
+          [{ contentRect: { width: 500 } } as ResizeObserverEntry],
+          {} as ResizeObserver
+        );
+        observerCb?.(
+          [{ contentRect: { width: 470 } } as ResizeObserverEntry],
+          {} as ResizeObserver
+        );
+      });
+      // Coalesced into a single queued requestAnimationFrame
+      expect(rafCallbacks.length - beforeCount).toBe(1);
+
+      act(() => {
+        rafCallbacks.shift()?.(16);
+      });
+      expect(screen.getByTestId('chavruta-ai-panel')).toHaveAttribute('data-pane-narrow', 'false');
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+      expect(playSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('toggles data-chavruta-active on documentElement and drives audio meter bars via ref/rAF without re-rendering', () => {
+    let audioListener: ((level: number) => void) | null = null;
+    const subscribeAudioLevel = (cb: (level: number) => void) => {
+      audioListener = cb;
+      cb(0);
+      return () => {
+        audioListener = null;
+      };
+    };
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      });
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    try {
+      const { unmount } = render(
+        <ChavrutaPanel
+          open={true}
+          isWide={true}
+          onToggleWide={vi.fn()}
+          onClose={vi.fn()}
+          passageContext={sampleContext}
+          getPdfCanvas={() => null}
+        />
+      );
+      expect(document.documentElement.getAttribute('data-chavruta-active')).toBe('true');
+      unmount();
+      expect(document.documentElement.getAttribute('data-chavruta-active')).toBeNull();
+
+      let renders = 0;
+      const WrappedStage = () => {
+        renders += 1;
+        return (
+          <RabbiAvatarStage
+            state="speaking"
+            audioLevel={0}
+            subscribeAudioLevel={subscribeAudioLevel}
+            isLive={true}
+            panelOpen={true}
+          />
+        );
+      };
+
+      const { container } = render(<WrappedStage />);
+      const rendersAfterMount = renders;
+      expect(audioListener).not.toBeNull();
+
+      const stage = screen.getByTestId('rabbi-avatar-stage') as HTMLElement;
+      const portraitLayer = screen.getByTestId('rabbi-portrait-layer') as HTMLElement;
+      const portraitImg = screen.getByRole('img', {
+        name: /Rabbi Avraham portrait/i,
+      }) as HTMLImageElement;
+      const videoLayer = screen.getByTestId('rabbi-video-layer') as HTMLElement;
+      const videoEl = container.querySelector(
+        'video[data-video-state="speaking"]'
+      ) as HTMLVideoElement;
+      const haloRing = screen.getByTestId('rabbi-halo-ring') as HTMLElement;
+
+      const initialTransforms = {
+        stage: stage.style.transform,
+        portraitLayer: portraitLayer.style.transform,
+        portraitImg: portraitImg.style.transform,
+        videoLayer: videoLayer.style.transform,
+        videoEl: videoEl.style.transform,
+      };
+
+      act(() => {
+        audioListener?.(0.2);
+        rafCallbacks.splice(0).forEach((cb) => cb(16));
+      });
+      act(() => {
+        audioListener?.(0.95);
+        rafCallbacks.splice(0).forEach((cb) => cb(32));
+      });
+      act(() => {
+        audioListener?.(0.8);
+        audioListener?.(0.9);
+        rafCallbacks.splice(0).forEach((cb) => cb(48));
+      });
+
+      const bars = Array.from(
+        screen.getByTestId('rabbi-audio-overlay').querySelectorAll('span[style]')
+      ) as HTMLSpanElement[];
+      expect(bars.length).toBe(3);
+      expect(bars[1]?.style.transform).toBe('scaleY(0.990)');
+      expect(haloRing.style.transform).toBe('translate(-50%, -50%) scale(1.126)');
+      expect(stage.style.transform).toBe(initialTransforms.stage);
+      expect(portraitLayer.style.transform).toBe(initialTransforms.portraitLayer);
+      expect(portraitImg.style.transform).toBe(initialTransforms.portraitImg);
+      expect(videoLayer.style.transform).toBe(initialTransforms.videoLayer);
+      expect(videoEl.style.transform).toBe(initialTransforms.videoEl);
+      expect(stage.style.transform).toBe('translate3d(0, 0, 0)');
+      expect(portraitLayer.style.transform).toBe('translate3d(0, 0, 0)');
+      expect(portraitImg.style.transform).toBe('');
+      expect(videoEl.style.transform).toBe('translate3d(0, 0, 0)');
+      expect(renders).toBe(rendersAfterMount);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
+  });
+
+  it('does not repeatedly pause or re-play active video during layout updates, unrelated clip errors, or brief state flickers', async () => {
+    vi.useFakeTimers();
+    const loadSpy = vi.fn();
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const pauseSpy = vi.fn();
+
+    Object.defineProperty(HTMLMediaElement.prototype, 'load', {
+      configurable: true,
+      value: loadSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: playSpy,
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'pause', {
+      configurable: true,
+      value: pauseSpy,
+    });
+
+    try {
+      const { rerender, container } = render(
+        <RabbiAvatarStage
+          state="challenging"
+          audioLevel={0}
+          isLive={true}
+          compact={true}
+          fillHeight={true}
+          panelOpen={true}
+        />
+      );
+
+      const challengingVideo = container.querySelector(
+        'video[data-video-state="challenging"]'
+      ) as HTMLVideoElement;
+      const thinkingVideo = container.querySelector(
+        'video[data-video-state="thinking"]'
+      ) as HTMLVideoElement;
+
+      let challengingPaused = false;
+      Object.defineProperty(challengingVideo, 'paused', {
+        configurable: true,
+        get: () => challengingPaused,
+      });
+      const challengingPauseSpy = vi.fn(() => {
+        challengingPaused = true;
+      });
+      Object.defineProperty(challengingVideo, 'pause', {
+        configurable: true,
+        value: challengingPauseSpy,
+      });
+
+      // Inactive videos start paused -> zero pause() calls after mount timer elapses
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(pauseSpy).not.toHaveBeenCalled();
+      expect(challengingPauseSpy).not.toHaveBeenCalled();
+
+      playSpy.mockClear();
+
+      // Layout/prop updates while challenging is actively playing cause zero pause() or play() calls
+      rerender(
+        <RabbiAvatarStage
+          state="challenging"
+          audioLevel={0}
+          isLive={true}
+          compact={false}
+          fillHeight={true}
+          panelOpen={true}
+        />
+      );
+      expect(challengingPauseSpy).not.toHaveBeenCalled();
+      expect(playSpy).not.toHaveBeenCalled();
+
+      // An error on a different clip (thinking.mp4) must NOT disturb challenging.mp4
+      act(() => {
+        fireEvent.error(thinkingVideo);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(challengingPauseSpy).not.toHaveBeenCalled();
+      expect(playSpy).not.toHaveBeenCalled();
+
+      // Transient flicker challenging -> speaking -> challenging (<320ms) cancels pause cleanly
+      rerender(
+        <RabbiAvatarStage
+          state="speaking"
+          audioLevel={0}
+          isLive={true}
+          compact={false}
+          fillHeight={true}
+          panelOpen={true}
+        />
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      rerender(
+        <RabbiAvatarStage
+          state="challenging"
+          audioLevel={0}
+          isLive={true}
+          compact={false}
+          fillHeight={true}
+          panelOpen={true}
+        />
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(challengingPauseSpy).not.toHaveBeenCalled();
+
+      // Real transition away from challenging pauses it exactly once after the fade
+      rerender(
+        <RabbiAvatarStage
+          state="listening"
+          audioLevel={0}
+          isLive={true}
+          compact={false}
+          fillHeight={true}
+          panelOpen={true}
+        />
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(challengingPauseSpy).toHaveBeenCalledTimes(1);
+
+      // Subsequent transitions among other states must NOT pause challenging again
+      rerender(
+        <RabbiAvatarStage
+          state="speaking"
+          audioLevel={0}
+          isLive={true}
+          compact={false}
+          fillHeight={true}
+          panelOpen={true}
+        />
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(challengingPauseSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('active language sync and barge-in resume-on-silence', () => {
+  it('maps switcher languages into strict systemInstruction directives and localized prompts', () => {
+    expect(normalizeChavrutaLang('ka-GE')).toBe('ka');
+    expect(normalizeChavrutaLang('he')).toBe('he');
+    expect(normalizeChavrutaLang('xx-unknown')).toBe('en');
+
+    const kaSys = buildRabbiSystemInstruction('ka');
+    expect(kaSys).toContain('Georgian (ქართული, code: "ka")');
+    expect(kaSys).toContain('ACTIVE LANGUAGE DIRECTIVE (STRICT)');
+
+    const heGreeting = buildOpeningGreetingPrompt('he', sampleContext);
+    expect(heGreeting).toContain('Hebrew (עברית)');
+    expect(heGreeting).toContain('Berakhot 2a');
+
+    const kaResume = buildResumeAfterInterruptPrompt('ka', 'Shabbat 31a');
+    expect(kaResume).toContain('Shabbat 31a');
+    expect(kaResume).toContain('ქართულად');
+  });
+
+  it('sends immediate opening greeting in active switcher language and reconnects cleanly on mid-session switch', async () => {
+    class MockWebSocket {
+      static OPEN = 1;
+      static instances: MockWebSocket[] = [];
+      url: string;
+      readyState = MockWebSocket.OPEN;
+      sent: Array<Record<string, unknown>> = [];
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((event: { code: number; reason: string }) => void) | null = null;
+
+      constructor(url: string) {
+        this.url = url;
+        MockWebSocket.instances.push(this);
+      }
+
+      send(raw: string) {
+        this.sent.push(JSON.parse(raw) as Record<string, unknown>);
+      }
+
+      close() {
+        this.readyState = 3;
+      }
+
+      emit(payload: Record<string, unknown>) {
+        this.onmessage?.({ data: JSON.stringify(payload) });
+      }
+    }
+
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    window.localStorage.clear();
+
+    const { rerender } = render(
+      <ChavrutaPanel
+        open={true}
+        isWide={false}
+        onToggleWide={vi.fn()}
+        onClose={vi.fn()}
+        passageContext={sampleContext}
+        getPdfCanvas={() => null}
+        uiLang="ka"
+      />
+    );
+
+    expect(screen.getByTestId('chavruta-active-lang')).toHaveTextContent('KA');
+
+    fireEvent.click(screen.getByRole('button', { name: /Start/i }));
+    const ws1 = MockWebSocket.instances[0]!;
+    expect(ws1.url).toContain('lang=ka');
+
+    ws1.emit({ type: 'ready' });
+    const greetingMsgs = ws1.sent.filter((m) => m['type'] === 'client_text');
+    expect(greetingMsgs).toHaveLength(1);
+    expect(String(greetingMsgs[0]?.['text'])).toContain('Georgian');
+    expect(String(greetingMsgs[0]?.['text'])).toContain('Berakhot 2a');
+
+    // Mid-session language switch: ka -> he
+    rerender(
+      <ChavrutaPanel
+        open={true}
+        isWide={false}
+        onToggleWide={vi.fn()}
+        onClose={vi.fn()}
+        passageContext={sampleContext}
+        getPdfCanvas={() => null}
+        uiLang="he"
+      />
+    );
+
+    expect(screen.getByTestId('chavruta-active-lang')).toHaveTextContent('HE');
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(2);
+    });
+    const ws2 = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
+    expect(ws2.url).toContain('lang=he');
+
+    ws2.emit({ type: 'ready' });
+    const switchMsgs = ws2.sent.filter((m) => m['type'] === 'client_text');
+    expect(switchMsgs).toHaveLength(1);
+    expect(String(switchMsgs[0]?.['text'])).toContain('עברית');
+    expect(String(switchMsgs[0]?.['text'])).toContain('Berakhot 2a');
+
+    vi.unstubAllGlobals();
+  });
+
+  it('auto-resumes after interrupt silence (~1500ms) and cancels timer on follow-up user speech', async () => {
+    vi.useFakeTimers();
+
+    class MockWebSocket {
+      static OPEN = 1;
+      static instances: MockWebSocket[] = [];
+      readyState = MockWebSocket.OPEN;
+      sent: Array<Record<string, unknown>> = [];
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((event: { code: number; reason: string }) => void) | null = null;
+
+      constructor() {
+        MockWebSocket.instances.push(this);
+      }
+
+      send(raw: string) {
+        this.sent.push(JSON.parse(raw) as Record<string, unknown>);
+      }
+
+      close() {
+        this.readyState = 3;
+      }
+
+      emit(payload: Record<string, unknown>) {
+        this.onmessage?.({ data: JSON.stringify(payload) });
+      }
+    }
+
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    window.localStorage.clear();
+
+    try {
+      render(
+        <ChavrutaPanel
+          open={true}
+          isWide={false}
+          onToggleWide={vi.fn()}
+          onClose={vi.fn()}
+          passageContext={sampleContext}
+          getPdfCanvas={() => null}
+          uiLang="ka"
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Start/i }));
+      const ws = MockWebSocket.instances[0]!;
+      act(() => {
+        ws.emit({ type: 'ready' });
+      });
+
+      // Clear initial greeting count tracker
+      const baselineCount = ws.sent.filter((m) => m['type'] === 'client_text').length;
+      expect(baselineCount).toBe(1);
+
+      // Case 1: Interrupt -> silence >= 1500ms -> single auto-resume prompt in Georgian
+      act(() => {
+        ws.emit({ type: 'interrupted' });
+      });
+      expect(screen.getByTestId('rabbi-avatar-stage')).toHaveAttribute(
+        'data-rabbi-state',
+        'listening'
+      );
+      expect(ws.readyState).toBe(MockWebSocket.OPEN);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1400);
+      });
+      expect(ws.sent.filter((m) => m['type'] === 'client_text').length).toBe(baselineCount);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      const afterResume = ws.sent.filter((m) => m['type'] === 'client_text');
+      expect(afterResume.length).toBe(baselineCount + 1);
+      expect(String(afterResume[afterResume.length - 1]?.['text'])).toContain('ქართულად');
+      expect(String(afterResume[afterResume.length - 1]?.['text'])).toContain('Berakhot 2a');
+
+      // Advance past cooldown and finish turn
+      await act(async () => {
+        ws.emit({ type: 'turn_complete' });
+        await vi.advanceTimersByTimeAsync(4500);
+      });
+
+      // Case 2: Interrupt -> immediate user follow-up speech cancels auto-resume timer
+      const countBeforeSecond = ws.sent.filter((m) => m['type'] === 'client_text').length;
+      await act(async () => {
+        ws.emit({ type: 'interrupted' });
+        await vi.advanceTimersByTimeAsync(400);
+        ws.emit({ type: 'input_transcription', text: 'Wait, what does Rashi mean?' });
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+
+      expect(ws.sent.filter((m) => m['type'] === 'client_text').length).toBe(countBeforeSecond);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+

@@ -5,7 +5,19 @@ import {
   startMicPcmCapture,
   type MicCaptureController,
 } from './audioPcm';
-import { formatPassageContextText } from './chavrutaPrompt';
+import {
+  buildLanguageSwitchPrompt,
+  buildOpeningGreetingPrompt,
+  buildResumeAfterInterruptPrompt,
+  formatPassageContextText,
+  normalizeChavrutaLang,
+  readActiveAppLanguage,
+  type ChavrutaLang,
+} from './chavrutaPrompt';
+import {
+  validateNavigateSourceArgs,
+  type ValidatedSourceTarget,
+} from './sourceNavigation';
 import {
   CHAVRUTA_DEFAULT_LIVE_MODEL,
   RABBI_STATES,
@@ -23,6 +35,9 @@ const MODEL_STORAGE_KEY = 'chavruta-live-model-v1';
 const IDLE_TIMEOUT_SECONDS = 120;
 const TEMP_STATE_OVERRIDE_MS = 3500;
 const SNAPSHOT_MIN_INTERVAL_MS = 1050; // <= 1 FPS guardrail
+const SOURCE_SYNC_DEBOUNCE_MS = 650;
+const RESUME_ON_SILENCE_MS = 1500;
+const AUTO_RESUME_COOLDOWN_MS = 4000;
 const MAX_TRANSCRIPT_ITEMS = 80;
 
 type ServerInboundEvent =
@@ -31,6 +46,7 @@ type ServerInboundEvent =
   | { type: 'input_transcription'; text?: unknown }
   | { type: 'output_transcription'; text?: unknown }
   | { type: 'rabbi_state'; state?: unknown }
+  | { type: 'navigate_to_source'; ref?: unknown; kind?: unknown; mode?: unknown }
   | { type: 'interrupted' }
   | { type: 'turn_complete' }
   | { type: 'go_away'; timeLeft?: unknown }
@@ -54,13 +70,20 @@ function parseGoAwaySeconds(timeLeft: string | undefined): number | null {
   return Number.isFinite(secs) ? Math.max(0, Math.round(secs)) : null;
 }
 
-function buildLiveWsUrl(voice: string, model: string): string {
+function buildLiveWsUrl(voice: string, model: string, lang: ChavrutaLang): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const params = new URLSearchParams({ voice, model });
+  const params = new URLSearchParams({ voice, model, lang });
   return `${protocol}//${window.location.host}${LIVE_WS_PATH}?${params.toString()}`;
 }
 
+export interface UseGeminiLiveChavrutaOptions {
+  language?: string | undefined;
+  passageContext?: ChavrutaPassageContext | undefined;
+  onNavigateToSource?: (target: ValidatedSourceTarget) => void;
+}
+
 export interface UseGeminiLiveChavrutaResult {
+  activeLang: ChavrutaLang;
   voiceName: ChavrutaVoiceName;
   setVoiceName: (voice: ChavrutaVoiceName) => void;
   modelName: string;
@@ -70,10 +93,12 @@ export interface UseGeminiLiveChavrutaResult {
   errorMessage: string | null;
   rabbiState: RabbiState;
   audioLevel: number;
+  subscribeAudioLevel: (listener: (level: number) => void) => () => void;
   isMicActive: boolean;
   isRabbiSpeaking: boolean;
   idleSecondsLeft: number;
   goAwaySecondsLeft: number | null;
+  syncedRefLabel: string | null;
   transcript: ChavrutaTranscriptEntry[];
   clearTranscript: () => void;
   connect: () => Promise<boolean>;
@@ -86,9 +111,17 @@ export interface UseGeminiLiveChavrutaResult {
     canvas: HTMLCanvasElement | null,
     folioLabel: string
   ) => Promise<ChavrutaSnapshotResult>;
+  syncSourceContext: (
+    context: ChavrutaPassageContext,
+    getCanvas: () => HTMLCanvasElement | null,
+    refLabel: string,
+    sourceKey: string
+  ) => void;
 }
 
-export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
+export function useGeminiLiveChavruta(
+  options: UseGeminiLiveChavrutaOptions = {}
+): UseGeminiLiveChavrutaResult {
   const [voiceName, setVoiceNameState] = useState<ChavrutaVoiceName>(() => {
     if (typeof window === 'undefined') return 'Orus';
     const saved = window.localStorage.getItem(VOICE_STORAGE_KEY);
@@ -104,17 +137,41 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rabbiState, setRabbiState] = useState<RabbiState>('listening');
-  const [audioLevel, setAudioLevel] = useState<number>(0);
+  const audioLevelRef = useRef<number>(0);
+  const audioLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
+  const emitAudioLevel = useCallback((nextLevel: number) => {
+    const clamped = Math.max(0, Math.min(1, nextLevel));
+    if (Math.abs(clamped - audioLevelRef.current) < 0.005 && clamped !== 0) return;
+    audioLevelRef.current = clamped;
+    for (const listener of audioLevelListenersRef.current) {
+      listener(clamped);
+    }
+  }, []);
+  const subscribeAudioLevel = useCallback((listener: (level: number) => void) => {
+    audioLevelListenersRef.current.add(listener);
+    listener(audioLevelRef.current);
+    return () => {
+      audioLevelListenersRef.current.delete(listener);
+    };
+  }, []);
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
   const [isRabbiSpeaking, setIsRabbiSpeaking] = useState<boolean>(false);
   const [idleSecondsLeft, setIdleSecondsLeft] = useState<number>(IDLE_TIMEOUT_SECONDS);
   const [goAwaySecondsLeft, setGoAwaySecondsLeft] = useState<number | null>(null);
+  const [syncedRefLabel, setSyncedRefLabel] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<ChavrutaTranscriptEntry[]>([]);
+
+  const activeLang: ChavrutaLang = options.language
+    ? normalizeChavrutaLang(options.language)
+    : readActiveAppLanguage();
 
   const wsRef = useRef<WebSocket | null>(null);
   const sessionReadyRef = useRef<boolean>(false);
   const micRef = useRef<MicCaptureController | null>(null);
   const playbackRef = useRef<PcmPlaybackQueue | null>(null);
+  const activeLangRef = useRef<ChavrutaLang>(activeLang);
+  const prevActiveLangRef = useRef<ChavrutaLang>(activeLang);
+  const passageContextRef = useRef<ChavrutaPassageContext | undefined>(options.passageContext);
   const voiceNameRef = useRef<ChavrutaVoiceName>(voiceName);
   const modelNameRef = useRef<string>(modelName);
   const statusRef = useRef<ChavrutaConnectionStatus>(connectionStatus);
@@ -126,12 +183,28 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
   const manualDisconnectRef = useRef<boolean>(false);
   const lastActivityRef = useRef<number>(Date.now());
   const lastSnapshotAtRef = useRef<number>(0);
+  const sourceSyncTimerRef = useRef<number | null>(null);
+  const lastSyncedSourceKeyRef = useRef<string | null>(null);
+  const syncedRefLabelRef = useRef<string | null>(null);
+  const greetingSentForSessionRef = useRef<boolean>(false);
+  const pendingLangSwitchRef = useRef<{ syncedRef: string | null } | null>(null);
+  const resumeTimerRef = useRef<number | null>(null);
+  const awaitingResumeAfterInterruptRef = useRef<boolean>(false);
+  const autoResumeInFlightRef = useRef<boolean>(false);
+  const lastAutoResumeAtRef = useRef<number>(0);
+  const onNavigateToSourceRef = useRef<UseGeminiLiveChavrutaOptions['onNavigateToSource']>(
+    options.onNavigateToSource
+  );
   const activeInputTurnIdRef = useRef<string | null>(null);
   const activeOutputTurnIdRef = useRef<string | null>(null);
 
+  activeLangRef.current = activeLang;
+  passageContextRef.current = options.passageContext;
   voiceNameRef.current = voiceName;
   modelNameRef.current = modelName;
   statusRef.current = connectionStatus;
+  syncedRefLabelRef.current = syncedRefLabel;
+  onNavigateToSourceRef.current = options.onNavigateToSource;
 
   const sendWsJson = useCallback((payload: Record<string, unknown>): boolean => {
     const socket = wsRef.current;
@@ -265,37 +338,94 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
     sendWsJson({ type: 'audio_end' });
   }, [sendWsJson]);
 
-  const disconnect = useCallback(async () => {
-    manualDisconnectRef.current = true;
-    receivedGoAwayRef.current = false;
-    sessionReadyRef.current = false;
-    setGoAwaySecondsLeft(null);
-    setStatusMessage(null);
-    setErrorMessage(null);
-    if (manualOverrideTimerRef.current !== null) {
-      window.clearTimeout(manualOverrideTimerRef.current);
-      manualOverrideTimerRef.current = null;
+  const cancelAutoResume = useCallback(() => {
+    awaitingResumeAfterInterruptRef.current = false;
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
     }
-    lastOverrideStateRef.current = null;
-    finalizeStreamingTurns();
-    await stopMicInternal();
-    playbackRef.current?.stopAndFlush();
-    const socket = wsRef.current;
-    wsRef.current = null;
-    if (socket) {
-      try {
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ type: 'close' }));
-        }
-        socket.close(1000, 'client_disconnect');
-      } catch {
-        // Ignore close errors
+  }, []);
+
+  const scheduleResumeOnSilence = useCallback(() => {
+    cancelAutoResume();
+    if (!wsRef.current || !sessionReadyRef.current) return;
+    if (autoResumeInFlightRef.current) return;
+    if (Date.now() - lastAutoResumeAtRef.current < AUTO_RESUME_COOLDOWN_MS) return;
+
+    awaitingResumeAfterInterruptRef.current = true;
+    resumeTimerRef.current = window.setTimeout(() => {
+      resumeTimerRef.current = null;
+      if (!awaitingResumeAfterInterruptRef.current) return;
+      if (!wsRef.current || !sessionReadyRef.current) return;
+      if (rabbiSpeakingRef.current || autoResumeInFlightRef.current) return;
+      if (Date.now() - lastAutoResumeAtRef.current < AUTO_RESUME_COOLDOWN_MS) return;
+
+      awaitingResumeAfterInterruptRef.current = false;
+      autoResumeInFlightRef.current = true;
+      lastAutoResumeAtRef.current = Date.now();
+      touchActivity();
+      applyAutoState('thinking');
+      const refHint = syncedRefLabelRef.current ?? passageContextRef.current?.folioLabel ?? null;
+      sendWsJson({
+        type: 'client_text',
+        text: buildResumeAfterInterruptPrompt(activeLangRef.current, refHint),
+      });
+    }, RESUME_ON_SILENCE_MS);
+  }, [applyAutoState, cancelAutoResume, sendWsJson, touchActivity]);
+
+  const disconnectInternal = useCallback(
+    async (preserveLangSwitch = false) => {
+      manualDisconnectRef.current = true;
+      receivedGoAwayRef.current = false;
+      sessionReadyRef.current = false;
+      greetingSentForSessionRef.current = false;
+      autoResumeInFlightRef.current = false;
+      cancelAutoResume();
+      if (!preserveLangSwitch) {
+        pendingLangSwitchRef.current = null;
       }
-    }
-    setAudioLevel(0);
-    setConnectionStatus('disconnected');
-    setRabbiState('listening');
-  }, [finalizeStreamingTurns, stopMicInternal]);
+      setGoAwaySecondsLeft(null);
+      setStatusMessage(null);
+      setErrorMessage(null);
+      if (manualOverrideTimerRef.current !== null) {
+        window.clearTimeout(manualOverrideTimerRef.current);
+        manualOverrideTimerRef.current = null;
+      }
+      if (sourceSyncTimerRef.current !== null) {
+        window.clearTimeout(sourceSyncTimerRef.current);
+        sourceSyncTimerRef.current = null;
+      }
+      lastSyncedSourceKeyRef.current = null;
+      if (!preserveLangSwitch) {
+        syncedRefLabelRef.current = null;
+        setSyncedRefLabel(null);
+      }
+      lastOverrideStateRef.current = null;
+      finalizeStreamingTurns();
+      await stopMicInternal();
+      playbackRef.current?.stopAndFlush();
+      const socket = wsRef.current;
+      wsRef.current = null;
+      if (socket) {
+        try {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: 'close' }));
+          }
+          socket.close(1000, 'client_disconnect');
+        } catch {
+          // Ignore close errors
+        }
+      }
+      emitAudioLevel(0);
+      setConnectionStatus('disconnected');
+      setRabbiState('listening');
+    },
+    [cancelAutoResume, emitAudioLevel, finalizeStreamingTurns, stopMicInternal]
+  );
+
+  const disconnect = useCallback(async () => {
+    await disconnectInternal(false);
+  }, [disconnectInternal]);
 
   const handleCloseState = useCallback(
     (code: number, reason: string) => {
@@ -337,12 +467,15 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
     }
 
     if (wsRef.current) {
-      await disconnect();
+      await disconnectInternal(pendingLangSwitchRef.current !== null);
     }
 
     manualDisconnectRef.current = false;
     receivedGoAwayRef.current = false;
     sessionReadyRef.current = false;
+    greetingSentForSessionRef.current = false;
+    autoResumeInFlightRef.current = false;
+    cancelAutoResume();
     setGoAwaySecondsLeft(null);
     setErrorMessage(null);
     setStatusMessage('Connecting to Rabbi Avraham…');
@@ -354,10 +487,12 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
         rabbiSpeakingRef.current = playing;
         setIsRabbiSpeaking(playing);
         if (playing) {
-          setAudioLevel(level);
+          emitAudioLevel(level);
           applyAutoState('speaking');
-        } else if (!micActiveRef.current) {
-          setAudioLevel(0);
+        } else {
+          if (!micActiveRef.current) {
+            emitAudioLevel(0);
+          }
           applyAutoState('listening');
         }
       });
@@ -365,7 +500,8 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
 
     const wsUrl = buildLiveWsUrl(
       voiceNameRef.current || 'Orus',
-      modelNameRef.current || CHAVRUTA_DEFAULT_LIVE_MODEL
+      modelNameRef.current || CHAVRUTA_DEFAULT_LIVE_MODEL,
+      activeLangRef.current
     );
 
     return await new Promise<boolean>((resolve) => {
@@ -427,7 +563,38 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
             setConnectionStatus('connected');
             setStatusMessage('Live in the Beit Midrash — speak or send a passage.');
             setErrorMessage(null);
-            applyAutoState('listening');
+            if (!greetingSentForSessionRef.current) {
+              greetingSentForSessionRef.current = true;
+              const pendingSwitch = pendingLangSwitchRef.current;
+              pendingLangSwitchRef.current = null;
+              applyAutoState('thinking');
+              if (pendingSwitch) {
+                const refHint =
+                  pendingSwitch.syncedRef ?? passageContextRef.current?.folioLabel ?? null;
+                const formatted = passageContextRef.current
+                  ? formatPassageContextText(passageContextRef.current)
+                  : '';
+                const switchText = formatted
+                  ? `${buildLanguageSwitchPrompt(activeLangRef.current, refHint)}\n\n${formatted}`
+                  : buildLanguageSwitchPrompt(activeLangRef.current, refHint);
+                sendWsJson({ type: 'client_text', text: switchText });
+                appendOrMergeTranscript(
+                  'system',
+                  'context',
+                  `Language switched to ${activeLangRef.current.toUpperCase()}`
+                );
+              } else {
+                sendWsJson({
+                  type: 'client_text',
+                  text: buildOpeningGreetingPrompt(
+                    activeLangRef.current,
+                    passageContextRef.current ?? null
+                  ),
+                });
+              }
+            } else {
+              applyAutoState('listening');
+            }
             settle(true);
             break;
 
@@ -451,32 +618,47 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
             }
             break;
 
+          case 'navigate_to_source': {
+            const validated = validateNavigateSourceArgs(msg);
+            if (validated.ok) {
+              onNavigateToSourceRef.current?.(validated);
+            }
+            break;
+          }
+
           case 'interrupted':
             playbackRef.current?.stopAndFlush();
             finalizeStreamingTurns();
             applyAutoState('listening');
             setStatusMessage('Interrupted — listening.');
+            scheduleResumeOnSilence();
             break;
 
           case 'input_transcription':
             if (typeof msg.text === 'string' && msg.text) {
+              cancelAutoResume();
               appendOrMergeTranscript('user', 'speech', msg.text, activeInputTurnIdRef, false);
             }
             break;
 
           case 'output_transcription':
             if (typeof msg.text === 'string' && msg.text) {
+              cancelAutoResume();
+              autoResumeInFlightRef.current = false;
               appendOrMergeTranscript('rabbi', 'speech', msg.text, activeOutputTurnIdRef, false);
             }
             break;
 
           case 'audio':
             if (typeof msg.data === 'string' && msg.data) {
+              cancelAutoResume();
+              autoResumeInFlightRef.current = false;
               playbackRef.current?.enqueueBase64Pcm(msg.data);
             }
             break;
 
           case 'turn_complete':
+            autoResumeInFlightRef.current = false;
             finalizeStreamingTurns();
             if (!rabbiSpeakingRef.current) {
               applyAutoState('listening');
@@ -535,6 +717,8 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
           wsRef.current = null;
         }
         sessionReadyRef.current = false;
+        autoResumeInFlightRef.current = false;
+        cancelAutoResume();
         void stopMicInternal();
         playbackRef.current?.stopAndFlush();
         finalizeStreamingTurns();
@@ -548,9 +732,12 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
     appendOrMergeTranscript,
     applyAutoState,
     applyManualToolState,
-    disconnect,
+    cancelAutoResume,
+    disconnectInternal,
     finalizeStreamingTurns,
     handleCloseState,
+    scheduleResumeOnSilence,
+    sendWsJson,
     stopMicInternal,
     touchActivity,
   ]);
@@ -559,7 +746,7 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
     if (micActiveRef.current) {
       await stopMicInternal();
       if (!rabbiSpeakingRef.current) {
-        setAudioLevel(0);
+        emitAudioLevel(0);
         applyAutoState('listening');
       }
       return;
@@ -574,8 +761,9 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
       const controller = await startMicPcmCapture({
         onPcmChunk: (base64Pcm, rms) => {
           if (!rabbiSpeakingRef.current) {
-            setAudioLevel(rms);
+            emitAudioLevel(rms);
             if (rms > 0.14) {
+              cancelAutoResume();
               touchActivity();
               applyAutoState('listening');
             }
@@ -596,19 +784,21 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
         err instanceof Error ? err.message : 'Unable to access microphone.'
       );
     }
-  }, [applyAutoState, connect, sendWsJson, stopMicInternal, touchActivity]);
+  }, [applyAutoState, cancelAutoResume, connect, emitAudioLevel, sendWsJson, stopMicInternal, touchActivity]);
 
   const interruptRabbi = useCallback(() => {
     playbackRef.current?.stopAndFlush();
     finalizeStreamingTurns();
     applyAutoState('listening');
-    setStatusMessage('Paused Rabbi Avraham.');
-  }, [applyAutoState, finalizeStreamingTurns]);
+    setStatusMessage('Paused Rabbi Avraham — listening.');
+    scheduleResumeOnSilence();
+  }, [applyAutoState, finalizeStreamingTurns, scheduleResumeOnSilence]);
 
   const sendTextMessage = useCallback(
     async (rawText: string): Promise<boolean> => {
       const text = rawText.trim();
       if (!text) return false;
+      cancelAutoResume();
       if (!wsRef.current || !sessionReadyRef.current) {
         const ok = await connect();
         if (!ok || !wsRef.current) return false;
@@ -623,13 +813,22 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
       }
       return sent;
     },
-    [appendOrMergeTranscript, applyAutoState, connect, finalizeStreamingTurns, sendWsJson, touchActivity]
+    [
+      appendOrMergeTranscript,
+      applyAutoState,
+      cancelAutoResume,
+      connect,
+      finalizeStreamingTurns,
+      sendWsJson,
+      touchActivity,
+    ]
   );
 
   const studyPassage = useCallback(
     async (context: ChavrutaPassageContext): Promise<boolean> => {
       const formatted = formatPassageContextText(context);
       if (!formatted) return false;
+      cancelAutoResume();
       if (!wsRef.current || !sessionReadyRef.current) {
         const ok = await connect();
         if (!ok || !wsRef.current) return false;
@@ -653,14 +852,23 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
       }
       return sent;
     },
-    [appendOrMergeTranscript, applyAutoState, connect, finalizeStreamingTurns, sendWsJson, touchActivity]
+    [
+      appendOrMergeTranscript,
+      applyAutoState,
+      cancelAutoResume,
+      connect,
+      finalizeStreamingTurns,
+      sendWsJson,
+      touchActivity,
+    ]
   );
 
-  const sendPageSnapshot = useCallback(
-    async (
+  const dispatchSnapshotFrames = useCallback(
+    (
       canvas: HTMLCanvasElement | null,
-      folioLabel: string
-    ): Promise<ChavrutaSnapshotResult> => {
+      folioLabel: string,
+      noteText: string
+    ): ChavrutaSnapshotResult => {
       const now = Date.now();
       if (now - lastSnapshotAtRef.current < SNAPSHOT_MIN_INTERVAL_MS) {
         return { ok: false, error: 'Snapshot rate-limited (max 1 per second).' };
@@ -668,12 +876,6 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
       const jpeg = capturePdfCanvasSnapshotJpeg(canvas, 1024, 0.78);
       if (!jpeg) {
         return { ok: false, error: 'PDF page canvas is not ready yet.' };
-      }
-      if (!wsRef.current || !sessionReadyRef.current) {
-        const ok = await connect();
-        if (!ok || !wsRef.current) {
-          return { ok: false, error: 'Connect your Live session first.' };
-        }
       }
       lastSnapshotAtRef.current = now;
       touchActivity();
@@ -684,7 +886,7 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
       });
       const textSent = sendWsJson({
         type: 'text_realtime',
-        text: `Here is a visual snapshot of the current Vilna Daf (${folioLabel}). Please keep this page layout in mind as we learn.`,
+        text: noteText,
       });
       if (!videoSent || !textSent) {
         const msg = 'Failed to send page snapshot.';
@@ -698,7 +900,74 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
       );
       return { ok: true, bytes: jpeg.bytes };
     },
-    [appendOrMergeTranscript, connect, sendWsJson, touchActivity]
+    [appendOrMergeTranscript, sendWsJson, touchActivity]
+  );
+
+  const sendPageSnapshot = useCallback(
+    async (
+      canvas: HTMLCanvasElement | null,
+      folioLabel: string
+    ): Promise<ChavrutaSnapshotResult> => {
+      if (!capturePdfCanvasSnapshotJpeg(canvas, 1024, 0.78)) {
+        return { ok: false, error: 'PDF page canvas is not ready yet.' };
+      }
+      if (!wsRef.current || !sessionReadyRef.current) {
+        const ok = await connect();
+        if (!ok || !wsRef.current) {
+          return { ok: false, error: 'Connect your Live session first.' };
+        }
+      }
+      return dispatchSnapshotFrames(
+        canvas,
+        folioLabel,
+        `Here is a visual snapshot of the current Vilna Daf (${folioLabel}). Please keep this page layout in mind as we learn.`
+      );
+    },
+    [connect, dispatchSnapshotFrames]
+  );
+
+  const syncSourceContext = useCallback(
+    (
+      context: ChavrutaPassageContext,
+      getCanvas: () => HTMLCanvasElement | null,
+      refLabel: string,
+      sourceKey: string
+    ) => {
+      if (!sourceKey || lastSyncedSourceKeyRef.current === sourceKey) {
+        return;
+      }
+      if (sourceSyncTimerRef.current !== null) {
+        window.clearTimeout(sourceSyncTimerRef.current);
+      }
+      sourceSyncTimerRef.current = window.setTimeout(() => {
+        sourceSyncTimerRef.current = null;
+        if (lastSyncedSourceKeyRef.current === sourceKey) return;
+        syncedRefLabelRef.current = refLabel;
+        setSyncedRefLabel(refLabel);
+        if (!wsRef.current || !sessionReadyRef.current) {
+          return;
+        }
+        lastSyncedSourceKeyRef.current = sourceKey;
+        const formatted = formatPassageContextText(context);
+        if (formatted) {
+          touchActivity();
+          sendWsJson({
+            type: 'text_realtime',
+            text: `The viewer has now switched to ${refLabel}. Continue seamlessly on this page using the updated passage context below without repeating your previous greeting:\n\n${formatted}`,
+          });
+        }
+        const canvas = getCanvas();
+        if (canvas) {
+          dispatchSnapshotFrames(
+            canvas,
+            refLabel,
+            `Updated visual snapshot for ${refLabel}. Keep this newly opened page in mind as we continue.`
+          );
+        }
+        appendOrMergeTranscript('system', 'context', `Synced to ${refLabel}`);
+      }, SOURCE_SYNC_DEBOUNCE_MS);
+    },
+    [appendOrMergeTranscript, dispatchSnapshotFrames, sendWsJson, touchActivity]
   );
 
   const clearTranscript = useCallback(() => {
@@ -729,13 +998,37 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
     return () => window.clearInterval(timer);
   }, [goAwaySecondsLeft]);
 
+  // Reconnect cleanly when the app language switcher changes mid-session so systemInstruction updates.
+  useEffect(() => {
+    const prev = prevActiveLangRef.current;
+    if (prev === activeLang) return;
+    prevActiveLangRef.current = activeLang;
+    activeLangRef.current = activeLang;
+    cancelAutoResume();
+
+    if (wsRef.current && sessionReadyRef.current) {
+      pendingLangSwitchRef.current = {
+        syncedRef: syncedRefLabelRef.current ?? passageContextRef.current?.folioLabel ?? null,
+      };
+      lastSyncedSourceKeyRef.current = null;
+      void connect();
+    }
+  }, [activeLang, cancelAutoResume, connect]);
+
   // Clean unmount teardown
   useEffect(() => {
     return () => {
       manualDisconnectRef.current = true;
       sessionReadyRef.current = false;
+      pendingLangSwitchRef.current = null;
       if (manualOverrideTimerRef.current !== null) {
         window.clearTimeout(manualOverrideTimerRef.current);
+      }
+      if (sourceSyncTimerRef.current !== null) {
+        window.clearTimeout(sourceSyncTimerRef.current);
+      }
+      if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
       }
       void micRef.current?.stop().catch(() => undefined);
       void playbackRef.current?.dispose().catch(() => undefined);
@@ -749,6 +1042,7 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
   }, []);
 
   return {
+    activeLang,
     voiceName,
     setVoiceName,
     modelName,
@@ -757,11 +1051,13 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
     statusMessage,
     errorMessage,
     rabbiState,
-    audioLevel,
+    audioLevel: 0,
+    subscribeAudioLevel,
     isMicActive,
     isRabbiSpeaking,
     idleSecondsLeft,
     goAwaySecondsLeft,
+    syncedRefLabel,
     transcript,
     clearTranscript,
     connect,
@@ -771,5 +1067,6 @@ export function useGeminiLiveChavruta(): UseGeminiLiveChavrutaResult {
     sendTextMessage,
     studyPassage,
     sendPageSnapshot,
+    syncSourceContext,
   };
 }

@@ -291,3 +291,30 @@ html.dark[data-color-palette="classic-sapphire"] {
     color: var(--color-foreground);
   }
 }
+
+/* =========================================================================
+ * 4. DESKTOP CHAVRUTA VIDEO PERFORMANCE MODE
+ *    Pause full-screen backdrop blurs and ambient pulse/glow animations
+ *    while ChavrutaPanel is open so the browser does not repaint the entire
+ *    viewport on every rabbi video frame.
+ * ========================================================================= */
+@media (min-width: 768px) {
+  html[data-chavruta-active="true"] [class*="backdrop-blur"],
+  html[data-chavruta-active="true"] .backdrop-blur-xs,
+  html[data-chavruta-active="true"] .backdrop-blur-sm,
+  html[data-chavruta-active="true"] .backdrop-blur-md,
+  html[data-chavruta-active="true"] .backdrop-blur-lg,
+  html[data-chavruta-active="true"] .backdrop-blur-xl,
+  html[data-chavruta-active="true"] .backdrop-blur-2xl {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  html[data-chavruta-active="true"] [class*="animate-pulse"],
+  html[data-chavruta-active="true"] [class*="animate-ping"],
+  html[data-chavruta-active="true"] [class*="animate-bounce"],
+  html[data-chavruta-active="true"] [class*="motion-safe:animate-[pulse"] {
+    animation: none !important;
+  }
+}
+

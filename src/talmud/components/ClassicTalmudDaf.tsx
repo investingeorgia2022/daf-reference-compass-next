@@ -76,10 +76,21 @@ import {
   PerushChavrutaWindowHeader,
 } from './PerushChavrutaPanel';
 import { ChavrutaPanel } from '../../features/chavruta/ChavrutaPanel';
+import {
+  CHAVRUTA_SPLIT_DEFAULT_RATIO,
+  CHAVRUTA_SPLIT_WIDE_RATIO,
+  clampChavrutaSplitRatio,
+  loadChavrutaSplitRatio,
+  saveChavrutaSplitRatio,
+} from '../../features/chavruta/splitLayout';
 import type {
   ChavrutaMarginaliaItem,
   ChavrutaPassageContext,
 } from '../../features/chavruta/chavrutaTypes';
+import {
+  dispatchOpenDafSefariaDrawer,
+  type DafSefariaDrawerRequest,
+} from './DafSefariaSlideUpDrawer';
 import { SefariaAudioPlayer } from './SefariaAudioPlayer';
 import { sefariaTtsEngine, type SefariaTtsSnapshot } from '../utils/sefariaTtsEngine';
 import {
@@ -239,6 +250,7 @@ interface ClassicTalmudDafProps {
     targetDafId: string
   ) => Promise<{ dafExcerptHe: string; dafReferenceKa?: string } | null>;
   onNavigateToAudioSyncDaf?: (targetDafId: string) => void;
+  uiLang?: string;
 }
 
 const DAF_LAYOUT_OPTIONS: SelectOption[] = [
@@ -383,6 +395,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   enableHoverTooltips = false,
   onLoadAdjacentDafContext,
   onNavigateToAudioSyncDaf,
+  uiLang,
 }) => {
   const isSiddurDaf = String(dafData.tractateId || '').startsWith('Siddur_');
   const [dafLayoutMode, setDafLayoutMode] = useState<DafLayoutMode>(() => {
@@ -729,6 +742,116 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   const [chavrutaAnchorSyncSeq, setChavrutaAnchorSyncSeq] = useState<number>(0);
   const [aiChavrutaOpen, setAiChavrutaOpen] = useState<boolean>(false);
   const [aiChavrutaWide, setAiChavrutaWide] = useState<boolean>(false);
+  const [aiChavrutaRatio, setAiChavrutaRatio] = useState<number>(() =>
+    loadChavrutaSplitRatio()
+  );
+  const [isDraggingAiSplit, setIsDraggingAiSplit] = useState<boolean>(false);
+  const [isDesktopSplitViewport, setIsDesktopSplitViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 768px)').matches
+      : true
+  );
+  const aiSplitContainerRef = useRef<HTMLDivElement | null>(null);
+  const aiPrevCompactRatioRef = useRef<number>(CHAVRUTA_SPLIT_DEFAULT_RATIO);
+  const aiSplitRatioRef = useRef<number>(aiChavrutaRatio);
+  const aiSplitRafRef = useRef<number | null>(null);
+  const aiPendingClientXRef = useRef<number | null>(null);
+  const aiResizeRafRef = useRef<number | null>(null);
+
+  aiSplitRatioRef.current = aiChavrutaRatio;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia?.('(min-width: 768px)');
+    const syncDesktop = () => {
+      if (mql) setIsDesktopSplitViewport(mql.matches);
+    };
+    const runReclamp = () => {
+      aiResizeRafRef.current = null;
+      syncDesktop();
+      const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+      if (width > 0) {
+        setAiChavrutaRatio((prev) => {
+          const next = clampChavrutaSplitRatio(prev, width);
+          if (Math.abs(next - prev) > 0.001) {
+            saveChavrutaSplitRatio(next);
+          }
+          return next;
+        });
+      }
+    };
+    const reclampOnResize = () => {
+      if (aiResizeRafRef.current !== null) return;
+      aiResizeRafRef.current = window.requestAnimationFrame(runReclamp);
+    };
+    syncDesktop();
+    runReclamp();
+    window.addEventListener('resize', reclampOnResize);
+    mql?.addEventListener?.('change', syncDesktop);
+    return () => {
+      window.removeEventListener('resize', reclampOnResize);
+      mql?.removeEventListener?.('change', syncDesktop);
+      if (aiResizeRafRef.current !== null) {
+        window.cancelAnimationFrame(aiResizeRafRef.current);
+        aiResizeRafRef.current = null;
+      }
+      if (aiSplitRafRef.current !== null) {
+        window.cancelAnimationFrame(aiSplitRafRef.current);
+        aiSplitRafRef.current = null;
+      }
+    };
+  }, [aiChavrutaOpen]);
+
+  const handleToggleAiChavrutaWide = useCallback(() => {
+    setAiChavrutaWide((wasWide) => {
+      const nextWide = !wasWide;
+      const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+      if (nextWide) {
+        aiPrevCompactRatioRef.current = aiSplitRatioRef.current;
+        const target = clampChavrutaSplitRatio(CHAVRUTA_SPLIT_WIDE_RATIO, width);
+        setAiChavrutaRatio(target);
+        saveChavrutaSplitRatio(target);
+      } else {
+        const restored = clampChavrutaSplitRatio(aiPrevCompactRatioRef.current, width);
+        setAiChavrutaRatio(restored);
+        saveChavrutaSplitRatio(restored);
+      }
+      return nextWide;
+    });
+  }, []);
+
+  const flushAiSplitPointerMove = useCallback(() => {
+    aiSplitRafRef.current = null;
+    const clientX = aiPendingClientXRef.current;
+    if (clientX === null) return;
+    const container = aiSplitContainerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const nextRatio = clampChavrutaSplitRatio((clientX - rect.left) / rect.width, rect.width);
+    if (Math.abs(nextRatio - aiSplitRatioRef.current) > 0.002) {
+      aiSplitRatioRef.current = nextRatio;
+      setAiChavrutaRatio(nextRatio);
+    }
+  }, []);
+
+  const handleAiSplitPointerMove = useCallback(
+    (clientX: number) => {
+      aiPendingClientXRef.current = clientX;
+      if (aiSplitRafRef.current !== null || typeof window === 'undefined') return;
+      aiSplitRafRef.current = window.requestAnimationFrame(flushAiSplitPointerMove);
+    },
+    [flushAiSplitPointerMove]
+  );
+
+  const commitAiSplitDrag = useCallback(() => {
+    if (aiSplitRafRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(aiSplitRafRef.current);
+      flushAiSplitPointerMove();
+    }
+    aiPendingClientXRef.current = null;
+    saveChavrutaSplitRatio(aiSplitRatioRef.current);
+  }, [flushAiSplitPointerMove]);
 
   // Sefaria TTS snapshot & audio settings for Perush Chavruta Sefaria-identical audio player
   const [sefariaAudioSnapshot, setSefariaAudioSnapshot] = useState<SefariaTtsSnapshot>(() =>
@@ -1157,7 +1280,14 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     if (perushChavrutaOpen || dafLayoutMode === 'chavruta-cards' || showBelowDaf) {
       setChavrutaAnchorSyncSeq((prev) => prev + 1);
     }
-  }, [perushChavrutaOpen, chavrutaSplitView, dafLayoutMode, showBelowDaf]);
+  }, [
+    perushChavrutaOpen,
+    chavrutaSplitView,
+    dafLayoutMode,
+    showBelowDaf,
+    dafData.tractateId,
+    dafData.dafId,
+  ]);
 
   // Ensure complete, authentic Vilna Shas Rashi commentary segments so the Upper Column AND Lower Stepped "Knee" (ברך) are always richly populated
   const effectiveRashi: TalmudSentence[] = useMemo(() => {
@@ -4351,24 +4481,32 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           }
         >
           <div
+            ref={aiSplitContainerRef}
             data-chavruta-split-view={
               aiChavrutaOpen || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)
                 ? 'true'
                 : 'false'
             }
             className={
-              aiChavrutaOpen || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)
-                ? 'w-full grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start'
-                : 'w-full flex flex-col items-center'
+              aiChavrutaOpen
+                ? `w-full min-w-0 max-w-full flex flex-col md:flex-row items-stretch gap-2.5 md:gap-0 ${
+                    isDraggingAiSplit ? 'select-none cursor-col-resize' : ''
+                  }`
+                : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
+                  ? 'w-full grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start'
+                  : 'w-full flex flex-col items-center'
             }
           >
             <div
               data-daf-split-pane="true"
+              style={
+                aiChavrutaOpen && isDesktopSplitViewport
+                  ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
+                  : undefined
+              }
               className={
                 aiChavrutaOpen
-                  ? aiChavrutaWide
-                    ? 'md:col-span-6 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
-                    : 'md:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
+                  ? 'w-full min-w-0 md:min-w-[300px] flex-1 max-h-[44dvh] md:max-h-[calc(100dvh-88px)] overflow-y-auto rounded-xl'
                   : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
                     ? 'md:col-span-6 lg:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
                     : 'w-full flex flex-col items-center'
@@ -4779,25 +4917,129 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
               </Talmud3DViewer>
             </div>
 
-            {/* CHAVRUTA AI RABBI RESPONSIVE SPLIT PANE (stacked on mobile, side-by-side on desktop) */}
+            {/* CHAVRUTA AI RABBI RESIZABLE SIDE-BY-SIDE SPLIT DOCK */}
             {aiChavrutaOpen && (
-              <div
-                data-ai-chavruta-split-pane="true"
-                className={
-                  aiChavrutaWide
-                    ? 'md:col-span-6 w-full min-w-0 md:sticky md:top-16'
-                    : 'md:col-span-5 w-full min-w-0 md:sticky md:top-16'
-                }
-              >
-                <ChavrutaPanel
-                  open={aiChavrutaOpen}
-                  isWide={aiChavrutaWide}
-                  onToggleWide={() => setAiChavrutaWide((v) => !v)}
-                  onClose={() => setAiChavrutaOpen(false)}
+              <>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize Gemara and Chavruta panes"
+                  aria-valuemin={25}
+                  aria-valuemax={75}
+                  aria-valuenow={Math.round(aiChavrutaRatio * 100)}
+                  tabIndex={0}
+                  data-testid="chavruta-split-resizer"
+                  style={{ touchAction: 'none' }}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    setIsDraggingAiSplit(true);
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore unsupported pointer capture environments
+                    }
+                    handleAiSplitPointerMove(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!isDraggingAiSplit) return;
+                    handleAiSplitPointerMove(e.clientX);
+                  }}
+                  onPointerUp={(e) => {
+                    if (!isDraggingAiSplit) return;
+                    setIsDraggingAiSplit(false);
+                    commitAiSplitDrag();
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    setIsDraggingAiSplit(false);
+                    commitAiSplitDrag();
+                  }}
+                  onKeyDown={(e) => {
+                    const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+                    if (e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      const next = clampChavrutaSplitRatio(aiChavrutaRatio - 0.03, width);
+                      setAiChavrutaRatio(next);
+                      saveChavrutaSplitRatio(next);
+                    } else if (e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      const next = clampChavrutaSplitRatio(aiChavrutaRatio + 0.03, width);
+                      setAiChavrutaRatio(next);
+                      saveChavrutaSplitRatio(next);
+                    }
+                  }}
+                  className="hidden md:flex w-3 shrink-0 cursor-col-resize items-center justify-center group focus:outline-none"
+                  title="Drag to resize Gemara and Rabbi Avraham panes"
+                >
+                  <span
+                    className={`h-16 w-1 rounded-full transition-colors ${
+                      isDraggingAiSplit
+                        ? 'bg-amber-300'
+                        : 'bg-amber-300/30 group-hover:bg-amber-300/80 group-focus-visible:bg-amber-300'
+                    }`}
+                  />
+                </div>
+
+                <div
+                  data-ai-chavruta-split-pane="true"
+                  style={
+                    isDesktopSplitViewport
+                      ? { flex: `${(1 - aiChavrutaRatio).toFixed(4)} 1 0%` }
+                      : undefined
+                  }
+                  className="w-full min-w-0 max-w-full flex-1 overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)]"
+                >
+                  <ChavrutaPanel
+                    open={aiChavrutaOpen}
+                    isWide={aiChavrutaWide}
+                    onToggleWide={handleToggleAiChavrutaWide}
+                    onClose={() => setAiChavrutaOpen(false)}
                   passageContext={aiChavrutaPassageContext}
                   getPdfCanvas={getVisibleVilnaPdfCanvas}
+                  uiLang={uiLang}
+                  onNavigateSource={(target) => {
+                    const commentaryFilter: DafSefariaDrawerRequest['commentaryFilter'] =
+                      target.kind === 'tanakh'
+                        ? 'Tanakh'
+                        : target.kind === 'halakha'
+                          ? 'Halakhah'
+                          : target.kind === 'talmud'
+                            ? 'Talmud'
+                            : 'all';
+
+                    if (target.localTalmud && onNavigateToTractateDaf) {
+                      onNavigateToTractateDaf(
+                        target.localTalmud.tractateId,
+                        target.localTalmud.dafId,
+                        target.localTalmud.sectionId,
+                        target.localTalmud.highlightQuery
+                      );
+                    }
+                    setChavrutaAnchorSyncSeq((prev) => prev + 1);
+
+                    // Open the in-app embedded Sefaria view synced to the cited ref without dropping Live.
+                    dispatchOpenDafSefariaDrawer({
+                      ref: target.embeddedSefariaRef,
+                      commentaryFilter,
+                      ...(target.localTalmud
+                        ? {
+                            vilnaJump: {
+                              tractateId: target.localTalmud.tractateId,
+                              dafId: target.localTalmud.dafId,
+                              citeHe: target.normalizedRef,
+                            },
+                          }
+                        : {}),
+                    });
+                    return target.localTalmud ? true : 'pending';
+                  }}
                 />
-              </div>
+                </div>
+              </>
             )}
 
             {/* TRUE SIDE-BY-SIDE SPLIT VIEW FOR PERUSH CHAVRUTA INSIDE CHAVRUTA WINDOW */}

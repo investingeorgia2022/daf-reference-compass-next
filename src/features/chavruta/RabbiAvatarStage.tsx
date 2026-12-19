@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Maximize2 } from 'lucide-react';
 import {
   RABBI_STATES,
   RABBI_STATE_META,
@@ -8,23 +9,217 @@ import {
 interface RabbiAvatarStageProps {
   state: RabbiState;
   audioLevel: number;
+  subscribeAudioLevel?: (listener: (level: number) => void) => () => void;
   isLive: boolean;
   compact?: boolean;
   panelOpen?: boolean;
+  fillHeight?: boolean;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+  expandOverlay?: React.ReactNode;
 }
 
 type PortraitStage = 'webp' | 'png' | 'silhouette';
 
-export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
+const WATCHDOG_INTERVAL_MS = 500;
+const STALL_THRESHOLD_MS = 1500;
+const EVENT_RECOVERY_DELAY_MS = 250;
+const RETRY_DELAY_MS = 500;
+const MAX_RECOVERY_ATTEMPTS = 2;
+
+function isAbortError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && 'name' in err && err.name === 'AbortError');
+}
+
+function tryPlayVideo(
+  el: HTMLVideoElement,
+  state: RabbiState,
+  loadInitiatedRef: React.MutableRefObject<Partial<Record<RabbiState, boolean>>>,
+  options?: {
+    isRecovery?: boolean;
+    onPlaySuccess?: () => void;
+    onPlayFailure?: () => void;
+  }
+): void {
+  try {
+    el.defaultMuted = true;
+    el.muted = true;
+    el.playsInline = true;
+    // Never trigger redundant .load() calls on state changes, recovery, or when already loading/ready.
+    if (
+      !options?.isRecovery &&
+      el.readyState === 0 &&
+      el.networkState === 0 &&
+      !loadInitiatedRef.current[state] &&
+      typeof el.load === 'function'
+    ) {
+      loadInitiatedRef.current[state] = true;
+      el.load();
+    }
+    if (el.ended) {
+      el.currentTime = 0;
+    }
+    if (typeof el.play === 'function') {
+      const maybePromise = el.play();
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise
+          .then(() => {
+            options?.onPlaySuccess?.();
+          })
+          .catch((err: unknown) => {
+            if (isAbortError(err)) return;
+            console.warn(`[RabbiAvatarStage] Could not autoplay ${state}.mp4:`, err);
+            options?.onPlayFailure?.();
+          });
+      } else {
+        options?.onPlaySuccess?.();
+      }
+    }
+  } catch {
+    // Ignore unsupported media APIs (e.g. jsdom)
+  }
+}
+
+export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
   state,
   audioLevel,
+  subscribeAudioLevel,
   isLive,
   compact = false,
   panelOpen = true,
+  fillHeight = false,
+  expanded = false,
+  onToggleExpand,
+  expandOverlay,
 }) => {
   const [failedVideos, setFailedVideos] = useState<Partial<Record<RabbiState, boolean>>>({});
+  const [readyVideos, setReadyVideos] = useState<Partial<Record<RabbiState, boolean>>>({});
   const [portraitStage, setPortraitStage] = useState<PortraitStage>('webp');
   const [reducedMotion, setReducedMotion] = useState(false);
+  const videoRefs = useRef<Partial<Record<RabbiState, HTMLVideoElement | null>>>({});
+  const audioBarRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const haloRef = useRef<HTMLDivElement | null>(null);
+  const liveAudioLevelRef = useRef<number>(Math.max(0, Math.min(1, audioLevel)));
+  const pauseTimersRef = useRef<Partial<Record<RabbiState, number>>>({});
+  const recoveryTimersRef = useRef<Partial<Record<RabbiState, number>>>({});
+  const loadInitiatedRef = useRef<Partial<Record<RabbiState, boolean>>>({});
+  const intentionalPauseRef = useRef<Partial<Record<RabbiState, boolean>>>({});
+  const rejectCountRef = useRef<Partial<Record<RabbiState, number>>>({});
+  const hardFailedRef = useRef<Partial<Record<RabbiState, boolean>>>({});
+  const lastTimeRef = useRef<Partial<Record<RabbiState, number>>>({});
+  const lastAdvanceAtRef = useRef<Partial<Record<RabbiState, number>>>({});
+  const mountedRef = useRef(true);
+  const stateRef = useRef<RabbiState>(state);
+  const panelOpenRef = useRef<boolean>(panelOpen);
+  const failedVideosRef = useRef<Partial<Record<RabbiState, boolean>>>(failedVideos);
+
+  stateRef.current = state;
+  panelOpenRef.current = panelOpen;
+  failedVideosRef.current = failedVideos;
+
+  const clearRecoveryTimer = (videoState: RabbiState) => {
+    const timer = recoveryTimersRef.current[videoState];
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      delete recoveryTimersRef.current[videoState];
+    }
+  };
+
+  const attemptRecoveryPlay = (
+    el: HTMLVideoElement,
+    videoState: RabbiState,
+    options?: { nudgeLoop?: boolean }
+  ) => {
+    if (
+      !mountedRef.current ||
+      !panelOpenRef.current ||
+      stateRef.current !== videoState ||
+      failedVideosRef.current[videoState] ||
+      hardFailedRef.current[videoState] ||
+      intentionalPauseRef.current[videoState]
+    ) {
+      return;
+    }
+
+    // Do not attempt recovery while the tab is actually hidden or still actively buffering.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      lastAdvanceAtRef.current[videoState] = Date.now();
+      return;
+    }
+
+    // Never kill a video that is still actively downloading metadata/frames.
+    if (el.readyState < 2 && el.networkState === 2) {
+      lastAdvanceAtRef.current[videoState] = Date.now();
+      return;
+    }
+
+    // Only rewind to 0 when genuinely at/past the end — never assign el.currentTime = el.currentTime
+    // (a self-seek forces a D3D11VideoDecoder flush / kPause in Chromium media internals).
+    if (options?.nudgeLoop && !el.paused && el.readyState >= 2) {
+      try {
+        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+        if (el.ended || (dur > 0 && el.currentTime >= dur - 0.05)) {
+          el.currentTime = 0;
+        }
+      } catch {
+        // Ignore seek errors on unseekable streams
+      }
+    }
+
+    tryPlayVideo(el, videoState, loadInitiatedRef, {
+      isRecovery: true,
+      onPlaySuccess: () => {
+        if (!mountedRef.current) return;
+        lastAdvanceAtRef.current[videoState] = Date.now();
+        lastTimeRef.current[videoState] = el.currentTime;
+      },
+      onPlayFailure: () => {
+        if (
+          !mountedRef.current ||
+          !panelOpenRef.current ||
+          stateRef.current !== videoState ||
+          intentionalPauseRef.current[videoState]
+        ) {
+          return;
+        }
+        const nextRejects = (rejectCountRef.current[videoState] ?? 0) + 1;
+        rejectCountRef.current[videoState] = nextRejects;
+        if (nextRejects >= MAX_RECOVERY_ATTEMPTS) {
+          setFailedVideos((prev) =>
+            prev[videoState] ? prev : { ...prev, [videoState]: true }
+          );
+          return;
+        }
+        clearRecoveryTimer(videoState);
+        recoveryTimersRef.current[videoState] = window.setTimeout(() => {
+          delete recoveryTimersRef.current[videoState];
+          const currentEl = videoRefs.current[videoState];
+          if (currentEl) {
+            attemptRecoveryPlay(currentEl, videoState);
+          }
+        }, RETRY_DELAY_MS);
+      },
+    });
+  };
+
+  const scheduleEventRecovery = (videoState: RabbiState) => {
+    if (
+      !mountedRef.current ||
+      !panelOpenRef.current ||
+      stateRef.current !== videoState ||
+      failedVideosRef.current[videoState] ||
+      intentionalPauseRef.current[videoState]
+    ) {
+      return;
+    }
+    if (recoveryTimersRef.current[videoState] !== undefined) return;
+    recoveryTimersRef.current[videoState] = window.setTimeout(() => {
+      delete recoveryTimersRef.current[videoState];
+      const el = videoRefs.current[videoState];
+      if (!el) return;
+      attemptRecoveryPlay(el, videoState);
+    }, EVENT_RECOVERY_DELAY_MS);
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -35,25 +230,218 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
     return () => mql.removeEventListener?.('change', sync);
   }, []);
 
+  const activeVideoFailed = Boolean(failedVideos[state]);
+
+  // Explicitly start the active state's <video> and pause inactive ones only once after fade.
+  // Scoped to primitive activeVideoFailed so failures on other clips never disturb the active clip.
+  useEffect(() => {
+    for (const videoState of RABBI_STATES) {
+      const el = videoRefs.current[videoState];
+      if (!el || failedVideosRef.current[videoState]) continue;
+
+      if (panelOpen && videoState === state) {
+        const existingTimer = pauseTimersRef.current[videoState];
+        if (existingTimer !== undefined) {
+          window.clearTimeout(existingTimer);
+          delete pauseTimersRef.current[videoState];
+        }
+        clearRecoveryTimer(videoState);
+        intentionalPauseRef.current[videoState] = false;
+        rejectCountRef.current[videoState] = 0;
+        lastTimeRef.current[videoState] = el.currentTime;
+        lastAdvanceAtRef.current[videoState] = Date.now();
+        if (el.readyState >= 2) {
+          setReadyVideos((prev) =>
+            prev[videoState] ? prev : { ...prev, [videoState]: true }
+          );
+        }
+        // Never re-invoke .play() on an already-playing, non-ended hardware-decoded video.
+        if (el.paused || el.ended) {
+          tryPlayVideo(el, videoState, loadInitiatedRef, {
+            onPlaySuccess: () => {
+              lastAdvanceAtRef.current[videoState] = Date.now();
+              lastTimeRef.current[videoState] = el.currentTime;
+            },
+          });
+        }
+      } else {
+        clearRecoveryTimer(videoState);
+        intentionalPauseRef.current[videoState] = true;
+        // Skip scheduling pause timers for videos that are already paused.
+        if (el.paused || pauseTimersRef.current[videoState] !== undefined) {
+          continue;
+        }
+        pauseTimersRef.current[videoState] = window.setTimeout(() => {
+          delete pauseTimersRef.current[videoState];
+          if (
+            !mountedRef.current ||
+            (panelOpenRef.current && stateRef.current === videoState) ||
+            !intentionalPauseRef.current[videoState]
+          ) {
+            return;
+          }
+          const currentEl = videoRefs.current[videoState];
+          if (!currentEl || currentEl.paused) return;
+          try {
+            if (typeof currentEl.pause === 'function') {
+              currentEl.pause();
+            }
+          } catch {
+            // Ignore unsupported media APIs (e.g. jsdom)
+          }
+        }, 320);
+      }
+    }
+  }, [state, panelOpen, activeVideoFailed]);
+
+  // Clear transient (non-onError) failure flags when the user switches back to a state
+  // so a temporary autoplay rejection never locks the avatar onto the static portrait forever.
+  useEffect(() => {
+    if (!panelOpen || hardFailedRef.current[state]) return;
+    setFailedVideos((prev) => {
+      if (!prev[state]) return prev;
+      const next = { ...prev };
+      delete next[state];
+      return next;
+    });
+  }, [state, panelOpen]);
+
+  // Lightweight stall watchdog: if currentTime does not advance for ~1.5s while active, re-issue guarded play().
+  useEffect(() => {
+    if (!panelOpen || activeVideoFailed || typeof window === 'undefined') return;
+    const intervalId = window.setInterval(() => {
+      if (
+        !mountedRef.current ||
+        !panelOpenRef.current ||
+        stateRef.current !== state ||
+        failedVideosRef.current[state] ||
+        hardFailedRef.current[state] ||
+        intentionalPauseRef.current[state] ||
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      ) {
+        return;
+      }
+      const el = videoRefs.current[state];
+      if (!el) return;
+      const now = Date.now();
+      const prevTime = lastTimeRef.current[state];
+      if (prevTime === undefined || el.currentTime !== prevTime) {
+        lastTimeRef.current[state] = el.currentTime;
+        lastAdvanceAtRef.current[state] = now;
+        rejectCountRef.current[state] = 0;
+        return;
+      }
+      const lastAdvance = lastAdvanceAtRef.current[state] ?? now;
+      if (now - lastAdvance >= STALL_THRESHOLD_MS) {
+        lastAdvanceAtRef.current[state] = now;
+        attemptRecoveryPlay(el, state, { nudgeLoop: true });
+      }
+    }, WATCHDOG_INTERVAL_MS);
+
+    return () => window.clearInterval(intervalId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, panelOpen, activeVideoFailed]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const timers = pauseTimersRef.current;
+    const recoveryTimers = recoveryTimersRef.current;
+    const intentional = intentionalPauseRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const s of RABBI_STATES) {
+        intentional[s] = true;
+      }
+      for (const timer of Object.values(timers)) {
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+        }
+      }
+      for (const timer of Object.values(recoveryTimers)) {
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+        }
+      }
+    };
+  }, []);
+
   const meta = RABBI_STATE_META[state];
   const clampedLevel = Math.max(0, Math.min(1, audioLevel));
-  const haloScale = reducedMotion ? 1 : 1 + clampedLevel * 0.14;
-  const haloOpacity = isLive ? 0.35 + clampedLevel * 0.55 : 0.2;
-  const breathingScale = reducedMotion
-    ? 1
-    : state === 'speaking'
-      ? 1 + clampedLevel * 0.035
-      : 1;
-
   const hasActiveVideo = !failedVideos[state];
+  const isVideoPlaying = panelOpen && hasActiveVideo && Boolean(readyVideos[state]);
+  const haloScale = reducedMotion || isVideoPlaying ? 1 : 1 + clampedLevel * 0.14;
+  const haloOpacity = isLive ? 0.35 + clampedLevel * 0.55 : 0.2;
+
+  // Drive ONLY the sibling audio meter bars & ambient halo via refs/rAF —
+  // NEVER apply scale/translate/transform to <video>, <img>, or the stage wrapper.
+  useEffect(() => {
+    const weights = [0.45, 0.9, 0.6];
+    let rafId: number | null = null;
+
+    const paintLevel = () => {
+      rafId = null;
+      const lvl = liveAudioLevelRef.current;
+      for (let idx = 0; idx < weights.length; idx += 1) {
+        const bar = audioBarRefs.current[idx];
+        if (!bar) continue;
+        const scaleY = Math.max(0.22, Math.min(1, 0.18 + lvl * (weights[idx] ?? 0.5)));
+        bar.style.transform = `scaleY(${scaleY.toFixed(3)})`;
+      }
+      if (!isVideoPlaying && !reducedMotion) {
+        const halo = haloRef.current;
+        if (halo) {
+          halo.style.transform = `translate(-50%, -50%) scale(${(1 + lvl * 0.14).toFixed(3)})`;
+          halo.style.opacity = (isLive ? 0.35 + lvl * 0.55 : 0.2).toFixed(3);
+        }
+      }
+    };
+
+    if (!subscribeAudioLevel) {
+      liveAudioLevelRef.current = clampedLevel;
+      paintLevel();
+      return;
+    }
+
+    const unsubscribe = subscribeAudioLevel((nextLevel) => {
+      liveAudioLevelRef.current = Math.max(0, Math.min(1, nextLevel));
+      if (rafId !== null || typeof window === 'undefined') return;
+      rafId = window.requestAnimationFrame(paintLevel);
+    });
+
+    return () => {
+      unsubscribe();
+      if (rafId !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [subscribeAudioLevel, clampedLevel, isLive, isVideoPlaying, reducedMotion]);
+
+  const mediaFitClass =
+    fillHeight || expanded
+      ? 'object-contain object-center'
+      : 'object-cover object-[50%_20%]';
+
+  const sizeClass = expanded
+    ? 'h-full w-full min-h-0 flex-1 rounded-xl border border-amber-300/20 shadow-none'
+    : fillHeight
+      ? 'h-full w-full min-h-0 flex-1 rounded-xl border border-amber-300/25 shadow-md'
+      : compact
+        ? 'aspect-[16/9] max-h-[190px] md:aspect-square md:max-h-none shrink-0 rounded-2xl border border-amber-300/25 shadow-[0_8px_20px_rgba(0,0,0,0.4)]'
+        : 'aspect-square shrink-0 rounded-2xl border border-amber-300/25 shadow-md';
 
   return (
     <div
       data-testid="rabbi-avatar-stage"
       data-rabbi-state={state}
-      className={`relative w-full overflow-hidden rounded-2xl border border-amber-300/25 bg-[#0C0F17] shadow-[0_12px_32px_rgba(0,0,0,0.48)] ${
-        compact ? 'aspect-[16/9] max-h-[190px]' : 'aspect-[16/10] max-h-[260px]'
-      }`}
+      data-video-playing={isVideoPlaying ? 'true' : 'false'}
+      data-stage-expanded={expanded ? 'true' : 'false'}
+      style={{
+        transform: 'translate3d(0, 0, 0)',
+        willChange: 'transform',
+        contain: 'layout style paint',
+        isolation: 'isolate',
+      }}
+      className={`relative overflow-hidden bg-[#0C0F17] ${sizeClass}`}
     >
       {/* Ambient candlelit Beit Midrash backdrop */}
       <div
@@ -61,16 +449,20 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
         className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(212,164,74,0.22)_0%,rgba(19,23,34,0.92)_58%,rgba(10,12,18,1)_100%)]"
       />
 
-      {/* Audio-reactive amber/gold halo ring */}
-      <div
-        aria-hidden="true"
-        style={{
-          transform: `translate(-50%, -50%) scale(${haloScale.toFixed(3)})`,
-          opacity: haloOpacity,
-          boxShadow: `0 0 46px 12px ${meta.ringColor}, inset 0 0 28px ${meta.ringColor}`,
-        }}
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[156px] w-[156px] sm:h-[188px] sm:w-[188px] rounded-full border border-amber-200/35 transition-[transform,opacity,box-shadow] duration-150 ease-out"
-      />
+      {/* Audio-reactive amber/gold halo ring — sibling behind portrait, omitted while video plays */}
+      {!isVideoPlaying && (
+        <div
+          ref={haloRef}
+          data-testid="rabbi-halo-ring"
+          aria-hidden="true"
+          style={{
+            transform: `translate(-50%, -50%) scale(${haloScale.toFixed(3)})`,
+            opacity: haloOpacity,
+            boxShadow: `0 0 36px 8px ${meta.ringColor}`,
+          }}
+          className="pointer-events-none absolute left-1/2 top-1/2 h-[156px] w-[156px] sm:h-[188px] sm:w-[188px] rounded-full border border-amber-200/35"
+        />
+      )}
 
       {/* Subtle gold arched study-window frame */}
       <div
@@ -78,20 +470,20 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
         className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-300/18"
       />
 
-      {/* Portrait fallback (webp -> png -> gold-framed silhouette) */}
+      {/* Static portrait fallback (webp -> png -> gold-framed silhouette) — never scales with audio */}
       <div
+        data-testid="rabbi-portrait-layer"
         style={{
-          transform: `scale(${breathingScale.toFixed(3)})`,
+          transform: 'translate3d(0, 0, 0)',
         }}
-        className={`absolute inset-0 flex items-center justify-center transition-transform duration-300 ease-out ${
-          !reducedMotion && state !== 'speaking' ? 'motion-safe:animate-[pulse_4.8s_ease-in-out_infinite]' : ''
-        }`}
+        className="absolute inset-0 flex items-center justify-center"
       >
         {portraitStage === 'webp' && (
           <img
             src="/assets/rabbi/portrait.webp"
             alt="Rabbi Avraham portrait"
-            className="h-full w-full object-cover object-top"
+            decoding="async"
+            className={`h-full w-full ${mediaFitClass}`}
             onError={() => setPortraitStage('png')}
           />
         )}
@@ -99,7 +491,8 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
           <img
             src="/assets/rabbi/portrait.png"
             alt="Rabbi Avraham portrait"
-            className="h-full w-full object-cover object-top"
+            decoding="async"
+            className={`h-full w-full ${mediaFitClass}`}
             onError={() => setPortraitStage('silhouette')}
           />
         )}
@@ -173,43 +566,164 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
         )}
       </div>
 
-      {/* 5 lazy looping video layers with 300ms opacity cross-fade */}
-      {RABBI_STATES.map((videoState) => {
-        const isActive = videoState === state;
-        const isFailed = Boolean(failedVideos[videoState]);
-        if (isFailed) return null;
-        // Keep preload="none" until Chavruta opens; load listening.mp4 and speaking.mp4 first.
-        const isPriorityPreload =
-          panelOpen && (isActive || videoState === 'listening' || videoState === 'speaking');
-        return (
-          <video
-            key={videoState}
-            data-video-state={videoState}
-            src={`/assets/rabbi/${videoState}.mp4`}
-            muted
-            loop
-            playsInline
-            autoPlay={panelOpen && isActive}
-            preload={isPriorityPreload ? 'metadata' : 'none'}
-            poster={portraitStage === 'webp' ? '/assets/rabbi/portrait.webp' : undefined}
-            onError={() =>
-              setFailedVideos((prev) =>
-                prev[videoState] ? prev : { ...prev, [videoState]: true }
-              )
-            }
-            className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-300 ${
-              isActive && hasActiveVideo ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
-        );
-      })}
+      {/* Dedicated isolated compositor layer for the 5 persistent muted looping videos */}
+      <div
+        data-testid="rabbi-video-layer"
+        style={{
+          contain: 'layout style paint',
+          isolation: 'isolate',
+          transform: 'translate3d(0, 0, 0)',
+          backfaceVisibility: 'hidden',
+        }}
+        className="pointer-events-none absolute inset-0"
+      >
+        {RABBI_STATES.map((videoState) => {
+          const isActive = videoState === state;
+          const isFailed = Boolean(failedVideos[videoState]);
+          if (isFailed) return null;
+          return (
+            <video
+              key={videoState}
+              ref={(el) => {
+                videoRefs.current[videoState] = el;
+              }}
+              data-video-state={videoState}
+              src={`/assets/rabbi/${videoState}.mp4`}
+              muted
+              loop
+              playsInline
+              disablePictureInPicture
+              autoPlay={panelOpen && isActive}
+              preload={panelOpen ? 'auto' : 'none'}
+              poster={portraitStage === 'webp' ? '/assets/rabbi/portrait.webp' : undefined}
+              style={{
+                transform: 'translate3d(0, 0, 0)',
+                willChange: 'transform',
+                backfaceVisibility: 'hidden',
+              }}
+              onLoadedData={(e) => {
+                loadInitiatedRef.current[videoState] = true;
+                setReadyVideos((prev) =>
+                  prev[videoState] ? prev : { ...prev, [videoState]: true }
+                );
+                if (
+                  panelOpen &&
+                  isActive &&
+                  !intentionalPauseRef.current[videoState] &&
+                  e.currentTarget.paused
+                ) {
+                  tryPlayVideo(e.currentTarget, videoState, loadInitiatedRef);
+                }
+              }}
+              onCanPlay={(e) => {
+                loadInitiatedRef.current[videoState] = true;
+                setReadyVideos((prev) =>
+                  prev[videoState] ? prev : { ...prev, [videoState]: true }
+                );
+                if (
+                  panelOpen &&
+                  isActive &&
+                  !intentionalPauseRef.current[videoState] &&
+                  e.currentTarget.paused
+                ) {
+                  tryPlayVideo(e.currentTarget, videoState, loadInitiatedRef);
+                }
+              }}
+              onPlaying={(e) => {
+                loadInitiatedRef.current[videoState] = true;
+                clearRecoveryTimer(videoState);
+                rejectCountRef.current[videoState] = 0;
+                lastTimeRef.current[videoState] = e.currentTarget.currentTime;
+                lastAdvanceAtRef.current[videoState] = Date.now();
+                setReadyVideos((prev) =>
+                  prev[videoState] ? prev : { ...prev, [videoState]: true }
+                );
+              }}
+              onTimeUpdate={(e) => {
+                const nextTime = e.currentTarget.currentTime;
+                if (lastTimeRef.current[videoState] !== nextTime) {
+                  lastTimeRef.current[videoState] = nextTime;
+                  lastAdvanceAtRef.current[videoState] = Date.now();
+                  rejectCountRef.current[videoState] = 0;
+                }
+              }}
+              onStalled={() => scheduleEventRecovery(videoState)}
+              onWaiting={() => scheduleEventRecovery(videoState)}
+              onSuspend={(e) => {
+                // In Chrome/Safari, suspend fires normally once a short looping MP4 finishes buffering.
+                // Only attempt recovery if the active video actually paused unexpectedly.
+                if (
+                  panelOpen &&
+                  isActive &&
+                  !intentionalPauseRef.current[videoState] &&
+                  e.currentTarget.paused &&
+                  !e.currentTarget.ended
+                ) {
+                  scheduleEventRecovery(videoState);
+                }
+              }}
+              onPause={(e) => {
+                if (
+                  panelOpen &&
+                  isActive &&
+                  !intentionalPauseRef.current[videoState] &&
+                  !e.currentTarget.ended
+                ) {
+                  scheduleEventRecovery(videoState);
+                }
+              }}
+              onError={(e) => {
+                clearRecoveryTimer(videoState);
+                hardFailedRef.current[videoState] = true;
+                console.warn(
+                  `[RabbiAvatarStage] Failed to load /assets/rabbi/${videoState}.mp4`,
+                  e.currentTarget.error
+                );
+                setFailedVideos((prev) =>
+                  prev[videoState] ? prev : { ...prev, [videoState]: true }
+                );
+              }}
+              className={`pointer-events-none absolute inset-0 h-full w-full ${mediaFitClass} transition-opacity duration-200 ${
+                isActive && hasActiveVideo && readyVideos[videoState]
+                  ? 'opacity-100'
+                  : 'opacity-0'
+              }`}
+            />
+          );
+        })}
+      </div>
 
-      {/* Bottom scrim with live posture label and audio bar */}
-      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-[#090B11]/95 via-[#090B11]/65 to-transparent px-3 pb-2.5 pt-6">
+      {/* Top-right Expand stage button (normal mode) */}
+      {onToggleExpand && !expanded && (
+        <button
+          type="button"
+          data-testid="chavruta-expand-stage-btn"
+          aria-label="Expand stage"
+          title="Expand rabbi stage"
+          onClick={onToggleExpand}
+          className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/30 bg-[#0A0E18]/80 text-amber-100 hover:bg-[#141A2B] hover:border-amber-300/60 transition-colors cursor-pointer"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+        </button>
+      )}
+
+      {/* Optional floating overlay in Expand mode (no backdrop-blur for smooth video playback) */}
+      {expanded && expandOverlay}
+
+      {/* Sibling audio/posture overlay isolated outside the video repaint boundary */}
+      <div
+        data-testid="rabbi-audio-overlay"
+        style={{
+          contain: 'layout style paint',
+          isolation: 'isolate',
+          transform: 'translate3d(0, 0, 0)',
+        }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-2 bg-gradient-to-t from-[#090B11]/95 via-[#090B11]/55 to-transparent px-3 pb-2.5 pt-6"
+      >
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`h-2 w-2 rounded-full shrink-0 ${
-              isLive ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]' : 'bg-amber-400/70'
+              isLive ? 'bg-emerald-400' : 'bg-amber-400/70'
             }`}
           />
           <span className={`text-xs font-bold tracking-wide truncate ${meta.accentClass}`}>
@@ -219,15 +733,18 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
             {meta.labelHe}
           </span>
         </div>
-        {/* Minimal 3-bar audio activity indicator */}
+        {/* Minimal 3-bar audio activity indicator (DOM ref transform scaleY — zero React re-renders) */}
         <div className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
           {[0.45, 0.9, 0.6].map((weight, idx) => {
-            const barH = Math.max(22, Math.min(100, Math.round((0.18 + clampedLevel * weight) * 100)));
+            const scaleY = Math.max(0.22, Math.min(1, 0.18 + clampedLevel * weight));
             return (
               <span
                 key={idx}
-                style={{ height: `${barH}%` }}
-                className="w-1 rounded-full bg-amber-300/85 transition-[height] duration-100"
+                ref={(el) => {
+                  audioBarRefs.current[idx] = el;
+                }}
+                style={{ transform: `scaleY(${scaleY.toFixed(3)})` }}
+                className="h-full w-1 origin-bottom rounded-full bg-amber-300/85"
               />
             );
           })}
@@ -235,4 +752,6 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = ({
       </div>
     </div>
   );
-};
+});
+
+RabbiAvatarStage.displayName = 'RabbiAvatarStage';

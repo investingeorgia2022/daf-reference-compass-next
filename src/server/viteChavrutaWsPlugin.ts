@@ -83,6 +83,7 @@ export function chavrutaLiveWsDevPlugin(): Plugin {
               bridge.attachChavrutaLiveBridge(adaptNodeWs(ws), {
                 voice: parsed.searchParams.get("voice"),
                 model: parsed.searchParams.get("model"),
+                lang: parsed.searchParams.get("lang"),
                 apiKeyOverride: serverKey || null,
               });
             });

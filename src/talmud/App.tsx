@@ -5547,6 +5547,7 @@ export function App() {
             enableHoverTooltips={settings.enableHoverTooltips ?? true}
             onLoadAdjacentDafContext={handleLoadAdjacentDafContext}
             onNavigateToAudioSyncDaf={handleAudioSyncNavigateToDaf}
+            uiLang={uiLang}
             belowDafStudyCenter={
               showBelowDaf ? (
                 <SmartStudyPanels

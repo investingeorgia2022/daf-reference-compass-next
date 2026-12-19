@@ -9,10 +9,14 @@ import {
   type Session,
 } from "@google/genai";
 import {
-  RABBI_AVRAHAM_SYSTEM_INSTRUCTION,
+  NAVIGATE_TO_SOURCE_TOOL_DECLARATION,
+  NAVIGATE_TO_SOURCE_TOOL_NAME,
   SET_RABBI_STATE_TOOL_DECLARATION,
   SET_RABBI_STATE_TOOL_NAME,
+  buildRabbiSystemInstruction,
+  normalizeChavrutaLang,
 } from "../features/chavruta/chavrutaPrompt";
+import { validateNavigateSourceArgs } from "../features/chavruta/sourceNavigation";
 import {
   CHAVRUTA_DEFAULT_LIVE_MODEL,
   CHAVRUTA_LIVE_MODEL_OPTIONS,
@@ -53,6 +57,91 @@ const SET_RABBI_STATE_DECLARATION: FunctionDeclaration = {
   },
 };
 
+export const NAVIGATE_TO_SOURCE_DECLARATION: FunctionDeclaration = {
+  name: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.name,
+  behavior: Behavior.NON_BLOCKING,
+  description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.description,
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      ref: {
+        type: Type.STRING,
+        description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.ref.description,
+      },
+      kind: {
+        type: Type.STRING,
+        description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.kind.description,
+        enum: [...NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.kind.enum],
+      },
+      mode: {
+        type: Type.STRING,
+        description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.mode.description,
+        enum: [...NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.mode.enum],
+      },
+    },
+    required: [...NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.required],
+  },
+};
+
+export interface LiveToolCallItem {
+  id?: string | undefined;
+  name?: string | undefined;
+  args?: Record<string, unknown> | undefined;
+}
+
+export function processLiveToolCalls(
+  functionCalls: readonly LiveToolCallItem[],
+  emitClientEvent: (payload: Record<string, unknown>) => void,
+) {
+  return functionCalls.map((call) => {
+    const isRabbiState = call.name === SET_RABBI_STATE_TOOL_NAME;
+    const isNavigateSource = call.name === NAVIGATE_TO_SOURCE_TOOL_NAME;
+
+    if (isRabbiState) {
+      const requested = call.args?.["state"];
+      if (isValidRabbiState(requested)) {
+        emitClientEvent({ type: "rabbi_state", state: requested });
+      }
+      return {
+        ...(call.id !== undefined ? { id: call.id } : {}),
+        ...(call.name !== undefined ? { name: call.name } : {}),
+        response: { result: "ok" },
+        scheduling: FunctionResponseScheduling.SILENT,
+      };
+    }
+
+    if (isNavigateSource) {
+      const validated = validateNavigateSourceArgs(call.args);
+      if (validated.ok) {
+        emitClientEvent({
+          type: "navigate_to_source",
+          ref: validated.normalizedRef,
+          kind: validated.kind,
+          mode: validated.mode,
+        });
+        return {
+          ...(call.id !== undefined ? { id: call.id } : {}),
+          ...(call.name !== undefined ? { name: call.name } : {}),
+          response: { result: "ok", ref: validated.normalizedRef },
+          scheduling: FunctionResponseScheduling.SILENT,
+        };
+      }
+      return {
+        ...(call.id !== undefined ? { id: call.id } : {}),
+        ...(call.name !== undefined ? { name: call.name } : {}),
+        response: { result: "rejected", reason: validated.reason },
+        scheduling: FunctionResponseScheduling.SILENT,
+      };
+    }
+
+    return {
+      ...(call.id !== undefined ? { id: call.id } : {}),
+      ...(call.name !== undefined ? { name: call.name } : {}),
+      response: { result: "ok" },
+    };
+  });
+}
+
 // Module-scope Live API client cached by resolved server API key (v1beta required for BidiGenerateContent).
 let cachedLiveKey = "";
 let cachedLiveAi: GoogleGenAI | null = null;
@@ -85,6 +174,7 @@ export interface LiveBridgeClientSocket {
 export interface LiveBridgeOptions {
   voice?: string | null | undefined;
   model?: string | null | undefined;
+  lang?: string | null | undefined;
   apiKeyOverride?: string | null | undefined;
 }
 
@@ -217,6 +307,7 @@ export function attachChavrutaLiveBridge(
 
   const voiceName = resolveVoice(options.voice);
   const modelName = resolveModel(options.model);
+  const activeLang = normalizeChavrutaLang(options.lang);
   const liveAi = getLiveAiClient(apiKey);
 
   let closed = false;
@@ -308,21 +399,10 @@ export function attachChavrutaLiveBridge(
     }
 
     if (message.toolCall?.functionCalls?.length) {
-      const responses = message.toolCall.functionCalls.map((call) => {
-        const isRabbiState = call.name === SET_RABBI_STATE_TOOL_NAME;
-        if (isRabbiState) {
-          const requested = (call.args as Record<string, unknown> | undefined)?.["state"];
-          if (isValidRabbiState(requested)) {
-            safeSendJson(client, { type: "rabbi_state", state: requested });
-          }
-        }
-        return {
-          ...(call.id !== undefined ? { id: call.id } : {}),
-          ...(call.name !== undefined ? { name: call.name } : {}),
-          response: { result: "ok" },
-          ...(isRabbiState ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
-        };
-      });
+      const responses = processLiveToolCalls(
+        message.toolCall.functionCalls as readonly LiveToolCallItem[],
+        (payload) => safeSendJson(client, payload),
+      );
       try {
         session?.sendToolResponse({ functionResponses: responses });
       } catch {
@@ -376,8 +456,12 @@ export function attachChavrutaLiveBridge(
         },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
-        systemInstruction: RABBI_AVRAHAM_SYSTEM_INSTRUCTION,
-        tools: [{ functionDeclarations: [SET_RABBI_STATE_DECLARATION] }],
+        systemInstruction: buildRabbiSystemInstruction(activeLang),
+        tools: [
+          {
+            functionDeclarations: [SET_RABBI_STATE_DECLARATION, NAVIGATE_TO_SOURCE_DECLARATION],
+          },
+        ],
       },
       callbacks: {
         onopen: () => {

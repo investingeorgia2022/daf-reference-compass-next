@@ -86,6 +86,7 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
   attachChavrutaLiveBridge(adapter, {
     voice: parsed.searchParams.get("voice"),
     model: parsed.searchParams.get("model"),
+    lang: parsed.searchParams.get("lang"),
     apiKeyOverride: envKey ?? null,
   });
 

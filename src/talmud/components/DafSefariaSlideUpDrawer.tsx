@@ -51,6 +51,13 @@ export interface DafSefariaDrawerRequest {
 
 export const DAF_SEFARIA_DRAWER_EVENT = 'talmud-open-sefaria-drawer';
 export const DAF_SEFARIA_FULL_EVENT = 'talmud-open-sefaria-full';
+export const DAF_SEFARIA_DRAWER_STATUS_EVENT = 'talmud-sefaria-drawer-status';
+
+export interface DafSefariaDrawerStatusDetail {
+  ref: string;
+  status: 'loaded' | 'error';
+  error?: string;
+}
 
 const SEFARIA_TRACTATE_TITLE_OVERRIDES: Record<string, string> = {
   berakhot: 'Berakhot',
@@ -241,9 +248,30 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     fetchSefariaText(activeReq.ref, controller.signal)
       .then((loaded) => {
         if (controller.signal.aborted) return;
+        const hasSegments = Array.isArray(loaded.segments) && loaded.segments.length > 0;
+        if (!hasSegments) {
+          setPage(null);
+          const missingMsg = 'წყარო ჩაშენებულ სეფარიაში ვერ მოიძებნა.';
+          setPageError(missingMsg);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent<DafSefariaDrawerStatusDetail>(DAF_SEFARIA_DRAWER_STATUS_EVENT, {
+                detail: { ref: activeReq.ref, status: 'error', error: missingMsg },
+              })
+            );
+          }
+          return;
+        }
         setPage(loaded);
         const bestIdx = findBestMatchingSegmentIndex(loaded.segments, activeReq.contextSnippetHe);
         setSelectedSegIdx(bestIdx);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent<DafSefariaDrawerStatusDetail>(DAF_SEFARIA_DRAWER_STATUS_EVENT, {
+              detail: { ref: activeReq.ref, status: 'loaded' },
+            })
+          );
+        }
 
         // Pre-hydrate cached Georgian translations
         const cached: Record<string, string> = {};
@@ -257,9 +285,16 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setPageError(
-          err instanceof Error ? err.message : 'სეფარიას ტექსტის ჩატვირთვა ვერ მოხერხდა.'
-        );
+        const errorMsg =
+          err instanceof Error ? err.message : 'სეფარიას ტექსტის ჩატვირთვა ვერ მოხერხდა.';
+        setPageError(errorMsg);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent<DafSefariaDrawerStatusDetail>(DAF_SEFARIA_DRAWER_STATUS_EVENT, {
+              detail: { ref: activeReq.ref, status: 'error', error: errorMsg },
+            })
+          );
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingPage(false);
