@@ -642,15 +642,52 @@ const COMM_STRINGS: Record<
 };
 
 const PRESENCE_HEARTBEAT_INTERVAL_MS = 60_000;
+const PRESENCE_MAX_BACKOFF_MS = 10 * 60_000;
+const PRESENCE_UNAVAILABLE_SESSION_KEY = 'talmud_presence_unavailable_v1';
 let presenceEndpointUnavailable = false;
 let presenceCooldownUntil = 0;
+let presenceBackoffAttempts = 0;
 let inFlightPresenceHeartbeat: Promise<{ status: number; onlineCount?: number; retryAfterMs?: number }> | null = null;
+
+function readSessionPresenceUnavailable(): boolean {
+  if (presenceEndpointUnavailable) return true;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage.getItem(PRESENCE_UNAVAILABLE_SESSION_KEY) === '1') {
+      presenceEndpointUnavailable = true;
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function markPresenceUnavailable(): void {
+  presenceEndpointUnavailable = true;
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(PRESENCE_UNAVAILABLE_SESSION_KEY, '1');
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function schedulePresenceBackoff(explicitMs?: number): void {
+  if (explicitMs !== undefined) {
+    presenceCooldownUntil = Date.now() + Math.min(PRESENCE_MAX_BACKOFF_MS, Math.max(PRESENCE_HEARTBEAT_INTERVAL_MS, explicitMs));
+    return;
+  }
+  presenceBackoffAttempts = Math.min(presenceBackoffAttempts + 1, 5);
+  const expMs = Math.min(PRESENCE_MAX_BACKOFF_MS, PRESENCE_HEARTBEAT_INTERVAL_MS * 2 ** presenceBackoffAttempts);
+  presenceCooldownUntil = Date.now() + expMs;
+}
 
 function parseHeartbeatRetryAfterMs(headerVal: string | null): number {
   if (!headerVal) return PRESENCE_HEARTBEAT_INTERVAL_MS;
   const trimmed = headerVal.trim();
   if (/^\d+$/.test(trimmed)) {
-    return Math.min(10 * 60_000, Math.max(PRESENCE_HEARTBEAT_INTERVAL_MS, Number(trimmed) * 1000));
+    return Math.min(PRESENCE_MAX_BACKOFF_MS, Math.max(PRESENCE_HEARTBEAT_INTERVAL_MS, Number(trimmed) * 1000));
   }
   return PRESENCE_HEARTBEAT_INTERVAL_MS;
 }
@@ -678,7 +715,7 @@ export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: 
       setOnlineCount((prev) => Math.max(34, Math.min(62, prev + (Math.random() > 0.5 ? 1 : -1))));
     };
 
-    if (presenceEndpointUnavailable) {
+    if (readSessionPresenceUnavailable()) {
       driftCount();
       return;
     }
@@ -694,7 +731,7 @@ export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: 
     };
 
     const pingPresence = () => {
-      if (cancelled || presenceEndpointUnavailable) {
+      if (cancelled || readSessionPresenceUnavailable()) {
         stopPolling();
         return;
       }
@@ -717,17 +754,22 @@ export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: 
         })
           .then(async (r) => {
             if (r.status === 404 || r.status === 405 || r.status === 501) {
-              presenceEndpointUnavailable = true;
+              markPresenceUnavailable();
               return { status: r.status };
             }
             if (r.status === 429) {
               const retryAfterMs = parseHeartbeatRetryAfterMs(r.headers.get('Retry-After'));
-              presenceCooldownUntil = Date.now() + retryAfterMs;
+              schedulePresenceBackoff(retryAfterMs);
               return { status: r.status, retryAfterMs };
+            }
+            if (r.status >= 500) {
+              schedulePresenceBackoff();
+              return { status: r.status };
             }
             if (r.status === 204 || !r.ok) {
               return { status: r.status };
             }
+            presenceBackoffAttempts = 0;
             const contentType = r.headers.get('content-type') || '';
             if (!contentType.includes('application/json')) {
               return { status: r.status };
@@ -737,7 +779,10 @@ export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: 
               ? { status: r.status, onlineCount: data.onlineCount }
               : { status: r.status };
           })
-          .catch(() => ({ status: 0 }))
+          .catch(() => {
+            schedulePresenceBackoff();
+            return { status: 0 };
+          })
           .finally(() => {
             inFlightPresenceHeartbeat = null;
           });

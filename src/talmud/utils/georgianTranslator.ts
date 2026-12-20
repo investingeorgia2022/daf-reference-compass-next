@@ -129,9 +129,60 @@ const GOOGLE_PROXY_COOLDOWN_MS = 30 * 1000;
 const MIN_RETRY_AFTER_MS = 10 * 1000;
 const MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
 
+const CLIENT_TRANSLATE_CACHE_MAX = 200;
+const CLIENT_TRANSLATE_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CLIENT_TRANSLATE_CONCURRENT = 3;
+
 let aiTranslateUnavailableUntil = 0;
 let googleProxyUnavailableUntil = 0;
+let activeClientTranslateCount = 0;
+const clientTranslateWaitQueue: Array<() => void> = [];
+const clientTranslateResponseCache = new Map<string, { translation: string; expiresAt: number }>();
 const inFlightTranslateRequests = new Map<string, Promise<TranslateProfessionalResult>>();
+
+function readClientTranslateCache(key: string, now: number): string | undefined {
+  const entry = clientTranslateResponseCache.get(key);
+  if (!entry) return undefined;
+  if (now >= entry.expiresAt) {
+    clientTranslateResponseCache.delete(key);
+    return undefined;
+  }
+  clientTranslateResponseCache.delete(key);
+  clientTranslateResponseCache.set(key, entry);
+  return entry.translation;
+}
+
+function writeClientTranslateCache(key: string, translation: string, now: number): void {
+  if (!translation) return;
+  if (clientTranslateResponseCache.has(key)) {
+    clientTranslateResponseCache.delete(key);
+  }
+  while (clientTranslateResponseCache.size >= CLIENT_TRANSLATE_CACHE_MAX) {
+    const oldest = clientTranslateResponseCache.keys().next().value;
+    if (oldest === undefined) break;
+    clientTranslateResponseCache.delete(oldest);
+  }
+  clientTranslateResponseCache.set(key, {
+    translation,
+    expiresAt: now + CLIENT_TRANSLATE_CACHE_TTL_MS,
+  });
+}
+
+async function runWithClientTranslateLimit<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeClientTranslateCount >= MAX_CLIENT_TRANSLATE_CONCURRENT) {
+    await new Promise<void>((resolve) => {
+      clientTranslateWaitQueue.push(resolve);
+    });
+  }
+  activeClientTranslateCount += 1;
+  try {
+    return await fn();
+  } finally {
+    activeClientTranslateCount = Math.max(0, activeClientTranslateCount - 1);
+    const next = clientTranslateWaitQueue.shift();
+    if (next) next();
+  }
+}
 
 export interface TranslateProfessionalPayload {
   provider?: 'google';
@@ -205,12 +256,17 @@ export async function fetchTranslateProfessional(
   }
 
   const dedupeKey = buildClientTranslateDedupeKey(payload, usesUserKey);
+  const cachedTranslation = readClientTranslateCache(dedupeKey, now);
+  if (cachedTranslation !== undefined) {
+    return { ok: true, status: 200, translation: cachedTranslation };
+  }
+
   const existing = inFlightTranslateRequests.get(dedupeKey);
   if (existing) {
     return existing;
   }
 
-  const requestPromise = (async (): Promise<TranslateProfessionalResult> => {
+  const requestPromise = runWithClientTranslateLimit(async (): Promise<TranslateProfessionalResult> => {
     const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -247,8 +303,11 @@ export async function fetchTranslateProfessional(
 
     const data = await res.json();
     const translation = typeof data?.translation === 'string' ? data.translation.trim() : '';
+    if (translation) {
+      writeClientTranslateCache(dedupeKey, translation, Date.now());
+    }
     return { ok: true, status: res.status, translation };
-  })().finally(() => {
+  }).finally(() => {
     inFlightTranslateRequests.delete(dedupeKey);
   });
 
@@ -256,10 +315,13 @@ export async function fetchTranslateProfessional(
   return requestPromise;
 }
 
-/** Resets client cooldown and in-flight deduplication state (intended for unit tests). */
+/** Resets client cooldown, cache, concurrency queue, and in-flight deduplication state (intended for unit tests). */
 export function resetTranslateClientStateForTests(): void {
   aiTranslateUnavailableUntil = 0;
   googleProxyUnavailableUntil = 0;
+  activeClientTranslateCount = 0;
+  clientTranslateWaitQueue.length = 0;
+  clientTranslateResponseCache.clear();
   inFlightTranslateRequests.clear();
 }
 

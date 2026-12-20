@@ -101,4 +101,47 @@ describe("chavruta reading sync highlighter", () => {
     expect(hit?.block.source).toBe("sefaria");
     expect(hit?.sentence).toContain("בערבין");
   });
+
+  it("emits speech sync events with recentWords even when no HTML text matches (PDF scan mode)", () => {
+    const events: ChavrutaReadingSyncDetail[] = [];
+    const listener = (e: Event) => {
+      events.push((e as CustomEvent<ChavrutaReadingSyncDetail>).detail);
+    };
+    window.addEventListener(CHAVRUTA_READING_SYNC_EVENT, listener);
+
+    const controller = new ChavrutaReadingSyncController(() => 350);
+    controller.enqueueChunk("מאימתי קורין");
+
+    expect(events[0]).toMatchObject({
+      active: true,
+      word: "מאימתי",
+      source: "speech",
+      recentWords: ["מאימתי"],
+    });
+
+    vi.advanceTimersByTime(600);
+    expect(events[1]).toMatchObject({
+      active: true,
+      word: "קורין",
+      source: "speech",
+      recentWords: ["מאימתי", "קורין"],
+    });
+
+    controller.clear();
+    expect(events[events.length - 1]).toMatchObject({ active: false });
+    window.removeEventListener(CHAVRUTA_READING_SYNC_EVENT, listener);
+  });
+
+  it("indexes Perush Chavruta panels as reading sync targets", () => {
+    document.body.innerHTML = `
+      <div data-perush-chavruta-panel="true">
+        <p>תנו רבנן היכן משביעין אותו.</p>
+      </div>
+    `;
+
+    const hit = findNextMatchingOnScreenToken("משביעין", null, -1, ["היכן", "משביעין"]);
+    expect(hit).not.toBeNull();
+    expect(hit?.block.source).toBe("daf");
+    expect(hit?.sentence).toContain("תנו רבנן");
+  });
 });

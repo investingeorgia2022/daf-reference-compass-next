@@ -459,10 +459,14 @@ describe('ChavrutaPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Chavruta settings/i }));
     const settingsDrawer = screen.getByTestId('chavruta-settings-drawer');
-    expect(settingsDrawer.className).not.toContain('overflow-y-auto');
-    expect(hasScrollableAncestor(settingsDrawer)).toBe(false);
-    expect(hasScrollableAncestor(screen.getByTestId('rabbi-cache-save-btn'))).toBe(false);
-    expect(hasScrollableAncestor(screen.getByTestId('rabbi-cache-clear-btn'))).toBe(false);
+    expect(settingsDrawer.className).toContain('overflow-y-auto');
+    expect(settingsDrawer.className).toContain('overscroll-contain');
+    expect(settingsDrawer.contains(toolbar)).toBe(false);
+    expect(screen.getByTestId('chavruta-settings-close-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('rabbi-cache-save-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('rabbi-cache-clear-btn')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('chavruta-settings-drawer')).not.toBeInTheDocument();
 
     // Transcript drawer is the scroll-isolated container
     fireEvent.click(screen.getByRole('button', { name: /Toggle transcript/i }));
@@ -1796,7 +1800,7 @@ describe('active language sync and barge-in resume-on-silence', () => {
     vi.unstubAllGlobals();
   });
 
-  it('auto-resumes after interrupt silence (~1500ms) and cancels timer on follow-up user speech', async () => {
+  it('waits silently after interrupt without auto-resuming and displays live synced-word indicator', async () => {
     vi.useFakeTimers();
 
     class MockWebSocket {
@@ -1847,11 +1851,10 @@ describe('active language sync and barge-in resume-on-silence', () => {
         ws.emit({ type: 'ready' });
       });
 
-      // Clear initial greeting count tracker
       const baselineCount = ws.sent.filter((m) => m['type'] === 'client_text').length;
       expect(baselineCount).toBe(1);
 
-      // Case 1: Interrupt -> silence >= 1500ms -> single auto-resume prompt in Georgian
+      // Case 1: Interrupt -> stays silently in listening state with ZERO auto-resume prompt
       act(() => {
         ws.emit({ type: 'interrupted' });
       });
@@ -1862,34 +1865,34 @@ describe('active language sync and barge-in resume-on-silence', () => {
       expect(ws.readyState).toBe(MockWebSocket.OPEN);
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(1400);
+        await vi.advanceTimersByTimeAsync(10_000);
       });
       expect(ws.sent.filter((m) => m['type'] === 'client_text').length).toBe(baselineCount);
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(200);
+      // Case 2: Live synced-word indicator displays active spoken word and clears on end
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('talmud-chavruta-reading-sync', {
+            detail: {
+              active: true,
+              word: 'מאימתי',
+              sentence: 'מאימתי קורין את שמע',
+              source: 'speech',
+              recentWords: ['מאימתי'],
+            },
+          })
+        );
       });
-      const afterResume = ws.sent.filter((m) => m['type'] === 'client_text');
-      expect(afterResume.length).toBe(baselineCount + 1);
-      expect(String(afterResume[afterResume.length - 1]?.['text'])).toContain('ქართულად');
-      expect(String(afterResume[afterResume.length - 1]?.['text'])).toContain('Berakhot 2a');
+      expect(screen.getByTestId('chavruta-live-sync-word')).toHaveTextContent('מאימתי');
 
-      // Advance past cooldown and finish turn
-      await act(async () => {
-        ws.emit({ type: 'turn_complete' });
-        await vi.advanceTimersByTimeAsync(4500);
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('talmud-chavruta-reading-sync', {
+            detail: { active: false, word: '', sentence: '', source: null },
+          })
+        );
       });
-
-      // Case 2: Interrupt -> immediate user follow-up speech cancels auto-resume timer
-      const countBeforeSecond = ws.sent.filter((m) => m['type'] === 'client_text').length;
-      await act(async () => {
-        ws.emit({ type: 'interrupted' });
-        await vi.advanceTimersByTimeAsync(400);
-        ws.emit({ type: 'input_transcription', text: 'Wait, what does Rashi mean?' });
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-
-      expect(ws.sent.filter((m) => m['type'] === 'client_text').length).toBe(countBeforeSecond);
+      expect(screen.queryByTestId('chavruta-live-sync-word')).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

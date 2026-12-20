@@ -299,6 +299,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
         if (el.paused || pauseTimersRef.current[videoState] !== undefined) {
           continue;
         }
+        const pauseDelay = expanded ? 0 : 320;
         pauseTimersRef.current[videoState] = window.setTimeout(() => {
           delete pauseTimersRef.current[videoState];
           if (
@@ -317,10 +318,10 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
           } catch {
             // Ignore unsupported media APIs (e.g. jsdom)
           }
-        }, 320);
+        }, pauseDelay);
       }
     }
-  }, [state, panelOpen, activeVideoFailed]);
+  }, [state, panelOpen, activeVideoFailed, expanded]);
 
   // Clear transient (non-onError) failure flags when the user switches back to a state
   // so a temporary autoplay rejection never locks the avatar onto the static portrait forever.
@@ -466,11 +467,19 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
         glint.style.opacity = (isLive ? 0.55 + snap.gestureEnergy * 0.35 : 0.22).toFixed(2);
       }
 
+      const visemes = (snap as Partial<AvatarFrame>).visemes;
       for (let i = 0; i < cadenceWeights.length; i += 1) {
         const seg = cadenceBarRefs.current[i];
         if (!seg) continue;
         const w = cadenceWeights[i] ?? 0.6;
-        const energy = i === 0 || i === 4 ? snap.gestureEnergy : snap.mouthEnergy;
+        let energy = i === 0 || i === 4 ? snap.gestureEnergy : snap.mouthEnergy;
+        if (visemes && !visemes.closed) {
+          if (i === 0) energy = Math.max(energy * 0.5, visemes.roundO);
+          else if (i === 1) energy = Math.max(energy * 0.5, visemes.openA);
+          else if (i === 2) energy = Math.max(energy * 0.5, visemes.jaw);
+          else if (i === 3) energy = Math.max(energy * 0.5, visemes.spreadE);
+          else energy = Math.max(energy * 0.5, visemes.fricative);
+        }
         const scaleX = Math.max(0.18, Math.min(1, 0.18 + energy * w * (snap.microPause ? 0.35 : 0.85)));
         seg.style.transform = `scaleX(${scaleX.toFixed(3)})`;
       }
@@ -758,11 +767,11 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
               playsInline
               disablePictureInPicture
               autoPlay={panelOpen && isActive}
-              preload={panelOpen ? 'auto' : 'none'}
+              preload={!panelOpen ? 'none' : expanded && !isActive ? 'metadata' : 'auto'}
               poster={portraitStage === 'webp' ? '/assets/rabbi/portrait.webp' : undefined}
               style={{
                 transform: 'translate3d(0, 0, 0)',
-                willChange: 'transform',
+                willChange: isActive ? 'transform' : 'auto',
                 backfaceVisibility: 'hidden',
               }}
               onLoadedData={(e) => {

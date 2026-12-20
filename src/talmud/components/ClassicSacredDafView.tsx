@@ -42,6 +42,7 @@ import { FullScreenModal } from './FullScreenModal';
 import { WindowsWindowControls, CrystalDiamondJumpButton } from './WindowsWindowControls';
 import { YalkutYosefKitzurSmartHub } from './YalkutYosefKitzurSmartHub';
 import { TorahDafInterface } from './TorahDafInterface';
+import { ShulchanAruchDafInterface } from './ShulchanAruchDafInterface';
 import { YALKUT_YOSEF_CURATED_SIMANIM } from '../data/yalkutYosefKitzurData';
 import {
   translateToGeorgianLive,
@@ -366,7 +367,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
 
   // Fetch live chapter/siman and commentaries from Sefaria API with graceful fallback
   useEffect(() => {
-    if (realmId === 'torah') return;
+    if (realmId === 'torah' || realmId === 'shulchan-aruch') return;
     let cancelled = false;
     setLoadingLiveSefaria(true);
     setLiveMainSentences(null);
@@ -689,7 +690,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
 
   const lastEmittedFocusRef = useRef<string>('');
   useEffect(() => {
-    if (realmId === 'torah') return;
+    if (realmId === 'torah' || realmId === 'shulchan-aruch') return;
     const isMin = Boolean(minimizedSacredCols[focusedSacredCol]);
     const sig = `${realmId}:${focusedSacredCol}:${isMin}`;
     if (lastEmittedFocusRef.current === sig) return;
@@ -698,7 +699,7 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
   }, [realmId, focusedSacredCol, minimizedSacredCols, emitSacredColFocus]);
 
   useEffect(() => {
-    if (realmId === 'torah') return;
+    if (realmId === 'torah' || realmId === 'shulchan-aruch') return;
     const onGlobalPrev = () => colActionHandlersRef.current.handlePrevChapter();
     const onGlobalNext = () => colActionHandlersRef.current.handleNextChapter();
     const onSacredDafStep = (e: Event) => {
@@ -1331,6 +1332,25 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
         onOpenFloatingSourceDaf={onOpenFloatingSourceDaf}
         onOpenVoiceNav={onOpenVoiceNav}
         onOpenAiNav={onOpenAiNav}
+        externalFullViewport={externalFullViewport}
+        onExternalToggleFullViewport={onExternalToggleFullViewport}
+      />
+    );
+  }
+
+  if (realmId === 'shulchan-aruch') {
+    return (
+      <ShulchanAruchDafInterface
+        onChangeRealm={onChangeRealm}
+        initialBookId={initialBookId}
+        initialChapter={initialChapter}
+        isDark={isDark}
+        dafFontSizeScale={dafFontSizeScale}
+        onChangeDafFontSizeScale={onChangeDafFontSizeScale}
+        selectedTarget={selectedTarget}
+        onSelectWordOrSentence={onSelectWordOrSentence}
+        searchHighlightQuery={searchHighlightQuery}
+        onNavigateToTalmudDaf={onNavigateToTalmudDaf}
         externalFullViewport={externalFullViewport}
         onExternalToggleFullViewport={onExternalToggleFullViewport}
       />

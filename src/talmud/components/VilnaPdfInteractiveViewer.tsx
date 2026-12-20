@@ -2507,6 +2507,134 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     return allowed;
   }, [hotspots, audioSyncHighlightHotspotIds]);
 
+  const [chavrutaSyncSpotIds, setChavrutaSyncSpotIds] = useState<Set<string>>(() => new Set());
+  const [chavrutaSyncSentenceSpotIds, setChavrutaSyncSentenceSpotIds] = useState<Set<string>>(() => new Set());
+  const chavrutaSyncAnchorIndexRef = useRef<number>(-1);
+  const chavrutaSyncScrollIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onChavrutaSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        active?: boolean;
+        word?: string;
+        sentence?: string;
+        recentWords?: string[];
+      }>).detail;
+      if (!detail || !detail.active || !detail.word) {
+        chavrutaSyncAnchorIndexRef.current = -1;
+        chavrutaSyncScrollIdRef.current = null;
+        setChavrutaSyncSpotIds((prev) => (prev.size === 0 ? prev : new Set()));
+        setChavrutaSyncSentenceSpotIds((prev) => (prev.size === 0 ? prev : new Set()));
+        return;
+      }
+      if (hotspots.length === 0) return;
+
+      const rawWord = String(detail.word).trim();
+      if (!/[א-ת]/.test(rawWord)) return;
+
+      const recentHe = Array.isArray(detail.recentWords)
+        ? detail.recentWords
+            .map((w) => String(w).trim())
+            .filter((w) => /[א-ת]/.test(w))
+        : [];
+      const phrase = recentHe.length >= 2 ? recentHe.slice(-2).join(' ') : '';
+
+      let hits = phrase ? searchDaf(hotspots, phrase, 10) : [];
+      if (hits.length === 0 && rawWord.replace(/[^\u05D0-\u05EA]/g, '').length >= 3) {
+        hits = searchDaf(hotspots, rawWord, 14);
+      }
+      if (hits.length === 0) return;
+
+      const indexById = new Map<string, number>();
+      for (let i = 0; i < hotspots.length; i += 1) {
+        indexById.set(hotspots[i].id, i);
+      }
+
+      const prevIdx = chavrutaSyncAnchorIndexRef.current;
+      let chosen = hits[0];
+      if (prevIdx >= 0 && hits.length > 1) {
+        let bestDist = Infinity;
+        for (const h of hits) {
+          const lastId = h.ids[h.ids.length - 1];
+          const idx = indexById.get(lastId);
+          if (idx === undefined) continue;
+          const forwardDist = idx >= prevIdx ? idx - prevIdx : (idx - prevIdx) * -2 + 200;
+          if (forwardDist < bestDist) {
+            bestDist = forwardDist;
+            chosen = h;
+          }
+        }
+      }
+
+      const targetId = chosen.ids[chosen.ids.length - 1];
+      if (!targetId) return;
+      const targetIdx = indexById.get(targetId);
+      if (targetIdx !== undefined) {
+        chavrutaSyncAnchorIndexRef.current = targetIdx;
+      }
+
+      setChavrutaSyncSpotIds((prev) => {
+        if (prev.size === 1 && prev.has(targetId)) return prev;
+        return new Set([targetId]);
+      });
+
+      // Compute soft gold sentence wash around the matched hotspot on the same column/section
+      if (targetIdx !== undefined) {
+        const anchorSpot = hotspots[targetIdx];
+        const nextSentenceIds = new Set<string>([targetId]);
+        const sentStr = String(detail.sentence || '').trim();
+        const sentHits = sentStr && /[א-ת]/.test(sentStr) ? searchDaf(hotspots, sentStr.slice(0, 80), 2) : [];
+        if (sentHits.length > 0 && sentHits[0].ids.length > 1) {
+          for (const sid of sentHits[0].ids) nextSentenceIds.add(sid);
+        } else if (anchorSpot) {
+          // Walk outward within the same section stopping at sentence punctuation
+          const isBreak = (t?: string) => Boolean(t && /[.:?!׃]/.test(t));
+          for (let step = 1; step <= 6 && targetIdx - step >= 0; step += 1) {
+            const s = hotspots[targetIdx - step];
+            if (!s || s.section !== anchorSpot.section || s.isSmallMarker || isBreak(s.text || s.word)) break;
+            nextSentenceIds.add(s.id);
+          }
+          for (let step = 1; step <= 6 && targetIdx + step < hotspots.length; step += 1) {
+            const s = hotspots[targetIdx + step];
+            if (!s || s.section !== anchorSpot.section || s.isSmallMarker) break;
+            nextSentenceIds.add(s.id);
+            if (isBreak(s.text || s.word)) break;
+          }
+        }
+        setChavrutaSyncSentenceSpotIds(nextSentenceIds);
+      }
+
+      if (
+        document.body.dataset.talmudPanning !== 'true' &&
+        chavrutaSyncScrollIdRef.current !== targetId
+      ) {
+        chavrutaSyncScrollIdRef.current = targetId;
+        const el = document.getElementById(`pdf-hotspot-${targetId}`);
+        if (el instanceof HTMLElement) {
+          const rect = el.getBoundingClientRect();
+          const vh = window.innerHeight || 0;
+          if (rect.top < 72 || rect.bottom > vh - 72) {
+            scrollToTarget(el, { settleMs: 120 });
+          }
+        }
+      }
+    };
+
+    window.addEventListener('talmud-chavruta-reading-sync', onChavrutaSync);
+    return () => {
+      window.removeEventListener('talmud-chavruta-reading-sync', onChavrutaSync);
+    };
+  }, [hotspots]);
+
+  const combinedAudioSyncSpotIds = useMemo(() => {
+    if (chavrutaSyncSpotIds.size === 0) return audioSyncActiveSpotIds;
+    if (audioSyncActiveSpotIds.size === 0) return chavrutaSyncSpotIds;
+    const merged = new Set<string>(audioSyncActiveSpotIds);
+    for (const id of chavrutaSyncSpotIds) merged.add(id);
+    return merged;
+  }, [audioSyncActiveSpotIds, chavrutaSyncSpotIds]);
+
   const audioSyncHighlightBoxes = useMemo(() => {
     if (audioSyncActiveSpotIds.size === 0) return [];
     const activeSpots = hotspots.filter((h) => audioSyncActiveSpotIds.has(h.id));
@@ -7564,10 +7692,12 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
               (h) =>
                 searchHitIds.has(h.id) ||
                 blinkingTarget?.hotspotIds.has(h.id) ||
-                audioSyncActiveSpotIds.has(h.id)
+                combinedAudioSyncSpotIds.has(h.id) ||
+                chavrutaSyncSentenceSpotIds.has(h.id)
             )}
             focusedIds={blinkingTarget?.hotspotIds}
-            audioSyncIds={audioSyncActiveSpotIds}
+            audioSyncIds={combinedAudioSyncSpotIds}
+            sentenceSyncIds={chavrutaSyncSentenceSpotIds}
           />
 
           {/* SAVED PROGRESS HIGHLIGHTS LAYER (Only when enabled in Settings) */}

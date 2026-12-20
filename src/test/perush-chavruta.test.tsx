@@ -509,4 +509,36 @@ describe('Perush Chavruta (פירוש חברותא) Integration & UI', () => {
     expect(expandedPlayer).toBeTruthy();
     expect(expandedPlayer.style.bottom).toBe('112px');
   });
+
+  it('wraps header toolbar buttons cleanly inside card bounds and triggers inline onClose', () => {
+    const onClose = vi.fn();
+    const { container } = render(
+      <PerushChavrutaPanel
+        tractateId="Taanit"
+        dafId="5b"
+        tractateNameHe="תענית"
+        tractateNameKa="თაცანიტი"
+        dafMarkHe="ה:"
+        chavrutaItems={MOCK_TAANIT_6A_DAF.gemara.slice(0, 2)}
+        hasAuthenticDataset={true}
+        variant="side-by-side"
+        isDark={true}
+        onClose={onClose}
+      />,
+    );
+
+    const root = container.querySelector('[data-perush-chavruta-panel="true"]') as HTMLElement;
+    expect(root.className).toContain('max-w-full');
+    expect(root.className).toContain('overflow-x-clip');
+
+    const heAudioBtn = screen.getByTestId('chavruta-audio-he-btn');
+    const toolbar = heAudioBtn.parentElement as HTMLElement;
+    expect(toolbar.className).toContain('flex-wrap');
+    expect(toolbar.className).toContain('w-full');
+    expect(toolbar.className).not.toContain('shrink-0');
+
+    const closeBtn = screen.getByTestId('chavruta-panel-close-btn');
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

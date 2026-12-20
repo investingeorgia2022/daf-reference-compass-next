@@ -9,6 +9,8 @@ import {
   type Session,
 } from "@google/genai/web";
 import {
+  LOOKUP_DAF_SOURCE_TOOL_DECLARATION,
+  LOOKUP_DAF_SOURCE_TOOL_NAME,
   NAVIGATE_TO_SOURCE_TOOL_DECLARATION,
   NAVIGATE_TO_SOURCE_TOOL_NAME,
   SET_RABBI_STATE_TOOL_DECLARATION,
@@ -37,8 +39,9 @@ const MAX_CLIENT_MESSAGE_BYTES = 2 * 1024 * 1024;
 const MAX_AUDIO_BASE64_LEN = 1_000_000;
 const MAX_VIDEO_BASE64_LEN = 1_500_000;
 const MAX_REALTIME_TEXT_LEN = 4_000;
-const MAX_CLIENT_TEXT_LEN = 16_000;
+const MAX_CLIENT_TEXT_LEN = 96_000;
 const MAX_PENDING_MESSAGES = 32;
+const LOOKUP_TOOL_TIMEOUT_MS = 3_000;
 
 const SET_RABBI_STATE_DECLARATION: FunctionDeclaration = {
   name: SET_RABBI_STATE_TOOL_DECLARATION.name,
@@ -80,6 +83,27 @@ export const NAVIGATE_TO_SOURCE_DECLARATION: FunctionDeclaration = {
       },
     },
     required: [...NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.required],
+  },
+};
+
+export const LOOKUP_DAF_SOURCE_DECLARATION: FunctionDeclaration = {
+  name: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.name,
+  behavior: Behavior.NON_BLOCKING,
+  description: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.description,
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      category: {
+        type: Type.STRING,
+        description: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.properties.category.description,
+        enum: [...LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.properties.category.enum],
+      },
+      query: {
+        type: Type.STRING,
+        description: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.properties.query.description,
+      },
+    },
+    required: [...LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.required],
   },
 };
 
@@ -184,6 +208,7 @@ type ClientInboundMessage =
   | { type: "video"; data: string; mimeType?: string }
   | { type: "text_realtime"; text: string }
   | { type: "client_text"; text: string }
+  | { type: "tool_response"; id: string; name: string; response: Record<string, unknown> }
   | { type: "close" };
 
 const EXPLICIT_ALLOWED_WS_ORIGINS = new Set<string>([
@@ -374,6 +399,28 @@ function parseClientMessage(raw: string): ClientInboundMessage | null {
     }
     return { type: "client_text", text: text.trim() };
   }
+  if (type === "tool_response") {
+    const id = obj["id"];
+    const name = obj["name"];
+    const response = obj["response"];
+    if (
+      typeof id !== "string" ||
+      !id.trim() ||
+      id.length > 160 ||
+      name !== LOOKUP_DAF_SOURCE_TOOL_NAME ||
+      !response ||
+      typeof response !== "object" ||
+      Array.isArray(response)
+    ) {
+      return null;
+    }
+    return {
+      type: "tool_response",
+      id: id.trim(),
+      name,
+      response: response as Record<string, unknown>,
+    };
+  }
   if (type === "close") {
     return { type: "close" };
   }
@@ -424,8 +471,17 @@ export function attachChavrutaLiveBridge(
   let closed = false;
   let session: Session | null = null;
   const pendingMessages: ClientInboundMessage[] = [];
+  const pendingLookups = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const clearPendingLookups = () => {
+    for (const timer of pendingLookups.values()) {
+      clearTimeout(timer);
+    }
+    pendingLookups.clear();
+  };
 
   const closeUpstream = () => {
+    clearPendingLookups();
     const active = session;
     session = null;
     if (active) {
@@ -462,6 +518,23 @@ export function attachChavrutaLiveBridge(
             turnComplete: true,
           });
           break;
+        case "tool_response": {
+          const timer = pendingLookups.get(msg.id);
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            pendingLookups.delete(msg.id);
+          }
+          activeSession.sendToolResponse({
+            functionResponses: [
+              {
+                id: msg.id,
+                name: msg.name,
+                response: msg.response,
+              },
+            ],
+          });
+          break;
+        }
         case "close":
           closed = true;
           closeUpstream();
@@ -510,14 +583,50 @@ export function attachChavrutaLiveBridge(
     }
 
     if (message.toolCall?.functionCalls?.length) {
-      const responses = processLiveToolCalls(
-        message.toolCall.functionCalls as readonly LiveToolCallItem[],
-        (payload) => safeSendJson(client, payload),
-      );
-      try {
-        session?.sendToolResponse({ functionResponses: responses });
-      } catch {
-        // Ignore if session closed mid-response
+      const allCalls = message.toolCall.functionCalls as readonly LiveToolCallItem[];
+      const syncCalls = allCalls.filter((c) => c.name !== LOOKUP_DAF_SOURCE_TOOL_NAME);
+      const lookupCalls = allCalls.filter((c) => c.name === LOOKUP_DAF_SOURCE_TOOL_NAME);
+
+      if (syncCalls.length > 0) {
+        const responses = processLiveToolCalls(syncCalls, (payload) => safeSendJson(client, payload));
+        try {
+          session?.sendToolResponse({ functionResponses: responses });
+        } catch {
+          // Ignore if session closed mid-response
+        }
+      }
+
+      for (const call of lookupCalls) {
+        const callId =
+          typeof call.id === "string" && call.id.trim()
+            ? call.id.trim()
+            : `lookup-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const category = typeof call.args?.["category"] === "string" ? call.args["category"] : "all";
+        const query = typeof call.args?.["query"] === "string" ? call.args["query"] : "";
+        safeSendJson(client, {
+          type: "lookup_daf_source",
+          id: callId,
+          category,
+          ...(query ? { query } : {}),
+        });
+        const timer = setTimeout(() => {
+          pendingLookups.delete(callId);
+          if (closed || !session) return;
+          try {
+            session.sendToolResponse({
+              functionResponses: [
+                {
+                  id: callId,
+                  name: LOOKUP_DAF_SOURCE_TOOL_NAME,
+                  response: { found: false, reason: "client_lookup_timeout" },
+                },
+              ],
+            });
+          } catch {
+            // Ignore closed session
+          }
+        }, LOOKUP_TOOL_TIMEOUT_MS);
+        pendingLookups.set(callId, timer);
       }
     }
 
@@ -526,7 +635,6 @@ export function attachChavrutaLiveBridge(
 
     if (content.interrupted) {
       safeSendJson(client, { type: "interrupted" });
-      return;
     }
 
     if (content.inputTranscription?.text) {
@@ -543,10 +651,12 @@ export function attachChavrutaLiveBridge(
       });
     }
 
-    const parts = content.modelTurn?.parts ?? [];
-    for (const part of parts) {
-      if (part.inlineData?.data) {
-        safeSendJson(client, { type: "audio", data: part.inlineData.data });
+    if (!content.interrupted) {
+      const parts = content.modelTurn?.parts ?? [];
+      for (const part of parts) {
+        if (part.inlineData?.data) {
+          safeSendJson(client, { type: "audio", data: part.inlineData.data });
+        }
       }
     }
 
@@ -570,7 +680,11 @@ export function attachChavrutaLiveBridge(
         systemInstruction: buildRabbiSystemInstruction(activeLang),
         tools: [
           {
-            functionDeclarations: [SET_RABBI_STATE_DECLARATION, NAVIGATE_TO_SOURCE_DECLARATION],
+            functionDeclarations: [
+              SET_RABBI_STATE_DECLARATION,
+              NAVIGATE_TO_SOURCE_DECLARATION,
+              LOOKUP_DAF_SOURCE_DECLARATION,
+            ],
           },
         ],
       },

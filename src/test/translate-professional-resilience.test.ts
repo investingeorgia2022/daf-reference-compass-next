@@ -254,4 +254,76 @@ describe("fetchTranslateProfessional (client)", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("reuses cached responses across sequential identical calls without hitting the network", async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ translation: "შემაყის კითხვა" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const first = await fetchTranslateProfessional({
+        hebrewOriginal: "קריאת שמע",
+        targetLang: "ka",
+      });
+      const second = await fetchTranslateProfessional({
+        hebrewOriginal: "  קריאת   שמע ",
+        targetLang: "ka",
+      });
+      expect(first).toEqual({ ok: true, status: 200, translation: "შემაყის კითხვა" });
+      expect(second).toEqual({ ok: true, status: 200, translation: "შემაყის კითხვა" });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("enforces bounded concurrency (max 3 simultaneous POSTs) for distinct bursts", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const resolvers: Array<() => void> = [];
+    const fetchSpy = vi.fn().mockImplementation(() => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      return new Promise<Response>((resolve) => {
+        resolvers.push(() => {
+          active -= 1;
+          resolve(
+            new Response(JSON.stringify({ translation: "თარგმანი" }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        });
+      });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const promises = ["א", "ב", "ג", "ד", "ה"].map((word) =>
+        fetchTranslateProfessional({ hebrewOriginal: word, targetLang: "ka" }),
+      );
+      let allSettled = false;
+      const allPromise = Promise.all(promises).finally(() => {
+        allSettled = true;
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(maxActive).toBe(3);
+
+      while (!allSettled) {
+        const next = resolvers.shift();
+        if (next) {
+          next();
+        }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      await allPromise;
+      expect(fetchSpy).toHaveBeenCalledTimes(5);
+      expect(maxActive).toBe(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

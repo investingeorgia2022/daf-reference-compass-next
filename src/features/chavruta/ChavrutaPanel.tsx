@@ -31,10 +31,14 @@ import {
 } from 'lucide-react';
 import {
   CHAVRUTA_DISCLAIMER_BADGE,
+  CHAVRUTA_SUPPORTED_LANGS,
   buildCompanionModeBundle,
+  getChavrutaLangMeta,
   normalizeChavrutaLang,
   readActiveAppLanguage,
+  type ChavrutaLang,
 } from './chavrutaPrompt';
+import { GeminiSettingsSection } from '../../talmud/components/GeminiSettingsSection';
 import {
   CHAVRUTA_LIVE_MODEL_OPTIONS,
   CHAVRUTA_VOICE_OPTIONS,
@@ -56,6 +60,10 @@ import {
   RABBI_MEDIA_URLS,
   type RabbiCacheStatus,
 } from './rabbiCache';
+import {
+  CHAVRUTA_READING_SYNC_EVENT,
+  type ChavrutaReadingSyncDetail,
+} from './readingSyncHighlighter';
 import {
   isSameActiveSource,
   validateAndParseSourceRef,
@@ -178,6 +186,7 @@ export interface ChavrutaPanelProps {
   passageContext: ChavrutaPassageContext;
   getPdfCanvas: () => HTMLCanvasElement | null;
   uiLang?: string;
+  onLanguageChange?: (nextLang: string) => void;
   onNavigateSource?: (target: ValidatedSourceTarget) => ChavrutaNavigateResult;
 }
 
@@ -190,12 +199,22 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   passageContext,
   getPdfCanvas,
   uiLang,
+  onLanguageChange,
   onNavigateSource,
 }) => {
+  const [localLangOverride, setLocalLangOverride] = useState<ChavrutaLang | null>(null);
+  const [showLangMenu, setShowLangMenu] = useState(false);
+  const [showByokSettings, setShowByokSettings] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
   const activeLang = useMemo(
-    () => (uiLang ? normalizeChavrutaLang(uiLang) : readActiveAppLanguage()),
-    [uiLang]
+    () =>
+      localLangOverride ??
+      (uiLang ? normalizeChavrutaLang(uiLang) : readActiveAppLanguage()),
+    [localLangOverride, uiLang]
   );
+  useEffect(() => {
+    setLocalLangOverride(null);
+  }, [uiLang]);
   const [mode, setMode] = useState<ChavrutaMode>('live');
   const [showSettings, setShowSettings] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
@@ -553,8 +572,10 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     state: live.rabbiState,
     isLive: isDriverConnected,
     active: open,
+    mode: avatarMode,
     subscribeAudioLevel: live.subscribeAudioLevel,
     subscribeBargeIn: live.subscribeBargeIn,
+    subscribeAnalyser: live.subscribeAnalyser,
   });
 
   const handleSelectAvatarMode = useCallback((next: AvatarMode) => {
@@ -637,6 +658,33 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     [passageContext, activeLang]
   );
 
+  const [liveSyncWord, setLiveSyncWord] = useState<{
+    word: string;
+    sentence: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') {
+      setLiveSyncWord(null);
+      return;
+    }
+    const onReadingSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<ChavrutaReadingSyncDetail>).detail;
+      if (!detail || !detail.active || !detail.word) {
+        setLiveSyncWord(null);
+        return;
+      }
+      setLiveSyncWord({
+        word: detail.word,
+        sentence: detail.sentence || '',
+      });
+    };
+    window.addEventListener(CHAVRUTA_READING_SYNC_EVENT, onReadingSync);
+    return () => {
+      window.removeEventListener(CHAVRUTA_READING_SYNC_EVENT, onReadingSync);
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -701,12 +749,50 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   }, [open]);
 
   useEffect(() => {
+    if (!showLangMenu || typeof document === 'undefined') return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setShowLangMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowLangMenu(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showLangMenu]);
+
+  const handleSelectLanguage = useCallback(
+    (nextLang: ChavrutaLang) => {
+      setShowLangMenu(false);
+      setLocalLangOverride(nextLang);
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('talmud_ui_lang_v1', nextLang);
+          window.localStorage.setItem('talmud_ui_lang', nextLang);
+          window.dispatchEvent(new CustomEvent('talmud-ui-lang-changed', { detail: nextLang }));
+        } catch {
+          // ignore storage errors
+        }
+      }
+      onLanguageChange?.(nextLang);
+    },
+    [onLanguageChange]
+  );
+
+  useEffect(() => {
     if (!open || typeof window === 'undefined') return;
-    if (!showDisclaimer && !stageFullscreen && !isWide) return;
+    if (!showDisclaimer && !showSettings && !stageFullscreen && !isWide) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (showDisclaimer) {
         setShowDisclaimer(false);
+      } else if (showSettings) {
+        setShowSettings(false);
       } else if (stageFullscreen) {
         setStageFullscreen(false);
         setIsStageHovered(false);
@@ -716,7 +802,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, showDisclaimer, stageFullscreen, isWide, onToggleWide]);
+  }, [open, showDisclaimer, showSettings, stageFullscreen, isWide, onToggleWide]);
 
   if (!open) return null;
 
@@ -775,18 +861,13 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     if (!text) return;
     setDraftText('');
     const ok = await live.sendTextMessage(text);
-    if (ok) {
-      setShowTranscript(true);
-    } else {
+    if (!ok) {
       setDraftText(text);
     }
   };
 
   const handleStudyPassage = async () => {
-    const ok = await live.studyPassage(passageContext);
-    if (ok) {
-      setShowTranscript(true);
-    }
+    await live.studyPassage(passageContext);
   };
 
   const handleSendSnapshot = async () => {
@@ -819,7 +900,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
 
   // Sculpted 3D glossy obsidian medallions using CSS component classes from src/styles.css
   const railSlotBase =
-    'chavruta-medallion group px-1 text-[10px] font-semibold leading-none whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/80 disabled:opacity-35 disabled:cursor-not-allowed';
+    'chavruta-medallion group px-1 text-[10px] font-semibold leading-none whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-60 disabled:cursor-not-allowed';
 
   const railIconSize = isNarrowPane
     ? 'flex-1 min-h-[34px] max-h-[48px]'
@@ -927,9 +1008,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         onClick={() => void handleSendSnapshot()}
         aria-label="Send Page Snapshot"
         title="Send Page Snapshot"
-        className={`${railSlotBase} ${railIconSize} ${railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} chavruta-medallion-gold-edge`}
       >
-        <Camera className="h-5 w-5 shrink-0 text-[#f6cf78]" />
+        <Camera className="h-5 w-5 shrink-0 text-[#f8d47e]" />
         <span className="sr-only">Snap</span>
       </button>
 
@@ -1121,22 +1202,20 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     </nav>
   );
 
-  // Floating 4-button dock shown in Expanded Stage Mode (only Start, Stop, Mic, Text)
+  // Floating 4-button dock shown in Expanded Stage Mode (sculpted medallions: Start, Stop, Mic, Text)
   const expandedFloatingDockEl = (
     <div
       data-testid="chavruta-expanded-floating-dock"
       onClick={(e) => e.stopPropagation()}
-      className="pointer-events-auto absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-300/45 bg-[#070d1a]/90 px-2.5 py-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.72),0_0_16px_rgba(212,169,78,0.14)]"
+      className="pointer-events-auto absolute bottom-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#ecc46d]/55 bg-[#060b18]/92 px-2.5 py-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.78),0_0_20px_rgba(226,178,76,0.18)]"
     >
       <button
         type="button"
         onClick={() => void handleConnectClick()}
         disabled={isBusyConnecting}
         aria-label={isConnected ? 'End' : 'Start'}
-        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 ${
-          isConnected
-            ? 'border-rose-400/65 bg-rose-500/25 text-rose-100 hover:bg-rose-500/35'
-            : 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/35'
+        className={`chavruta-medallion !w-auto !flex-row h-9 gap-1.5 px-3.5 text-xs font-bold whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55 ${
+          isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
         }`}
       >
         {isConnected ? (
@@ -1146,7 +1225,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           </>
         ) : (
           <>
-            <Phone className="h-3.5 w-3.5 shrink-0" />
+            <Phone className="h-3.5 w-3.5 shrink-0 fill-white text-white" />
             <span>{isBusyConnecting ? '…' : 'Start'}</span>
           </>
         )}
@@ -1157,9 +1236,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         onClick={live.interruptRabbi}
         disabled={!live.isRabbiSpeaking}
         aria-label="Interrupt Rabbi Avraham"
-        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-500/16 px-3 text-xs font-bold whitespace-nowrap text-amber-100 hover:bg-amber-500/26 disabled:opacity-35 transition-colors cursor-pointer"
+        className="chavruta-medallion chavruta-medallion-gold-edge !w-auto !flex-row h-9 gap-1.5 px-3.5 text-xs font-bold whitespace-nowrap text-[#ffeaad] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55"
       >
-        <Square className="h-3 w-3 shrink-0 fill-current" />
+        <Square className="h-3 w-3 shrink-0 rounded-[2px] fill-[#ffe29e] text-[#ffe29e]" />
         <span>Stop</span>
       </button>
 
@@ -1168,20 +1247,18 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         onClick={() => void live.toggleMic()}
         aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
         aria-pressed={live.isMicActive}
-        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-          live.isMicActive
-            ? 'border-[#f3cb77] bg-amber-400/25 text-amber-100'
-            : 'border-amber-200/28 bg-white/8 text-amber-100/90 hover:bg-white/14'
+        className={`chavruta-medallion !w-auto !flex-row h-9 gap-1.5 px-3.5 text-xs font-bold whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
+          live.isMicActive ? 'chavruta-medallion-gold' : ''
         }`}
       >
         {live.isMicActive ? (
           <>
-            <Mic className="h-3.5 w-3.5 shrink-0" />
+            <Mic className="h-3.5 w-3.5 shrink-0 text-[#ffe08a]" />
             <span>Live</span>
           </>
         ) : (
           <>
-            <MicOff className="h-3.5 w-3.5 shrink-0" />
+            <MicOff className="h-3.5 w-3.5 shrink-0 text-[#f5f3ec]" />
             <span>Mic</span>
           </>
         )}
@@ -1192,10 +1269,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         onClick={() => setShowTranscript((v) => !v)}
         aria-label="Toggle transcript"
         aria-pressed={showTranscript}
-        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-          showTranscript
-            ? 'border-[#f3cb77] bg-amber-400/25 text-amber-100'
-            : 'border-amber-200/28 bg-white/8 text-amber-100/90 hover:bg-white/14'
+        className={`chavruta-medallion !w-auto !flex-row h-9 gap-1.5 px-3.5 text-xs font-bold whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
+          showTranscript ? 'chavruta-medallion-gold' : ''
         }`}
       >
         <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
@@ -1543,21 +1618,23 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           <div className="h-28 shrink-0 px-1.5 pb-1">{transcriptDrawerEl}</div>
         )}
 
-        {/* Compact 4-button dock */}
-        <footer className="relative shrink-0 space-y-1.5 border-t border-amber-300/18 bg-[#121726] px-2 py-1.5">
-          <div className="grid grid-cols-4 gap-1">
+        {/* Compact 4-button sculpted medallion dock */}
+        <footer className="relative shrink-0 space-y-1.5 border-t border-[#e8bc62]/30 bg-[#080e1d] px-2 py-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             <button
               type="button"
               onClick={() => void handleConnectClick()}
               disabled={isBusyConnecting}
               aria-label={isConnected ? 'End' : 'Start'}
-              className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[10.5px] font-bold cursor-pointer disabled:opacity-50 ${
-                isConnected
-                  ? 'border-rose-400/50 bg-rose-500/22 text-rose-100'
-                  : 'border-emerald-400/50 bg-emerald-500/22 text-emerald-100'
+              className={`chavruta-medallion !flex-row h-8 gap-1 px-1.5 text-[10.5px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55 ${
+                isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
               }`}
             >
-              {isConnected ? <PhoneOff className="h-3 w-3" /> : <Phone className="h-3 w-3" />}
+              {isConnected ? (
+                <PhoneOff className="h-3 w-3 shrink-0" />
+              ) : (
+                <Phone className="h-3 w-3 shrink-0 fill-white text-white" />
+              )}
               {!isFloatChromeCompact && <span>{isConnected ? 'End' : 'Start'}</span>}
             </button>
             <button
@@ -1565,9 +1642,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               onClick={live.interruptRabbi}
               disabled={!live.isRabbiSpeaking}
               aria-label="Interrupt Rabbi Avraham"
-              className="flex h-8 items-center justify-center gap-1 rounded-lg border border-orange-300/35 bg-orange-500/15 text-[10.5px] font-bold text-orange-100 disabled:opacity-35 cursor-pointer"
+              className="chavruta-medallion chavruta-medallion-gold-edge !flex-row h-8 gap-1 px-1.5 text-[10.5px] font-bold text-[#ffeaad] disabled:opacity-55 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85"
             >
-              <Square className="h-2.5 w-2.5 fill-current" />
+              <Square className="h-2.5 w-2.5 shrink-0 rounded-[1.5px] fill-[#ffe29e] text-[#ffe29e]" />
               {!isFloatChromeCompact && <span>Stop</span>}
             </button>
             <button
@@ -1575,13 +1652,15 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               onClick={() => void live.toggleMic()}
               aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
               aria-pressed={live.isMicActive}
-              className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[10.5px] font-bold cursor-pointer ${
-                live.isMicActive
-                  ? 'border-amber-300/70 bg-amber-400/25 text-amber-100'
-                  : 'border-amber-200/20 bg-white/5 text-amber-100/85'
+              className={`chavruta-medallion !flex-row h-8 gap-1 px-1.5 text-[10.5px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
+                live.isMicActive ? 'chavruta-medallion-gold' : ''
               }`}
             >
-              {live.isMicActive ? <Mic className="h-3 w-3" /> : <MicOff className="h-3 w-3" />}
+              {live.isMicActive ? (
+                <Mic className="h-3 w-3 shrink-0 text-[#ffe08a]" />
+              ) : (
+                <MicOff className="h-3 w-3 shrink-0 text-[#f5f3ec]" />
+              )}
               {!isFloatChromeCompact && <span>{live.isMicActive ? 'Live' : 'Mic'}</span>}
             </button>
             <button
@@ -1589,13 +1668,11 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               onClick={() => setShowTranscript((v) => !v)}
               aria-label="Toggle transcript"
               aria-pressed={showTranscript}
-              className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[10.5px] font-bold cursor-pointer ${
-                showTranscript
-                  ? 'border-amber-300/70 bg-amber-400/25 text-amber-100'
-                  : 'border-amber-200/20 bg-white/5 text-amber-100/85'
+              className={`chavruta-medallion !flex-row h-8 gap-1 px-1.5 text-[10.5px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
+                showTranscript ? 'chavruta-medallion-gold' : ''
               }`}
             >
-              <MessageSquareText className="h-3 w-3" />
+              <MessageSquareText className="h-3 w-3 shrink-0" />
               {!isFloatChromeCompact && <span>Text</span>}
             </button>
           </div>
@@ -1655,7 +1732,16 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       className={`chavruta-outer-frame flex h-full max-h-[calc(100dvh-76px)] min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip text-amber-50 pb-[env(safe-area-inset-bottom)]`}
     >
       {/* Inner deep midnight obsidian shell */}
-      <div className="chavruta-inner-shell flex h-full min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
+      <div className="chavruta-inner-shell relative flex h-full min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
+      {/* Subtle top-left & bottom-right champagne-gold corner glints matching reference frame */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-4 -top-4 z-30 h-16 w-16 rounded-full bg-[radial-gradient(circle,rgba(255,246,214,0.48)_0%,rgba(255,212,118,0.16)_34%,transparent_72%)]"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-3 right-[18%] z-30 h-12 w-24 rounded-full bg-[radial-gradient(ellipse,rgba(255,232,164,0.34)_0%,transparent_72%)]"
+      />
 
       {/* Sculpted sweeping bottom midnight-navy & glowing gold double-ribbon wave */}
       <svg
@@ -1703,7 +1789,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
 
       {/* Full-width sculpted architectural top header bar with sweeping S-curve right book pocket */}
       <header
-        className={`chavruta-header-shell z-20 shrink-0 min-w-0 max-w-full overflow-x-clip ${
+        className={`chavruta-header-shell z-30 shrink-0 min-w-0 max-w-full ${
           stageFullscreen
             ? `absolute inset-x-0 top-0 ${glideTimingClass} ${
                 chromeHidden
@@ -1761,14 +1847,57 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               Chavruta
             </span>
             <span className="h-5 w-px bg-[#f4d892]/40 shrink-0" aria-hidden="true" />
-            <span
-              data-testid="chavruta-active-lang"
-              className="inline-flex items-center gap-0.5 text-[12.5px] sm:text-[13px] font-semibold tracking-wider text-[#f7e7ba] whitespace-nowrap shrink-0"
-              title={`Active study language: ${activeLang.toUpperCase()}`}
-            >
-              <span>{activeLang.toUpperCase()}</span>
-              <ChevronDown className="h-3.5 w-3.5 text-[#f4d284]" aria-hidden="true" />
-            </span>
+            <div ref={langMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                data-testid="chavruta-active-lang"
+                aria-haspopup="listbox"
+                aria-expanded={showLangMenu}
+                aria-label={`Switch language (current: ${activeLang.toUpperCase()})`}
+                onClick={() => setShowLangMenu((v) => !v)}
+                className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-[12.5px] sm:text-[13px] font-semibold tracking-wider text-[#f7e7ba] hover:bg-amber-300/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/80"
+                title={`Active study language: ${activeLang.toUpperCase()} — click to switch app & Chavruta language`}
+              >
+                <span>{activeLang.toUpperCase()}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#f4d284] transition-transform ${showLangMenu ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {showLangMenu && (
+                <div
+                  role="listbox"
+                  data-testid="chavruta-lang-menu"
+                  aria-label="Select Chavruta and app language"
+                  className="absolute left-0 top-full mt-1.5 z-50 min-w-[152px] rounded-xl border border-[#e8bc62]/55 bg-[#0b1224]/98 p-1 shadow-[0_14px_34px_rgba(0,0,0,0.82)]"
+                >
+                  {CHAVRUTA_SUPPORTED_LANGS.map((langCode) => {
+                    const meta = getChavrutaLangMeta(langCode);
+                    const selected = langCode === activeLang;
+                    return (
+                      <button
+                        key={langCode}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        data-testid={`chavruta-lang-option-${langCode}`}
+                        onClick={() => handleSelectLanguage(langCode)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-amber-400/25 text-[#ffe8a6] border border-amber-300/40'
+                            : 'text-amber-50/85 hover:bg-white/10 border border-transparent'
+                        }`}
+                      >
+                        <span className="truncate">{meta.nativeName}</span>
+                        <span className="font-mono text-[10px] opacity-75 shrink-0">
+                          {langCode.toUpperCase()}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <span className="h-5 w-px bg-[#f4d892]/40 shrink-0" aria-hidden="true" />
             <span
               data-testid="chavruta-daf-badge"
@@ -1825,12 +1954,30 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         )}
       </header>
 
-      {/* Non-scrolling Settings & Offline Video Cache Drawer */}
+      {/* Scroll-isolated Settings & Offline Video Cache Overlay Sheet inside Chavruta */}
       {showSettings && !stageFullscreen && (
         <section
           data-testid="chavruta-settings-drawer"
-          className="shrink-0 min-w-0 max-w-full overflow-x-clip border-b border-amber-300/20 bg-[#151A28]/95 px-2.5 py-2 space-y-1.5"
+          role="dialog"
+          aria-label="Chavruta settings"
+          onWheel={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          className="absolute inset-x-2 top-[60px] bottom-2 z-40 flex flex-col min-w-0 max-w-full overflow-y-auto overflow-x-clip overscroll-contain rounded-2xl border border-[#e8bc62]/55 bg-[#091020]/96 px-3 pb-3 shadow-[0_18px_46px_rgba(0,0,0,0.82)] backdrop-blur-md space-y-2.5"
         >
+          <div className="sticky top-0 z-10 -mx-3 flex items-center justify-between gap-2 border-b border-amber-300/20 bg-[#091020]/98 px-3 py-2">
+            <span className="text-xs font-bold tracking-wide text-[#f3cb77]">
+              Chavruta Settings
+            </span>
+            <button
+              type="button"
+              data-testid="chavruta-settings-close-btn"
+              aria-label="Close Chavruta settings"
+              onClick={() => setShowSettings(false)}
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-amber-200/25 text-amber-100/80 hover:border-amber-300/60 hover:text-amber-50 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
           <div className="flex flex-wrap items-end gap-1.5 min-w-0">
             <label className="min-w-[120px] flex-1 space-y-0.5 text-[10.5px] font-semibold text-amber-100/80">
               <span>Voice</span>
@@ -1969,6 +2116,27 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               >
                 {cacheError}
               </p>
+            )}
+          </div>
+
+          {/* Reuse existing session-only Gemini BYOK settings section */}
+          <div className="border-t border-amber-200/12 pt-1.5">
+            <button
+              type="button"
+              data-testid="chavruta-byok-toggle-btn"
+              aria-expanded={showByokSettings}
+              onClick={() => setShowByokSettings((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-[#0A0D15]/80 px-2.5 py-1.5 text-[10.5px] font-bold text-amber-100 hover:border-amber-300/50 cursor-pointer"
+            >
+              <span>Gemini API Key (Optional Session BYOK)</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-amber-300 transition-transform ${showByokSettings ? 'rotate-180' : ''}`}
+              />
+            </button>
+            {showByokSettings && (
+              <div className="mt-1.5" data-testid="chavruta-byok-section">
+                <GeminiSettingsSection isDark />
+              </div>
             )}
           </div>
         </section>
@@ -2185,6 +2353,35 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                     >
                       <X className="h-3 w-3" />
                     </button>
+                  </div>
+                )}
+
+                {/* Compact Live Synced-Word Indicator (always visible across PDF & HTML modes) */}
+                {liveSyncWord && (
+                  <div
+                    data-testid="chavruta-live-sync-word"
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none mx-2 mb-1 flex shrink-0 min-w-0 max-w-full items-center gap-2 rounded-full border border-[#f5cf78]/55 bg-[#070d1a]/92 px-2.5 py-1 text-[11px] shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ffcf5d] shadow-[0_0_8px_rgba(255,207,93,0.9)]"
+                    />
+                    <span
+                      dir="auto"
+                      className="shrink-0 font-bold text-[#ffe599] tracking-wide"
+                    >
+                      {liveSyncWord.word}
+                    </span>
+                    {liveSyncWord.sentence && !isNarrowPane && (
+                      <span
+                        dir="auto"
+                        className="min-w-0 flex-1 truncate text-[10px] text-amber-100/65"
+                      >
+                        {liveSyncWord.sentence}
+                      </span>
+                    )}
                   </div>
                 )}
 

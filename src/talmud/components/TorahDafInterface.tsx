@@ -913,6 +913,21 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
   const [commentaryFilter, setCommentaryFilter] = useState<CommentaryFilterId>('all');
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState<boolean>(false);
   const [isCommentsFullscreen, setIsCommentsFullscreen] = useState<boolean>(false);
+  const [desktopCommentsHidden, setDesktopCommentsHidden] = useState<boolean>(false);
+
+  useEffect(() => {
+    if ((!isCommentsFullscreen && !mobileCommentsOpen) || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isCommentsFullscreen) {
+        setIsCommentsFullscreen(false);
+      } else if (mobileCommentsOpen) {
+        setMobileCommentsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCommentsFullscreen, mobileCommentsOpen]);
 
   // Native non-passive pinch-zoom listeners so 2-finger pinch zooms ONLY the touched pane
   // and NEVER triggers whole-screen browser zoom on Android Chrome / iOS Safari.
@@ -1639,6 +1654,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           setShowTaamim((v) => !v);
           break;
         case 'open-comments':
+          setDesktopCommentsHidden(false);
           setMobileCommentsOpen(true);
           break;
         case 'toggle-translation-sheet':
@@ -1928,25 +1944,29 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
             )}
           </button>
 
-          {mobileCommentsOpen && (
-            <button
-              type="button"
-              data-raw-btn="true"
-              data-flat-btn="true"
-              onClick={() => {
+          <button
+            type="button"
+            data-raw-btn="true"
+            data-flat-btn="true"
+            data-testid="sefaria-comments-close-btn"
+            onClick={() => {
+              if (isCommentsFullscreen || mobileCommentsOpen) {
                 setIsCommentsFullscreen(false);
                 setMobileCommentsOpen(false);
-              }}
-              className={`lg:hidden p-2 rounded-xl border cursor-pointer ${
-                isDark
-                  ? 'bg-[#1C1E25] border-[#D4A44A]/35 text-[#F4F1EA]'
-                  : 'bg-[#FAF8F4] border-[#C89B3C]/65 text-[#1A1C22]'
-              }`}
-              aria-label="კომენტარების დახურვა"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+              } else {
+                setDesktopCommentsHidden(true);
+              }
+            }}
+            className={`p-2 rounded-xl border cursor-pointer transition-colors ${
+              isDark
+                ? 'bg-[#1C1E25] border-[#D4A44A]/35 text-[#F4F1EA] hover:bg-[#2A2D36]'
+                : 'bg-[#FAF8F4] border-[#C89B3C]/65 text-[#1A1C22] hover:bg-[#EFECE5]'
+            }`}
+            title="კომენტარების დახურვა (Escape)"
+            aria-label="კომენტარების დახურვა"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
@@ -2087,7 +2107,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
          ===================================================================== */}
       <div className={`grid grid-cols-1 lg:grid-cols-12 items-start ${externalFullViewport ? 'gap-0' : 'gap-3'}`}>
         {/* LEFT / MAIN: TORAH CHAPTER STREAM */}
-        <div className={`${externalFullViewport ? 'lg:col-span-12 space-y-0' : 'lg:col-span-7 xl:col-span-8 space-y-2.5'}`}>
+        <div className={`${externalFullViewport || desktopCommentsHidden ? 'lg:col-span-12 space-y-0' : 'lg:col-span-7 xl:col-span-8 space-y-2.5'}`}>
           {/* Loading / Error / Verses */}
           {isLoadingChapter ? (
             <div
@@ -2143,7 +2163,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                     ? 'fixed inset-0 z-[295] h-[100dvh] min-h-[100dvh] max-h-none rounded-none border-0 shadow-none px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5'
                     : externalFullViewport
                       ? 'relative h-[100dvh] min-h-[100dvh] max-h-none rounded-none border-0 shadow-none px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5'
-                      : 'relative h-[calc(100dvh-164px)] sm:h-[calc(100dvh-176px)] min-h-[430px] max-h-[880px] rounded-xl border border-[#D8D0C1] shadow-[0_14px_38px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.95)] px-2.5 py-2 sm:px-4 sm:py-3'
+                      : 'relative h-[var(--sacred-folio-h-mobile,calc(100dvh-190px))] sm:h-[var(--sacred-folio-h-desktop,calc(100dvh-208px))] min-h-[420px] sm:min-h-[460px] max-h-none transition-[height] duration-300 ease-out rounded-xl border border-[#D8D0C1] shadow-[0_14px_38px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.95)] px-2.5 py-2 sm:px-4 sm:py-3'
                 }`}
               >
                 {/* 1) RUNNING BOOK MARGIN HEADER */}
@@ -2724,6 +2744,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                           data-flat-btn="true"
                           onClick={() => {
                             setSelectedPasuk(seg.segmentNumber);
+                            setDesktopCommentsHidden(false);
                             setMobileCommentsOpen(true);
                           }}
                           className={`px-2 py-1 rounded-lg border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
@@ -2823,9 +2844,9 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           className={`${
             isCommentsFullscreen
               ? 'fixed inset-0 z-[325] block h-[100dvh] w-full rounded-none p-4 sm:p-5'
-              : externalFullViewport
+              : externalFullViewport || desktopCommentsHidden
                 ? 'hidden'
-                : 'hidden lg:block lg:col-span-5 xl:col-span-4 sticky top-3 h-[calc(100vh-5.5rem)] rounded-2xl p-3.5'
+                : 'hidden lg:block lg:col-span-5 xl:col-span-4 sticky top-2 h-[var(--sacred-folio-h-mobile,calc(100dvh-190px))] sm:h-[var(--sacred-folio-h-desktop,calc(100dvh-208px))] min-h-[420px] sm:min-h-[460px] max-h-none transition-[height] duration-300 ease-out rounded-2xl p-3.5'
           } ${isDark ? 'dark ' : ''}crystal-window-shell overflow-hidden`}
         >
           {renderCommentariesContent()}
@@ -2931,6 +2952,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                     data-flat-btn="true"
                     onClick={() => {
                       setIsTranslationSheetOpen(false);
+                      setDesktopCommentsHidden(false);
                       setMobileCommentsOpen(true);
                     }}
                     className={`lg:hidden px-2 py-1 rounded-lg border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${

@@ -46,7 +46,8 @@ export interface ChavrutaReadingSyncDetail {
   active: boolean;
   word: string;
   sentence: string;
-  source: 'sefaria' | 'daf' | null;
+  source: 'sefaria' | 'daf' | 'speech' | null;
+  recentWords?: string[];
 }
 
 interface TextToken {
@@ -126,9 +127,9 @@ function collectCandidateRoots(): Array<{ el: HTMLElement; source: 'sefaria' | '
     if (drawer) roots.push({ el: drawer, source: 'sefaria' });
   }
 
-  // 3. Active Talmud Daf sections (ClassicTalmudDaf)
+  // 3. Active Talmud Daf & Perush Chavruta HTML sections
   const dafSections = document.querySelectorAll<HTMLElement>(
-    '[data-chavruta-sync-target="daf"], #daf-section-gemara, #daf-section-rashi, #daf-section-tosafot, #daf-section-mishnah, main'
+    '[data-chavruta-sync-target="daf"], #daf-section-gemara, #daf-section-rashi, #daf-section-tosafot, #daf-section-mishnah, #daf-section-chavruta, #daf-chavruta-side-by-side-view, [data-perush-chavruta-panel="true"], main'
   );
   const seen = new Set<HTMLElement>(roots.map((r) => r.el));
   for (const el of dafSections) {
@@ -440,6 +441,7 @@ export function findNextMatchingOnScreenToken(
 export class ChavrutaReadingSyncController {
   private pendingQueue: Array<{ raw: string; norm: string }> = [];
   private recentNorms: string[] = [];
+  private recentRawWords: string[] = [];
   private activeBlockEl: HTMLElement | null = null;
   private activeTokenIndex = -1;
   private stepTimer: number | null = null;
@@ -488,6 +490,10 @@ export class ChavrutaReadingSyncController {
     if (this.recentNorms.length > 6) {
       this.recentNorms.shift();
     }
+    this.recentRawWords.push(next.raw);
+    if (this.recentRawWords.length > 6) {
+      this.recentRawWords.shift();
+    }
 
     const match = findNextMatchingOnScreenToken(
       next.raw,
@@ -532,6 +538,19 @@ export class ChavrutaReadingSyncController {
             word: match.token.raw,
             sentence: sentenceBounds.sentenceText,
             source: match.block.source,
+            recentWords: this.recentRawWords.slice(-3),
+          },
+        })
+      );
+    } else {
+      window.dispatchEvent(
+        new CustomEvent<ChavrutaReadingSyncDetail>(CHAVRUTA_READING_SYNC_EVENT, {
+          detail: {
+            active: true,
+            word: next.raw,
+            sentence: this.recentRawWords.slice(-6).join(' '),
+            source: 'speech',
+            recentWords: this.recentRawWords.slice(-3),
           },
         })
       );
@@ -570,6 +589,7 @@ export class ChavrutaReadingSyncController {
     }
     this.pendingQueue = [];
     this.recentNorms = [];
+    this.recentRawWords = [];
     this.activeBlockEl = null;
     this.activeTokenIndex = -1;
     clearChavrutaReadingHighlights();

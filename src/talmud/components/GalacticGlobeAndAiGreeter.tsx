@@ -99,6 +99,7 @@ import {
   ALL_CRYSTAL_SHORTCUT_ORBS,
   DEFAULT_ACTIVE_ORB_IDS,
   MAX_ACTIVE_GLOBE_ORBS,
+  isGlobeOrbEnabled,
   CrystalOrbsSelectorModal,
   drawCrystalGoldenCrown,
   AxialRotatingSphereCanvas,
@@ -1039,19 +1040,33 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
   } | null>(null);
 
   const burstAnimationTimersRef = useRef<NodeJS.Timeout[]>([]);
+  const [disabledOrbNotice, setDisabledOrbNotice] = useState<{
+    labelKa: string;
+    ts: number;
+  } | null>(null);
+  const disabledNoticeTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     return () => {
       burstAnimationTimersRef.current.forEach(clearTimeout);
       burstAnimationTimersRef.current = [];
+      if (disabledNoticeTimerRef.current) {
+        clearTimeout(disabledNoticeTimerRef.current);
+        disabledNoticeTimerRef.current = null;
+      }
     };
   }, []);
 
   useEffect(() => {
     if (!isGlobeOpen) {
       setBurstingOrbState(null);
+      setDisabledOrbNotice(null);
       burstAnimationTimersRef.current.forEach(clearTimeout);
       burstAnimationTimersRef.current = [];
+      if (disabledNoticeTimerRef.current) {
+        clearTimeout(disabledNoticeTimerRef.current);
+        disabledNoticeTimerRef.current = null;
+      }
     }
   }, [isGlobeOpen]);
 
@@ -1065,6 +1080,25 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     targetScaleToMatchGlobe: number
   ) => {
     if (burstingOrbState) return;
+
+    if (!isGlobeOrbEnabled(orb.id)) {
+      if (disabledNoticeTimerRef.current) {
+        clearTimeout(disabledNoticeTimerRef.current);
+      }
+      setDisabledOrbNotice({ labelKa: orb.mainKa, ts: Date.now() });
+      disabledNoticeTimerRef.current = setTimeout(() => {
+        setDisabledOrbNotice(null);
+        disabledNoticeTimerRef.current = null;
+      }, 3200);
+      try {
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+          navigator.vibrate([18, 25, 18]);
+        }
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     burstAnimationTimersRef.current.forEach(clearTimeout);
     burstAnimationTimersRef.current = [];
@@ -2555,15 +2589,19 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                     globeRadius,
                   } = stageGeo;
 
+                  const isOrbEnabled = isGlobeOrbEnabled(orb.id);
                   const symAngle =
                     (((idx + ringStep) % total) / total) * Math.PI * 2 - Math.PI / 2;
+                  const effectiveSymRadius = isSymmetricRingMode
+                    ? symRingRadius + (isOrbEnabled ? Math.round(sphereDiameter * 0.12) : -Math.round(sphereDiameter * 0.04))
+                    : symRingRadius;
 
                   const chainTargetX = isSymmetricRingMode
-                    ? Math.cos(symAngle) * symRingRadius
+                    ? Math.cos(symAngle) * effectiveSymRadius
                     : nx * orbitRadiusX;
                   const chainTargetY =
                     (isSymmetricRingMode
-                      ? Math.sin(symAngle) * symRingRadius
+                      ? Math.sin(symAngle) * effectiveSymRadius
                       : ny * orbitRadiusY) + galaxyCenterOffsetY;
 
                   // Multi-Origin Swaying Ascent Calculation:
@@ -2606,14 +2644,20 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                   const isSelectedAnimating = burstingOrbState?.orb.id === orb.id;
                   const isAnotherAnimating = burstingOrbState !== null && !isSelectedAnimating;
 
+                  const baseRingScale = isTapBloomActive ? 1.05 : 1;
+                  const enabledRingScale = isSymmetricRingMode
+                    ? isOrbEnabled
+                      ? baseRingScale * 1.28
+                      : baseRingScale * 0.84
+                    : 1;
                   const depthScale = isSymmetricRingMode
-                    ? isTapBloomActive
-                      ? 1.05
-                      : 1
-                    : 0.74 + (nz + 1) * 0.21;
+                    ? enabledRingScale
+                    : (0.74 + (nz + 1) * 0.21) * (isOrbEnabled ? 1.06 : 0.94);
                   const rawOpacity = isSymmetricRingMode
-                    ? 1
-                    : Math.max(0.54, Math.min(1, 0.62 + (nz + 1) * 0.22));
+                    ? isOrbEnabled
+                      ? 1
+                      : 0.72
+                    : Math.max(0.48, Math.min(1, (0.62 + (nz + 1) * 0.22) * (isOrbEnabled ? 1 : 0.82)));
                   const isCurrent = orb.realmId === activeRealm && orb.id === activeRealm;
 
                   const finalOpacity = isSelectedAnimating
@@ -2686,21 +2730,29 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                         marginTop: `${-sphereDiameter / 2}px`,
                         zIndex: isSymmetricRingMode
                           ? isCurrent
-                            ? 160
-                            : 100 + idx
-                          : Math.round((nz + 2) * 50),
+                            ? 220
+                            : isOrbEnabled
+                              ? 180 + idx
+                              : 90 + idx
+                          : Math.round((nz + 2) * 50) + (isOrbEnabled ? 15 : 0),
                         // Delicate Luminous Crystal Spheres with gem reflections & rich crystal transparency
                         background: isCurrent
                           ? `radial-gradient(circle at 28% 22%, rgba(255,255,255,0.72) 0%, rgba(254,240,138,0.42) 24%, ${orb.accentColor}33 58%, ${orb.accentColor}77 100%)`
-                          : `radial-gradient(circle at 28% 22%, rgba(255,255,255,0.60) 0%, rgba(255,255,255,0.18) 28%, ${orb.accentColor}25 62%, ${orb.accentColor}66 100%)`,
+                          : isOrbEnabled
+                            ? `radial-gradient(circle at 28% 22%, rgba(255,255,255,0.68) 0%, rgba(254,240,138,0.24) 28%, ${orb.accentColor}30 62%, ${orb.accentColor}72 100%)`
+                            : `radial-gradient(circle at 28% 22%, rgba(255,255,255,0.38) 0%, rgba(255,255,255,0.10) 28%, ${orb.accentColor}1c 62%, ${orb.accentColor}44 100%)`,
                         boxShadow: isCurrent
                           ? `0 0 34px ${orb.accentColor}bb, 0 0 16px rgba(255,255,255,0.65), inset 0 3px 8px rgba(255,255,255,0.75), inset 0 -4px 12px ${orb.accentColor}88`
-                          : `0 12px 30px rgba(0,0,0,0.55), 0 0 22px ${orb.accentColor}55, inset 0 3px 8px rgba(255,255,255,0.65), inset 0 -3px 10px ${orb.accentColor}66`,
+                          : isOrbEnabled
+                            ? `0 14px 34px rgba(0,0,0,0.6), 0 0 28px ${orb.accentColor}7a, inset 0 3px 9px rgba(255,255,255,0.75), inset 0 -4px 12px ${orb.accentColor}77`
+                            : `0 8px 20px rgba(0,0,0,0.45), 0 0 10px ${orb.accentColor}33, inset 0 2px 5px rgba(255,255,255,0.35), inset 0 -2px 6px ${orb.accentColor}33`,
                       }}
                       className={`sphere-orbit-wrapper pointer-events-auto absolute rounded-full border overflow-hidden [contain:layout_paint] [will-change:transform] flex flex-col items-center justify-center px-1.5 py-1.5 text-center cursor-pointer box-border ${
                         isCurrent
-                          ? 'border-white/90 ring-2 ring-amber-300/90 text-white'
-                          : 'border-white/60 text-white hover:border-white/90'
+                          ? 'border-white/95 ring-2 ring-amber-300/95 text-white'
+                          : isOrbEnabled
+                            ? 'border-amber-200/85 ring-1 ring-amber-300/55 text-white hover:border-white'
+                            : 'border-white/30 text-white/80 hover:border-white/55'
                       }`}
                     >
                       {/* True 3D Axial Rotating Sphere Mesh (meridians, parallels, continents & equatorial nodes spinning around its own axis!) */}
@@ -3068,6 +3120,31 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                   )}
                 </AnimatePresence>
               </div>
+
+              {/* In-app Georgian Notice when user taps a non-enabled globe orb */}
+              <AnimatePresence>
+                {disabledOrbNotice && (
+                  <motion.div
+                    key={disabledOrbNotice.ts}
+                    role="status"
+                    aria-live="polite"
+                    data-testid="globe-orb-disabled-notice"
+                    initial={{ opacity: 0, y: 18, scale: 0.94 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 12, scale: 0.95 }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    onClick={() => setDisabledOrbNotice(null)}
+                    className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[9995] max-w-[90vw] w-max px-4 py-2.5 rounded-2xl border border-amber-300/55 bg-[#0B0D14]/92 backdrop-blur-md shadow-[0_14px_38px_rgba(0,0,0,0.65),0_0_24px_rgba(245,158,11,0.22)] text-center pointer-events-auto cursor-pointer"
+                  >
+                    <div className="text-xs sm:text-sm font-black text-amber-200 leading-snug">
+                      „{disabledOrbNotice.labelKa}“ — ჯერჯობით არ მუშაობს
+                    </div>
+                    <div className="text-[10.5px] sm:text-[11px] font-semibold text-white/75 mt-0.5">
+                      აქტიურია: სეფარია, თორა, თალმუდი და შულხან არუხი
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Crystal Shortcut Spheres Customization Modal (Opened on Double-Click of Globe or Header Button) */}
               <CrystalOrbsSelectorModal

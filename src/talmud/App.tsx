@@ -4595,6 +4595,16 @@ export function App() {
   return (
     <div
       data-talmud-app="true"
+      style={
+        {
+          '--sacred-folio-h-mobile': isDafMobileFullscreen
+            ? '100dvh'
+            : `calc(100dvh - ${(barsHidden ? 0 : 64) + (isDockCollapsed ? 12 : 124)}px)`,
+          '--sacred-folio-h-desktop': isDafMobileFullscreen
+            ? '100dvh'
+            : `calc(100dvh - ${(barsHidden ? 0 : 68) + (isDockCollapsed ? 12 : 140)}px)`,
+        } as React.CSSProperties
+      }
       className={`min-h-screen w-full max-w-[100vw] overflow-x-clip ${
         isDafMobileFullscreen || activeRealm === 'sefaria-ka'
           ? 'pt-0 pb-0'
@@ -5548,6 +5558,7 @@ export function App() {
             onLoadAdjacentDafContext={handleLoadAdjacentDafContext}
             onNavigateToAudioSyncDaf={handleAudioSyncNavigateToDaf}
             uiLang={uiLang}
+            onChangeUiLang={(nextLang) => setUiLang(nextLang as UILang)}
             belowDafStudyCenter={
               showBelowDaf ? (
                 <SmartStudyPanels

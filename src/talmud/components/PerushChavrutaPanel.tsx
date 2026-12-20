@@ -162,6 +162,7 @@ export interface PerushChavrutaPanelProps {
   activeDafAnchorQueryHe?: string | undefined;
   onHighlightSentence?: ((sentenceId: string) => void) | undefined;
   onOpenFullscreen?: ((item: TalmudSentence) => void) | undefined;
+  onClose?: (() => void) | undefined;
 }
 
 export interface PerushChavrutaWindowHeaderProps {
@@ -229,6 +230,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
   activeDafAnchorQueryHe = "",
   onHighlightSentence,
   onOpenFullscreen,
+  onClose,
 }) => {
   const dafKey = `${tractateId}:${dafId}`;
 
@@ -854,39 +856,57 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
       data-perush-chavruta-panel="true"
       data-chavruta-text-scale={localTextScale.toFixed(2)}
       style={{ touchAction: "pan-y" }}
-      className={`w-full min-w-0 space-y-3 ${compact ? "" : "rounded-2xl border p-4 sm:p-5 " + panelSurface}`}
+      className={`w-full min-w-0 max-w-full overflow-x-clip space-y-3 ${compact ? "" : "rounded-2xl border p-3 sm:p-5 " + panelSurface}`}
     >
       {/* Editorial Header Bar */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${hairlineRule}`}
+        className={`flex min-w-0 max-w-full flex-wrap items-start sm:items-center justify-between gap-2 pb-3 border-b ${hairlineRule}`}
       >
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h4
-              dir="rtl"
-              lang="he"
-              style={HEBREW_SERIF_STYLE}
-              className={`font-bold text-base sm:text-lg ${isDark ? "text-[#F6EFE4]" : "text-[#22170E]"}`}
-            >
-              פירוש חברותא • {tractateNameHe} {dafMarkHe || dafId}
-            </h4>
-            <span className={`text-xs font-medium ${mutedText}`}>
-              ({tractateNameKa} {dafId} · {chavrutaItems.length} მონაკვეთი)
-            </span>
+        <div className="min-w-0 max-w-full flex-1 space-y-0.5">
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h4
+                dir="rtl"
+                lang="he"
+                style={HEBREW_SERIF_STYLE}
+                className={`font-bold text-base sm:text-lg break-words ${isDark ? "text-[#F6EFE4]" : "text-[#22170E]"}`}
+              >
+                פירוש חברותא • {tractateNameHe} {dafMarkHe || dafId}
+              </h4>
+              <span className={`text-xs font-medium ${mutedText}`}>
+                ({tractateNameKa} {dafId} · {chavrutaItems.length} მონაკვეთი)
+              </span>
+            </div>
+            {onClose && (
+              <button
+                type="button"
+                data-testid="chavruta-panel-close-btn"
+                onClick={onClose}
+                aria-label="פירוש חברותא დახურვა"
+                title="ხავრუთას ტექსტის დახურვა"
+                className={`min-h-[32px] min-w-[32px] shrink-0 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                  isDark
+                    ? "bg-[#251B14] border-[#C49A6C]/35 text-[#F6EFE4] hover:bg-[#31231A]"
+                    : "bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#22170E] hover:bg-[#F5EEDB]"
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
           {headerNoteHe && (
             <p
               dir="rtl"
               lang="he"
               style={HEBREW_SERIF_STYLE}
-              className={`text-xs leading-relaxed ${mutedText}`}
+              className={`text-xs leading-relaxed break-words ${mutedText}`}
             >
               {headerNoteHe}
             </p>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:w-auto">
           {/* Isolated Chavruta Text-Only Zoom Controls */}
           <div
             className={`inline-flex items-center rounded-lg border overflow-hidden ${
@@ -1168,7 +1188,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                  <div className="flex min-w-0 max-w-full items-center gap-1 flex-wrap justify-end">
                     <button
                       type="button"
                       data-testid={`chavruta-passage-audio-he-${item.id}`}
@@ -1663,7 +1683,7 @@ export const PerushChavrutaWindowHeader: React.FC<PerushChavrutaWindowHeaderProp
   isDark,
 }) => (
   <div
-    className={`flex items-center justify-between gap-2 px-3.5 py-2.5 border-b shrink-0 ${
+    className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 border-b shrink-0 min-w-0 max-w-full ${
       isDark ? "border-[#C49A6C]/25 bg-[#1D130D]" : "border-[#8B5A2B]/25 bg-[#F2E9D6]"
     }`}
   >
@@ -1689,7 +1709,7 @@ export const PerushChavrutaWindowHeader: React.FC<PerushChavrutaWindowHeaderProp
       </div>
     </div>
 
-    <div className="flex items-center gap-1.5 shrink-0">
+    <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full">
       {onToggleSplitView && (
         <button
           type="button"

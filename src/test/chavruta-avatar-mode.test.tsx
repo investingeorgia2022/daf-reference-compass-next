@@ -5,6 +5,7 @@ import {
   readStoredAvatarMode,
   writeStoredAvatarMode,
 } from '../features/chavruta/avatarTypes';
+import { AvatarController } from '../features/chavruta/AvatarController';
 import { useAvatarSync } from '../features/chavruta/useAvatarSync';
 import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
 
@@ -77,6 +78,44 @@ describe('Chavruta avatarMode (2D/3D) & shared driver', () => {
 
     unsubBad();
     unsubGood();
+  });
+
+  it('extracts AnalyserNode viseme weights in place with zero allocations and closes immediately on barge-in', () => {
+    const controller = new AvatarController('2d');
+    const frameIdentity = controller.frameRef.current;
+    const visemesIdentity = controller.frameRef.current.visemes;
+
+    const fakeAnalyser = {
+      fftSize: 256,
+      frequencyBinCount: 128,
+      context: { sampleRate: 24000 },
+      getByteTimeDomainData: (arr: Uint8Array) => {
+        for (let i = 0; i < arr.length; i += 1) {
+          arr[i] = i % 2 === 0 ? 186 : 70;
+        }
+      },
+      getByteFrequencyData: (arr: Uint8Array) => {
+        arr.fill(200);
+      },
+    } as unknown as AnalyserNode;
+
+    controller.setBaseState('speaking', { isLive: true, isSpeaking: true });
+    controller.attachAnalyser(fakeAnalyser);
+    controller.step(100);
+    controller.step(116);
+
+    expect(controller.frameRef.current).toBe(frameIdentity);
+    expect(controller.frameRef.current.visemes).toBe(visemesIdentity);
+    expect(controller.getVisemes().closed).toBe(false);
+    expect(controller.getVisemes().jaw).toBeGreaterThan(0.2);
+    expect(controller.getVisemes().openA).toBeGreaterThan(0.2);
+    expect(controller.getVisemes().roundO).toBeGreaterThan(0.2);
+
+    controller.triggerBargeIn(132);
+    expect(controller.getVisemes().closed).toBe(true);
+    expect(controller.getVisemes().jaw).toBe(0);
+    expect(controller.getAudioLevel()).toBe(0);
+    controller.dispose();
   });
 
   it('renders 2D/3D settings toggle and falls back cleanly to 2D with notice when WebGL is unavailable', async () => {

@@ -2681,7 +2681,7 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
           <section
             id="daf-section-chavruta"
             aria-label="פירוש חברותא — ხავრუთას კომენტარი"
-            className="min-w-0"
+            className="min-w-0 max-w-full overflow-x-clip"
           >
             <PerushChavrutaPanel
               tractateId={dafData.tractateId}

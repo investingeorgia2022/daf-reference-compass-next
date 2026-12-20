@@ -6,6 +6,17 @@ import { SacredRealmId } from '../data/tanakhAndHalakhaData';
 
 export const MAX_ACTIVE_GLOBE_ORBS = 12;
 
+export const ENABLED_GLOBE_ORB_IDS = new Set<string>([
+  'sefaria-ka',
+  'torah',
+  'talmud',
+  'shulchan-aruch',
+]);
+
+export function isGlobeOrbEnabled(orbId: string): boolean {
+  return ENABLED_GLOBE_ORB_IDS.has(orbId);
+}
+
 export interface CrystalShortcutOrbItem {
   id: string;
   realmId: SacredRealmId;

@@ -6,10 +6,11 @@ import {
   type MicCaptureController,
 } from './audioPcm';
 import {
+  LOOKUP_DAF_SOURCE_TOOL_NAME,
   buildLanguageSwitchPrompt,
   buildOpeningGreetingPrompt,
-  buildResumeAfterInterruptPrompt,
   formatPassageContextText,
+  lookupActiveDafSources,
   normalizeChavrutaLang,
   readActiveAppLanguage,
   type ChavrutaLang,
@@ -45,8 +46,6 @@ const IDLE_TIMEOUT_SECONDS = 120;
 const TEMP_STATE_OVERRIDE_MS = 3500;
 const SNAPSHOT_MIN_INTERVAL_MS = 1050; // <= 1 FPS guardrail
 const SOURCE_SYNC_DEBOUNCE_MS = 650;
-const RESUME_ON_SILENCE_MS = 1500;
-const AUTO_RESUME_COOLDOWN_MS = 4000;
 const MAX_TRANSCRIPT_ITEMS = 80;
 
 type ServerInboundEvent =
@@ -56,6 +55,7 @@ type ServerInboundEvent =
   | { type: 'output_transcription'; text?: unknown }
   | { type: 'rabbi_state'; state?: unknown }
   | { type: 'navigate_to_source'; ref?: unknown; kind?: unknown; mode?: unknown }
+  | { type: 'lookup_daf_source'; id?: unknown; category?: unknown; query?: unknown }
   | { type: 'interrupted' }
   | { type: 'turn_complete' }
   | { type: 'go_away'; timeLeft?: unknown }
@@ -164,6 +164,7 @@ export interface UseGeminiLiveChavrutaResult {
   audioLevel: number;
   subscribeAudioLevel: (listener: (level: number) => void) => () => void;
   subscribeBargeIn: (listener: () => void) => () => void;
+  subscribeAnalyser: (listener: (node: AnalyserNode | null) => void) => () => void;
   isMicActive: boolean;
   isRabbiSpeaking: boolean;
   idleSecondsLeft: number;
@@ -244,6 +245,26 @@ export function useGeminiLiveChavruta(
       bargeInListenersRef.current.delete(listener);
     };
   }, []);
+  const analyserListenersRef = useRef<Set<(node: AnalyserNode | null) => void>>(new Set());
+  const activeAnalyserRef = useRef<AnalyserNode | null>(null);
+  const emitAnalyser = useCallback((node: AnalyserNode | null) => {
+    if (activeAnalyserRef.current === node) return;
+    activeAnalyserRef.current = node;
+    for (const listener of analyserListenersRef.current) {
+      try {
+        listener(node);
+      } catch {
+        // Never allow UI viseme listeners to disrupt audio playback or WS turn-taking.
+      }
+    }
+  }, []);
+  const subscribeAnalyser = useCallback((listener: (node: AnalyserNode | null) => void) => {
+    analyserListenersRef.current.add(listener);
+    listener(activeAnalyserRef.current);
+    return () => {
+      analyserListenersRef.current.delete(listener);
+    };
+  }, []);
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
   const [isRabbiSpeaking, setIsRabbiSpeaking] = useState<boolean>(false);
   const [idleSecondsLeft, setIdleSecondsLeft] = useState<number>(IDLE_TIMEOUT_SECONDS);
@@ -284,10 +305,6 @@ export function useGeminiLiveChavruta(
   const syncedRefLabelRef = useRef<string | null>(null);
   const greetingSentForSessionRef = useRef<boolean>(false);
   const pendingLangSwitchRef = useRef<{ syncedRef: string | null } | null>(null);
-  const resumeTimerRef = useRef<number | null>(null);
-  const awaitingResumeAfterInterruptRef = useRef<boolean>(false);
-  const autoResumeInFlightRef = useRef<boolean>(false);
-  const lastAutoResumeAtRef = useRef<number>(0);
   const onNavigateToSourceRef = useRef<UseGeminiLiveChavrutaOptions['onNavigateToSource']>(
     options.onNavigateToSource
   );
@@ -434,49 +451,12 @@ export function useGeminiLiveChavruta(
     sendWsJson({ type: 'audio_end' });
   }, [sendWsJson]);
 
-  const cancelAutoResume = useCallback(() => {
-    awaitingResumeAfterInterruptRef.current = false;
-    if (resumeTimerRef.current !== null) {
-      window.clearTimeout(resumeTimerRef.current);
-      resumeTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleResumeOnSilence = useCallback(() => {
-    cancelAutoResume();
-    if (!wsRef.current || !sessionReadyRef.current) return;
-    if (autoResumeInFlightRef.current) return;
-    if (Date.now() - lastAutoResumeAtRef.current < AUTO_RESUME_COOLDOWN_MS) return;
-
-    awaitingResumeAfterInterruptRef.current = true;
-    resumeTimerRef.current = window.setTimeout(() => {
-      resumeTimerRef.current = null;
-      if (!awaitingResumeAfterInterruptRef.current) return;
-      if (!wsRef.current || !sessionReadyRef.current) return;
-      if (rabbiSpeakingRef.current || autoResumeInFlightRef.current) return;
-      if (Date.now() - lastAutoResumeAtRef.current < AUTO_RESUME_COOLDOWN_MS) return;
-
-      awaitingResumeAfterInterruptRef.current = false;
-      autoResumeInFlightRef.current = true;
-      lastAutoResumeAtRef.current = Date.now();
-      touchActivity();
-      applyAutoState('thinking');
-      const refHint = syncedRefLabelRef.current ?? passageContextRef.current?.folioLabel ?? null;
-      sendWsJson({
-        type: 'client_text',
-        text: buildResumeAfterInterruptPrompt(activeLangRef.current, refHint),
-      });
-    }, RESUME_ON_SILENCE_MS);
-  }, [applyAutoState, cancelAutoResume, sendWsJson, touchActivity]);
-
   const disconnectInternal = useCallback(
     async (preserveLangSwitch = false) => {
       manualDisconnectRef.current = true;
       receivedGoAwayRef.current = false;
       sessionReadyRef.current = false;
       greetingSentForSessionRef.current = false;
-      autoResumeInFlightRef.current = false;
-      cancelAutoResume();
       if (!preserveLangSwitch) {
         pendingLangSwitchRef.current = null;
       }
@@ -517,7 +497,7 @@ export function useGeminiLiveChavruta(
       setConnectionStatus('disconnected');
       setRabbiState('listening');
     },
-    [cancelAutoResume, emitAudioLevel, finalizeStreamingTurns, stopMicInternal]
+    [emitAudioLevel, finalizeStreamingTurns, stopMicInternal]
   );
 
   const disconnect = useCallback(async () => {
@@ -571,8 +551,6 @@ export function useGeminiLiveChavruta(
     receivedGoAwayRef.current = false;
     sessionReadyRef.current = false;
     greetingSentForSessionRef.current = false;
-    autoResumeInFlightRef.current = false;
-    cancelAutoResume();
     setGoAwaySecondsLeft(null);
     setErrorMessage(null);
     setStatusMessage('Connecting to Rabbi Avraham…');
@@ -580,7 +558,7 @@ export function useGeminiLiveChavruta(
     applyAutoState('thinking');
 
     if (!playbackRef.current) {
-      playbackRef.current = new PcmPlaybackQueue((playing, level) => {
+      const queue = new PcmPlaybackQueue((playing, level) => {
         const transitioned = rabbiSpeakingRef.current !== playing;
         rabbiSpeakingRef.current = playing;
         if (playing) {
@@ -599,6 +577,8 @@ export function useGeminiLiveChavruta(
           }
         }
       });
+      queue.subscribeAnalyser(emitAnalyser);
+      playbackRef.current = queue;
     }
 
     const wsUrl = buildChavrutaLiveWsUrl({
@@ -729,6 +709,24 @@ export function useGeminiLiveChavruta(
             break;
           }
 
+          case 'lookup_daf_source': {
+            const callId = typeof msg.id === 'string' && msg.id.trim() ? msg.id.trim() : '';
+            if (callId) {
+              const found = lookupActiveDafSources(
+                passageContextRef.current,
+                msg.category,
+                msg.query
+              );
+              sendWsJson({
+                type: 'tool_response',
+                id: callId,
+                name: LOOKUP_DAF_SOURCE_TOOL_NAME,
+                response: found as unknown as Record<string, unknown>,
+              });
+            }
+            break;
+          }
+
           case 'interrupted':
             playbackRef.current?.stopAndFlush();
             emitAudioLevel(0);
@@ -736,13 +734,11 @@ export function useGeminiLiveChavruta(
             readingSyncRef.current?.clear();
             finalizeStreamingTurns();
             applyAutoState('listening');
-            setStatusMessage('Interrupted — listening.');
-            scheduleResumeOnSilence();
+            setStatusMessage('Listening — go ahead with your question.');
             break;
 
           case 'input_transcription':
             if (typeof msg.text === 'string' && msg.text) {
-              cancelAutoResume();
               if (rabbiSpeakingRef.current) {
                 emitAudioLevel(0);
                 emitBargeIn();
@@ -754,8 +750,6 @@ export function useGeminiLiveChavruta(
           case 'output_transcription':
             if (typeof msg.text === 'string' && msg.text) {
               const chunkText = msg.text;
-              cancelAutoResume();
-              autoResumeInFlightRef.current = false;
               readingSyncRef.current?.enqueueChunk(chunkText);
               appendOrMergeTranscript('rabbi', 'speech', chunkText, activeOutputTurnIdRef, false);
               if (!lastOverrideStateRef.current) {
@@ -769,14 +763,11 @@ export function useGeminiLiveChavruta(
 
           case 'audio':
             if (typeof msg.data === 'string' && msg.data) {
-              cancelAutoResume();
-              autoResumeInFlightRef.current = false;
               playbackRef.current?.enqueueBase64Pcm(msg.data);
             }
             break;
 
           case 'turn_complete':
-            autoResumeInFlightRef.current = false;
             readingSyncRef.current?.finishTurn();
             finalizeStreamingTurns();
             if (!rabbiSpeakingRef.current) {
@@ -837,12 +828,32 @@ export function useGeminiLiveChavruta(
           wsRef.current = null;
         }
         sessionReadyRef.current = false;
-        autoResumeInFlightRef.current = false;
-        cancelAutoResume();
         void stopMicInternal();
         playbackRef.current?.stopAndFlush();
         readingSyncRef.current?.clear();
         finalizeStreamingTurns();
+        if (!manualDisconnectRef.current && event.code !== 1000 && typeof console !== 'undefined') {
+          let safeHost = '';
+          try {
+            safeHost = new URL(wsUrl).host;
+          } catch {
+            safeHost = 'unknown';
+          }
+          const safeReason = (event.reason || '')
+            .replace(/(AIza[0-9A-Za-z_-]{8,})/g, '[redacted]')
+            .replace(/([?&](?:key|token|api_?key)=)[^&\s"'<>]+/gi, '$1[redacted]')
+            .slice(0, 140);
+          console.warn(
+            JSON.stringify({
+              scope: 'chavruta-live-ws-client',
+              event: 'close',
+              host: safeHost,
+              code: event.code,
+              wasClean: event.wasClean,
+              ...(safeReason ? { reason: safeReason } : {}),
+            })
+          );
+        }
         if (!sawClosedEvent && !sawError && wasCurrent) {
           handleCloseState(event.code, event.reason || '');
         }
@@ -853,13 +864,12 @@ export function useGeminiLiveChavruta(
     appendOrMergeTranscript,
     applyAutoState,
     applyManualToolState,
-    cancelAutoResume,
     disconnectInternal,
+    emitAnalyser,
     emitAudioLevel,
     emitBargeIn,
     finalizeStreamingTurns,
     handleCloseState,
-    scheduleResumeOnSilence,
     sendWsJson,
     stopMicInternal,
     touchActivity,
@@ -885,8 +895,7 @@ export function useGeminiLiveChavruta(
         onPcmChunk: (base64Pcm, rms) => {
           if (!rabbiSpeakingRef.current) {
             emitAudioLevel(rms);
-            if (rms > 0.14) {
-              cancelAutoResume();
+            if (rms > 0.04) {
               emitBargeIn();
               touchActivity();
               applyAutoState('listening');
@@ -908,7 +917,7 @@ export function useGeminiLiveChavruta(
         err instanceof Error ? err.message : 'Unable to access microphone.'
       );
     }
-  }, [applyAutoState, cancelAutoResume, connect, emitAudioLevel, emitBargeIn, sendWsJson, stopMicInternal, touchActivity]);
+  }, [applyAutoState, connect, emitAudioLevel, emitBargeIn, sendWsJson, stopMicInternal, touchActivity]);
 
   const interruptRabbi = useCallback(() => {
     playbackRef.current?.stopAndFlush();
@@ -917,15 +926,13 @@ export function useGeminiLiveChavruta(
     readingSyncRef.current?.clear();
     finalizeStreamingTurns();
     applyAutoState('listening');
-    setStatusMessage('Paused Rabbi Avraham — listening.');
-    scheduleResumeOnSilence();
-  }, [applyAutoState, emitAudioLevel, emitBargeIn, finalizeStreamingTurns, scheduleResumeOnSilence]);
+    setStatusMessage('Paused Rabbi Avraham — listening for your question.');
+  }, [applyAutoState, emitAudioLevel, emitBargeIn, finalizeStreamingTurns]);
 
   const sendTextMessage = useCallback(
     async (rawText: string): Promise<boolean> => {
       const text = rawText.trim();
       if (!text) return false;
-      cancelAutoResume();
       if (!wsRef.current || !sessionReadyRef.current) {
         const ok = await connect();
         if (!ok || !wsRef.current) return false;
@@ -943,7 +950,6 @@ export function useGeminiLiveChavruta(
     [
       appendOrMergeTranscript,
       applyAutoState,
-      cancelAutoResume,
       connect,
       finalizeStreamingTurns,
       sendWsJson,
@@ -955,7 +961,6 @@ export function useGeminiLiveChavruta(
     async (context: ChavrutaPassageContext): Promise<boolean> => {
       const formatted = formatPassageContextText(context);
       if (!formatted) return false;
-      cancelAutoResume();
       if (!wsRef.current || !sessionReadyRef.current) {
         const ok = await connect();
         if (!ok || !wsRef.current) return false;
@@ -972,7 +977,7 @@ export function useGeminiLiveChavruta(
       applyAutoState('thinking');
       const sent = sendWsJson({
         type: 'client_text',
-        text: `Let us study this Talmud passage closely from the Vilna Daf. In 1–2 concise sentences read the focused phrase, clarify whether the point rests on textual proof (raya) or svara, and ask one focused Socratic question:\n\n${formatted}`,
+        text: `Let us study this Talmud sugya in depth from the Vilna Daf. Read the relevant Hebrew/Aramaic text verbatim word-for-word (never paraphrasing when reading), unpack the pshat, explicitly distinguish textual proof (raya) from svara, incorporate exact relevant Rashi and Tosafot insights and any kushya/terutz, and close with one focused Socratic question:\n\n${formatted}`,
       });
       if (!sent) {
         setErrorMessage('Failed to send passage context.');
@@ -982,7 +987,6 @@ export function useGeminiLiveChavruta(
     [
       appendOrMergeTranscript,
       applyAutoState,
-      cancelAutoResume,
       connect,
       finalizeStreamingTurns,
       sendWsJson,
@@ -1131,7 +1135,6 @@ export function useGeminiLiveChavruta(
     if (prev === activeLang) return;
     prevActiveLangRef.current = activeLang;
     activeLangRef.current = activeLang;
-    cancelAutoResume();
 
     if (wsRef.current && sessionReadyRef.current) {
       pendingLangSwitchRef.current = {
@@ -1140,7 +1143,7 @@ export function useGeminiLiveChavruta(
       lastSyncedSourceKeyRef.current = null;
       void connect();
     }
-  }, [activeLang, cancelAutoResume, connect]);
+  }, [activeLang, connect]);
 
   // Clean unmount teardown
   useEffect(() => {
@@ -1153,9 +1156,6 @@ export function useGeminiLiveChavruta(
       }
       if (sourceSyncTimerRef.current !== null) {
         window.clearTimeout(sourceSyncTimerRef.current);
-      }
-      if (resumeTimerRef.current !== null) {
-        window.clearTimeout(resumeTimerRef.current);
       }
       void micRef.current?.stop().catch(() => undefined);
       void playbackRef.current?.dispose().catch(() => undefined);
@@ -1183,6 +1183,7 @@ export function useGeminiLiveChavruta(
     audioLevel: 0,
     subscribeAudioLevel,
     subscribeBargeIn,
+    subscribeAnalyser,
     isMicActive,
     isRabbiSpeaking,
     idleSecondsLeft,

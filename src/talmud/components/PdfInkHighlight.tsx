@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { maskPrintedInk } from '../utils/pdfInkMask';
 
 /** Small, transparent glyph masks avoid another full-page canvas allocation. */
-export function PdfInkHighlight({ baseCanvasRef, spots, focusedIds, audioSyncIds }) {
+export function PdfInkHighlight({ baseCanvasRef, spots, focusedIds, audioSyncIds, sentenceSyncIds }) {
   const [tile, setTile] = useState(null);
   const [basePaintSeq, setBasePaintSeq] = useState(0);
   useEffect(() => {
@@ -32,12 +32,13 @@ export function PdfInkHighlight({ baseCanvasRef, spots, focusedIds, audioSyncIds
         basePaintSeq={basePaintSeq}
         focused={focusedIds?.has(spot.id)}
         audioSynced={audioSyncIds?.has(spot.id)}
+        sentenceSynced={sentenceSyncIds?.has(spot.id)}
       />
     ))}
   </div>;
 }
 
-function InkWord({ spot, baseCanvasRef, tile, basePaintSeq, focused, audioSynced }) {
+function InkWord({ spot, baseCanvasRef, tile, basePaintSeq, focused, audioSynced, sentenceSynced }) {
   const ref = useRef(null);
   const left = spot.inkLeftPct ?? spot.leftPct;
   const top = spot.inkTopPct ?? (spot.topPct + spot.heightPct * 0.22);
@@ -48,6 +49,7 @@ function InkWord({ spot, baseCanvasRef, tile, basePaintSeq, focused, audioSynced
     const canvas = ref.current;
     const base = baseCanvasRef.current;
     if (!canvas || !base?.width) return;
+    if (!isGold && !focused && sentenceSynced && !audioSynced) return;
     const r = tile?.rect;
     const inside = r && left >= r.l * 100 && top >= r.t * 100 && left + width <= (r.l + r.w) * 100 && top + height <= (r.t + r.h) * 100;
     const source = inside ? tile.canvas : base;
@@ -71,8 +73,40 @@ function InkWord({ spot, baseCanvasRef, tile, basePaintSeq, focused, audioSynced
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (isGold) ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = 'source-over';
-  }, [baseCanvasRef, tile, basePaintSeq, spot, left, top, width, height, isGold]);
-  return <canvas ref={ref} data-daf-ink-highlight={spot.id} data-focused-ink={focused ? 'true' : undefined} data-audio-sync-ink={audioSynced ? 'true' : undefined}
-    className="absolute pointer-events-none"
-    style={{ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }} />;
+  }, [baseCanvasRef, tile, basePaintSeq, spot, left, top, width, height, isGold, focused, audioSynced, sentenceSynced]);
+
+  const showSentenceWash = Boolean(sentenceSynced && !audioSynced && !focused);
+  const showWordWash = Boolean(audioSynced);
+
+  return (
+    <>
+      {(showSentenceWash || showWordWash) && (
+        <span
+          data-chavruta-pdf-wash={spot.id}
+          data-wash-kind={showWordWash ? 'word' : 'sentence'}
+          className={
+            showWordWash
+              ? 'absolute pointer-events-none rounded-[3px] bg-amber-400/42 ring-1 ring-amber-400/80 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+              : 'absolute pointer-events-none rounded-[2px] bg-amber-300/24'
+          }
+          style={{
+            left: `calc(${left}% - ${showWordWash ? 2 : 1}px)`,
+            top: `calc(${top}% - ${showWordWash ? 1 : 0.5}px)`,
+            width: `calc(${width}% + ${showWordWash ? 4 : 2}px)`,
+            height: `calc(${height}% + ${showWordWash ? 2 : 1}px)`,
+          }}
+        />
+      )}
+      {(!showSentenceWash) && (
+        <canvas
+          ref={ref}
+          data-daf-ink-highlight={spot.id}
+          data-focused-ink={focused ? 'true' : undefined}
+          data-audio-sync-ink={audioSynced ? 'true' : undefined}
+          className="absolute pointer-events-none"
+          style={{ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }}
+        />
+      )}
+    </>
+  );
 }

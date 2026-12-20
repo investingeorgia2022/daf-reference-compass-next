@@ -517,9 +517,14 @@ export const RabbiAvatar3D: React.FC<RabbiAvatar3DProps> = React.memo(({
       bust.headGroup.rotation.y = snap.gazeX * 0.14;
       bust.headGroup.rotation.x = -snap.gazeY * 0.07 + snap.breath * 0.015;
 
-      // Fast-attack, soft-release mouth opening (strictly zero during user speech / barge-in)
-      const mouthOpen = Math.max(0.0, Math.min(1.0, snap.mouthEnergy));
+      // Fast-attack, soft-release mouth opening & lip shape driven by AnalyserNode visemes
+      // (strictly zero during user speech / barge-in).
+      const visemes = 'visemes' in snap ? snap.visemes : undefined;
+      const mouthOpen = Math.max(0.0, Math.min(1.0, visemes && !visemes.closed ? visemes.jaw : snap.mouthEnergy));
+      const lipRound = visemes ? Math.max(0, Math.min(1, visemes.roundO)) : 0;
+      const lipSpread = visemes ? Math.max(0, Math.min(1, visemes.spreadE)) : 0;
       bust.jawGroup.scale.y = 0.25 + mouthOpen * 1.45;
+      bust.jawGroup.scale.x = 1.0 + lipSpread * 0.28 - lipRound * 0.26;
       bust.jawGroup.position.y = -0.04 - mouthOpen * 0.045;
 
       // Subtle expressive eyebrows

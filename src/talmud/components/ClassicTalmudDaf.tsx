@@ -251,6 +251,7 @@ interface ClassicTalmudDafProps {
   ) => Promise<{ dafExcerptHe: string; dafReferenceKa?: string } | null>;
   onNavigateToAudioSyncDaf?: (targetDafId: string) => void;
   uiLang?: string;
+  onChangeUiLang?: (nextLang: string) => void;
 }
 
 const DAF_LAYOUT_OPTIONS: SelectOption[] = [
@@ -396,14 +397,24 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   onLoadAdjacentDafContext,
   onNavigateToAudioSyncDaf,
   uiLang,
+  onChangeUiLang,
 }) => {
   const isSiddurDaf = String(dafData.tractateId || '').startsWith('Siddur_');
+  const isDesktopViewportForLayoutRestore = (): boolean =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 768px)').matches
+      : true;
+  const skipNextChavrutaModePersistRef = useRef<boolean>(false);
   const [dafLayoutMode, setDafLayoutMode] = useState<DafLayoutMode>(() => {
     const savedMode = loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId)?.dafLayoutMode;
+    if (savedMode === 'chavruta-cards') {
+      if (isDesktopViewportForLayoutRestore()) return savedMode;
+      skipNextChavrutaModePersistRef.current = true;
+      return 'vilna-classic';
+    }
     if (
       savedMode === 'vilna-classic' ||
       savedMode === 'rashi-focus' ||
-      savedMode === 'chavruta-cards' ||
       savedMode === 'bilingual-flow'
     ) {
       return savedMode;
@@ -460,10 +471,16 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     setIsHighlightsListOpen(false);
     const savedForDaf = loadLastDafStateIfMatches(dafData.tractateId, dafData.dafId);
     const savedMode = savedForDaf?.dafLayoutMode;
-    if (
+    if (savedMode === 'chavruta-cards') {
+      if (isDesktopViewportForLayoutRestore()) {
+        setDafLayoutMode('chavruta-cards');
+      } else {
+        skipNextChavrutaModePersistRef.current = true;
+        setDafLayoutMode('vilna-classic');
+      }
+    } else if (
       savedMode === 'vilna-classic' ||
       savedMode === 'rashi-focus' ||
-      savedMode === 'chavruta-cards' ||
       savedMode === 'bilingual-flow'
     ) {
       setDafLayoutMode(savedMode);
@@ -472,6 +489,16 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   }, [dafData.tractateId, dafData.dafId]);
 
   useEffect(() => {
+    if (skipNextChavrutaModePersistRef.current && dafLayoutMode === 'vilna-classic') {
+      skipNextChavrutaModePersistRef.current = false;
+      patchLastDafState(dafData.tractateId, dafData.dafId, {
+        focus: {
+          focusedRashiSegment,
+        },
+      });
+      return;
+    }
+    skipNextChavrutaModePersistRef.current = false;
     patchLastDafState(dafData.tractateId, dafData.dafId, {
       dafLayoutMode,
       focus: {
@@ -4213,12 +4240,11 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
       selectedSentence?.hebrew ||
       '';
     const gemaraJoined = [...effectiveMishnah, ...effectiveGemara]
-      .slice(0, 6)
       .map((s) => (s.hebrewText || s.hebrew || '').trim())
       .filter(Boolean)
       .join(' ');
     const marginalia: ChavrutaMarginaliaItem[] = [];
-    for (const r of effectiveRashi.slice(0, 4)) {
+    for (const r of effectiveRashi) {
       const textHe = (r.hebrewText || r.hebrew || '').trim();
       if (!textHe) continue;
       marginalia.push({
@@ -4228,7 +4254,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         translation: r.translationKa || undefined,
       });
     }
-    for (const t of effectiveTosafot.slice(0, 3)) {
+    for (const t of effectiveTosafot) {
       const textHe = (t.hebrewText || t.hebrew || '').trim();
       if (!textHe) continue;
       marginalia.push({
@@ -4238,7 +4264,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         translation: t.translationKa || undefined,
       });
     }
-    for (const m of (dafData.masoretHaShas || []).slice(0, 3)) {
+    for (const m of dafData.masoretHaShas || []) {
       const textHe = (m.hebrewText || m.refHe || '').trim();
       if (!textHe) continue;
       marginalia.push({
@@ -4248,7 +4274,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         translation: m.refKa || undefined,
       });
     }
-    for (const e of (dafData.einMishpat || []).slice(0, 3)) {
+    for (const e of dafData.einMishpat || []) {
       const textHe = (e.hebrewText || e.halachaHe || '').trim();
       if (!textHe) continue;
       marginalia.push({
@@ -4258,7 +4284,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         translation: e.halachaKa || undefined,
       });
     }
-    for (const to of (dafData.torahOr || []).slice(0, 2)) {
+    for (const to of dafData.torahOr || []) {
       const textHe = (to.hebrewText || to.hebrew || '').trim();
       if (!textHe) continue;
       marginalia.push({
@@ -5012,6 +5038,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                   passageContext={aiChavrutaPassageContext}
                   getPdfCanvas={getVisibleVilnaPdfCanvas}
                   uiLang={uiLang}
+                  onLanguageChange={onChangeUiLang}
                   onNavigateSource={(target) => {
                     const commentaryFilter: DafSefariaDrawerRequest['commentaryFilter'] =
                       target.kind === 'tanakh'
@@ -5139,7 +5166,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           onRegisterSeekHandler={handleRegisterAudioSeek}
         />
         <PerushChavrutaDrawer
-          open={perushChavrutaOpen}
+          open={perushChavrutaOpen && !aiChavrutaOpen}
           onClose={() => {
             setPerushChavrutaOpen(false);
             setChavrutaMinimized(false);
@@ -5179,11 +5206,11 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
       </div>
 
       {/* INLINE CLASSIC DAF SIDE-BY-SIDE PERUSH CHAVRUTA VIEW WHEN CHAVRUTA-CARDS MODE IS SELECTED */}
-      {!isDafFullViewport && dafLayoutMode === 'chavruta-cards' && (
+      {!isDafFullViewport && !aiChavrutaOpen && dafLayoutMode === 'chavruta-cards' && (
         <div
           id="daf-chavruta-side-by-side-view"
           data-chavruta-side-by-side-layout="true"
-          className="w-full max-w-5xl mx-auto mt-2"
+          className="w-full min-w-0 max-w-5xl mx-auto mt-2 overflow-x-clip px-1 sm:px-0"
         >
           <PerushChavrutaPanel
             tractateId={dafData.tractateId}
@@ -5204,6 +5231,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             anchorSyncSeq={chavrutaAnchorSyncSeq}
             activeDafAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
             onHighlightSentence={handleHighlightChavrutaPassage}
+            onClose={() => setDafLayoutMode('vilna-classic')}
             onOpenFullscreen={(item) =>
               openSectionFullscreen(
                 `chavruta-${item.id}`,

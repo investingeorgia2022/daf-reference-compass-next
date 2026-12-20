@@ -249,9 +249,32 @@ export class PcmPlaybackQueue {
   private levelRafId: number | null = null;
   private playing = false;
   private onStateChange?: ((playing: boolean, level: number) => void) | undefined;
+  private analyserListeners = new Set<(node: AnalyserNode | null) => void>();
 
   constructor(onStateChange?: (playing: boolean, level: number) => void) {
     this.onStateChange = onStateChange;
+  }
+
+  getAnalyserNode(): AnalyserNode | null {
+    return this.analyser;
+  }
+
+  subscribeAnalyser(listener: (node: AnalyserNode | null) => void): () => void {
+    this.analyserListeners.add(listener);
+    listener(this.analyser);
+    return () => {
+      this.analyserListeners.delete(listener);
+    };
+  }
+
+  private notifyAnalyser(node: AnalyserNode | null): void {
+    for (const listener of this.analyserListeners) {
+      try {
+        listener(node);
+      } catch {
+        // Never allow UI viseme listeners to interrupt scheduled Web Audio playback.
+      }
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -264,9 +287,11 @@ export class PcmPlaybackQueue {
       this.audioCtx = new AudioCtxCtor({ sampleRate: PLAYBACK_SAMPLE_RATE });
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.55;
       const buf = new ArrayBuffer(this.analyser.frequencyBinCount);
       this.analyserData = new Uint8Array(buf);
       this.analyser.connect(this.audioCtx.destination);
+      this.notifyAnalyser(this.analyser);
     }
     if (this.audioCtx.state === 'suspended') {
       void this.audioCtx.resume().catch(() => undefined);
@@ -383,6 +408,7 @@ export class PcmPlaybackQueue {
       }
       this.analyser = null;
       this.analyserData = null;
+      this.notifyAnalyser(null);
     }
     if (this.audioCtx) {
       const ctx = this.audioCtx;

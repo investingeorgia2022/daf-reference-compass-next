@@ -323,23 +323,23 @@ html.dark[data-color-palette="classic-sapphire"] {
  *    Whole sentence wash + exact spoken word emphasis without DOM mutation.
  * ========================================================================= */
 ::highlight(chavruta-sentence) {
-  background-color: rgba(245, 191, 66, 0.22);
+  background-color: rgba(251, 191, 36, 0.24);
 }
 
 ::highlight(chavruta-word) {
-  background-color: rgba(245, 158, 11, 0.58);
+  background-color: rgba(245, 158, 11, 0.64);
   color: inherit;
-  text-decoration: underline 2px solid #d97706;
+  text-decoration: underline 2.5px solid #b45309;
 }
 
 .dark ::highlight(chavruta-sentence) {
-  background-color: rgba(245, 191, 66, 0.20);
+  background-color: rgba(251, 191, 36, 0.24);
 }
 
 .dark ::highlight(chavruta-word) {
-  background-color: rgba(251, 191, 36, 0.48);
+  background-color: rgba(251, 191, 36, 0.56);
   color: #fffbeb;
-  text-decoration: underline 2px solid #fbbf24;
+  text-decoration: underline 2.5px solid #fde047;
 }
 
 /* =========================================================================
@@ -352,48 +352,51 @@ html.dark[data-color-palette="classic-sapphire"] {
     padding: 2px;
     background: linear-gradient(
       148deg,
-      #fff5d1 0%,
-      #d8a443 11%,
-      #4a3717 28%,
-      #1b2740 48%,
-      #3b2e16 66%,
-      #f2ca70 84%,
-      #fff2c6 92%,
-      #6a4c18 100%
+      #fff7d8 0%,
+      #f2c96c 8%,
+      #b7862e 18%,
+      #423114 34%,
+      #1a253d 50%,
+      #3d2f16 66%,
+      #e8b654 83%,
+      #fff4ca 91%,
+      #6f501a 100%
     );
     box-shadow:
-      0 0 32px rgba(226, 178, 76, 0.24),
-      0 0 64px rgba(10, 20, 48, 0.85),
-      0 18px 44px rgba(0, 0, 0, 0.82);
+      0 0 28px rgba(232, 182, 78, 0.28),
+      0 0 60px rgba(10, 20, 48, 0.85),
+      0 18px 44px rgba(0, 0, 0, 0.84);
   }
 
   .chavruta-inner-shell {
     position: relative;
     border-radius: 28px;
     background:
-      radial-gradient(ellipse 36% 24% at 4% 2%, rgba(255, 224, 145, 0.28) 0%, transparent 72%),
-      radial-gradient(ellipse 30% 22% at 96% 4%, rgba(255, 210, 120, 0.16) 0%, transparent 70%),
-      radial-gradient(ellipse 26% 18% at 5% 15%, rgba(20, 216, 126, 0.22) 0%, transparent 74%),
-      radial-gradient(ellipse 28% 22% at 5% 55%, rgba(255, 184, 52, 0.22) 0%, transparent 72%),
-      radial-gradient(ellipse 24% 16% at 5% 75%, rgba(240, 48, 82, 0.16) 0%, transparent 72%),
-      radial-gradient(ellipse 36% 26% at 72% 98%, rgba(255, 212, 118, 0.24) 0%, transparent 74%),
+      radial-gradient(ellipse 30% 18% at 2% 1%, rgba(255, 232, 165, 0.34) 0%, transparent 72%),
+      radial-gradient(ellipse 26% 16% at 98% 2%, rgba(255, 214, 122, 0.18) 0%, transparent 70%),
+      radial-gradient(ellipse 24% 16% at 5% 15%, rgba(22, 232, 136, 0.26) 0%, transparent 74%),
+      radial-gradient(ellipse 26% 20% at 5% 54%, rgba(255, 186, 48, 0.28) 0%, transparent 72%),
+      radial-gradient(ellipse 22% 15% at 5% 75%, rgba(248, 48, 86, 0.2) 0%, transparent 72%),
+      radial-gradient(ellipse 34% 24% at 70% 99%, rgba(255, 218, 128, 0.28) 0%, transparent 74%),
       linear-gradient(180deg, #091224 0%, #050a16 48%, #03060f 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 236, 185, 0.25);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 198, 0.32),
+      inset 0 -1px 0 rgba(240, 196, 102, 0.18);
   }
 
   .chavruta-header-shell {
     position: relative;
     background:
-      radial-gradient(ellipse 40% 100% at 6% 20%, rgba(255, 218, 130, 0.16) 0%, transparent 65%),
-      linear-gradient(180deg, #101b33 0%, #091122 68%, #050a14 100%);
+      radial-gradient(ellipse 36% 100% at 4% 10%, rgba(255, 224, 142, 0.2) 0%, transparent 65%),
+      linear-gradient(180deg, #111d36 0%, #091122 68%, #050a14 100%);
   }
 
   .chavruta-brand-wordmark {
     font-family: Georgia, 'Playfair Display', 'Times New Roman', serif;
-    color: #f6d58a;
+    color: #f7d890;
     text-shadow:
-      0 0 14px rgba(246, 204, 108, 0.45),
-      0 1px 2px rgba(0, 0, 0, 0.8);
+      0 0 14px rgba(246, 204, 108, 0.48),
+      0 1px 2px rgba(0, 0, 0, 0.85);
   }
 
   .chavruta-stage-outer {
@@ -402,17 +405,17 @@ html.dark[data-color-palette="classic-sapphire"] {
     padding: 2px;
     background: linear-gradient(
       152deg,
-      #fff4cc 0%,
-      #dfad4d 18%,
-      #594219 42%,
-      #8c6b2d 62%,
-      #f6d07a 86%,
-      #fff2c6 100%
+      #fff5d0 0%,
+      #e6b655 16%,
+      #63491c 38%,
+      #9a742f 58%,
+      #f8d380 84%,
+      #fff3ca 100%
     );
     box-shadow:
-      0 0 28px rgba(238, 188, 82, 0.30),
-      0 0 8px rgba(255, 224, 140, 0.22),
-      0 14px 34px rgba(0, 0, 0, 0.78);
+      0 0 26px rgba(238, 188, 82, 0.32),
+      0 0 8px rgba(255, 228, 148, 0.26),
+      0 14px 34px rgba(0, 0, 0, 0.8);
   }
 
   .chavruta-stage-inner {
@@ -420,9 +423,9 @@ html.dark[data-color-palette="classic-sapphire"] {
     border-radius: 28px;
     background: #050914;
     box-shadow:
-      inset 0 0 0 1px rgba(255, 226, 150, 0.28),
+      inset 0 0 0 1px rgba(255, 228, 156, 0.3),
       inset 0 0 0 4px #04070f,
-      inset 0 0 0 5px rgba(226, 178, 82, 0.24);
+      inset 0 0 0 5px rgba(226, 178, 82, 0.26);
   }
 
   /* Sculpted 3D metallic obsidian medallion base */
@@ -434,20 +437,28 @@ html.dark[data-color-palette="classic-sapphire"] {
     justify-content: center;
     width: 100%;
     border-radius: 999px;
-    border: 1.5px solid rgba(232, 204, 142, 0.56);
+    border: 1.5px solid rgba(236, 214, 162, 0.62);
     background:
-      radial-gradient(ellipse 85% 48% at 50% 8%, rgba(255, 255, 255, 0.16) 0%, transparent 65%),
-      linear-gradient(180deg, #1d2638 0%, #0d1423 50%, #050912 100%);
+      radial-gradient(ellipse 84% 46% at 50% 6%, rgba(255, 255, 255, 0.22) 0%, transparent 64%),
+      radial-gradient(ellipse 75% 32% at 50% 96%, rgba(242, 200, 112, 0.08) 0%, transparent 72%),
+      linear-gradient(180deg, #212b3f 0%, #0e1627 48%, #050811 100%);
     color: #f8f5ee;
     box-shadow:
-      inset 0 1px 1px rgba(255, 250, 232, 0.32),
-      inset 0 -4px 8px rgba(0, 0, 0, 0.72),
-      0 6px 16px rgba(0, 0, 0, 0.72);
+      inset 0 1px 1.5px rgba(255, 250, 236, 0.44),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.78),
+      0 0 0 1px rgba(6, 10, 20, 0.65),
+      0 6px 14px rgba(0, 0, 0, 0.74);
     transition: transform 140ms ease, filter 140ms ease, box-shadow 180ms ease, border-color 180ms ease;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .chavruta-medallion {
+      transition: none;
+    }
+  }
+
   .chavruta-medallion:hover:not(:disabled) {
-    border-color: rgba(255, 222, 138, 0.92);
+    border-color: rgba(255, 226, 146, 0.96);
     filter: brightness(1.12);
   }
 
@@ -456,86 +467,89 @@ html.dark[data-color-palette="classic-sapphire"] {
   }
 
   .chavruta-medallion-gold {
-    border: 1.8px solid #ffd266;
+    border: 1.8px solid #ffda75;
     background:
-      radial-gradient(ellipse 85% 58% at 50% 25%, rgba(255, 205, 86, 0.38) 0%, transparent 72%),
-      linear-gradient(180deg, #5c3c0a 0%, #2b1b04 52%, #130c02 100%);
-    color: #ffe394;
+      radial-gradient(ellipse 86% 56% at 50% 18%, rgba(255, 218, 108, 0.46) 0%, transparent 70%),
+      radial-gradient(ellipse 80% 44% at 50% 88%, rgba(255, 174, 34, 0.34) 0%, transparent 72%),
+      linear-gradient(180deg, #69440a 0%, #2f1d04 52%, #140c02 100%);
+    color: #ffe8a3;
     box-shadow:
-      0 0 22px rgba(255, 190, 48, 0.75),
-      0 0 44px rgba(255, 165, 28, 0.34),
-      inset 0 1px 2px rgba(255, 240, 190, 0.72),
+      0 0 18px rgba(255, 194, 52, 0.88),
+      0 0 38px rgba(255, 166, 26, 0.42),
+      inset 0 1.5px 2px rgba(255, 244, 204, 0.85),
       inset 0 -4px 8px rgba(0, 0, 0, 0.62);
   }
 
   .chavruta-medallion-emerald {
-    border: 1.8px solid #6bffb6;
+    border: 1.8px solid #78ffbe;
     background:
-      radial-gradient(ellipse 80% 55% at 50% 18%, rgba(110, 255, 185, 0.42) 0%, transparent 70%),
-      linear-gradient(180deg, #21cf7c 0%, #0d8d4e 52%, #064427 100%);
+      radial-gradient(ellipse 82% 52% at 50% 14%, rgba(145, 255, 202, 0.52) 0%, transparent 68%),
+      radial-gradient(ellipse 78% 42% at 50% 90%, rgba(18, 226, 128, 0.36) 0%, transparent 72%),
+      linear-gradient(180deg, #24d982 0%, #0d9251 52%, #054628 100%);
     color: #ffffff;
     box-shadow:
-      0 0 24px rgba(34, 232, 138, 0.8),
-      0 0 48px rgba(16, 200, 112, 0.38),
-      inset 0 1px 2px rgba(225, 255, 238, 0.85),
-      inset 0 -4px 8px rgba(0, 40, 22, 0.55);
+      0 0 20px rgba(38, 242, 146, 0.92),
+      0 0 42px rgba(16, 206, 114, 0.44),
+      inset 0 1.5px 2px rgba(232, 255, 242, 0.9),
+      inset 0 -4px 8px rgba(0, 42, 24, 0.58);
   }
 
   .chavruta-medallion-crimson {
-    border: 1.8px solid #ff6b84;
+    border: 1.8px solid #ff728b;
     background:
-      radial-gradient(ellipse 80% 55% at 50% 18%, rgba(255, 140, 160, 0.36) 0%, transparent 70%),
-      linear-gradient(180deg, #cf2848 0%, #7d1229 54%, #3d0713 100%);
+      radial-gradient(ellipse 80% 54% at 50% 16%, rgba(255, 148, 168, 0.4) 0%, transparent 70%),
+      linear-gradient(180deg, #d62b4c 0%, #82132a 54%, #3e0713 100%);
     color: #ffffff;
     box-shadow:
-      0 0 24px rgba(255, 62, 102, 0.74),
-      0 0 44px rgba(255, 45, 86, 0.34),
-      inset 0 1px 2px rgba(255, 220, 230, 0.72),
-      inset 0 -4px 8px rgba(45, 0, 10, 0.6);
+      0 0 22px rgba(255, 62, 102, 0.8),
+      0 0 42px rgba(255, 45, 86, 0.38),
+      inset 0 1.5px 2px rgba(255, 226, 234, 0.78),
+      inset 0 -4px 8px rgba(45, 0, 10, 0.62);
   }
 
   .chavruta-medallion-gold-edge {
-    border-color: rgba(242, 198, 98, 0.72);
+    border-color: rgba(246, 204, 106, 0.8);
     box-shadow:
-      inset 0 1px 1px rgba(255, 245, 210, 0.32),
-      inset 0 -4px 8px rgba(0, 0, 0, 0.72),
-      0 0 16px rgba(242, 188, 72, 0.22),
-      0 6px 16px rgba(0, 0, 0, 0.72);
+      inset 0 1px 1.5px rgba(255, 246, 214, 0.42),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.76),
+      0 0 14px rgba(242, 188, 72, 0.26),
+      0 6px 14px rgba(0, 0, 0, 0.74);
   }
 
   .chavruta-pill-live {
-    border: 1.5px solid #ff5670;
+    border: 1.5px solid #ff5a74;
     background:
-      radial-gradient(ellipse 80% 70% at 35% 50%, rgba(255, 58, 92, 0.28) 0%, transparent 70%),
-      linear-gradient(180deg, #4b101d 0%, #24070e 58%, #120307 100%);
-    color: #fff6f7;
+      radial-gradient(ellipse 75% 78% at 28% 50%, rgba(255, 62, 98, 0.36) 0%, transparent 72%),
+      linear-gradient(180deg, #541221 0%, #26070f 56%, #130308 100%);
+    color: #fff6f8;
     box-shadow:
-      0 0 18px rgba(255, 52, 88, 0.56),
-      inset 0 1px 1px rgba(255, 200, 210, 0.45),
-      0 5px 12px rgba(0, 0, 0, 0.68);
+      0 0 18px rgba(255, 54, 92, 0.66),
+      inset 0 1px 1.5px rgba(255, 208, 218, 0.52),
+      0 5px 12px rgba(0, 0, 0, 0.72);
   }
 
   .chavruta-pill-comp {
-    border: 1.5px solid rgba(232, 194, 106, 0.78);
+    border: 1.5px solid rgba(238, 200, 112, 0.84);
     background:
-      radial-gradient(ellipse 80% 60% at 50% 10%, rgba(255, 224, 148, 0.16) 0%, transparent 70%),
-      linear-gradient(180deg, #1f273a 0%, #0d1320 56%, #060912 100%);
-    color: #f8eed5;
+      radial-gradient(ellipse 80% 58% at 50% 8%, rgba(255, 228, 156, 0.2) 0%, transparent 70%),
+      linear-gradient(180deg, #222b40 0%, #0e1422 56%, #060912 100%);
+    color: #fbf2da;
     box-shadow:
-      0 0 14px rgba(226, 180, 76, 0.2),
-      inset 0 1px 1px rgba(255, 240, 196, 0.34),
-      0 5px 12px rgba(0, 0, 0, 0.68);
+      0 0 14px rgba(226, 180, 76, 0.24),
+      inset 0 1px 1.5px rgba(255, 242, 200, 0.4),
+      0 5px 12px rgba(0, 0, 0, 0.72);
   }
 
   .chavruta-status-capsule {
-    border-radius: 16px;
-    border: 1px solid rgba(242, 200, 106, 0.38);
+    border-radius: 15px;
+    border: 1.25px solid rgba(244, 202, 108, 0.44);
     background:
-      radial-gradient(ellipse 40% 100% at 8% 50%, rgba(245, 190, 72, 0.12) 0%, transparent 70%),
-      linear-gradient(180deg, #121b30 0%, #080e1c 58%, #040812 100%);
+      radial-gradient(ellipse 36% 100% at 6% 50%, rgba(245, 190, 72, 0.16) 0%, transparent 70%),
+      linear-gradient(180deg, #131d33 0%, #09101f 58%, #040812 100%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 238, 190, 0.2),
-      0 6px 16px rgba(0, 0, 0, 0.65);
+      inset 0 1px 0 rgba(255, 240, 196, 0.26),
+      inset 0 -2px 6px rgba(0, 0, 0, 0.6),
+      0 6px 16px rgba(0, 0, 0, 0.68);
   }
 }
 
