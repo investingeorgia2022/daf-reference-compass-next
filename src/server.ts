@@ -21,6 +21,23 @@ interface WorkersWebSocket {
 
 type WebSocketPairConstructor = new () => { 0: WorkersWebSocket; 1: WorkersWebSocket };
 
+function getEnvString(env: unknown, key: string): string | undefined {
+  if (env && typeof env === "object") {
+    const val = (env as Record<string, unknown>)[key];
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  const procEnv =
+    typeof globalThis !== "undefined" &&
+    "process" in globalThis &&
+    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  const procVal = procEnv?.[key];
+  return typeof procVal === "string" && procVal.trim().length > 0
+    ? procVal.trim()
+    : undefined;
+}
+
 function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response | null {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return null;
   let parsed: URL;
@@ -44,7 +61,38 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
   const WebSocketPairCtor = (globalThis as { WebSocketPair?: WebSocketPairConstructor })
     .WebSocketPair;
   if (typeof WebSocketPairCtor !== "function") {
-    return new Response("WebSocket upgrade unavailable in this runtime", { status: 501 });
+    const relayBase = getEnvString(env, "CHAVRUTA_LIVE_WS_RELAY_URL");
+    if (relayBase) {
+      try {
+        const relayUrl = new URL(relayBase);
+        relayUrl.search = parsed.search;
+        return new Response(null, {
+          status: 307,
+          headers: {
+            Location: relayUrl.toString(),
+            "Cache-Control": "no-store",
+          },
+        });
+      } catch {
+        // Fall through to 503 if relay URL is malformed
+      }
+    }
+
+    return new Response(
+      JSON.stringify({
+        error: "live_ws_runtime_unsupported",
+        message:
+          "WebSocketPair is unavailable in this runtime. Configure CHAVRUTA_LIVE_WS_RELAY_URL or run on Cloudflare Workers.",
+      }),
+      {
+        status: 503,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "x-chavruta-ws-relay-required": "1",
+        },
+      },
+    );
   }
 
   const pair = new WebSocketPairCtor();
@@ -76,12 +124,7 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
     },
   };
 
-  const envObj =
-    env && typeof env === "object" ? (env as Record<string, unknown>) : undefined;
-  const envKey =
-    typeof envObj?.["GEMINI_API_KEY"] === "string"
-      ? envObj["GEMINI_API_KEY"]
-      : undefined;
+  const envKey = getEnvString(env, "GEMINI_API_KEY");
 
   attachChavrutaLiveBridge(adapter, {
     voice: parsed.searchParams.get("voice"),
