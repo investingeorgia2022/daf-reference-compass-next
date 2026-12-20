@@ -341,3 +341,201 @@ html.dark[data-color-palette="classic-sapphire"] {
   color: #fffbeb;
   text-decoration: underline 2px solid #fbbf24;
 }
+
+/* =========================================================================
+ * 6. CHAVRUTA LUXURY MIDNIGHT-NAVY & CHAMPAGNE-GOLD SHELL (MOCKUP MATCH)
+ * ========================================================================= */
+@layer components {
+  .chavruta-outer-frame {
+    position: relative;
+    border-radius: 30px;
+    padding: 2px;
+    background: linear-gradient(
+      148deg,
+      #fff5d1 0%,
+      #d8a443 11%,
+      #4a3717 28%,
+      #1b2740 48%,
+      #3b2e16 66%,
+      #f2ca70 84%,
+      #fff2c6 92%,
+      #6a4c18 100%
+    );
+    box-shadow:
+      0 0 32px rgba(226, 178, 76, 0.24),
+      0 0 64px rgba(10, 20, 48, 0.85),
+      0 18px 44px rgba(0, 0, 0, 0.82);
+  }
+
+  .chavruta-inner-shell {
+    position: relative;
+    border-radius: 28px;
+    background:
+      radial-gradient(ellipse 36% 24% at 4% 2%, rgba(255, 224, 145, 0.28) 0%, transparent 72%),
+      radial-gradient(ellipse 30% 22% at 96% 4%, rgba(255, 210, 120, 0.16) 0%, transparent 70%),
+      radial-gradient(ellipse 26% 18% at 5% 15%, rgba(20, 216, 126, 0.22) 0%, transparent 74%),
+      radial-gradient(ellipse 28% 22% at 5% 55%, rgba(255, 184, 52, 0.22) 0%, transparent 72%),
+      radial-gradient(ellipse 24% 16% at 5% 75%, rgba(240, 48, 82, 0.16) 0%, transparent 72%),
+      radial-gradient(ellipse 36% 26% at 72% 98%, rgba(255, 212, 118, 0.24) 0%, transparent 74%),
+      linear-gradient(180deg, #091224 0%, #050a16 48%, #03060f 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 236, 185, 0.25);
+  }
+
+  .chavruta-header-shell {
+    position: relative;
+    background:
+      radial-gradient(ellipse 40% 100% at 6% 20%, rgba(255, 218, 130, 0.16) 0%, transparent 65%),
+      linear-gradient(180deg, #101b33 0%, #091122 68%, #050a14 100%);
+  }
+
+  .chavruta-brand-wordmark {
+    font-family: Georgia, 'Playfair Display', 'Times New Roman', serif;
+    color: #f6d58a;
+    text-shadow:
+      0 0 14px rgba(246, 204, 108, 0.45),
+      0 1px 2px rgba(0, 0, 0, 0.8);
+  }
+
+  .chavruta-stage-outer {
+    position: relative;
+    border-radius: 30px;
+    padding: 2px;
+    background: linear-gradient(
+      152deg,
+      #fff4cc 0%,
+      #dfad4d 18%,
+      #594219 42%,
+      #8c6b2d 62%,
+      #f6d07a 86%,
+      #fff2c6 100%
+    );
+    box-shadow:
+      0 0 28px rgba(238, 188, 82, 0.30),
+      0 0 8px rgba(255, 224, 140, 0.22),
+      0 14px 34px rgba(0, 0, 0, 0.78);
+  }
+
+  .chavruta-stage-inner {
+    position: relative;
+    border-radius: 28px;
+    background: #050914;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 226, 150, 0.28),
+      inset 0 0 0 4px #04070f,
+      inset 0 0 0 5px rgba(226, 178, 82, 0.24);
+  }
+
+  /* Sculpted 3D metallic obsidian medallion base */
+  .chavruta-medallion {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    border-radius: 999px;
+    border: 1.5px solid rgba(232, 204, 142, 0.56);
+    background:
+      radial-gradient(ellipse 85% 48% at 50% 8%, rgba(255, 255, 255, 0.16) 0%, transparent 65%),
+      linear-gradient(180deg, #1d2638 0%, #0d1423 50%, #050912 100%);
+    color: #f8f5ee;
+    box-shadow:
+      inset 0 1px 1px rgba(255, 250, 232, 0.32),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.72),
+      0 6px 16px rgba(0, 0, 0, 0.72);
+    transition: transform 140ms ease, filter 140ms ease, box-shadow 180ms ease, border-color 180ms ease;
+  }
+
+  .chavruta-medallion:hover:not(:disabled) {
+    border-color: rgba(255, 222, 138, 0.92);
+    filter: brightness(1.12);
+  }
+
+  .chavruta-medallion:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  .chavruta-medallion-gold {
+    border: 1.8px solid #ffd266;
+    background:
+      radial-gradient(ellipse 85% 58% at 50% 25%, rgba(255, 205, 86, 0.38) 0%, transparent 72%),
+      linear-gradient(180deg, #5c3c0a 0%, #2b1b04 52%, #130c02 100%);
+    color: #ffe394;
+    box-shadow:
+      0 0 22px rgba(255, 190, 48, 0.75),
+      0 0 44px rgba(255, 165, 28, 0.34),
+      inset 0 1px 2px rgba(255, 240, 190, 0.72),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.62);
+  }
+
+  .chavruta-medallion-emerald {
+    border: 1.8px solid #6bffb6;
+    background:
+      radial-gradient(ellipse 80% 55% at 50% 18%, rgba(110, 255, 185, 0.42) 0%, transparent 70%),
+      linear-gradient(180deg, #21cf7c 0%, #0d8d4e 52%, #064427 100%);
+    color: #ffffff;
+    box-shadow:
+      0 0 24px rgba(34, 232, 138, 0.8),
+      0 0 48px rgba(16, 200, 112, 0.38),
+      inset 0 1px 2px rgba(225, 255, 238, 0.85),
+      inset 0 -4px 8px rgba(0, 40, 22, 0.55);
+  }
+
+  .chavruta-medallion-crimson {
+    border: 1.8px solid #ff6b84;
+    background:
+      radial-gradient(ellipse 80% 55% at 50% 18%, rgba(255, 140, 160, 0.36) 0%, transparent 70%),
+      linear-gradient(180deg, #cf2848 0%, #7d1229 54%, #3d0713 100%);
+    color: #ffffff;
+    box-shadow:
+      0 0 24px rgba(255, 62, 102, 0.74),
+      0 0 44px rgba(255, 45, 86, 0.34),
+      inset 0 1px 2px rgba(255, 220, 230, 0.72),
+      inset 0 -4px 8px rgba(45, 0, 10, 0.6);
+  }
+
+  .chavruta-medallion-gold-edge {
+    border-color: rgba(242, 198, 98, 0.72);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 245, 210, 0.32),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.72),
+      0 0 16px rgba(242, 188, 72, 0.22),
+      0 6px 16px rgba(0, 0, 0, 0.72);
+  }
+
+  .chavruta-pill-live {
+    border: 1.5px solid #ff5670;
+    background:
+      radial-gradient(ellipse 80% 70% at 35% 50%, rgba(255, 58, 92, 0.28) 0%, transparent 70%),
+      linear-gradient(180deg, #4b101d 0%, #24070e 58%, #120307 100%);
+    color: #fff6f7;
+    box-shadow:
+      0 0 18px rgba(255, 52, 88, 0.56),
+      inset 0 1px 1px rgba(255, 200, 210, 0.45),
+      0 5px 12px rgba(0, 0, 0, 0.68);
+  }
+
+  .chavruta-pill-comp {
+    border: 1.5px solid rgba(232, 194, 106, 0.78);
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 10%, rgba(255, 224, 148, 0.16) 0%, transparent 70%),
+      linear-gradient(180deg, #1f273a 0%, #0d1320 56%, #060912 100%);
+    color: #f8eed5;
+    box-shadow:
+      0 0 14px rgba(226, 180, 76, 0.2),
+      inset 0 1px 1px rgba(255, 240, 196, 0.34),
+      0 5px 12px rgba(0, 0, 0, 0.68);
+  }
+
+  .chavruta-status-capsule {
+    border-radius: 16px;
+    border: 1px solid rgba(242, 200, 106, 0.38);
+    background:
+      radial-gradient(ellipse 40% 100% at 8% 50%, rgba(245, 190, 72, 0.12) 0%, transparent 70%),
+      linear-gradient(180deg, #121b30 0%, #080e1c 58%, #040812 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 238, 190, 0.2),
+      0 6px 16px rgba(0, 0, 0, 0.65);
+  }
+}
+

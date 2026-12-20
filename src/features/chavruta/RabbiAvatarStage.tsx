@@ -26,6 +26,7 @@ interface RabbiAvatarStageProps {
   expanded?: boolean;
   onToggleExpand?: () => void;
   hideExpandButton?: boolean;
+  frameless?: boolean;
   onStageClick?: (() => void) | undefined;
   expandOverlay?: React.ReactNode | undefined;
 }
@@ -105,6 +106,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
   expanded = false,
   onToggleExpand,
   hideExpandButton = false,
+  frameless = false,
   onStageClick,
   expandOverlay,
 }) => {
@@ -583,12 +585,14 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
       : 'object-cover object-[50%_20%]';
 
   const sizeClass = expanded
-    ? 'h-full w-full min-h-0 flex-1 rounded-xl border border-amber-300/20 shadow-none'
-    : fillHeight
-      ? 'h-full w-full min-h-0 flex-1 rounded-xl border border-amber-300/25 shadow-md'
-      : compact
-        ? 'aspect-[16/9] max-h-[190px] md:aspect-square md:max-h-none shrink-0 rounded-2xl border border-amber-300/25 shadow-[0_8px_20px_rgba(0,0,0,0.4)]'
-        : 'aspect-square shrink-0 rounded-2xl border border-amber-300/25 shadow-md';
+    ? 'h-full w-full min-h-0 flex-1 rounded-none border-0 shadow-none'
+    : frameless
+      ? 'h-full w-full min-h-0 flex-1 rounded-none border-0 shadow-none'
+      : fillHeight
+        ? 'h-full w-full min-h-0 flex-1 rounded-xl border border-amber-300/25 shadow-md'
+        : compact
+          ? 'aspect-[16/9] max-h-[190px] md:aspect-square md:max-h-none shrink-0 rounded-2xl border border-amber-300/25 shadow-[0_8px_20px_rgba(0,0,0,0.4)]'
+          : 'aspect-square shrink-0 rounded-2xl border border-amber-300/25 shadow-md';
 
   return (
     <div
@@ -605,12 +609,14 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
         isolation: 'isolate',
       }}
       onClick={onStageClick}
-      className={`relative overflow-hidden bg-[#070c18] ${sizeClass}`}
+      className={`relative flex flex-col overflow-hidden bg-[#060a14] ${sizeClass}`}
     >
+      {/* Dedicated spotless portrait/video viewport (status capsule sits below, never over the rabbi) */}
+      <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#060a14]">
       {/* Ambient midnight study backdrop */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_38%,rgba(218,175,85,0.16)_0%,rgba(10,16,30,0.92)_62%,rgba(5,9,18,1)_100%)]"
+        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_40%,rgba(218,175,85,0.12)_0%,rgba(8,14,26,0.96)_62%,rgba(4,7,14,1)_100%)]"
       />
 
       {/* Audio-reactive amber/gold halo ring — sibling behind portrait, omitted while video plays */}
@@ -868,7 +874,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
       {/* Optional floating overlay in Expand mode (no backdrop-blur for smooth video playback) */}
       {expanded && expandOverlay}
 
-      {/* Compositor-isolated expressive brow/gaze/cadence micro-cue overlay (sibling to video — zero repaint impact) */}
+      {/* Compositor-isolated expressive brow/gaze/cadence micro-cue overlay (kept ultra-subtle so portrait stays spotless) */}
       <div
         data-testid="rabbi-expression-overlay"
         aria-hidden="true"
@@ -877,7 +883,9 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
           isolation: 'isolate',
           transform: 'translate3d(0, 0, 0)',
         }}
-        className="pointer-events-none absolute inset-x-0 top-3 bottom-9 z-[5] flex flex-col items-center justify-between"
+        className={`pointer-events-none absolute inset-x-0 top-1.5 bottom-2 z-[5] flex flex-col items-center justify-between transition-opacity duration-300 ${
+          isLive || state !== 'listening' ? 'opacity-45' : 'opacity-0'
+        }`}
       >
         <div
           ref={browClusterRef}
@@ -941,8 +949,9 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
           </div>
         </div>
       </div>
+      </div>
 
-      {/* Integrated bottom status bar (deep obsidian + gold accent + 3 audio activity dots) */}
+      {/* Sculpted dark navy footer band below portrait with recessed golden-rimmed status capsule */}
       <div
         data-testid="rabbi-audio-overlay"
         style={{
@@ -950,41 +959,41 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
           isolation: 'isolate',
           transform: 'translate3d(0, 0, 0)',
         }}
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-2 border-t border-amber-300/25 bg-[#060a14]/92 px-3 py-2"
+        className="pointer-events-none shrink-0 w-full bg-[#060a14] px-2.5 pb-2.5 pt-2"
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={`h-2 w-2 rounded-full shrink-0 ${
-              isLive
-                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                : 'bg-[#f0b43b] shadow-[0_0_8px_rgba(240,180,59,0.8)]'
-            }`}
-          />
-          <span className={`text-xs font-semibold tracking-wide truncate ${meta.accentClass}`}>
-            {meta.label}
-          </span>
-          <span className="text-amber-200/35 text-xs" aria-hidden="true">
-            |
-          </span>
-          <span dir="rtl" className="text-xs text-amber-100/80 font-serif shrink-0">
-            {meta.labelHe}
-          </span>
-        </div>
-        {/* Minimal 3-dot/bar audio activity indicator (DOM ref transform scaleY — zero React re-renders) */}
-        <div className="flex items-center gap-1 h-3.5 shrink-0" aria-hidden="true">
-          {[0.45, 0.9, 0.6].map((weight, idx) => {
-            const scaleY = Math.max(0.42, Math.min(1, 0.42 + clampedLevel * weight * 0.58));
-            return (
-              <span
-                key={idx}
-                ref={(el) => {
-                  audioBarRefs.current[idx] = el;
-                }}
-                style={{ transform: `scaleY(${scaleY.toFixed(3)})` }}
-                className="h-1.5 w-1.5 origin-center rounded-full bg-[#f0c05a] shadow-[0_0_6px_rgba(240,192,90,0.65)]"
-              />
-            );
-          })}
+        <div className="chavruta-status-capsule flex items-center justify-between gap-2 px-3.5 py-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                isLive
+                  ? 'bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]'
+                  : 'bg-[#f6b83e] shadow-[0_0_12px_rgba(246,184,62,0.95)]'
+              }`}
+            />
+            <span className={`text-[15px] font-semibold tracking-wide truncate ${meta.accentClass}`}>
+              {meta.label}
+            </span>
+            <span className="h-4 w-px bg-amber-100/30 shrink-0" aria-hidden="true" />
+            <span dir="rtl" className="text-[13.5px] text-[#f0e9da] font-sans shrink-0">
+              {meta.labelHe}
+            </span>
+          </div>
+          {/* Three glowing golden dots (DOM ref transform scaleY — zero React re-renders) */}
+          <div className="flex items-center gap-1.5 h-3.5 shrink-0" aria-hidden="true">
+            {[0.45, 0.9, 0.6].map((weight, idx) => {
+              const scaleY = Math.max(0.6, Math.min(1.15, 0.78 + clampedLevel * weight * 0.37));
+              return (
+                <span
+                  key={idx}
+                  ref={(el) => {
+                    audioBarRefs.current[idx] = el;
+                  }}
+                  style={{ transform: `scaleY(${scaleY.toFixed(3)})` }}
+                  className="h-1.5 w-1.5 origin-center rounded-full bg-[#f7cb6a] shadow-[0_0_8px_rgba(247,203,106,0.9)]"
+                />
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

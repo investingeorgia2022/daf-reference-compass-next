@@ -2,10 +2,9 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
-  BookOpenText,
   Camera,
   Check,
-  Columns2,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
@@ -17,6 +16,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Pause,
   Phone,
   PhoneOff,
   PictureInPicture2,
@@ -817,22 +817,26 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   const glideTimingClass =
     'transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none will-change-transform';
 
-  // Exact symmetric 8-row glossy dark oval rail buttons matching the midnight-navy & gold design
+  // Sculpted 3D glossy obsidian medallions using CSS component classes from src/styles.css
   const railSlotBase =
-    'group relative flex h-full min-h-[34px] w-full flex-col items-center justify-center gap-0.5 rounded-full border px-1 text-[9.5px] font-semibold leading-none whitespace-nowrap transition-[colors,transform,box-shadow] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/75 disabled:opacity-35 disabled:cursor-not-allowed shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_12px_rgba(0,0,0,0.5)]';
+    'chavruta-medallion group px-1 text-[10px] font-semibold leading-none whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/80 disabled:opacity-35 disabled:cursor-not-allowed';
 
-  const railNeutral =
-    'border-amber-200/30 bg-gradient-to-b from-[#172138] via-[#0e1526] to-[#080d18] text-amber-50/90 hover:border-amber-300/65 hover:from-[#1e2b47] hover:to-[#0c1322] hover:text-amber-50';
-  const railActive =
-    'border-[#f3cb77] bg-gradient-to-b from-[#3d2e14] via-[#241b0b] to-[#120e07] text-[#ffe19c] shadow-[0_0_16px_rgba(240,185,78,0.38),inset_0_1px_0_rgba(255,232,175,0.35)]';
+  const railIconSize = isNarrowPane
+    ? 'flex-1 min-h-[34px] max-h-[48px]'
+    : 'flex-1 min-h-[38px] max-h-[54px]';
+  const railPillSize = isNarrowPane ? 'h-[30px] shrink-0' : 'h-[34px] shrink-0';
 
-  // Left Rail — 8 symmetrical glossy pill buttons (orange-X bottom sparkle intentionally excluded)
+  const railNeutral = '';
+  const railActive = 'chavruta-medallion-gold';
+  const railColumnClass = 'flex h-full flex-col items-center justify-between gap-1.5 py-0.5';
+
+  // Left Rail — 8 exact sculpted capsules (bottom-left orange-X'd sparkle button strictly excluded)
   const leftRailEl = (
     <nav
       aria-label="Chavruta session controls"
       data-testid="chavruta-left-rail"
-      className={`grid h-full grid-rows-8 gap-1.5 ${
-        isNarrowPane ? 'w-[50px]' : 'w-[58px]'
+      className={`${railColumnClass} ${
+        isNarrowPane ? 'w-[50px]' : 'w-[66px]'
       } shrink-0 ${
         stageFullscreen
           ? `absolute left-2 top-2 bottom-2 z-20 ${glideTimingClass} ${
@@ -843,23 +847,21 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           : ''
       }`}
     >
-      {/* Row 1 Left: Start / End (emerald glow when ready, crimson when live) */}
+      {/* Row 1 Left: Start / End (vivid emerald corona matching mockup) */}
       <button
         type="button"
         onClick={() => void handleConnectClick()}
         disabled={isBusyConnecting}
         aria-label={isConnected ? 'End' : 'Start'}
         title={isConnected ? 'End live session' : 'Start live session'}
-        className={`${railSlotBase} ${
-          isConnected
-            ? 'border-rose-400/80 bg-gradient-to-b from-rose-500/35 via-[#2a0f18] to-[#12060a] text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.45),inset_0_1px_0_rgba(255,200,210,0.3)]'
-            : 'border-emerald-400/85 bg-gradient-to-b from-emerald-500/30 via-[#0d2a1f] to-[#06140f] text-emerald-100 shadow-[0_0_18px_rgba(52,211,153,0.5),inset_0_1px_0_rgba(167,243,208,0.35)]'
+        className={`${railSlotBase} ${railIconSize} ${
+          isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
         }`}
       >
         {isConnected ? (
-          <PhoneOff className="h-4 w-4 shrink-0" />
+          <PhoneOff className="h-5 w-5 shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]" />
         ) : (
-          <Phone className="h-4 w-4 shrink-0 fill-current" />
+          <Phone className="h-5 w-5 shrink-0 fill-white text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]" />
         )}
         <span className="sr-only">{isConnected ? 'End' : isBusyConnecting ? 'Connecting' : 'Start'}</span>
       </button>
@@ -871,26 +873,26 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
         aria-pressed={live.isMicActive}
         title={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-        className={`${railSlotBase} ${live.isMicActive ? railActive : railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${live.isMicActive ? railActive : railNeutral}`}
       >
         {live.isMicActive ? (
-          <Mic className="h-4 w-4 shrink-0 text-[#f3cb77]" />
+          <Mic className="h-5 w-5 shrink-0 text-[#ffe08a]" />
         ) : (
-          <MicOff className="h-4 w-4 shrink-0" />
+          <MicOff className="h-5 w-5 shrink-0 text-[#f5f3ec]" />
         )}
         <span className="sr-only">{live.isMicActive ? 'Mute' : 'Mic'}</span>
       </button>
 
-      {/* Row 3 Left: Stop */}
+      {/* Row 3 Left: Stop (solid warm gold square) */}
       <button
         type="button"
         onClick={live.interruptRabbi}
         disabled={!live.isRabbiSpeaking}
         aria-label="Interrupt Rabbi Avraham"
         title="Stop / Interrupt Rabbi Avraham"
-        className={`${railSlotBase} ${railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${railNeutral}`}
       >
-        <Square className="h-3.5 w-3.5 shrink-0 fill-[#f3cb77] text-[#f3cb77]" />
+        <Square className="h-3.5 w-3.5 shrink-0 rounded-[2px] fill-[#ffe29e] text-[#ffe29e] drop-shadow-[0_0_8px_rgba(255,214,120,0.45)]" />
         <span className="sr-only">Stop</span>
       </button>
 
@@ -901,82 +903,90 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         aria-label="Toggle transcript"
         aria-pressed={showTranscript}
         title="Toggle session transcript"
-        className={`${railSlotBase} ${showTranscript ? railActive : railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${showTranscript ? railActive : railNeutral}`}
       >
-        <MessageSquareText className="h-4 w-4 shrink-0" />
+        <MessageSquareText className="h-5 w-5 shrink-0 text-[#f5f3ec]" />
         <span className="sr-only">Text</span>
       </button>
 
-      {/* Row 5 Left: Study (golden glowing ring) */}
+      {/* Row 5 Left: Study (molten golden halo ring matching mockup) */}
       <button
         type="button"
         onClick={() => void handleStudyPassage()}
         aria-label="Study This Passage"
         title="Study This Passage"
-        className={`${railSlotBase} border-[#f0b948]/85 bg-gradient-to-b from-[#3d2b0d] via-[#201607] to-[#110c04] text-[#ffd77a] shadow-[0_0_16px_rgba(240,180,60,0.42),inset_0_1px_0_rgba(255,228,160,0.35)] hover:shadow-[0_0_22px_rgba(240,180,60,0.58)]`}
+        className={`${railSlotBase} ${railIconSize} chavruta-medallion-gold`}
       >
-        <BookOpenText className="h-4 w-4 shrink-0 text-[#ffda85]" />
+        <BookOpen className="h-5 w-5 shrink-0 text-[#ffde82] drop-shadow-[0_0_10px_rgba(255,205,85,0.75)]" />
         <span className="sr-only">Study</span>
       </button>
 
-      {/* Row 6 Left: Snap */}
+      {/* Row 6 Left: Snap (Camera) */}
       <button
         type="button"
         onClick={() => void handleSendSnapshot()}
         aria-label="Send Page Snapshot"
         title="Send Page Snapshot"
-        className={`${railSlotBase} ${railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${railNeutral}`}
       >
-        <Camera className="h-4 w-4 shrink-0 text-[#f3cb77]" />
+        <Camera className="h-5 w-5 shrink-0 text-[#f6cf78]" />
         <span className="sr-only">Snap</span>
       </button>
 
-      {/* Row 7 Left: Live Mode tab pill */}
+      {/* Row 7 Left: Live Mode pill (crimson ruby glow matching mockup) */}
       <button
         type="button"
         role="tab"
         aria-label="Live Mode"
         aria-selected={mode === 'live'}
         onClick={() => setMode('live')}
-        className={`${railSlotBase} flex-row gap-1 ${
+        className={`${railSlotBase} ${railPillSize} !flex-row ${
+          isNarrowPane ? 'gap-1 px-1' : 'gap-1.5 px-1.5'
+        } ${
           mode === 'live'
-            ? 'border-rose-400/80 bg-gradient-to-b from-[#3a121b] via-[#220a10] to-[#110508] text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.38),inset_0_1px_0_rgba(255,200,210,0.28)]'
-            : railNeutral
+            ? 'chavruta-pill-live'
+            : '!border-[#c85668]/50 text-[#f5d5da]'
         }`}
       >
         <span
           aria-hidden="true"
-          className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-            mode === 'live' ? 'bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.9)]' : 'bg-rose-400/60'
+          className={`h-2 w-2 rounded-full shrink-0 ${
+            mode === 'live'
+              ? 'bg-[#ff425e] shadow-[0_0_10px_rgba(255,66,94,0.95)]'
+              : 'bg-[#d94a60]'
           }`}
         />
-        <span>Live</span>
+        <span className={`${isNarrowPane ? 'text-[10px]' : 'text-[11px]'} font-semibold tracking-wide`}>
+          Live
+        </span>
       </button>
 
-      {/* Row 8 Left: Companion Mode tab pill */}
+      {/* Row 8 Left: Companion Mode pill (gold trophy pill matching mockup) */}
       <button
         type="button"
         role="tab"
         aria-label="Companion Mode (Zero-API)"
         aria-selected={mode === 'companion'}
         onClick={() => setMode('companion')}
-        className={`${railSlotBase} flex-row gap-0.5 ${
-          mode === 'companion' ? railActive : railNeutral
-        }`}
+        className={`${railSlotBase} ${railPillSize} !flex-row ${
+          isNarrowPane ? 'gap-0.5 px-0.5' : 'gap-1 px-1.5'
+        } ${mode === 'companion' ? railActive : 'chavruta-pill-comp'}`}
       >
-        <Trophy className="h-3 w-3 shrink-0 text-[#f3cb77]" />
-        <span className="text-[9px]">Comp</span>
+        <Trophy className={`${isNarrowPane ? 'h-3 w-3' : 'h-3.5 w-3.5'} shrink-0 text-[#f5c762]`} />
+        <span className={`${isNarrowPane ? 'text-[9.5px]' : 'text-[10.5px]'} font-semibold`}>
+          Comp
+        </span>
       </button>
     </nav>
   );
 
-  // Right Rail — 8 symmetrical glossy pill buttons matching the midnight-navy & gold design
+  // Right Rail — 8 exact sculpted capsules matching the reference mockup
   const rightRailEl = (
     <nav
       aria-label="Chavruta window and settings controls"
       data-testid="chavruta-right-rail"
-      className={`grid h-full grid-rows-8 gap-1.5 ${
-        isNarrowPane ? 'w-[50px]' : 'w-[58px]'
+      className={`${railColumnClass} ${
+        isNarrowPane ? 'w-[50px]' : 'w-[66px]'
       } shrink-0 ${
         stageFullscreen
           ? `absolute right-2 top-2 bottom-2 z-20 ${glideTimingClass} ${
@@ -997,9 +1007,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         }}
         aria-label="Close Chavruta panel"
         title="Close Chavruta"
-        className={`${railSlotBase} ${railNeutral} hover:border-rose-400/60 hover:text-rose-100`}
+        className={`${railSlotBase} ${railIconSize} ${railNeutral} hover:!border-rose-400/70`}
       >
-        <X className="h-4 w-4 shrink-0" />
+        <X className="h-5 w-5 shrink-0 text-white" strokeWidth={2.5} />
         <span className="sr-only">Close</span>
       </button>
 
@@ -1011,12 +1021,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         aria-pressed={stageFullscreen}
         title={stageFullscreen ? 'Exit expanded stage' : 'Expand image'}
         onClick={handleToggleStageFullscreen}
-        className={`${railSlotBase} ${stageFullscreen ? railActive : railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${
+          stageFullscreen ? railActive : 'chavruta-medallion-gold-edge'
+        }`}
       >
         {stageFullscreen ? (
-          <Minimize2 className="h-4 w-4 shrink-0" />
+          <Minimize2 className="h-5 w-5 shrink-0 text-[#ffe08a]" strokeWidth={2.2} />
         ) : (
-          <Maximize2 className="h-4 w-4 shrink-0" />
+          <Maximize2 className="h-5 w-5 shrink-0 text-white" strokeWidth={2.2} />
         )}
         <span className="sr-only">{stageFullscreen ? 'Exit' : 'Expand'}</span>
       </button>
@@ -1028,13 +1040,13 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         aria-label="Pop out floating window"
         title="Switch Chavruta to floating window"
         onClick={() => setFloatingMode(true)}
-        className={`${railSlotBase} ${railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} chavruta-medallion-gold-edge`}
       >
-        <PictureInPicture2 className="h-4 w-4 shrink-0 text-[#f3cb77]" />
+        <PictureInPicture2 className="h-5 w-5 shrink-0 text-[#f7d27a]" />
         <span className="sr-only">Float</span>
       </button>
 
-      {/* Row 4 Right: Wide / Split side-by-side layout */}
+      {/* Row 4 Right: Wide / Split (twin solid vertical bars matching mockup) */}
       <button
         type="button"
         data-testid="chavruta-toggle-wide-btn"
@@ -1042,13 +1054,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         aria-label={isWide ? 'Switch to compact view' : 'Switch to wide view'}
         aria-pressed={isWide}
         title={isWide ? 'Compact split view' : 'Wide split view'}
-        className={`${railSlotBase} ${isWide ? railActive : railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${isWide ? railActive : railNeutral}`}
       >
-        {isWide ? (
-          <Minimize2 className="h-4 w-4 shrink-0" />
-        ) : (
-          <Columns2 className="h-4 w-4 shrink-0" />
-        )}
+        <Pause className="h-5 w-5 shrink-0 fill-white text-white" />
         <span className="sr-only">{isWide ? 'Split' : 'Wide'}</span>
       </button>
 
@@ -1059,22 +1067,24 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         aria-label="Chavruta settings"
         aria-pressed={showSettings}
         title="Voice & offline video settings"
-        className={`${railSlotBase} ${showSettings ? railActive : railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${showSettings ? railActive : railNeutral}`}
       >
-        <SlidersHorizontal className="h-4 w-4 shrink-0" />
+        <SlidersHorizontal className="h-5 w-5 shrink-0 text-white" />
         <span className="sr-only">Settings</span>
       </button>
 
-      {/* Row 6 Right: Offline Cache count */}
+      {/* Row 6 Right: Offline Cache count (stacked drive icon + 6/6) */}
       <button
         type="button"
         onClick={() => setShowSettings((v) => !v)}
         aria-label="Offline video cache controls"
         title="Open voice, model & offline rabbi video cache controls"
-        className={`${railSlotBase} tabular-nums ${showSettings ? railActive : railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} tabular-nums gap-0.5 ${
+          showSettings ? railActive : 'chavruta-medallion-gold-edge'
+        }`}
       >
-        <HardDrive className="h-3.5 w-3.5 shrink-0 text-[#f3cb77]" />
-        <span className="text-[9px]">
+        <HardDrive className="h-3.5 w-3.5 shrink-0 text-[#f5cf78]" />
+        <span className="text-[10.5px] font-semibold tracking-tight text-white">
           {cacheStatus.cachedCount}/{cacheStatus.totalCount}
         </span>
       </button>
@@ -1087,9 +1097,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         aria-expanded={showDisclaimer}
         title={CHAVRUTA_DISCLAIMER_BADGE}
         onClick={() => setShowDisclaimer((v) => !v)}
-        className={`${railSlotBase} ${showDisclaimer ? railActive : railNeutral}`}
+        className={`${railSlotBase} ${railIconSize} ${showDisclaimer ? railActive : railNeutral}`}
       >
-        <Info className="h-4 w-4 shrink-0 text-amber-100/90" />
+        <Info className="h-5 w-5 shrink-0 text-[#fff1cc]" />
         <span className="sr-only">{CHAVRUTA_DISCLAIMER_BADGE}</span>
       </button>
 
@@ -1102,7 +1112,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         title="Show or hide active Hebrew/Aramaic line"
         onClick={() => setShowPassageLine((v) => !v)}
         disabled={!hasPassageLine}
-        className={`${railSlotBase} font-serif text-[10.5px] font-bold ${
+        className={`${railSlotBase} ${railPillSize} font-sans text-[11px] font-semibold ${
           showPassageLine && hasPassageLine ? railActive : railNeutral
         }`}
       >
@@ -1354,7 +1364,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           width: `${floatWidth}px`,
           height: `${floatHeight}px`,
         }}
-        className="fixed z-[355] flex flex-col overflow-hidden rounded-2xl border border-amber-300/45 bg-[#0D111B] text-amber-50 shadow-[0_22px_54px_rgba(0,0,0,0.72)] select-none"
+        className="fixed z-[355] flex flex-col overflow-hidden rounded-[22px] border-[1.5px] border-[#e8bc62]/70 bg-[#060b16] text-amber-50 shadow-[0_0_26px_rgba(228,178,76,0.25),0_22px_54px_rgba(0,0,0,0.82)] select-none"
       >
         {/* Drag Handle Header */}
         <header
@@ -1403,15 +1413,15 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             setIsDraggingFloat(false);
             dragOriginRef.current = null;
           }}
-          className={`flex shrink-0 items-center justify-between gap-2 border-b border-amber-300/20 bg-[#121726] px-2.5 py-1.5 ${
+          className={`chavruta-header-shell flex shrink-0 items-center justify-between gap-2 border-b border-[#e8bc62]/40 px-2.5 py-1.5 ${
             isDraggingFloat ? 'cursor-grabbing' : 'cursor-grab'
           }`}
         >
           <div className="flex min-w-0 items-center gap-1.5 text-xs">
-            <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-amber-300/60" />
-            <span className="font-serif font-bold text-amber-200 whitespace-nowrap">Chavruta</span>
+            <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-[#f2ca70]/70" />
+            <span className="chavruta-brand-wordmark font-bold whitespace-nowrap">Chavruta</span>
             <span className="text-amber-100/35">·</span>
-            <span className="truncate text-[11px] text-amber-100/75">{passageContext.folioLabel}</span>
+            <span className="truncate text-[11px] text-[#f5ebd2]/85">{passageContext.folioLabel}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
@@ -1642,42 +1652,58 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       onMouseEnter={handleStageMouseEnter}
       onMouseMove={handleStageMouseEnter}
       onMouseLeave={handleStageMouseLeave}
-      className={`relative flex h-full max-h-[calc(100dvh-76px)] min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip rounded-[26px] border border-amber-300/45 bg-gradient-to-b from-[#0b1325] via-[#070c18] to-[#050912] text-amber-50 pb-[env(safe-area-inset-bottom)] ${
-        isWide
-          ? 'shadow-[0_0_28px_rgba(212,169,78,0.16),inset_0_1px_0_rgba(255,232,170,0.22)]'
-          : 'shadow-[0_14px_34px_rgba(0,0,0,0.62),0_0_22px_rgba(212,169,78,0.14),inset_0_1px_0_rgba(255,232,170,0.2)]'
-      }`}
+      className={`chavruta-outer-frame flex h-full max-h-[calc(100dvh-76px)] min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip text-amber-50 pb-[env(safe-area-inset-bottom)]`}
     >
-      {/* Subtle bottom midnight-gold wave silhouette */}
+      {/* Inner deep midnight obsidian shell */}
+      <div className="chavruta-inner-shell flex h-full min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
+
+      {/* Sculpted sweeping bottom midnight-navy & glowing gold double-ribbon wave */}
       <svg
         aria-hidden="true"
-        viewBox="0 0 400 36"
+        viewBox="0 0 400 58"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-8 w-full z-0 opacity-75"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-12 w-full z-0"
       >
-        <path
-          d="M0 18 C 90 36, 175 2, 260 20 C 325 34, 368 10, 400 16 L 400 36 L 0 36 Z"
-          fill="#0a1630"
-          fillOpacity="0.65"
-        />
-        <path
-          d="M0 18 C 90 36, 175 2, 260 20 C 325 34, 368 10, 400 16"
-          fill="none"
-          stroke="url(#chavrutaGoldWave)"
-          strokeWidth="1.2"
-        />
         <defs>
-          <linearGradient id="chavrutaGoldWave" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#d4a94e" stopOpacity="0.15" />
-            <stop offset="50%" stopColor="#f5cf7b" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#d4a94e" stopOpacity="0.15" />
+          <linearGradient id="chavrutaGoldWaveGlow" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#8a6522" stopOpacity="0.18" />
+            <stop offset="22%" stopColor="#e8ba5c" stopOpacity="0.78" />
+            <stop offset="68%" stopColor="#fff2be" stopOpacity="1" />
+            <stop offset="86%" stopColor="#d8a23d" stopOpacity="0.7" />
+            <stop offset="100%" stopColor="#6e4e18" stopOpacity="0.2" />
           </linearGradient>
+          <linearGradient id="chavrutaWaveFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0f234c" stopOpacity="0.88" />
+            <stop offset="100%" stopColor="#02050e" stopOpacity="0.99" />
+          </linearGradient>
+          <radialGradient id="chavrutaWavePeak" cx="0.69" cy="0.34" r="0.18">
+            <stop offset="0%" stopColor="#ffe8a6" stopOpacity="0.58" />
+            <stop offset="100%" stopColor="#ffe8a6" stopOpacity="0" />
+          </radialGradient>
         </defs>
+        <path
+          d="M0 36 C 68 54, 162 24, 246 32 C 304 38, 346 12, 400 24 L 400 58 L 0 58 Z"
+          fill="url(#chavrutaWaveFill)"
+        />
+        <path
+          d="M0 32 C 74 48, 170 28, 252 38 C 314 46, 360 22, 400 32"
+          fill="none"
+          stroke="#d6a547"
+          strokeOpacity="0.32"
+          strokeWidth="1"
+        />
+        <path
+          d="M0 36 C 68 54, 162 24, 246 32 C 304 38, 346 12, 400 24"
+          fill="none"
+          stroke="url(#chavrutaGoldWaveGlow)"
+          strokeWidth="1.8"
+        />
+        <rect x="0" y="0" width="400" height="58" fill="url(#chavrutaWavePeak)" />
       </svg>
 
-      {/* Golden-rimmed top identity bar matching the mockup */}
+      {/* Full-width sculpted architectural top header bar with sweeping S-curve right book pocket */}
       <header
-        className={`relative z-20 shrink-0 min-w-0 max-w-full overflow-x-clip px-2.5 pt-2 pb-1 ${
+        className={`chavruta-header-shell z-20 shrink-0 min-w-0 max-w-full overflow-x-clip ${
           stageFullscreen
             ? `absolute inset-x-0 top-0 ${glideTimingClass} ${
                 chromeHidden
@@ -1687,38 +1713,78 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             : ''
         }`}
       >
-        <div className="flex min-w-0 items-center justify-between gap-2 rounded-full border border-amber-300/45 bg-gradient-to-b from-[#131d33]/95 via-[#0b1222]/95 to-[#080d18]/95 px-3.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,232,175,0.22)]">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="font-serif text-[14px] font-bold tracking-wide text-[#f3cb77] whitespace-nowrap">
+        {/* Inline SVG sweeping S-curve cradling the top-right golden open-book button */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 400 58"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 h-full w-full z-0"
+        >
+          <defs>
+            <linearGradient id="chavrutaHeaderCurveGold" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#fff0be" stopOpacity="0.92" />
+              <stop offset="48%" stopColor="#d9a443" stopOpacity="0.62" />
+              <stop offset="78%" stopColor="#fff0be" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#c49034" stopOpacity="0.7" />
+            </linearGradient>
+            <linearGradient id="chavrutaBookPocketFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#1b2c4e" stopOpacity="0.88" />
+              <stop offset="100%" stopColor="#091124" stopOpacity="0.96" />
+            </linearGradient>
+          </defs>
+          {/* Curved right pocket fill behind golden open book */}
+          <path
+            d="M286 0 L400 0 L400 54 C 370 54, 342 52, 326 38 C 312 25, 304 8, 286 0 Z"
+            fill="url(#chavrutaBookPocketFill)"
+          />
+          {/* Continuous sweeping champagne-gold S-curve border */}
+          <path
+            d="M0 55.5 L 284 55.5 C 310 55.5, 318 46, 330 28 C 340 12, 358 4, 400 4"
+            fill="none"
+            stroke="url(#chavrutaHeaderCurveGold)"
+            strokeWidth="1.5"
+          />
+          {/* Soft lower curve framing the golden book pocket */}
+          <path
+            d="M312 55.5 C 338 55.5, 368 55.5, 400 52"
+            fill="none"
+            stroke="url(#chavrutaHeaderCurveGold)"
+            strokeOpacity="0.48"
+            strokeWidth="1.1"
+          />
+        </svg>
+
+        <div className="relative z-10 flex h-[56px] min-w-0 items-center justify-between gap-2 pl-3.5 sm:pl-4 pr-0">
+          {/* Left & Center brand / language / daf bar */}
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+            <span className="chavruta-brand-wordmark text-[19px] sm:text-[23px] font-bold tracking-[0.02em] whitespace-nowrap">
               Chavruta
             </span>
-            <span className="text-amber-200/35" aria-hidden="true">
-              |
-            </span>
+            <span className="h-5 w-px bg-[#f4d892]/40 shrink-0" aria-hidden="true" />
             <span
               data-testid="chavruta-active-lang"
-              className="text-[11.5px] font-semibold tracking-wider text-amber-100/90 whitespace-nowrap"
+              className="inline-flex items-center gap-0.5 text-[12.5px] sm:text-[13px] font-semibold tracking-wider text-[#f7e7ba] whitespace-nowrap shrink-0"
               title={`Active study language: ${activeLang.toUpperCase()}`}
             >
-              {activeLang.toUpperCase()}
+              <span>{activeLang.toUpperCase()}</span>
+              <ChevronDown className="h-3.5 w-3.5 text-[#f4d284]" aria-hidden="true" />
             </span>
-            <span className="text-amber-200/35" aria-hidden="true">
-              |
-            </span>
+            <span className="h-5 w-px bg-[#f4d892]/40 shrink-0" aria-hidden="true" />
             <span
               data-testid="chavruta-daf-badge"
-              className="min-w-0 truncate text-[12px] font-medium text-amber-50/90"
+              className="min-w-0 truncate text-[13.5px] sm:text-[15.5px] font-medium text-[#f5f0e3]"
               title={`${passageContext.folioLabel}${passageContext.dafMarkHe ? ` • ${passageContext.dafMarkHe}` : ''}`}
             >
               {passageContext.folioLabel}
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          {/* Optional synced indicator + glowing golden open-book action inside curved pocket */}
+          <div className="flex shrink-0 items-center h-full">
             {live.syncedRefLabel && (
               <span
                 data-testid="chavruta-synced-indicator"
-                className="inline-flex min-w-0 max-w-[140px] shrink-0 items-center gap-1 text-[10px] font-semibold text-emerald-300 truncate"
+                className="mr-2 hidden sm:inline-flex min-w-0 max-w-[140px] shrink-0 items-center gap-1 text-[10px] font-semibold text-emerald-300 truncate"
                 title={`Synced to ${live.syncedRefLabel}`}
               >
                 <Check className="h-3 w-3 shrink-0" />
@@ -1730,9 +1796,13 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               onClick={() => void handleStudyPassage()}
               aria-label="Open passage study"
               title="Study this passage"
-              className="flex h-7 w-8 shrink-0 items-center justify-center rounded-full border border-amber-300/40 bg-amber-400/12 text-[#f3cb77] shadow-[0_0_12px_rgba(240,185,78,0.28)] hover:bg-amber-400/22 transition-colors cursor-pointer"
+              className="relative flex h-full w-[66px] sm:w-[78px] shrink-0 items-center justify-center text-[#ffde84] hover:brightness-125 transition-[filter] cursor-pointer"
             >
-              <BookOpen className="h-4 w-4" />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,198,74,0.34)_0%,transparent_72%)]"
+              />
+              <BookOpen className="relative h-5 w-5 sm:h-6 sm:w-6 drop-shadow-[0_0_12px_rgba(255,212,96,0.95)]" />
             </button>
           </div>
         </div>
@@ -1740,7 +1810,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         {showDisclaimer && (
           <div
             role="note"
-            className="mt-1.5 flex min-w-0 max-w-full items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-[#121a2d]/95 px-2.5 py-1 text-[10px] font-semibold text-amber-100"
+            className="mx-2.5 my-1.5 flex min-w-0 max-w-full items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-[#121a2d]/95 px-2.5 py-1 text-[10px] font-semibold text-amber-100"
           >
             <span className="min-w-0 break-words">{CHAVRUTA_DISCLAIMER_BADGE}</span>
             <button
@@ -1957,11 +2027,15 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         </div>
       )}
 
-      {/* Symmetrical Left Rail (8) · Golden-Framed Center Stage · Right Rail (8) */}
+      {/* Symmetrical Left Rail (8) · Double-Rim Sculpted Gold Stage Frame · Right Rail (8) */}
       <div
         data-testid="chavruta-controls-toolbar"
         className={`relative z-10 flex min-h-0 min-w-0 max-w-full flex-1 items-stretch overflow-hidden ${
-          stageFullscreen ? 'p-0' : 'gap-2 px-2.5 pt-1.5 pb-2.5'
+          stageFullscreen
+            ? 'p-0'
+            : isNarrowPane
+              ? 'gap-1.5 px-1.5 pt-2 pb-4'
+              : 'gap-2 px-2.5 pt-2.5 pb-4'
         }`}
       >
         {leftRailEl}
@@ -1970,69 +2044,50 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           <div
             style={{ contain: 'layout style paint', isolation: 'isolate' }}
             className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
-              stageFullscreen
-                ? ''
-                : 'rounded-[22px] border border-amber-300/60 bg-[#060a14] shadow-[0_0_24px_rgba(212,169,78,0.18),inset_0_0_0_1px_rgba(255,228,160,0.18)]'
+              stageFullscreen ? '' : 'chavruta-stage-outer'
             }`}
           >
-            {/* Top-center subtle gold frame indicator matching mockup (— • —) */}
-            {!stageFullscreen && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-1.5 z-20 flex items-center justify-center gap-1.5"
-              >
-                <span className="h-[2.5px] w-7 rounded-full bg-gradient-to-r from-transparent via-[#f3cb77] to-[#f3cb77]" />
-                <span className="h-1.5 w-1.5 rounded-full bg-[#ffe19c] shadow-[0_0_8px_rgba(255,225,156,0.9)]" />
-                <span className="h-[2.5px] w-7 rounded-full bg-gradient-to-l from-transparent via-[#f3cb77] to-[#f3cb77]" />
-              </div>
-            )}
-
-            {/* Always-visible Exit Expand button so mobile & desktop users can always leave fullscreen */}
-            {stageFullscreen && (
-              <button
-                type="button"
-                data-testid="chavruta-exit-expand-btn"
-                aria-label="Exit fullscreen Chavruta"
-                title="Exit expanded mode"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setStageFullscreen(false);
-                  setIsStageHovered(false);
-                }}
-                className="pointer-events-auto absolute right-2.5 top-2.5 z-40 inline-flex h-8 items-center gap-1 rounded-full border border-amber-300/65 bg-[#070d1a]/90 px-2.5 text-[11px] font-bold text-[#ffe19c] shadow-[0_6px_20px_rgba(0,0,0,0.7),0_0_12px_rgba(212,169,78,0.25)] hover:bg-[#141f38] transition-colors cursor-pointer"
-              >
-                <Minimize2 className="h-3.5 w-3.5 shrink-0" />
-                <span>Exit</span>
-              </button>
-            )}
-
-            {/* Avatar keeps full flex-1 min-h-[340px] priority — never crushed when Text is opened */}
-            <div className="flex min-h-[340px] min-w-0 flex-1 flex-col">
-              {avatarMode === '3d' ? (
-                <Avatar3DErrorBoundary
-                  onError={handle3DUnavailable}
-                  fallback={
-                    <RabbiAvatarStage
-                      state={live.rabbiState}
-                      audioLevel={0}
-                      subscribeAudioLevel={live.subscribeAudioLevel}
-                      subscribeBargeIn={live.subscribeBargeIn}
-                      frameRef={avatarSync.frameRef}
-                      avatarDriver={avatarSync}
-                      isLive={isConnected}
-                      compact={!isWide}
-                      panelOpen={open}
-                      fillHeight={true}
-                      expanded={stageFullscreen}
-                      hideExpandButton={true}
-                      onStageClick={
-                        stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
-                      }
-                      expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
-                    />
-                  }
+            <div
+              className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
+                stageFullscreen ? '' : 'chavruta-stage-inner p-[4px]'
+              }`}
+            >
+              {/* Top dark navy sculpted band with glowing gold — • — indicator (exact mockup) */}
+              {!stageFullscreen && (
+                <div
+                  aria-hidden="true"
+                  className="relative z-20 flex h-8 shrink-0 items-center justify-center gap-2 rounded-t-[24px] bg-[linear-gradient(180deg,#080f1f_0%,#050914_100%)] border-b border-amber-200/15"
                 >
-                  <Suspense
+                  <span className="h-[3px] w-9 rounded-full bg-gradient-to-r from-[#8f6722] via-[#ffda7b] to-[#ffeeb8] shadow-[0_0_10px_rgba(255,214,110,0.82)]" />
+                  <span className="h-2 w-2 rounded-full bg-[#ffe8a6] shadow-[0_0_12px_rgba(255,222,125,0.98)]" />
+                  <span className="h-[3px] w-9 rounded-full bg-gradient-to-l from-[#8f6722] via-[#ffda7b] to-[#ffeeb8] shadow-[0_0_10px_rgba(255,214,110,0.82)]" />
+                </div>
+              )}
+
+              {/* Always-visible Exit Expand button so mobile & desktop users can always leave fullscreen */}
+              {stageFullscreen && (
+                <button
+                  type="button"
+                  data-testid="chavruta-exit-expand-btn"
+                  aria-label="Exit fullscreen Chavruta"
+                  title="Exit expanded mode"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setStageFullscreen(false);
+                    setIsStageHovered(false);
+                  }}
+                  className="pointer-events-auto absolute right-2.5 top-2.5 z-40 inline-flex h-8 items-center gap-1 rounded-full border border-amber-300/65 bg-[#070d1a]/90 px-2.5 text-[11px] font-bold text-[#ffe19c] shadow-[0_6px_20px_rgba(0,0,0,0.7),0_0_12px_rgba(212,169,78,0.25)] hover:bg-[#141f38] transition-colors cursor-pointer"
+                >
+                  <Minimize2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Exit</span>
+                </button>
+              )}
+
+              {/* Avatar keeps full flex-1 min-h-[340px] priority — never crushed when Text is opened */}
+              <div className="flex min-h-[340px] min-w-0 flex-1 flex-col">
+                {avatarMode === '3d' ? (
+                  <Avatar3DErrorBoundary
+                    onError={handle3DUnavailable}
                     fallback={
                       <RabbiAvatarStage
                         state={live.rabbiState}
@@ -2047,6 +2102,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                         fillHeight={true}
                         expanded={stageFullscreen}
                         hideExpandButton={true}
+                        frameless={true}
                         onStageClick={
                           stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
                         }
@@ -2054,125 +2110,150 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                       />
                     }
                   >
-                    <LazyRabbiAvatar3D
-                      state={live.rabbiState}
-                      isLive={isConnected}
-                      compact={!isWide}
-                      fillHeight={true}
-                      expanded={stageFullscreen}
-                      frameRef={avatarSync.frameRef}
-                      avatarDriver={avatarSync}
-                      onUnavailable={handle3DUnavailable}
-                      onStageClick={
-                        stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                    <Suspense
+                      fallback={
+                        <RabbiAvatarStage
+                          state={live.rabbiState}
+                          audioLevel={0}
+                          subscribeAudioLevel={live.subscribeAudioLevel}
+                          subscribeBargeIn={live.subscribeBargeIn}
+                          frameRef={avatarSync.frameRef}
+                          avatarDriver={avatarSync}
+                          isLive={isConnected}
+                          compact={!isWide}
+                          panelOpen={open}
+                          fillHeight={true}
+                          expanded={stageFullscreen}
+                          hideExpandButton={true}
+                          frameless={true}
+                          onStageClick={
+                            stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                          }
+                          expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                        />
                       }
-                      expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
-                    />
-                  </Suspense>
-                </Avatar3DErrorBoundary>
-              ) : (
-                <RabbiAvatarStage
-                  state={live.rabbiState}
-                  audioLevel={0}
-                  subscribeAudioLevel={live.subscribeAudioLevel}
-                  subscribeBargeIn={live.subscribeBargeIn}
-                  frameRef={avatarSync.frameRef}
-                  avatarDriver={avatarSync}
-                  isLive={isConnected}
-                  compact={!isWide}
-                  panelOpen={open}
-                  fillHeight={true}
-                  expanded={stageFullscreen}
-                  hideExpandButton={true}
-                  onStageClick={
-                    stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
-                  }
-                  expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
-                />
-              )}
-              {avatarFallbackNotice && !showSettings && (
-                <div
-                  data-testid="chavruta-avatar-fallback-notice"
-                  role="status"
-                  className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-[#151A28]/95 px-2 py-1 text-[10px] text-amber-100/85"
-                >
-                  <span className="truncate">{avatarFallbackNotice}</span>
-                  <button
-                    type="button"
-                    aria-label="Dismiss avatar notice"
-                    onClick={() => setAvatarFallbackNotice(null)}
-                    className="text-amber-200/80 hover:text-amber-100 cursor-pointer shrink-0"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              )}
-
-              {/* Compact Status / Reconnect / Snapshot Notice Strip */}
-              {!stageFullscreen &&
-                (live.errorMessage ||
-                  live.connectionStatus === 'go_away' ||
-                  live.connectionStatus === 'idle_timeout' ||
-                  live.statusMessage ||
-                  snapshotNotice) && (
+                    >
+                      <LazyRabbiAvatar3D
+                        state={live.rabbiState}
+                        isLive={isConnected}
+                        compact={!isWide}
+                        fillHeight={true}
+                        expanded={stageFullscreen}
+                        frameRef={avatarSync.frameRef}
+                        avatarDriver={avatarSync}
+                        onUnavailable={handle3DUnavailable}
+                        onStageClick={
+                          stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                        }
+                        expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                      />
+                    </Suspense>
+                  </Avatar3DErrorBoundary>
+                ) : (
+                  <RabbiAvatarStage
+                    state={live.rabbiState}
+                    audioLevel={0}
+                    subscribeAudioLevel={live.subscribeAudioLevel}
+                    subscribeBargeIn={live.subscribeBargeIn}
+                    frameRef={avatarSync.frameRef}
+                    avatarDriver={avatarSync}
+                    isLive={isConnected}
+                    compact={!isWide}
+                    panelOpen={open}
+                    fillHeight={true}
+                    expanded={stageFullscreen}
+                    hideExpandButton={true}
+                    frameless={true}
+                    onStageClick={
+                      stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                    }
+                    expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                  />
+                )}
+                {avatarFallbackNotice && !showSettings && (
                   <div
-                    className={`mt-1 shrink-0 min-w-0 max-w-full flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-0.5 text-[10.5px] ${
-                      live.errorMessage
-                        ? 'border-rose-400/40 bg-rose-950/50 text-rose-200'
-                        : live.connectionStatus === 'go_away' ||
-                            live.connectionStatus === 'idle_timeout'
-                          ? 'border-amber-400/45 bg-amber-950/50 text-amber-100'
-                          : 'border-amber-200/18 bg-[#141928]/70 text-amber-100/80'
-                    }`}
+                    data-testid="chavruta-avatar-fallback-notice"
+                    role="status"
+                    className="mx-2 mb-1 flex items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-[#151A28]/95 px-2 py-1 text-[10px] text-amber-100/85"
                   >
-                    <span dir="auto" className="min-w-0 leading-tight truncate">
-                      {snapshotNotice || live.errorMessage || live.statusMessage}
-                      {!snapshotNotice && live.connectionStatus === 'connected' && (
-                        <span className="ml-1.5 text-[9.5px] text-amber-200/60 tabular-nums">
-                          Idle {live.idleSecondsLeft}s
-                        </span>
-                      )}
-                      {!snapshotNotice &&
-                        live.connectionStatus === 'go_away' &&
-                        live.goAwaySecondsLeft !== null && (
-                          <span className="ml-1.5 text-[9.5px] font-bold text-amber-300 tabular-nums">
-                            ({live.goAwaySecondsLeft}s)
-                          </span>
-                        )}
-                    </span>
-                    {(live.connectionStatus === 'go_away' ||
-                      live.connectionStatus === 'idle_timeout' ||
-                      live.connectionStatus === 'error') && (
-                      <button
-                        type="button"
-                        onClick={() => void live.connect()}
-                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-300/50 bg-amber-400/20 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-400/30 cursor-pointer"
-                      >
-                        <RefreshCw className="h-2.5 w-2.5" />
-                        <span>Reconnect</span>
-                      </button>
-                    )}
+                    <span className="truncate">{avatarFallbackNotice}</span>
+                    <button
+                      type="button"
+                      aria-label="Dismiss avatar notice"
+                      onClick={() => setAvatarFallbackNotice(null)}
+                      className="text-amber-200/80 hover:text-amber-100 cursor-pointer shrink-0"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
                   </div>
                 )}
-            </div>
 
-            {showTranscript && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className={`absolute inset-x-2 z-30 flex flex-col gap-1.5 min-w-0 max-w-full ${
-                  stageFullscreen
-                    ? 'bottom-24 max-h-[55%]'
-                    : 'bottom-10 max-h-[60%]'
-                }`}
-              >
-                <div className="min-h-0 flex-1 overflow-hidden">
-                  {transcriptDrawerEl}
-                </div>
-                <div className="shrink-0 rounded-full border border-amber-300/35 bg-[#070c18]/92 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
-                  {composerEl}
-                </div>
+                {/* Compact Status / Reconnect / Snapshot Notice Strip */}
+                {!stageFullscreen &&
+                  (live.errorMessage ||
+                    live.connectionStatus === 'go_away' ||
+                    live.connectionStatus === 'idle_timeout' ||
+                    live.statusMessage ||
+                    snapshotNotice) && (
+                    <div
+                      className={`mx-2 mb-1 shrink-0 min-w-0 max-w-full flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-0.5 text-[10.5px] ${
+                        live.errorMessage
+                          ? 'border-rose-400/40 bg-rose-950/50 text-rose-200'
+                          : live.connectionStatus === 'go_away' ||
+                              live.connectionStatus === 'idle_timeout'
+                            ? 'border-amber-400/45 bg-amber-950/50 text-amber-100'
+                            : 'border-amber-200/18 bg-[#141928]/70 text-amber-100/80'
+                      }`}
+                    >
+                      <span dir="auto" className="min-w-0 leading-tight truncate">
+                        {snapshotNotice || live.errorMessage || live.statusMessage}
+                        {!snapshotNotice && live.connectionStatus === 'connected' && (
+                          <span className="ml-1.5 text-[9.5px] text-amber-200/60 tabular-nums">
+                            Idle {live.idleSecondsLeft}s
+                          </span>
+                        )}
+                        {!snapshotNotice &&
+                          live.connectionStatus === 'go_away' &&
+                          live.goAwaySecondsLeft !== null && (
+                            <span className="ml-1.5 text-[9.5px] font-bold text-amber-300 tabular-nums">
+                              ({live.goAwaySecondsLeft}s)
+                            </span>
+                          )}
+                      </span>
+                      {(live.connectionStatus === 'go_away' ||
+                        live.connectionStatus === 'idle_timeout' ||
+                        live.connectionStatus === 'error') && (
+                        <button
+                          type="button"
+                          onClick={() => void live.connect()}
+                          className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-300/50 bg-amber-400/20 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-400/30 cursor-pointer"
+                        >
+                          <RefreshCw className="h-2.5 w-2.5" />
+                          <span>Reconnect</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
               </div>
-            )}
+
+              {showTranscript && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute inset-x-2 z-30 flex flex-col gap-1.5 min-w-0 max-w-full ${
+                    stageFullscreen
+                      ? 'bottom-24 max-h-[55%]'
+                      : 'bottom-[60px] max-h-[60%]'
+                  }`}
+                >
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    {transcriptDrawerEl}
+                  </div>
+                  <div className="shrink-0 rounded-full border border-amber-300/35 bg-[#070c18]/92 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
+                    {composerEl}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           /* Companion Mode (Zero-API) centered cleanly between the symmetrical rails */
@@ -2225,6 +2306,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         )}
 
         {rightRailEl}
+      </div>
       </div>
     </aside>
   );
