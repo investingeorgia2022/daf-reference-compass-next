@@ -88,6 +88,10 @@ import type {
   ChavrutaPassageContext,
 } from '../../features/chavruta/chavrutaTypes';
 import {
+  publishChavrutaContext,
+  registerChavrutaPdfCanvasProvider,
+} from '../../features/chavruta/globalChavrutaContext';
+import {
   dispatchOpenDafSefariaDrawer,
   type DafSefariaDrawerRequest,
 } from './DafSefariaSlideUpDrawer';
@@ -252,6 +256,7 @@ interface ClassicTalmudDafProps {
   onNavigateToAudioSyncDaf?: (targetDafId: string) => void;
   uiLang?: string;
   onChangeUiLang?: (nextLang: string) => void;
+  globalChavrutaHosted?: boolean;
 }
 
 const DAF_LAYOUT_OPTIONS: SelectOption[] = [
@@ -398,6 +403,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   onNavigateToAudioSyncDaf,
   uiLang,
   onChangeUiLang,
+  globalChavrutaHosted = false,
 }) => {
   const isSiddurDaf = String(dafData.tractateId || '').startsWith('Siddur_');
   const isDesktopViewportForLayoutRestore = (): boolean =>
@@ -4203,7 +4209,9 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     window.addEventListener('talmud-toggle-line-translate', handleToggleTranslate);
     window.addEventListener('talmud-toggle-audio-sync', handleToggleAudioSync);
     window.addEventListener('talmud-toggle-chavruta-drawer', handleToggleChavrutaDrawer);
-    window.addEventListener('talmud-toggle-ai-chavruta', handleToggleAiChavruta);
+    if (!globalChavrutaHosted) {
+      window.addEventListener('talmud-toggle-ai-chavruta', handleToggleAiChavruta);
+    }
     window.addEventListener('talmud-daf-search-state', handleOtherTopDrawerOpen);
     window.addEventListener('talmud-gaze-hud-state', handleOtherTopDrawerOpen);
     return () => {
@@ -4211,24 +4219,26 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
       window.removeEventListener('talmud-toggle-line-translate', handleToggleTranslate);
       window.removeEventListener('talmud-toggle-audio-sync', handleToggleAudioSync);
       window.removeEventListener('talmud-toggle-chavruta-drawer', handleToggleChavrutaDrawer);
-      window.removeEventListener('talmud-toggle-ai-chavruta', handleToggleAiChavruta);
+      if (!globalChavrutaHosted) {
+        window.removeEventListener('talmud-toggle-ai-chavruta', handleToggleAiChavruta);
+      }
       window.removeEventListener('talmud-daf-search-state', handleOtherTopDrawerOpen);
       window.removeEventListener('talmud-gaze-hud-state', handleOtherTopDrawerOpen);
     };
-  }, [toggleAutoTranslateLineMode, chavrutaMinimized]);
+  }, [toggleAutoTranslateLineMode, chavrutaMinimized, globalChavrutaHosted]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (globalChavrutaHosted || typeof window === 'undefined') return;
     window.dispatchEvent(new CustomEvent('talmud-ai-chavruta-state', { detail: { open: aiChavrutaOpen } }));
-  }, [aiChavrutaOpen]);
+  }, [aiChavrutaOpen, globalChavrutaHosted]);
 
   useEffect(() => {
     return () => {
-      if (typeof window !== 'undefined') {
+      if (!globalChavrutaHosted && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('talmud-ai-chavruta-state', { detail: { open: false } }));
       }
     };
-  }, []);
+  }, [globalChavrutaHosted]);
 
   const aiChavrutaPassageContext = useMemo<ChavrutaPassageContext>(() => {
     const cleanTractate = (tractateNameKa || dafData.tractateId || '').split(' (')[0].trim();
@@ -4294,6 +4304,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
       });
     }
     return {
+      realmId: 'talmud',
       folioLabel,
       tractateId: dafData.tractateId,
       dafId: dafData.dafId,
@@ -4327,6 +4338,17 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     if (typeof document === 'undefined') return null;
     return document.querySelector('[data-vilna-pdf-page="true"] canvas') as HTMLCanvasElement | null;
   }, []);
+
+  useEffect(() => {
+    publishChavrutaContext(aiChavrutaPassageContext);
+  }, [aiChavrutaPassageContext]);
+
+  useEffect(() => {
+    registerChavrutaPdfCanvasProvider(getVisibleVilnaPdfCanvas);
+    return () => {
+      registerChavrutaPdfCanvasProvider(null);
+    };
+  }, [getVisibleVilnaPdfCanvas]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -4945,7 +4967,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             </div>
 
             {/* CHAVRUTA AI RABBI RESIZABLE SIDE-BY-SIDE SPLIT DOCK */}
-            {aiChavrutaOpen && (
+            {!globalChavrutaHosted && aiChavrutaOpen && (
               <>
                 {!aiChavrutaFloating && (
                 <div

@@ -24,6 +24,7 @@ import {
   SelectedDafTarget,
   TalmudSentence,
 } from '../types/talmud';
+import { publishChavrutaContext } from '../../features/chavruta/globalChavrutaContext';
 import {
   SacredRealmId,
   TORAH_BOOKS,
@@ -822,9 +823,12 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
     );
   };
 
+  const manualNavRef = useRef<boolean>(Boolean(initialBookId));
+
   // Sync external initialBookId / initialChapter updates (e.g., from Calendar or citations)
   useEffect(() => {
     if (initialBookId) {
+      manualNavRef.current = true;
       const target = TORAH_BOOKS.find((b) => b.id === initialBookId);
       if (target) {
         setSelectedBookId(target.id);
@@ -837,6 +841,66 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
       }
     }
   }, [initialBookId, initialChapter]);
+
+  // Automatically open on this week's Parasha when entering Torah interface normally
+  useEffect(() => {
+    if (initialBookId || typeof window === 'undefined') return;
+    let cancelled = false;
+    const applyWeeklyParasha = (data: {
+      bookId?: string;
+      startChapter?: number;
+      startVerse?: number;
+    }) => {
+      if (cancelled || manualNavRef.current) return;
+      const book = TORAH_BOOKS.find((b) => b.id === data.bookId);
+      if (!book) return;
+      const chap = Math.max(1, Math.min(book.chaptersCount, Number(data.startChapter) || 1));
+      const verse = Math.max(1, Number(data.startVerse) || 1);
+      setSelectedBookId(book.id);
+      setSelectedChapter(chap);
+      setSelectedPasuk(verse);
+    };
+
+    try {
+      const cachedRaw = window.sessionStorage.getItem('torah_weekly_parasha_v1');
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as {
+          expiresAt?: number;
+          data?: { bookId?: string; startChapter?: number; startVerse?: number };
+        };
+        if (parsed?.expiresAt && parsed.expiresAt > Date.now() && parsed.data?.bookId) {
+          applyWeeklyParasha(parsed.data);
+          return () => {
+            cancelled = true;
+          };
+        }
+      }
+    } catch {
+      // Ignore cache read errors
+    }
+
+    void fetch('/api/talmud/weekly-parasha')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data?.ok || !data.bookId) return;
+        try {
+          window.sessionStorage.setItem(
+            'torah_weekly_parasha_v1',
+            JSON.stringify({ expiresAt: Date.now() + 60 * 60 * 1000, data })
+          );
+        } catch {
+          // Ignore cache write errors
+        }
+        applyWeeklyParasha(data);
+      })
+      .catch(() => {
+        // Keep fallback book/chapter silently when offline
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialBookId]);
 
   // Listen to global AI / Google Translate engine setting changes
   useEffect(() => {
@@ -1375,6 +1439,68 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
     };
   }, [chumashFocus, chapterPage, selectedPasuk, currentBook.nameKa, currentBook.nameHe, selectedChapter]);
 
+  useEffect(() => {
+    const segs = chapterPage?.segments || [];
+    const primaryHe = segs
+      .map((s) => `${s.segmentNumber}. ${(s.hebrewText || '').trim()}`)
+      .filter((t) => t.length > 3)
+      .join(' ');
+    const marginalia: Array<{ category: 'Rashi' | 'Commentary'; label?: string; textHe: string }> = [];
+    for (const s of (onkelosPage?.segments || []).slice(0, 40)) {
+      if (s.hebrewText?.trim()) {
+        marginalia.push({
+          category: 'Commentary',
+          label: `Onkelos ${selectedChapter}:${s.segmentNumber}`,
+          textHe: s.hebrewText.trim(),
+        });
+      }
+    }
+    for (const c of (rashiChapterComments || []).slice(0, 28)) {
+      if (c.hebrewText?.trim()) {
+        marginalia.push({
+          category: 'Rashi',
+          label: c.dibburHamatchil || `Rashi ${selectedChapter}:${c.verse}`,
+          textHe: c.hebrewText.trim(),
+        });
+      }
+    }
+    for (const c of (bottomChapterComments || []).slice(0, 16)) {
+      if (c.hebrewText?.trim()) {
+        marginalia.push({
+          category: 'Commentary',
+          label: `${activeBottomMeforeshMeta.labelHe} ${selectedChapter}:${c.verse}`,
+          textHe: c.hebrewText.trim(),
+        });
+      }
+    }
+    const activeSeg = segs.find((s) => s.segmentNumber === selectedPasuk);
+    publishChavrutaContext({
+      realmId: 'torah',
+      folioLabel: `${currentBook.nameKa.split(' ')[0]} ${selectedChapter}:${selectedPasuk}`,
+      tractateId: currentBook.id,
+      dafId: `${selectedChapter}:${selectedPasuk}`,
+      tractateNameHe: currentBook.nameHe,
+      tractateNameKa: currentBook.nameKa.split(' ')[0],
+      dafMarkHe: `${numberToHebrewGematria(selectedChapter)}:${numberToHebrewGematria(selectedPasuk)}`,
+      activeSection: activeBottomMeforeshMeta.labelHe,
+      selectedLineTextHe: (resolvedChumashFocus?.hebrew || activeSeg?.hebrewText || '').trim() || undefined,
+      gemaraTextHe: primaryHe || undefined,
+      marginalia,
+    });
+  }, [
+    chapterPage,
+    onkelosPage,
+    rashiChapterComments,
+    bottomChapterComments,
+    activeBottomMeforeshMeta.labelHe,
+    selectedChapter,
+    selectedPasuk,
+    currentBook.id,
+    currentBook.nameHe,
+    currentBook.nameKa,
+    resolvedChumashFocus,
+  ]);
+
   // Auto-translate custom clicked Rashi / Onkelos / Siftei Chakhamim focus on Chumash page
   useEffect(() => {
     if (!chumashFocus) return;
@@ -1564,6 +1690,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
 
       switch (cmd.type) {
         case 'select-book': {
+          manualNavRef.current = true;
           const target = TORAH_BOOKS.find((b) => b.id === cmd.bookId);
           if (target) {
             setSelectedBookId(target.id);
@@ -1573,6 +1700,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           break;
         }
         case 'select-parasha': {
+          manualNavRef.current = true;
           const target = CANONICAL_PARASHOT.find((p) => p.id === cmd.parashaId);
           if (target) {
             setSelectedBookId(target.bookId);
@@ -1582,6 +1710,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           break;
         }
         case 'select-chapter': {
+          manualNavRef.current = true;
           const ch = Number(cmd.chapter);
           if (Number.isFinite(ch) && ch >= 1) {
             setSelectedChapter(Math.min(currentBook.chaptersCount, Math.max(1, ch)));
@@ -1590,6 +1719,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           break;
         }
         case 'select-verse': {
+          manualNavRef.current = true;
           const v = Number(cmd.verse);
           if (Number.isFinite(v) && v >= 1) {
             scrollToVerse(v);

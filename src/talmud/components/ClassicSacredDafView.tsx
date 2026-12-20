@@ -24,6 +24,7 @@ import {
   SelectedDafTarget,
   TalmudSentence,
 } from '../types/talmud';
+import { publishChavrutaContext } from '../../features/chavruta/globalChavrutaContext';
 import {
   SACRED_REALMS,
   SacredRealmId,
@@ -508,6 +509,63 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
   const activeTopSentences = curatedPage.centerTopSentences;
   const activeBottomLeft = curatedPage.bottomLeftSentences;
   const activeBottomRight = curatedPage.bottomRightSentences;
+
+  useEffect(() => {
+    if (realmId === 'torah' || realmId === 'shulchan-aruch') return;
+    const primaryHe = (activeMainSentences || [])
+      .map((s) => (s.hebrewText || s.hebrew || '').trim())
+      .filter(Boolean)
+      .join(' ');
+    const marginalia: Array<{ category: 'Commentary'; label?: string; textHe: string }> = [];
+    for (const s of (activeRightSentences || []).slice(0, 16)) {
+      const txt = (s.hebrewText || s.hebrew || '').trim();
+      if (txt) {
+        marginalia.push({
+          category: 'Commentary',
+          label: s.dibburHamatchil || colConfig.rightColHeaderKa,
+          textHe: txt,
+        });
+      }
+    }
+    for (const s of (activeLeftSentences || []).slice(0, 16)) {
+      const txt = (s.hebrewText || s.hebrew || '').trim();
+      if (txt) {
+        marginalia.push({
+          category: 'Commentary',
+          label: s.dibburHamatchil || colConfig.leftColHeaderKa,
+          textHe: txt,
+        });
+      }
+    }
+    publishChavrutaContext({
+      realmId,
+      folioLabel: `${currentBook.nameKa} ${selectedChapter}`,
+      tractateId: currentBook.id,
+      dafId: String(selectedChapter),
+      tractateNameHe: currentBook.nameHe,
+      tractateNameKa: currentBook.nameKa,
+      dafMarkHe: numberToHebrewGematria(selectedChapter),
+      activeSection: colConfig.centerMainHeaderKa,
+      selectedLineTextHe:
+        (selectedTarget?.sentence?.hebrewText || selectedTarget?.sentence?.hebrew || '').trim() ||
+        undefined,
+      gemaraTextHe: primaryHe || undefined,
+      marginalia,
+    });
+  }, [
+    realmId,
+    currentBook.id,
+    currentBook.nameHe,
+    currentBook.nameKa,
+    selectedChapter,
+    activeMainSentences,
+    activeRightSentences,
+    activeLeftSentences,
+    colConfig.rightColHeaderKa,
+    colConfig.leftColHeaderKa,
+    colConfig.centerMainHeaderKa,
+    selectedTarget,
+  ]);
 
   // Bidirectional Cross-Highlighting Engine across all columns of the Daf
   const crossHighlightedIds = useMemo(() => {

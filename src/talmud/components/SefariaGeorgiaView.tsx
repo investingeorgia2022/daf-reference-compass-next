@@ -36,6 +36,7 @@ import {
   SefariaTextSegment,
   translateSefariaSegmentKa,
 } from '../utils/sefariaGeorgianApi';
+import { publishChavrutaContext } from '../../features/chavruta/globalChavrutaContext';
 import {
   cleanSefariaText,
   containsLatinScript,
@@ -106,6 +107,7 @@ interface SefariaGeorgiaViewProps {
   initialRefSeq?: number;
   returnToDafLabel?: string | null;
   onReturnToDaf?: () => void;
+  isChavrutaOpen?: boolean;
 }
 
 type SefariaSectionTab = 'library' | 'reader' | 'search' | 'sheets' | 'saved';
@@ -130,6 +132,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
   initialRefSeq = 0,
   returnToDafLabel = null,
   onReturnToDaf,
+  isChavrutaOpen = false,
 }) => {
   const [activeTab, setActiveTab] = useState<SefariaSectionTab>('library');
   const [settings, setSettings] = useState<SefariaReaderSettings>(() =>
@@ -162,6 +165,35 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
   const [segmentLinks, setSegmentLinks] = useState<SefariaLinkItem[]>([]);
   const [linksLoading, setLinksLoading] = useState(false);
   const [linksError, setLinksError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const activeRef =
+      selectedSegment?.ref || readerPage?.sectionRef || readerPage?.bookTitleEn || 'Sefaria Library';
+    const primaryHe = (readerPage?.segments || [])
+      .slice(0, 60)
+      .map((s) => `${s.segmentNumber}. ${(s.he || s.en || '').trim()}`)
+      .filter((t) => t.length > 3)
+      .join(' ');
+    const marginalia = segmentLinks.slice(0, 24).map((lk) => ({
+      category: 'Commentary' as const,
+      label: lk.heRef || lk.ref || lk.category,
+      textHe: (lk.he || lk.text || '').trim(),
+    }));
+    publishChavrutaContext({
+      realmId: 'sefaria-ka',
+      folioLabel: readerPage?.bookTitleKa
+        ? `${readerPage.bookTitleKa} — ${activeRef}`
+        : `Sefaria: ${activeRef}`,
+      tractateId: 'sefaria-ka',
+      dafId: activeRef,
+      tractateNameHe: readerPage?.heRef,
+      tractateNameKa: readerPage?.bookTitleKa || 'სეფარია',
+      activeSection: activeTab,
+      selectedLineTextHe: (selectedSegment?.he || selectedSegment?.en || '').trim() || undefined,
+      gemaraTextHe: primaryHe || undefined,
+      marginalia: marginalia.filter((m) => m.textHe.length > 0),
+    });
+  }, [activeTab, readerPage, selectedSegment, segmentLinks]);
 
   // Segment Georgian translations state (hydrated from cache + on-demand/auto queue)
   const [translationsMap, setTranslationsMap] = useState<Record<string, string>>({});
@@ -1768,8 +1800,28 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
             </button>
           </div>
 
-          {/* Zone 2: Top-Right Display Settings Sphere Pill + Titleless Return Crystal Sphere */}
+          {/* Zone 2: Top-Right Chavruta + Display Settings Sphere Pill + Titleless Return Crystal Sphere */}
           <div className="relative flex items-center gap-2 shrink-0 order-2">
+            <button
+              type="button"
+              data-testid="sefaria-chavruta-toggle"
+              aria-pressed={isChavrutaOpen}
+              aria-label="Chavruta AI სწავლა"
+              title="Chavruta AI — ცოცხალი სასწავლო პარტნიორი"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('talmud-toggle-ai-chavruta'));
+              }}
+              className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all hover:brightness-105 active:scale-95 ${
+                isChavrutaOpen
+                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 border-amber-200 text-stone-950 shadow-[0_0_14px_rgba(245,198,92,0.4)]'
+                  : isDark
+                    ? 'bg-[#251B14] border-[#D4A44A]/50 text-[#F2D89D]'
+                    : 'bg-[#FFFDF8] border-[#8B5A2B]/45 text-[#5C3A16]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Chavruta</span>
+            </button>
             <button
               type="button"
               aria-expanded={settingsPopoverOpen}

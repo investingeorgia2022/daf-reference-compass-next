@@ -10,6 +10,7 @@ import {
   DEFAULT_GEMINI,
 } from '../utils/geminiSettings';
 import { SearchableSelect } from './SearchableSelect';
+import { OpenAiSettingsSection } from './OpenAiSettingsSection';
 
 export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark }) => {
   const [s, setS] = useState(DEFAULT_GEMINI);
@@ -37,7 +38,12 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
 
   const test = async () => {
     const trimmed = s.apiKey.trim();
-    if (!trimmed || !s.byokEnabled) return;
+    if (!trimmed) return;
+    if (!s.byokEnabled) {
+      const enabled = { ...s, apiKey: trimmed, byokEnabled: true };
+      setS(enabled);
+      saveGeminiSettings(enabled);
+    }
     setStatus('testing');
     setStatusMessage('');
     try {
@@ -54,6 +60,8 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
         if (r.status === 401) msg = 'თქვენი Gemini API გასაღები უარყოფილია (401)';
         else if (r.status === 403) msg = 'წვდომა აკრძალულია ამ გასაღებისთვის (403)';
         else if (r.status === 429) msg = 'თქვენი გასაღების კვოტა ამოიწურა (429)';
+        else if (r.status === 424 || r.status === 502) msg = 'ხმოვანი ტესტი დროებით მიუწვდომელია — შეამოწმეთ გასაღების უფლებები';
+        else if (r.status === 503) msg = 'BYOK გამორთულია სერვერზე ან გასაღები ვერ მოიძებნა (503)';
         setStatusMessage(msg);
         setStatus('fail');
         return;
@@ -68,7 +76,6 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
   };
 
   const hasKey = Boolean(s.apiKey.trim());
-  const byokActive = s.byokEnabled && hasKey;
   const field = `w-full h-9 px-3 rounded-xl border text-xs font-semibold ${isDark ? 'bg-black/30 border-white/15 text-amber-50' : 'bg-white border-stone-300 text-stone-900'}`;
   const modelOptions = [
     { value: 'auto', label: 'ჭკვიანი ავტო-განაწილება (რეკომენდებული)', badgeHe: 'AUTO' },
@@ -76,6 +83,7 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
   ];
 
   return (
+    <div className="space-y-3 w-full">
     <div className={`p-4 rounded-2xl border space-y-3 w-full ${isDark ? 'bg-white/5 border-white/10' : 'bg-white/70 border-stone-200'}`}>
       <div className="flex items-center gap-2 text-sm font-black"><KeyRound className="w-4 h-4 text-amber-500" /> Gemini API Key (არასავალდებულო BYOK)</div>
       <p className="text-[11px] opacity-75 leading-snug">
@@ -93,11 +101,16 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
       <div className="flex gap-2">
         <input
           type={show ? 'text' : 'password'}
+          data-testid="gemini-byok-key-input"
           value={s.apiKey}
           placeholder="AIza..."
           autoComplete="off"
           spellCheck={false}
-          onChange={(e) => update({ apiKey: e.target.value })}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            const autoEnable = nextVal.trim().length > 0 && !s.apiKey.trim();
+            update({ apiKey: nextVal, ...(autoEnable ? { byokEnabled: true } : {}) });
+          }}
           className={field}
         />
         <button type="button" onClick={() => setShow((v) => !v)} className="px-2 rounded-xl border border-stone-300/50" aria-label="ჩვენება">{show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>
@@ -132,7 +145,13 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
       <label className="block text-[11px] font-bold">კომპლექსური ამოცანების მოდელი (არასავალდებულო, მაგ. Argon-ის ზუსტი სახელი)</label>
       <input value={s.complexModel} placeholder="gemini-pro-latest" onChange={(e) => update({ complexModel: e.target.value })} className={field} />
       <div className="flex items-center gap-2 flex-wrap">
-        <button type="button" disabled={!byokActive || status === 'testing'} onClick={test} className="h-8 px-3 rounded-xl bg-amber-500 text-stone-950 text-xs font-black disabled:opacity-50 flex items-center gap-1">
+        <button
+          type="button"
+          data-testid="gemini-byok-test-btn"
+          disabled={!hasKey || status === 'testing'}
+          onClick={test}
+          className="h-8 px-3 rounded-xl bg-amber-500 text-stone-950 text-xs font-black disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
+        >
           {status === 'testing' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} ტესტი
         </button>
         <span className="text-[11px] font-bold">
@@ -142,6 +161,8 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
           {status === 'fail' && `✗ ${statusMessage || 'გასაღები ვერ შემოწმდა'}`}
         </span>
       </div>
+    </div>
+    <OpenAiSettingsSection isDark={isDark} />
     </div>
   );
 };

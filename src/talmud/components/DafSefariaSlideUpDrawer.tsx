@@ -272,8 +272,8 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
         document.querySelector('[data-ai-chavruta-split-pane="true"]') ||
         document.querySelector('[data-testid="chavruta-ai-panel"]');
       const rect = paneEl?.getBoundingClientRect();
-      if (rect && rect.width > 0 && rect.left >= 280) {
-        const widthPx = Math.max(280, Math.floor(rect.left - 16));
+      if (rect && rect.width > 0 && rect.left >= 260) {
+        const widthPx = Math.max(260, Math.floor(rect.left - 8));
         setChavrutaDockLayout((prev) =>
           prev.mode === 'beside' && prev.widthPx === widthPx
             ? prev
@@ -295,7 +295,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
 
     measure();
     window.addEventListener('resize', schedule);
-    const paneEl = document.querySelector('[data-ai-chavruta-split-pane="true"]');
+    const paneEl =
+      document.querySelector('[data-ai-chavruta-split-pane="true"]') ||
+      document.querySelector('[data-testid="chavruta-ai-panel"]');
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
     if (ro && paneEl) ro.observe(paneEl);
     const mo =
@@ -542,9 +544,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
           style={
             isSideDocked && chavrutaDockLayout.widthPx
               ? {
-                  top: '64px',
-                  bottom: '8px',
-                  left: '8px',
+                  top: '0px',
+                  bottom: '0px',
+                  left: '0px',
                   width: `${chavrutaDockLayout.widthPx}px`,
                 }
               : undefined
@@ -552,7 +554,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
           className={
             isSideDocked
               ? 'fixed z-[340] flex flex-col pointer-events-none'
-              : 'fixed inset-0 z-[360] flex flex-col justify-end bg-black/45 backdrop-blur-[2px]'
+              : 'fixed inset-0 z-[360] flex flex-col bg-black/45 backdrop-blur-[2px]'
           }
           onClick={isSideDocked ? undefined : onClose}
         >
@@ -591,16 +593,11 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
             onClick={(e) => e.stopPropagation()}
             className={
               isSideDocked
-                ? `pointer-events-auto w-full h-full max-h-full rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${surfaceBg}`
-                : `w-full max-w-2xl mx-auto h-[82dvh] max-h-[82dvh] rounded-t-2xl border-t border-x shadow-2xl flex flex-col overflow-hidden ${surfaceBg}`
+                ? `pointer-events-auto w-full h-[100dvh] max-h-[100dvh] rounded-none border-r shadow-2xl flex flex-col overflow-hidden pt-[max(0.5rem,env(safe-area-inset-top))] ${surfaceBg}`
+                : `w-full max-w-3xl mx-auto h-[100dvh] max-h-[100dvh] rounded-none border-0 shadow-2xl flex flex-col overflow-hidden pt-[max(0.5rem,env(safe-area-inset-top))] ${surfaceBg}`
             }
           >
-            {/* Drag Handle (bottom-sheet mode only) */}
-            {!isSideDocked && (
-              <div className="flex justify-center pt-2 pb-1 shrink-0">
-                <div className="w-10 h-1 rounded-full bg-stone-400/50 dark:bg-stone-600/70" />
-              </div>
-            )}
+            {/* Full-height top spacing (no bottom-sheet handle cap) */}
 
             {/* Header Bar */}
             <header className="flex items-start justify-between gap-2 px-4 pb-3 pt-1 border-b border-black/10 dark:border-white/10 shrink-0">

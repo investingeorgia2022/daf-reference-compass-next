@@ -133,8 +133,22 @@ import {
   DAF_SEFARIA_DRAWER_EVENT,
   DAF_SEFARIA_FULL_EVENT,
   DafSefariaSlideUpDrawer,
+  dispatchOpenDafSefariaDrawer,
   type DafSefariaDrawerRequest,
 } from './components/DafSefariaSlideUpDrawer';
+import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
+import {
+  CHAVRUTA_SPLIT_WIDE_RATIO,
+  clampChavrutaSplitRatio,
+  loadChavrutaSplitRatio,
+  saveChavrutaSplitRatio,
+} from '../features/chavruta/splitLayout';
+import type { ChavrutaPassageContext } from '../features/chavruta/chavrutaTypes';
+import {
+  GLOBAL_CHAVRUTA_CONTEXT_EVENT,
+  getLatestChavrutaContext,
+  getRegisteredChavrutaPdfCanvas,
+} from '../features/chavruta/globalChavrutaContext';
 import { parseBiblicalCitation } from './utils/biblicalCitation';
 import {
   FloatingSourceDafNoteWindow,
@@ -2100,6 +2114,20 @@ export function App() {
   const [isChavrutaDrawerOpen, setIsChavrutaDrawerOpen] = useState<boolean>(false);
   const [isChavrutaSplitActive, setIsChavrutaSplitActive] = useState<boolean>(false);
   const [isAiChavrutaOpen, setIsAiChavrutaOpen] = useState<boolean>(false);
+  const [isAiChavrutaFloating, setIsAiChavrutaFloating] = useState<boolean>(false);
+  const [isAiChavrutaWide, setIsAiChavrutaWide] = useState<boolean>(false);
+  const [aiChavrutaRatio, setAiChavrutaRatio] = useState<number>(() => loadChavrutaSplitRatio());
+  const [isDraggingAiSplit, setIsDraggingAiSplit] = useState<boolean>(false);
+  const aiSplitContainerRef = useRef<HTMLDivElement | null>(null);
+  const aiSplitRatioRef = useRef<number>(aiChavrutaRatio);
+  aiSplitRatioRef.current = aiChavrutaRatio;
+  const aiPrevCompactRatioRef = useRef<number>(aiChavrutaRatio);
+  const [globalChavrutaContext, setGlobalChavrutaContext] = useState<ChavrutaPassageContext | null>(
+    () => getLatestChavrutaContext()
+  );
+  const [isDesktopSplitViewport, setIsDesktopSplitViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
   const [dockSplitStyle, setDockSplitStyle] = useState<{ left: number; width: number } | null>(null);
   const hideBarsBeforeSearchRef = useRef<boolean>(false);
   const [isScrolledCompact, setIsScrolledCompact] = useState<boolean>(false);
@@ -2164,32 +2192,127 @@ export function App() {
       const detail = (e as CustomEvent<{ open?: boolean }>).detail;
       setIsAiChavrutaOpen(Boolean(detail?.open));
     };
+    const onGlobalToggleAiChavruta = (e: Event) => {
+      const requested = (e as CustomEvent<{ open?: boolean }>).detail?.open;
+      setIsAiChavrutaOpen((prev) => {
+        const next = typeof requested === 'boolean' ? requested : !prev;
+        if (!next) setIsAiChavrutaFloating(false);
+        return next;
+      });
+    };
+    const onGlobalChavrutaContextUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<ChavrutaPassageContext>).detail;
+      if (detail && detail.folioLabel) {
+        setGlobalChavrutaContext(detail);
+      }
+    };
+    const onViewportResize = () => {
+      setIsDesktopSplitViewport(window.innerWidth >= 768);
+    };
     window.addEventListener('talmud-daf-search-state', onDafSearchState);
     window.addEventListener('talmud-gaze-hud-state', onGazeHudState);
     window.addEventListener('talmud-audio-sync-state', onAudioSyncState);
     window.addEventListener('talmud-chavruta-drawer-state', onChavrutaDrawerState);
     window.addEventListener('talmud-ai-chavruta-state', onAiChavrutaState);
+    window.addEventListener('talmud-toggle-ai-chavruta', onGlobalToggleAiChavruta);
+    window.addEventListener(GLOBAL_CHAVRUTA_CONTEXT_EVENT, onGlobalChavrutaContextUpdate);
+    window.addEventListener('resize', onViewportResize, { passive: true });
     return () => {
       window.removeEventListener('talmud-daf-search-state', onDafSearchState);
       window.removeEventListener('talmud-gaze-hud-state', onGazeHudState);
       window.removeEventListener('talmud-audio-sync-state', onAudioSyncState);
       window.removeEventListener('talmud-chavruta-drawer-state', onChavrutaDrawerState);
       window.removeEventListener('talmud-ai-chavruta-state', onAiChavrutaState);
+      window.removeEventListener('talmud-toggle-ai-chavruta', onGlobalToggleAiChavruta);
+      window.removeEventListener(GLOBAL_CHAVRUTA_CONTEXT_EVENT, onGlobalChavrutaContextUpdate);
+      window.removeEventListener('resize', onViewportResize);
     };
   }, []);
 
+  const handleToggleGlobalAiChavrutaWide = useCallback(() => {
+    const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+    setIsAiChavrutaWide((prev) => {
+      const nextWide = !prev;
+      if (nextWide) {
+        aiPrevCompactRatioRef.current = aiSplitRatioRef.current;
+        const target = clampChavrutaSplitRatio(CHAVRUTA_SPLIT_WIDE_RATIO, width);
+        setAiChavrutaRatio(target);
+        saveChavrutaSplitRatio(target);
+      } else {
+        const restored = clampChavrutaSplitRatio(aiPrevCompactRatioRef.current, width);
+        setAiChavrutaRatio(restored);
+        saveChavrutaSplitRatio(restored);
+      }
+      return nextWide;
+    });
+  }, []);
+
+  const resolvedGlobalChavrutaContext = useMemo<ChavrutaPassageContext>(() => {
+    if (globalChavrutaContext && globalChavrutaContext.realmId === activeRealm) {
+      return globalChavrutaContext;
+    }
+    if (activeRealm === 'talmud') {
+      const tr = TRACTATES.find((t) => t.id === selectedTractateId) || TRACTATES[0];
+      const cleanName = (tr?.nameKa || selectedTractateId).split(' (')[0].trim();
+      return {
+        realmId: 'talmud',
+        folioLabel: `${cleanName} ${selectedDafId}`,
+        tractateId: selectedTractateId,
+        dafId: selectedDafId,
+        tractateNameHe: tr?.nameHe,
+        tractateNameKa: cleanName,
+        marginalia: [],
+      };
+    }
+    if (activeRealm === 'tur') {
+      const turBook = TUR_BOOKS.find((b) => b.id === turBookId) || TUR_BOOKS[0];
+      return {
+        realmId: 'tur',
+        folioLabel: `${turBook?.nameKa || 'Tur'} ${turSiman}`,
+        tractateId: turBook?.id || 'tur',
+        dafId: String(turSiman),
+        tractateNameHe: turBook?.nameHe,
+        tractateNameKa: turBook?.nameKa || 'טורי',
+        marginalia: [],
+      };
+    }
+    const realmMeta = SACRED_REALMS.find((r) => r.id === activeRealm);
+    return {
+      realmId: activeRealm,
+      folioLabel: realmMeta?.titleKa || activeRealm,
+      tractateId: activeRealm,
+      dafId: String(realmTarget.chapter || 1),
+      tractateNameHe: realmMeta?.titleHe,
+      tractateNameKa: realmMeta?.titleKa || activeRealm,
+      marginalia: [],
+    };
+  }, [
+    globalChavrutaContext,
+    activeRealm,
+    selectedTractateId,
+    selectedDafId,
+    turBookId,
+    turSiman,
+    realmTarget.chapter,
+  ]);
+
   useEffect(() => {
-    if (typeof window === 'undefined' || (!isChavrutaSplitActive && !isAiChavrutaOpen) || isGlobeOpen || activeRealm !== 'talmud') {
+    if (typeof window === 'undefined' || (!isChavrutaSplitActive && !isAiChavrutaOpen) || isGlobeOpen) {
+      setDockSplitStyle(null);
+      return;
+    }
+    if (!isAiChavrutaOpen && activeRealm !== 'talmud') {
       setDockSplitStyle(null);
       return;
     }
     const measureDafPane = () => {
-      const dafPane = document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]') as HTMLElement | null;
-      if (!dafPane) {
+      const paneEl = (document.querySelector('[data-global-realm-pane="true"]') ||
+        document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]')) as HTMLElement | null;
+      if (!paneEl) {
         setDockSplitStyle(null);
         return;
       }
-      const rect = dafPane.getBoundingClientRect();
+      const rect = paneEl.getBoundingClientRect();
       const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
       if (rect.width > 200 && rect.width < vw * 0.85) {
         setDockSplitStyle({ left: Math.round(rect.left), width: Math.round(rect.width) });
@@ -2200,15 +2323,17 @@ export function App() {
     measureDafPane();
     const raf = window.requestAnimationFrame(measureDafPane);
     window.addEventListener('resize', measureDafPane, { passive: true });
-    const dafEl = document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]');
-    const ro = dafEl && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureDafPane) : null;
-    if (ro && dafEl) ro.observe(dafEl);
+    const paneEl =
+      document.querySelector('[data-global-realm-pane="true"]') ||
+      document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]');
+    const ro = paneEl && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureDafPane) : null;
+    if (ro && paneEl) ro.observe(paneEl);
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener('resize', measureDafPane);
       ro?.disconnect();
     };
-  }, [isChavrutaSplitActive, isAiChavrutaOpen, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId]);
+  }, [isChavrutaSplitActive, isAiChavrutaOpen, isAiChavrutaFloating, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId, aiChavrutaRatio]);
 
   const handleRevealBothBars = useCallback(() => {
     manualRevealLockUntilRef.current = Date.now() + 900;
@@ -4790,14 +4915,11 @@ export function App() {
             data-testid="chavruta-ai-header-toggle"
             aria-pressed={isAiChavrutaOpen}
             onClick={() => {
-              if (activeRealm !== 'talmud') {
-                navigateRealm('talmud');
-                window.setTimeout(() => {
-                  window.dispatchEvent(new CustomEvent('talmud-toggle-ai-chavruta', { detail: { open: true } }));
-                }, 120);
-                return;
-              }
-              window.dispatchEvent(new CustomEvent('talmud-toggle-ai-chavruta'));
+              setIsAiChavrutaOpen((prev) => {
+                const next = !prev;
+                if (!next) setIsAiChavrutaFloating(false);
+                return next;
+              });
             }}
             className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-black flex items-center gap-1.5 transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
               isAiChavrutaOpen
@@ -5333,16 +5455,34 @@ export function App() {
           scrollPaddingTop: '64px',
         }}
         className={`w-full max-w-[1920px] mx-auto transition-all ${
-          isDafMobileFullscreen || activeRealm === 'sefaria-ka'
+          isDafMobileFullscreen || (activeRealm === 'sefaria-ka' && !isAiChavrutaOpen)
             ? 'p-0 m-0 max-w-none'
             : 'px-1 sm:px-3 lg:px-5 py-1.5'
         }`}
       >
+        <div
+          ref={aiSplitContainerRef}
+          className={
+            isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+              ? 'flex flex-row items-start w-full min-w-0 gap-0'
+              : 'w-full min-w-0'
+          }
+        >
+        <div
+          data-global-realm-pane="true"
+          style={
+            isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+              ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
+              : undefined
+          }
+          className="w-full min-w-0 max-w-full flex-1"
+        >
         {activeRealm === 'sefaria-ka' ? (
           <SefariaGeorgiaView
             isDark={isDark}
             onBackToGlobe={openGlobeSafely}
             onOpenMainMenu={() => setIsLogoMenuOpen((v) => !v)}
+            isChavrutaOpen={isAiChavrutaOpen}
             initialRef={sefariaFullDeepLink?.ref ?? null}
             initialRefSeq={sefariaFullDeepLink?.seq ?? 0}
             returnToDafLabel={
@@ -5559,6 +5699,7 @@ export function App() {
             onNavigateToAudioSyncDaf={handleAudioSyncNavigateToDaf}
             uiLang={uiLang}
             onChangeUiLang={(nextLang) => setUiLang(nextLang as UILang)}
+            globalChavrutaHosted={true}
             belowDafStudyCenter={
               showBelowDaf ? (
                 <SmartStudyPanels
@@ -5608,6 +5749,148 @@ export function App() {
             }
           />
         )}
+        </div>
+
+        {/* GLOBAL PERSISTENT CHAVRUTA AI RABBI HOST (ALL REALMS: SPLIT OR FLOATING) */}
+        {isAiChavrutaOpen && (
+          <>
+            {!isAiChavrutaFloating && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize study pane and Chavruta panes"
+                aria-valuemin={25}
+                aria-valuemax={75}
+                aria-valuenow={Math.round(aiChavrutaRatio * 100)}
+                tabIndex={0}
+                data-testid="chavruta-split-resizer"
+                style={{ touchAction: 'none' }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setIsDraggingAiSplit(true);
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                onPointerMove={(e) => {
+                  if (!isDraggingAiSplit) return;
+                  const rect = aiSplitContainerRef.current?.getBoundingClientRect();
+                  if (!rect || rect.width <= 0) return;
+                  const nextRatio = clampChavrutaSplitRatio(
+                    (e.clientX - rect.left) / rect.width,
+                    rect.width
+                  );
+                  aiSplitRatioRef.current = nextRatio;
+                  setAiChavrutaRatio(nextRatio);
+                }}
+                onPointerUp={(e) => {
+                  setIsDraggingAiSplit(false);
+                  saveChavrutaSplitRatio(aiSplitRatioRef.current);
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                onPointerCancel={() => {
+                  setIsDraggingAiSplit(false);
+                  saveChavrutaSplitRatio(aiSplitRatioRef.current);
+                }}
+                onKeyDown={(e) => {
+                  const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+                  if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    const next = clampChavrutaSplitRatio(aiChavrutaRatio - 0.03, width);
+                    setAiChavrutaRatio(next);
+                    saveChavrutaSplitRatio(next);
+                  } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    const next = clampChavrutaSplitRatio(aiChavrutaRatio + 0.03, width);
+                    setAiChavrutaRatio(next);
+                    saveChavrutaSplitRatio(next);
+                  }
+                }}
+                className="hidden md:flex w-3 shrink-0 cursor-col-resize items-center justify-center group focus:outline-none"
+                title="Drag to resize study text and Rabbi Avraham panes"
+              >
+                <span
+                  className={`h-16 w-1 rounded-full transition-colors ${
+                    isDraggingAiSplit
+                      ? 'bg-amber-300'
+                      : 'bg-amber-300/30 group-hover:bg-amber-300/80 group-focus-visible:bg-amber-300'
+                  }`}
+                />
+              </div>
+            )}
+
+            <div
+              data-ai-chavruta-split-pane={isAiChavrutaFloating ? 'floating' : 'true'}
+              style={
+                !isAiChavrutaFloating && isDesktopSplitViewport
+                  ? { flex: `${(1 - aiChavrutaRatio).toFixed(4)} 1 0%` }
+                  : undefined
+              }
+              className={
+                isAiChavrutaFloating
+                  ? 'hidden'
+                  : 'w-full min-w-0 max-w-full flex-1 overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)]'
+              }
+            >
+              <ChavrutaPanel
+                open={isAiChavrutaOpen}
+                isWide={isAiChavrutaWide}
+                onToggleWide={handleToggleGlobalAiChavrutaWide}
+                onFloatingChange={setIsAiChavrutaFloating}
+                onClose={() => {
+                  setIsAiChavrutaFloating(false);
+                  setIsAiChavrutaOpen(false);
+                }}
+                passageContext={resolvedGlobalChavrutaContext}
+                getPdfCanvas={getRegisteredChavrutaPdfCanvas}
+                uiLang={uiLang}
+                onLanguageChange={(nextLang) => setUiLang(nextLang as UILang)}
+                onNavigateSource={(target) => {
+                  const commentaryFilter: DafSefariaDrawerRequest['commentaryFilter'] =
+                    target.kind === 'tanakh'
+                      ? 'Tanakh'
+                      : target.kind === 'halakha'
+                        ? 'Halakhah'
+                        : target.kind === 'talmud'
+                          ? 'Talmud'
+                          : 'all';
+
+                  if (target.localTalmud) {
+                    setActiveRealm('talmud');
+                    handleNavigateFromVoiceOrAi(
+                      target.localTalmud.tractateId,
+                      target.localTalmud.dafId,
+                      target.localTalmud.sectionId,
+                      target.localTalmud.highlightQuery
+                    );
+                  }
+
+                  dispatchOpenDafSefariaDrawer({
+                    ref: target.embeddedSefariaRef,
+                    commentaryFilter,
+                    ...(target.localTalmud
+                      ? {
+                          vilnaJump: {
+                            tractateId: target.localTalmud.tractateId,
+                            dafId: target.localTalmud.dafId,
+                            citeHe: target.normalizedRef,
+                          },
+                        }
+                      : {}),
+                  });
+                  return target.localTalmud ? true : 'pending';
+                }}
+              />
+            </div>
+          </>
+        )}
+        </div>
       </main>
       )}
 

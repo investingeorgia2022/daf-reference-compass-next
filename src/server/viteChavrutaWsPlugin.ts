@@ -85,6 +85,7 @@ export function chavrutaLiveWsDevPlugin(): Plugin {
                 voice: parsed.searchParams.get("voice"),
                 model: parsed.searchParams.get("model"),
                 lang: parsed.searchParams.get("lang"),
+                level: parsed.searchParams.get("level"),
                 apiKeyOverride: serverKey || null,
               });
             });

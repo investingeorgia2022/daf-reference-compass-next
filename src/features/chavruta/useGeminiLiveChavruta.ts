@@ -29,9 +29,15 @@ import {
 import {
   CHAVRUTA_DEFAULT_LIVE_MODEL,
   RABBI_STATES,
+  getChavrutaStudyLevelMeta,
+  isValidChavrutaStudyLevel,
+  loadChavrutaStudyLevel,
+  normalizeChavrutaStudyLevel,
+  saveChavrutaStudyLevel,
   type ChavrutaConnectionStatus,
   type ChavrutaPassageContext,
   type ChavrutaSnapshotResult,
+  type ChavrutaStudyLevel,
   type ChavrutaTranscriptEntry,
   type ChavrutaVoiceName,
   type RabbiState,
@@ -41,7 +47,7 @@ export const CHAVRUTA_LIVE_WS_PATH = '/api/chavruta/live-ws';
 export const DEFAULT_CHAVRUTA_LIVE_WS_RELAY_URL =
   'wss://daf-reference-compass-next.investingeorgia2022.workers.dev/api/chavruta/live-ws';
 const VOICE_STORAGE_KEY = 'chavruta-live-voice-v1';
-const MODEL_STORAGE_KEY = 'chavruta-live-model-v1';
+const MODEL_STORAGE_KEY = 'chavruta-live-model-v2';
 const IDLE_TIMEOUT_SECONDS = 120;
 const TEMP_STATE_OVERRIDE_MS = 3500;
 const SNAPSHOT_MIN_INTERVAL_MS = 1050; // <= 1 FPS guardrail
@@ -56,6 +62,8 @@ type ServerInboundEvent =
   | { type: 'rabbi_state'; state?: unknown }
   | { type: 'navigate_to_source'; ref?: unknown; kind?: unknown; mode?: unknown }
   | { type: 'lookup_daf_source'; id?: unknown; category?: unknown; query?: unknown }
+  | { type: 'interaction_status'; status?: unknown }
+  | { type: 'level_updated'; level?: unknown; method?: unknown }
   | { type: 'interrupted' }
   | { type: 'turn_complete' }
   | { type: 'go_away'; timeLeft?: unknown }
@@ -83,6 +91,7 @@ export interface ChavrutaLiveWsUrlParams {
   voice: string;
   model: string;
   lang: ChavrutaLang;
+  level?: ChavrutaStudyLevel | undefined;
   /** Optional overrides for testing. */
   relayUrl?: string | undefined;
   hostname?: string | undefined;
@@ -106,6 +115,7 @@ export function buildChavrutaLiveWsUrl({
   voice,
   model,
   lang,
+  level,
   relayUrl,
   hostname,
   protocol,
@@ -136,9 +146,15 @@ export function buildChavrutaLiveWsUrl({
     parsed.searchParams.set('voice', voice);
     parsed.searchParams.set('model', model);
     parsed.searchParams.set('lang', lang);
+    if (level) {
+      parsed.searchParams.set('level', normalizeChavrutaStudyLevel(level));
+    }
     return parsed.toString();
   } catch {
     const params = new URLSearchParams({ voice, model, lang });
+    if (level) {
+      params.set('level', normalizeChavrutaStudyLevel(level));
+    }
     const sep = baseUrl.includes('?') ? '&' : '?';
     return `${baseUrl}${sep}${params.toString()}`;
   }
@@ -156,6 +172,8 @@ export interface UseGeminiLiveChavrutaResult {
   setVoiceName: (voice: ChavrutaVoiceName) => void;
   modelName: string;
   setModelName: (model: string) => void;
+  studyLevel: ChavrutaStudyLevel;
+  setStudyLevel: (level: ChavrutaStudyLevel) => void;
   connectionStatus: ChavrutaConnectionStatus;
   statusMessage: string | null;
   errorMessage: string | null;
@@ -202,6 +220,9 @@ export function useGeminiLiveChavruta(
     if (typeof window === 'undefined') return CHAVRUTA_DEFAULT_LIVE_MODEL;
     return window.localStorage.getItem(MODEL_STORAGE_KEY) || CHAVRUTA_DEFAULT_LIVE_MODEL;
   });
+  const [studyLevel, setStudyLevelState] = useState<ChavrutaStudyLevel>(() =>
+    loadChavrutaStudyLevel()
+  );
 
   const [connectionStatus, setConnectionStatus] =
     useState<ChavrutaConnectionStatus>('disconnected');
@@ -291,6 +312,7 @@ export function useGeminiLiveChavruta(
   const passageContextRef = useRef<ChavrutaPassageContext | undefined>(options.passageContext);
   const voiceNameRef = useRef<ChavrutaVoiceName>(voiceName);
   const modelNameRef = useRef<string>(modelName);
+  const studyLevelRef = useRef<ChavrutaStudyLevel>(studyLevel);
   const statusRef = useRef<ChavrutaConnectionStatus>(connectionStatus);
   const micActiveRef = useRef<boolean>(false);
   const rabbiSpeakingRef = useRef<boolean>(false);
@@ -310,11 +332,13 @@ export function useGeminiLiveChavruta(
   );
   const activeInputTurnIdRef = useRef<string | null>(null);
   const activeOutputTurnIdRef = useRef<string | null>(null);
+  const interactionInProgressRef = useRef<boolean>(false);
 
   activeLangRef.current = activeLang;
   passageContextRef.current = options.passageContext;
   voiceNameRef.current = voiceName;
   modelNameRef.current = modelName;
+  studyLevelRef.current = studyLevel;
   statusRef.current = connectionStatus;
   syncedRefLabelRef.current = syncedRefLabel;
   onNavigateToSourceRef.current = options.onNavigateToSource;
@@ -439,6 +463,25 @@ export function useGeminiLiveChavruta(
       window.localStorage.setItem(MODEL_STORAGE_KEY, clean);
     }
   }, []);
+
+  const setStudyLevel = useCallback(
+    (level: ChavrutaStudyLevel) => {
+      const next = normalizeChavrutaStudyLevel(level);
+      const changed = next !== studyLevelRef.current;
+      setStudyLevelState(next);
+      studyLevelRef.current = next;
+      saveChavrutaStudyLevel(next);
+      if (wsRef.current && sessionReadyRef.current && changed) {
+        touchActivity();
+        const sent = sendWsJson({ type: 'update_level', level: next });
+        if (sent) {
+          const meta = getChavrutaStudyLevelMeta(next, activeLangRef.current);
+          appendOrMergeTranscript('system', 'context', `Study level updated: ${meta.label}`);
+        }
+      }
+    },
+    [appendOrMergeTranscript, sendWsJson, touchActivity]
+  );
 
   const stopMicInternal = useCallback(async () => {
     micActiveRef.current = false;
@@ -585,6 +628,7 @@ export function useGeminiLiveChavruta(
       voice: voiceNameRef.current || 'Orus',
       model: modelNameRef.current || CHAVRUTA_DEFAULT_LIVE_MODEL,
       lang: activeLangRef.current,
+      level: studyLevelRef.current,
     });
 
     return await new Promise<boolean>((resolve) => {
@@ -727,7 +771,33 @@ export function useGeminiLiveChavruta(
             break;
           }
 
+          case 'interaction_status': {
+            const st = typeof msg.status === 'string' ? msg.status : '';
+            if (st === 'IN_PROGRESS' || st === 'REQUIRES_ACTION') {
+              interactionInProgressRef.current = true;
+              if (!rabbiSpeakingRef.current && !lastOverrideStateRef.current) {
+                applyAutoState('thinking');
+              }
+            } else if (st === 'IDLE') {
+              interactionInProgressRef.current = false;
+              if (!rabbiSpeakingRef.current) {
+                applyAutoState('listening');
+              }
+            }
+            break;
+          }
+
+          case 'level_updated': {
+            if (isValidChavrutaStudyLevel(msg.level)) {
+              const confirmed = normalizeChavrutaStudyLevel(msg.level);
+              studyLevelRef.current = confirmed;
+              setStudyLevelState(confirmed);
+            }
+            break;
+          }
+
           case 'interrupted':
+            interactionInProgressRef.current = false;
             playbackRef.current?.stopAndFlush();
             emitAudioLevel(0);
             emitBargeIn();
@@ -771,11 +841,16 @@ export function useGeminiLiveChavruta(
             readingSyncRef.current?.finishTurn();
             finalizeStreamingTurns();
             if (!rabbiSpeakingRef.current) {
-              applyAutoState('listening');
+              if (interactionInProgressRef.current) {
+                applyAutoState('thinking');
+              } else {
+                applyAutoState('listening');
+              }
             }
             break;
 
           case 'error': {
+            interactionInProgressRef.current = false;
             sawError = true;
             window.clearTimeout(connectTimeout);
             const message =
@@ -791,6 +866,7 @@ export function useGeminiLiveChavruta(
           }
 
           case 'closed': {
+            interactionInProgressRef.current = false;
             sawClosedEvent = true;
             window.clearTimeout(connectTimeout);
             const code = typeof msg.code === 'number' ? msg.code : 1000;
@@ -1175,6 +1251,8 @@ export function useGeminiLiveChavruta(
     setVoiceName,
     modelName,
     setModelName,
+    studyLevel,
+    setStudyLevel,
     connectionStatus,
     statusMessage,
     errorMessage,

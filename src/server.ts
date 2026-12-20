@@ -132,6 +132,7 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
     voice: parsed.searchParams.get("voice"),
     model: parsed.searchParams.get("model"),
     lang: parsed.searchParams.get("lang"),
+    level: parsed.searchParams.get("level"),
     apiKeyOverride: envKey ?? null,
   });
 

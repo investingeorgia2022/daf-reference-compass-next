@@ -2,7 +2,9 @@ import {
   Behavior,
   FunctionResponseScheduling,
   GoogleGenAI,
+  InteractionStatus,
   Modality,
+  ThinkingLevel,
   Type,
   type FunctionDeclaration,
   type LiveServerMessage,
@@ -11,19 +13,32 @@ import {
 import {
   LOOKUP_DAF_SOURCE_TOOL_DECLARATION,
   LOOKUP_DAF_SOURCE_TOOL_NAME,
+  LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION,
+  LOOKUP_SEFARIA_SOURCE_TOOL_NAME,
   NAVIGATE_TO_SOURCE_TOOL_DECLARATION,
   NAVIGATE_TO_SOURCE_TOOL_NAME,
   SET_RABBI_STATE_TOOL_DECLARATION,
   SET_RABBI_STATE_TOOL_NAME,
+  VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION,
+  VERIFY_HEBREW_CALENDAR_TOOL_NAME,
+  buildLevelSwitchPrompt,
   buildRabbiSystemInstruction,
   normalizeChavrutaLang,
 } from "../features/chavruta/chavrutaPrompt";
 import { validateNavigateSourceArgs } from "../features/chavruta/sourceNavigation";
 import {
+  buildCalendarFactBlockForQuery,
+  detectFastDayRuleFromText,
+  verifyHebrewDateWeekdays,
+} from "./hebrewCalendarVerifier";
+import {
   CHAVRUTA_DEFAULT_LIVE_MODEL,
   CHAVRUTA_LIVE_MODEL_OPTIONS,
   CHAVRUTA_VOICE_OPTIONS,
   RABBI_STATES,
+  isValidChavrutaStudyLevel,
+  normalizeChavrutaStudyLevel,
+  type ChavrutaStudyLevel,
   type ChavrutaVoiceName,
   type RabbiState,
 } from "../features/chavruta/chavrutaTypes";
@@ -42,6 +57,11 @@ const MAX_REALTIME_TEXT_LEN = 4_000;
 const MAX_CLIENT_TEXT_LEN = 96_000;
 const MAX_PENDING_MESSAGES = 32;
 const LOOKUP_TOOL_TIMEOUT_MS = 3_000;
+const SEFARIA_LOOKUP_TIMEOUT_MS = 5_000;
+const SEFARIA_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEFARIA_CACHE_MAX_ENTRIES = 80;
+const SEFARIA_TEXTS_BASE = "https://www.sefaria.org/api/texts/";
+const SEFARIA_SEARCH_URL = "https://www.sefaria.org/api/search-wrapper";
 
 const SET_RABBI_STATE_DECLARATION: FunctionDeclaration = {
   name: SET_RABBI_STATE_TOOL_DECLARATION.name,
@@ -107,16 +127,275 @@ export const LOOKUP_DAF_SOURCE_DECLARATION: FunctionDeclaration = {
   },
 };
 
+export const LOOKUP_SEFARIA_SOURCE_DECLARATION: FunctionDeclaration = {
+  name: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.name,
+  behavior: Behavior.BLOCKING,
+  description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.description,
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      ref: {
+        type: Type.STRING,
+        description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.properties.ref.description,
+      },
+      query: {
+        type: Type.STRING,
+        description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.properties.query.description,
+      },
+      maxChars: {
+        type: Type.NUMBER,
+        description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.properties.maxChars.description,
+      },
+    },
+    required: [...LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.required],
+  },
+};
+
+export const VERIFY_HEBREW_CALENDAR_DECLARATION: FunctionDeclaration = {
+  name: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.name,
+  behavior: Behavior.BLOCKING,
+  description: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.description,
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      month: {
+        type: Type.STRING,
+        description: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.parameters.properties.month.description,
+      },
+      day: {
+        type: Type.NUMBER,
+        description: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.parameters.properties.day.description,
+      },
+    },
+    required: [...VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.parameters.required],
+  },
+};
+
+export function shouldEnableLiveThinking(modelName: string): boolean {
+  return modelName === "gemini-4-live";
+}
+
+export interface SefariaLookupResult {
+  found: boolean;
+  ref?: string;
+  heRef?: string;
+  textHe?: string;
+  textEn?: string;
+  sources?: Array<{ ref: string; heRef?: string; snippet?: string }>;
+  reason?: string;
+}
+
+const sefariaLookupCache = new Map<string, { expiresAt: number; value: SefariaLookupResult }>();
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, n) => {
+      const code = Number(n);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : "";
+    });
+}
+
+function stripHtmlAndCollapse(raw: string): string {
+  return decodeHtmlEntities(raw.replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function flattenSefariaTextField(value: unknown, maxChars: number): string {
+  const parts: string[] = [];
+  const walk = (node: unknown) => {
+    if (parts.join(" ").length >= maxChars) return;
+    if (typeof node === "string") {
+      const clean = stripHtmlAndCollapse(node);
+      if (clean) parts.push(clean);
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        walk(child);
+        if (parts.join(" ").length >= maxChars) break;
+      }
+    }
+  };
+  walk(value);
+  const joined = parts.join(" ").trim();
+  if (joined.length <= maxChars) return joined;
+  return `${joined.slice(0, maxChars).trimEnd()}…`;
+}
+
+function sanitizeSefariaInput(raw: unknown, maxLen = 200): string {
+  if (typeof raw !== "string") return "";
+  let stripped = "";
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    stripped += code <= 0x1f || code === 0x7f ? " " : raw[i];
+  }
+  const cleaned = stripped.replace(/\s+/g, " ").trim();
+  if (!cleaned || cleaned.length > maxLen) return "";
+  if (/^(?:https?|javascript|data|file):/i.test(cleaned)) return "";
+  if (/https?:\/\//i.test(cleaned)) return "";
+  return cleaned;
+}
+
+function setSefariaCache(key: string, value: SefariaLookupResult): void {
+  if (sefariaLookupCache.size >= SEFARIA_CACHE_MAX_ENTRIES) {
+    const oldestKey = sefariaLookupCache.keys().next().value;
+    if (typeof oldestKey === "string") sefariaLookupCache.delete(oldestKey);
+  }
+  sefariaLookupCache.set(key, { expiresAt: Date.now() + SEFARIA_CACHE_TTL_MS, value });
+}
+
+export async function lookupSefariaSourceServer(
+  args: Record<string, unknown> | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SefariaLookupResult> {
+  const refInput = sanitizeSefariaInput(args?.["ref"], 180);
+  const queryInput = sanitizeSefariaInput(args?.["query"], 200);
+  const rawMax = typeof args?.["maxChars"] === "number" ? args["maxChars"] : 4000;
+  const maxChars = Math.min(8000, Math.max(500, Math.round(rawMax || 4000)));
+
+  if (!refInput && !queryInput) {
+    return { found: false, reason: "missing_ref_or_query" };
+  }
+
+  const cacheKey = `${refInput.toLowerCase()}||${queryInput.toLowerCase()}||${maxChars}`;
+  const cached = sefariaLookupCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SEFARIA_LOOKUP_TIMEOUT_MS);
+
+  const fetchTextByRef = async (refStr: string): Promise<SefariaLookupResult | null> => {
+    const normalizedPath = encodeURIComponent(refStr.replace(/\s+/g, "_"));
+    const targetUrl = `${SEFARIA_TEXTS_BASE}${normalizedPath}?context=0&pad=0`;
+    const res = await fetchImpl(targetUrl, {
+      method: "GET",
+      headers: { Accept: "application/json", "User-Agent": "aistudio-build" },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<string, unknown>;
+    if (!data || typeof data !== "object" || data["error"]) return null;
+    const textHe = flattenSefariaTextField(data["he"], maxChars);
+    const textEn = flattenSefariaTextField(data["text"], maxChars);
+    if (!textHe && !textEn) return null;
+    return {
+      found: true,
+      ref: typeof data["ref"] === "string" ? data["ref"] : refStr,
+      ...(typeof data["heRef"] === "string" ? { heRef: data["heRef"] } : {}),
+      ...(textHe ? { textHe } : {}),
+      ...(textEn ? { textEn } : {}),
+    };
+  };
+
+  try {
+    if (refInput) {
+      const direct = await fetchTextByRef(refInput);
+      if (direct) {
+        setSefariaCache(cacheKey, direct);
+        return direct;
+      }
+    }
+
+    const searchPhrase = queryInput || refInput;
+    if (!searchPhrase) {
+      return { found: false, reason: "source_not_found" };
+    }
+
+    const searchRes = await fetchImpl(SEFARIA_SEARCH_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": "aistudio-build",
+      },
+      body: JSON.stringify({
+        query: searchPhrase,
+        type: "text",
+        size: 5,
+        source_proj: true,
+      }),
+      signal: controller.signal,
+    });
+    if (!searchRes.ok) {
+      return { found: false, reason: `sefaria_search_status_${searchRes.status}` };
+    }
+
+    const searchJson = (await searchRes.json()) as Record<string, unknown>;
+    const hitsWrapper = searchJson?.["hits"] as Record<string, unknown> | undefined;
+    const rawHits = Array.isArray(hitsWrapper?.["hits"]) ? hitsWrapper["hits"] : [];
+    const sources: Array<{ ref: string; heRef?: string; snippet?: string }> = [];
+
+    for (const hit of rawHits) {
+      if (!hit || typeof hit !== "object") continue;
+      const h = hit as Record<string, unknown>;
+      const src = h["_source"] as Record<string, unknown> | undefined;
+      const refVal = typeof src?.["ref"] === "string" ? src["ref"].trim() : "";
+      if (!refVal) continue;
+      const heRefVal = typeof src?.["heRef"] === "string" ? src["heRef"].trim() : "";
+      const highlight = h["highlight"] as Record<string, unknown> | undefined;
+      const exactArr = Array.isArray(highlight?.["exact"]) ? highlight["exact"] : [];
+      const naiveArr = Array.isArray(highlight?.["naive_lemmatizer"])
+        ? highlight["naive_lemmatizer"]
+        : [];
+      const snippetRaw =
+        typeof exactArr[0] === "string"
+          ? exactArr[0]
+          : typeof naiveArr[0] === "string"
+            ? naiveArr[0]
+            : "";
+      const snippet = snippetRaw ? stripHtmlAndCollapse(snippetRaw).slice(0, 600) : "";
+      sources.push({
+        ref: refVal,
+        ...(heRefVal ? { heRef: heRefVal } : {}),
+        ...(snippet ? { snippet } : {}),
+      });
+    }
+
+    if (sources.length === 0) {
+      const miss: SefariaLookupResult = { found: false, reason: "no_matching_sefaria_source" };
+      setSefariaCache(cacheKey, miss);
+      return miss;
+    }
+
+    const topText = await fetchTextByRef(sources[0]!.ref).catch(() => null);
+    const result: SefariaLookupResult = topText
+      ? { ...topText, sources }
+      : { found: true, ref: sources[0]!.ref, sources };
+    setSefariaCache(cacheKey, result);
+    return result;
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
+    return { found: false, reason: isAbort ? "sefaria_lookup_timeout" : "sefaria_lookup_error" };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export interface LiveToolCallItem {
   id?: string | undefined;
   name?: string | undefined;
   args?: Record<string, unknown> | undefined;
 }
 
+export interface ProcessLiveToolCallsOptions {
+  omitScheduling?: boolean;
+}
+
 export function processLiveToolCalls(
   functionCalls: readonly LiveToolCallItem[],
   emitClientEvent: (payload: Record<string, unknown>) => void,
+  options?: ProcessLiveToolCallsOptions,
 ) {
+  const omitScheduling = options?.omitScheduling === true;
   return functionCalls.map((call) => {
     const isRabbiState = call.name === SET_RABBI_STATE_TOOL_NAME;
     const isNavigateSource = call.name === NAVIGATE_TO_SOURCE_TOOL_NAME;
@@ -130,7 +409,7 @@ export function processLiveToolCalls(
         ...(call.id !== undefined ? { id: call.id } : {}),
         ...(call.name !== undefined ? { name: call.name } : {}),
         response: { result: "ok" },
-        scheduling: FunctionResponseScheduling.SILENT,
+        ...(!omitScheduling ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
       };
     }
 
@@ -147,14 +426,14 @@ export function processLiveToolCalls(
           ...(call.id !== undefined ? { id: call.id } : {}),
           ...(call.name !== undefined ? { name: call.name } : {}),
           response: { result: "ok", ref: validated.normalizedRef },
-          scheduling: FunctionResponseScheduling.SILENT,
+          ...(!omitScheduling ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
         };
       }
       return {
         ...(call.id !== undefined ? { id: call.id } : {}),
         ...(call.name !== undefined ? { name: call.name } : {}),
         response: { result: "rejected", reason: validated.reason },
-        scheduling: FunctionResponseScheduling.SILENT,
+        ...(!omitScheduling ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
       };
     }
 
@@ -199,6 +478,7 @@ export interface LiveBridgeOptions {
   voice?: string | null | undefined;
   model?: string | null | undefined;
   lang?: string | null | undefined;
+  level?: string | null | undefined;
   apiKeyOverride?: string | null | undefined;
 }
 
@@ -208,6 +488,7 @@ type ClientInboundMessage =
   | { type: "video"; data: string; mimeType?: string }
   | { type: "text_realtime"; text: string }
   | { type: "client_text"; text: string }
+  | { type: "update_level"; level: ChavrutaStudyLevel }
   | { type: "tool_response"; id: string; name: string; response: Record<string, unknown> }
   | { type: "close" };
 
@@ -399,6 +680,13 @@ function parseClientMessage(raw: string): ClientInboundMessage | null {
     }
     return { type: "client_text", text: text.trim() };
   }
+  if (type === "update_level") {
+    const rawLevel = obj["level"];
+    if (!isValidChavrutaStudyLevel(rawLevel)) {
+      return null;
+    }
+    return { type: "update_level", level: normalizeChavrutaStudyLevel(rawLevel) };
+  }
   if (type === "tool_response") {
     const id = obj["id"];
     const name = obj["name"];
@@ -466,6 +754,8 @@ export function attachChavrutaLiveBridge(
   const voiceName = resolveVoice(options.voice);
   const modelName = resolveModel(options.model);
   const activeLang = normalizeChavrutaLang(options.lang);
+  let activeLevel: ChavrutaStudyLevel = normalizeChavrutaStudyLevel(options.level);
+  const thinkingEnabled = shouldEnableLiveThinking(modelName);
   const liveAi = getLiveAiClient(apiKey);
 
   let closed = false;
@@ -512,12 +802,95 @@ export function attachChavrutaLiveBridge(
         case "text_realtime":
           activeSession.sendRealtimeInput({ text: msg.text });
           break;
-        case "client_text":
-          activeSession.sendClientContent({
-            turns: [{ role: "user", parts: [{ text: msg.text }] }],
-            turnComplete: true,
-          });
+        case "client_text": {
+          const calendarFact = buildCalendarFactBlockForQuery(msg.text);
+          if (calendarFact) {
+            safeSendJson(client, { type: "rabbi_state", state: "thinking" });
+            const primaryRef = calendarFact.recommendedRefs[0];
+            void (async () => {
+              let sefariaExcerpt = "";
+              if (primaryRef) {
+                try {
+                  const res = await Promise.race([
+                    lookupSefariaSourceServer({ ref: primaryRef, maxChars: 2400 }),
+                    new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+                  ]);
+                  if (res?.found && (res.textHe || res.textEn)) {
+                    sefariaExcerpt = [
+                      `\nPrimary Sefaria Excerpt (${res.ref || primaryRef}):`,
+                      res.textHe ? `HE: ${res.textHe.slice(0, 1400)}` : "",
+                      res.textEn ? `EN: ${res.textEn.slice(0, 1000)}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join("\n");
+                  }
+                } catch {
+                  // Calendar verification block still applies even if Sefaria times out
+                }
+              }
+              if (closed || !session) return;
+              try {
+                session.sendClientContent({
+                  turns: [
+                    {
+                      role: "user",
+                      parts: [
+                        {
+                          text: `${calendarFact.note}${sefariaExcerpt}\n\nUSER QUESTION:\n${msg.text}`,
+                        },
+                      ],
+                    },
+                  ],
+                  turnComplete: true,
+                });
+              } catch {
+                // Ignore if closed mid-lookup
+              }
+            })();
+          } else {
+            activeSession.sendClientContent({
+              turns: [{ role: "user", parts: [{ text: msg.text }] }],
+              turnComplete: true,
+            });
+          }
           break;
+        }
+        case "update_level": {
+          activeLevel = msg.level;
+          const updatedInstruction = buildRabbiSystemInstruction(activeLang, activeLevel);
+          let method: "context_update" | "client_content" = "client_content";
+          const sessionWithContext = activeSession as Session & {
+            sendContextUpdate?: (params: { systemInstruction: string }) => void;
+          };
+          if (thinkingEnabled && typeof sessionWithContext.sendContextUpdate === "function") {
+            try {
+              sessionWithContext.sendContextUpdate({ systemInstruction: updatedInstruction });
+              method = "context_update";
+            } catch {
+              activeSession.sendClientContent({
+                turns: [
+                  {
+                    role: "user",
+                    parts: [{ text: buildLevelSwitchPrompt(activeLang, activeLevel) }],
+                  },
+                ],
+                turnComplete: false,
+              });
+            }
+          } else {
+            activeSession.sendClientContent({
+              turns: [
+                {
+                  role: "user",
+                  parts: [{ text: buildLevelSwitchPrompt(activeLang, activeLevel) }],
+                },
+              ],
+              turnComplete: false,
+            });
+          }
+          safeSendJson(client, { type: "level_updated", level: activeLevel, method });
+          break;
+        }
         case "tool_response": {
           const timer = pendingLookups.get(msg.id);
           if (timer !== undefined) {
@@ -584,15 +957,42 @@ export function attachChavrutaLiveBridge(
 
     if (message.toolCall?.functionCalls?.length) {
       const allCalls = message.toolCall.functionCalls as readonly LiveToolCallItem[];
-      const syncCalls = allCalls.filter((c) => c.name !== LOOKUP_DAF_SOURCE_TOOL_NAME);
+      const syncCalls = allCalls.filter(
+        (c) =>
+          c.name !== LOOKUP_DAF_SOURCE_TOOL_NAME &&
+          c.name !== LOOKUP_SEFARIA_SOURCE_TOOL_NAME &&
+          c.name !== VERIFY_HEBREW_CALENDAR_TOOL_NAME,
+      );
       const lookupCalls = allCalls.filter((c) => c.name === LOOKUP_DAF_SOURCE_TOOL_NAME);
+      const sefariaCalls = allCalls.filter((c) => c.name === LOOKUP_SEFARIA_SOURCE_TOOL_NAME);
+      const calendarCalls = allCalls.filter((c) => c.name === VERIFY_HEBREW_CALENDAR_TOOL_NAME);
 
       if (syncCalls.length > 0) {
-        const responses = processLiveToolCalls(syncCalls, (payload) => safeSendJson(client, payload));
+        const responses = processLiveToolCalls(
+          syncCalls,
+          (payload) => safeSendJson(client, payload),
+          { omitScheduling: thinkingEnabled },
+        );
         try {
           session?.sendToolResponse({ functionResponses: responses });
         } catch {
           // Ignore if session closed mid-response
+        }
+      }
+
+      if (calendarCalls.length > 0) {
+        const calResponses = calendarCalls.map((call) => {
+          const check = verifyHebrewDateWeekdays(call.args?.["month"], call.args?.["day"]);
+          return {
+            ...(call.id !== undefined ? { id: call.id } : {}),
+            ...(call.name !== undefined ? { name: call.name } : {}),
+            response: check as unknown as Record<string, unknown>,
+          };
+        });
+        try {
+          session?.sendToolResponse({ functionResponses: calResponses });
+        } catch {
+          // Ignore closed session
         }
       }
 
@@ -628,10 +1028,51 @@ export function attachChavrutaLiveBridge(
         }, LOOKUP_TOOL_TIMEOUT_MS);
         pendingLookups.set(callId, timer);
       }
+
+      for (const call of sefariaCalls) {
+        const callId =
+          typeof call.id === "string" && call.id.trim()
+            ? call.id.trim()
+            : `sefaria-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        safeSendJson(client, { type: "rabbi_state", state: "thinking" });
+        const joinedHint = `${String(call.args?.["ref"] ?? "")} ${String(call.args?.["query"] ?? "")}`;
+        const fastRule = detectFastDayRuleFromText(joinedHint);
+        const calendarVerification = fastRule
+          ? verifyHebrewDateWeekdays(fastRule.month, fastRule.day)
+          : null;
+        void lookupSefariaSourceServer(call.args).then((result) => {
+          if (closed || !session) return;
+          try {
+            session.sendToolResponse({
+              functionResponses: [
+                {
+                  id: callId,
+                  name: LOOKUP_SEFARIA_SOURCE_TOOL_NAME,
+                  response: {
+                    ...(result as unknown as Record<string, unknown>),
+                    ...(calendarVerification ? { calendarVerification } : {}),
+                  },
+                },
+              ],
+            });
+          } catch {
+            // Ignore closed session
+          }
+        });
+      }
     }
 
     const content = message.serverContent;
     if (!content) return;
+
+    const interactionStatus = content.interactionStatus;
+    if (
+      interactionStatus === InteractionStatus.IN_PROGRESS ||
+      interactionStatus === InteractionStatus.REQUIRES_ACTION ||
+      interactionStatus === InteractionStatus.IDLE
+    ) {
+      safeSendJson(client, { type: "interaction_status", status: interactionStatus });
+    }
 
     if (content.interrupted) {
       safeSendJson(client, { type: "interrupted" });
@@ -670,6 +1111,13 @@ export function attachChavrutaLiveBridge(
       model: modelName,
       config: {
         responseModalities: [Modality.AUDIO],
+        ...(thinkingEnabled
+          ? {
+              thinkingConfig: {
+                thinkingLevel: ThinkingLevel.HIGH,
+              },
+            }
+          : {}),
         speechConfig: {
           voiceConfig: {
             prebuiltVoiceConfig: { voiceName },
@@ -677,13 +1125,15 @@ export function attachChavrutaLiveBridge(
         },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
-        systemInstruction: buildRabbiSystemInstruction(activeLang),
+        systemInstruction: buildRabbiSystemInstruction(activeLang, activeLevel),
         tools: [
           {
             functionDeclarations: [
               SET_RABBI_STATE_DECLARATION,
               NAVIGATE_TO_SOURCE_DECLARATION,
               LOOKUP_DAF_SOURCE_DECLARATION,
+              LOOKUP_SEFARIA_SOURCE_DECLARATION,
+              VERIFY_HEBREW_CALENDAR_DECLARATION,
             ],
           },
         ],

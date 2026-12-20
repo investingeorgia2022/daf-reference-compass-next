@@ -33,6 +33,7 @@ import {
   CHAVRUTA_DISCLAIMER_BADGE,
   CHAVRUTA_SUPPORTED_LANGS,
   buildCompanionModeBundle,
+  formatPassageContextText,
   getChavrutaLangMeta,
   normalizeChavrutaLang,
   readActiveAppLanguage,
@@ -40,8 +41,15 @@ import {
 } from './chavrutaPrompt';
 import { GeminiSettingsSection } from '../../talmud/components/GeminiSettingsSection';
 import {
+  hasActiveOpenAiByokKey,
+  openAiHeaders,
+} from '../../talmud/utils/openaiSettings';
+import {
   CHAVRUTA_LIVE_MODEL_OPTIONS,
+  CHAVRUTA_STUDY_LEVELS,
   CHAVRUTA_VOICE_OPTIONS,
+  getChavrutaLevelVerificationNote,
+  getChavrutaStudyLevelMeta,
   type ChavrutaMode,
   type ChavrutaPassageContext,
   type ChavrutaVoiceName,
@@ -255,8 +263,22 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     centerY: number;
   } | null>(null);
   const [draftText, setDraftText] = useState('');
+  const [openAiEnabled, setOpenAiEnabled] = useState<boolean>(() => hasActiveOpenAiByokKey());
+  const [openAiLoading, setOpenAiLoading] = useState(false);
+  const [openAiResult, setOpenAiResult] = useState<{
+    answer: string;
+    model: string;
+    sourcesUsed: string[];
+  } | null>(null);
+  const [openAiError, setOpenAiError] = useState<string | null>(null);
   const [copiedBundle, setCopiedBundle] = useState(false);
   const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setOpenAiEnabled(hasActiveOpenAiByokKey());
+    window.addEventListener('talmud-openai-settings-changed', sync);
+    return () => window.removeEventListener('talmud-openai-settings-changed', sync);
+  }, []);
   const [externalSefariaTarget, setExternalSefariaTarget] = useState<ValidatedSourceTarget | null>(
     null
   );
@@ -654,8 +676,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   ]);
 
   const companionBundle = useMemo(
-    () => buildCompanionModeBundle(passageContext, activeLang),
-    [passageContext, activeLang]
+    () => buildCompanionModeBundle(passageContext, activeLang, live.studyLevel),
+    [passageContext, activeLang, live.studyLevel]
   );
 
   const [liveSyncWord, setLiveSyncWord] = useState<{
@@ -863,6 +885,50 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     const ok = await live.sendTextMessage(text);
     if (!ok) {
       setDraftText(text);
+    }
+  };
+
+  const handleAskOpenAi = async () => {
+    const text = draftText.trim();
+    if (!text || openAiLoading) return;
+    setOpenAiLoading(true);
+    setOpenAiError(null);
+    setOpenAiResult(null);
+    try {
+      const res = await fetch('/api/talmud/openai-ask', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...openAiHeaders(),
+        },
+        body: JSON.stringify({
+          question: text,
+          lang: activeLang,
+          level: live.studyLevel,
+          contextText: formatPassageContextText(passageContext),
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        answer?: string;
+        model?: string;
+        sourcesUsed?: string[];
+        message?: string;
+      };
+      if (!res.ok || !json.answer) {
+        setOpenAiError(json.message || 'OpenAI მოთხოვნა ვერ შესრულდა.');
+        return;
+      }
+      setOpenAiResult({
+        answer: json.answer,
+        model: json.model || 'OpenAI',
+        sourcesUsed: Array.isArray(json.sourcesUsed) ? json.sourcesUsed : [],
+      });
+      setDraftText('');
+    } catch {
+      setOpenAiError('ქსელის შეცდომა OpenAI-სთან დაკავშირებისას.');
+    } finally {
+      setOpenAiLoading(false);
     }
   };
 
@@ -1342,25 +1408,81 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
 
   // Shared bottom text composer
   const composerEl = (
-    <form onSubmit={(e) => void handleSendText(e)} className="flex min-w-0 items-center gap-1.5">
-      <input
-        type="text"
-        dir="auto"
-        value={draftText}
-        onChange={(e) => setDraftText(e.target.value)}
-        placeholder="Ask Rabbi Avraham in Hebrew, English, or Georgian…"
-        aria-label="Message Rabbi Avraham"
-        className="min-h-[34px] flex-1 min-w-0 rounded-full border border-amber-300/30 bg-[#060a14]/95 px-3 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-[#f3cb77]/75 focus:outline-none"
-      />
-      <button
-        type="submit"
-        disabled={!draftText.trim()}
-        aria-label="Send message"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#f3cb77]/70 bg-gradient-to-b from-[#f5cf7b] to-[#c99532] text-stone-950 hover:from-[#ffdd91] hover:to-[#d9a644] disabled:opacity-35 transition-colors cursor-pointer"
-      >
-        <Send className="h-3.5 w-3.5" />
-      </button>
-    </form>
+    <div className="space-y-1.5">
+      {(openAiResult || openAiError) && (
+        <div
+          data-testid="openai-chavruta-answer"
+          className="max-h-52 overflow-y-auto overscroll-contain rounded-xl border border-emerald-400/35 bg-[#091512]/95 p-2.5 text-[11.5px] leading-relaxed text-emerald-50 space-y-1.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-emerald-300">
+              {openAiError ? 'ChatGPT შეცდომა' : `ChatGPT (${openAiResult?.model})`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenAiResult(null);
+                setOpenAiError(null);
+              }}
+              aria-label="ChatGPT პასუხის დახურვა"
+              className="rounded p-0.5 text-emerald-200/80 hover:text-white cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {openAiError ? (
+            <p className="text-red-200">{openAiError}</p>
+          ) : (
+            <>
+              <p dir="auto" className="whitespace-pre-wrap">{openAiResult?.answer}</p>
+              {openAiResult && openAiResult.sourcesUsed.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1 border-t border-emerald-400/20">
+                  {openAiResult.sourcesUsed.map((src) => (
+                    <span
+                      key={src}
+                      className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200"
+                    >
+                      {src}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <form onSubmit={(e) => void handleSendText(e)} className="flex min-w-0 items-center gap-1.5">
+        <input
+          type="text"
+          dir="auto"
+          value={draftText}
+          onChange={(e) => setDraftText(e.target.value)}
+          placeholder="Ask Rabbi Avraham in Hebrew, English, or Georgian…"
+          aria-label="Message Rabbi Avraham"
+          className="min-h-[34px] flex-1 min-w-0 rounded-full border border-amber-300/30 bg-[#060a14]/95 px-3 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-[#f3cb77]/75 focus:outline-none"
+        />
+        {openAiEnabled && (
+          <button
+            type="button"
+            data-testid="openai-chavruta-send-btn"
+            disabled={!draftText.trim() || openAiLoading}
+            onClick={() => void handleAskOpenAi()}
+            title="გადამოწმებული პასუხი ChatGPT (OpenAI BYOK) + Sefaria"
+            className="h-8 px-2.5 shrink-0 rounded-full border border-emerald-400/60 bg-emerald-500/20 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-35 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {openAiLoading ? '…' : 'GPT'}
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={!draftText.trim()}
+          aria-label="Send message"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#f3cb77]/70 bg-gradient-to-b from-[#f5cf7b] to-[#c99532] text-stone-950 hover:from-[#ffdd91] hover:to-[#d9a644] disabled:opacity-35 transition-colors cursor-pointer"
+        >
+          <Send className="h-3.5 w-3.5" />
+        </button>
+      </form>
+    </div>
   );
 
   // Draggable Floating Window Portal Mode
@@ -2011,6 +2133,55 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               </select>
             </label>
 
+            <div
+              data-testid="chavruta-settings-level-section"
+              className="w-full space-y-1.5 border-t border-amber-200/12 pt-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold tracking-wide text-[#f3cb77]">
+                  Study Level
+                </span>
+                <span className="text-[10px] font-semibold text-amber-100/70">
+                  {getChavrutaStudyLevelMeta(live.studyLevel, activeLang).label}
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Chavruta study level settings"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-1.5"
+              >
+                {CHAVRUTA_STUDY_LEVELS.map((levelId) => {
+                  const meta = getChavrutaStudyLevelMeta(levelId, activeLang);
+                  const selected = live.studyLevel === levelId;
+                  return (
+                    <button
+                      key={levelId}
+                      type="button"
+                      data-testid={`chavruta-settings-level-btn-${levelId}`}
+                      aria-pressed={selected}
+                      onClick={() => live.setStudyLevel(levelId)}
+                      className={`flex flex-col items-start gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                        selected
+                          ? 'border-[#e8bc62]/80 bg-amber-400/18 text-[#ffe8a6]'
+                          : 'border-amber-200/15 bg-[#0A0D15]/75 text-amber-100/80 hover:border-amber-300/40 hover:bg-amber-400/10'
+                      }`}
+                    >
+                      <span className="text-[11px] font-bold leading-tight">{meta.label}</span>
+                      <span className="text-[9.5px] leading-snug text-amber-100/65">
+                        {meta.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p
+                data-testid="chavruta-level-verification-note"
+                className="text-[9.5px] leading-snug text-emerald-200/80"
+              >
+                {getChavrutaLevelVerificationNote(activeLang)}
+              </p>
+            </div>
+
             <label className="flex h-8 max-w-full items-center gap-1.5 rounded-lg border border-amber-200/15 bg-[#0A0D15]/70 px-2 text-[10.5px] font-semibold text-amber-100/85 cursor-pointer shrink-0">
               <input
                 type="checkbox"
@@ -2192,6 +2363,39 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               </div>
             </section>
           )}
+        </div>
+      )}
+
+      {/* Compact single-row adaptive study level quick bar (pedagogy only — zero compromise on verification) */}
+      {!stageFullscreen && (
+        <div
+          data-testid="chavruta-level-quick-bar"
+          role="group"
+          aria-label="Chavruta study level"
+          className="relative z-20 shrink-0 flex items-center gap-0.5 border-b border-amber-300/18 bg-[#0b1326]/92 px-2 py-1 min-w-0 max-w-full overflow-x-auto"
+        >
+          {CHAVRUTA_STUDY_LEVELS.map((levelId) => {
+            const meta = getChavrutaStudyLevelMeta(levelId, activeLang);
+            const selected = live.studyLevel === levelId;
+            return (
+              <button
+                key={levelId}
+                type="button"
+                data-testid={`chavruta-level-btn-${levelId}`}
+                aria-pressed={selected}
+                title={`${meta.label} — ${meta.description}`}
+                onClick={() => live.setStudyLevel(levelId)}
+                className={`h-6 flex-1 min-w-0 rounded-md px-1.5 text-[10.5px] font-semibold tracking-tight whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                  selected
+                    ? 'bg-[#D4A44A]/25 text-[#ffe8a6] border border-[#f3cb77]/70 shadow-[inset_0_0_8px_rgba(243,203,119,0.2)]'
+                    : 'text-amber-100/65 border border-transparent hover:text-amber-50 hover:bg-white/5'
+                }`}
+              >
+                <span className={isNarrowPane ? 'inline' : 'sm:hidden'}>{meta.short}</span>
+                <span className={isNarrowPane ? 'hidden' : 'hidden sm:inline'}>{meta.label}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 

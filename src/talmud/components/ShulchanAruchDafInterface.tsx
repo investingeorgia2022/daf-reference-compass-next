@@ -22,6 +22,7 @@ import {
 } from '../data/tanakhAndHalakhaData';
 import { AnalysisMode, SelectedDafTarget, TalmudSentence } from '../types/talmud';
 import { translateToGeorgianLive } from '../utils/georgianTranslator';
+import { publishChavrutaContext } from '../../features/chavruta/globalChavrutaContext';
 
 interface ShulchanAruchDafInterfaceProps {
   onChangeRealm?: (realm: SacredRealmId) => void;
@@ -538,6 +539,68 @@ export const ShulchanAruchDafInterface: React.FC<ShulchanAruchDafInterfaceProps>
     const forSeif = byCollector.filter((c) => c.seif === selectedSeif);
     return forSeif.length > 0 ? forSeif : byCollector;
   }, [commentaries, activeCommentFilter, selectedSeif]);
+
+  useEffect(() => {
+    const primaryHe = seifim
+      .map((s) => `${s.seif}. ${(s.hebrewText || '').trim()}`)
+      .filter((t) => t.length > 3)
+      .join(' ');
+    const activeEntry = seifim.find((s) => s.seif === selectedSeif);
+    const marginalia: Array<{ category: 'Commentary'; label?: string; textHe: string }> = [];
+    for (const c of sideCommentaries.slice(0, 18)) {
+      if (c.hebrewText?.trim()) {
+        marginalia.push({
+          category: 'Commentary',
+          label: `${c.collectorHe || sideTitleHe} ס׳ ${c.seif}`,
+          textHe: c.hebrewText.trim(),
+        });
+      }
+    }
+    for (const c of middleCommentaries.slice(0, 18)) {
+      if (c.hebrewText?.trim()) {
+        marginalia.push({
+          category: 'Commentary',
+          label: `${c.collectorHe || activeMiddleMeta.labelHe} ס׳ ${c.seif}`,
+          textHe: c.hebrewText.trim(),
+        });
+      }
+    }
+    for (const c of bottomCommentaries.slice(0, 12)) {
+      if (c.hebrewText?.trim()) {
+        marginalia.push({
+          category: 'Commentary',
+          label: `${c.collectorHe || activeBottomMeta.labelHe} ס׳ ${c.seif}`,
+          textHe: c.hebrewText.trim(),
+        });
+      }
+    }
+    publishChavrutaContext({
+      realmId: 'shulchan-aruch',
+      folioLabel: `${currentBook.nameKa} ${selectedSiman}:${selectedSeif}`,
+      tractateId: currentBook.id,
+      dafId: `${selectedSiman}:${selectedSeif}`,
+      tractateNameHe: currentBook.nameHe,
+      tractateNameKa: currentBook.nameKa,
+      dafMarkHe: `סימן ${numberToHebrewGematria(selectedSiman)}:${numberToHebrewGematria(selectedSeif)}`,
+      activeSection: activeMiddleMeta.labelHe,
+      selectedLineTextHe: (activeEntry?.hebrewText || '').trim() || undefined,
+      gemaraTextHe: primaryHe || undefined,
+      marginalia,
+    });
+  }, [
+    seifim,
+    selectedSeif,
+    selectedSiman,
+    currentBook.id,
+    currentBook.nameHe,
+    currentBook.nameKa,
+    sideCommentaries,
+    sideTitleHe,
+    middleCommentaries,
+    activeMiddleMeta.labelHe,
+    bottomCommentaries,
+    activeBottomMeta.labelHe,
+  ]);
 
   const handleTranslateKey = useCallback(
     async (key: string, hebrewText: string, englishText?: string) => {
