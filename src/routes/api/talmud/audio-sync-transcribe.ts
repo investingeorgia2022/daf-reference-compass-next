@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Type } from "@google/genai";
+import { Type } from "@google/genai/web";
 import { readUserGemini } from "@/server/geminiRouter";
 import { errorResponse, getServerGeminiClient } from "@/server/talmudAi";
 

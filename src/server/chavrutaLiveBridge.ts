@@ -7,7 +7,7 @@ import {
   type FunctionDeclaration,
   type LiveServerMessage,
   type Session,
-} from "@google/genai";
+} from "@google/genai/web";
 import {
   NAVIGATE_TO_SOURCE_TOOL_DECLARATION,
   NAVIGATE_TO_SOURCE_TOOL_NAME,

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI } from "@google/genai/web";
 import { createFileRoute } from "@tanstack/react-router";
 import { geminiSpeak, readUserGemini } from "@/server/geminiRouter";
 import { readJsonBody, str } from "@/server/talmudAi";
