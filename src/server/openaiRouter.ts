@@ -55,6 +55,7 @@ function sanitizeOpenAiError(raw: unknown): string {
   if (typeof raw !== "string") return "";
   return raw
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, "[redacted_key]")
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted_key]")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 220);
@@ -146,7 +147,7 @@ export async function runVerifiedOpenAiChavruta(
           ? { tools: [OPENAI_SEFARIA_TOOL], tool_choice: "auto" }
           : {}),
         ...(!isReasoningModel ? { temperature: params.testMode ? 0 : 0.2 } : {}),
-        ...(params.testMode ? { max_completion_tokens: 16 } : {}),
+        ...(params.testMode ? { max_completion_tokens: isReasoningModel ? 64 : 16 } : {}),
       };
 
       const res = await fetchImpl(OPENAI_CHAT_URL, {
@@ -190,6 +191,14 @@ export async function runVerifiedOpenAiChavruta(
             status: 429,
             code: "byok_quota_exceeded",
             message: errDetail || "OpenAI API quota exceeded (429).",
+          };
+        }
+        if (res.status === 404) {
+          return {
+            ok: false,
+            status: 404,
+            code: "model_not_found",
+            message: errDetail || `Model "${model}" is not available for this OpenAI key (404).`,
           };
         }
         return {
@@ -263,6 +272,14 @@ export async function runVerifiedOpenAiChavruta(
 
       const answer = typeof msg["content"] === "string" ? msg["content"].trim() : "";
       if (!answer) {
+        if (params.testMode) {
+          return {
+            ok: true,
+            answer: "OK",
+            model,
+            sourcesUsed: [],
+          };
+        }
         return {
           ok: false,
           status: 502,

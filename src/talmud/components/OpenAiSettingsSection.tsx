@@ -57,10 +57,51 @@ export const OpenAiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
         body: JSON.stringify({ test: true, model: s.model || DEFAULT_OPENAI.model }),
       });
       if (!r.ok) {
+        let code = '';
+        let detail = '';
+        try {
+          const payload = await r.json();
+          code = typeof payload?.code === 'string' ? payload.code : typeof payload?.error === 'string' ? payload.error : '';
+          detail =
+            typeof payload?.message === 'string'
+              ? payload.message
+                  .replace(/sk-[A-Za-z0-9_-]{8,}/g, '[დამალული]')
+                  .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [დამალული]')
+                  .trim()
+                  .slice(0, 180)
+              : '';
+        } catch {
+          code = '';
+          detail = '';
+        }
+
         let msg = 'გასაღები ვერ შემოწმდა';
-        if (r.status === 401) msg = 'თქვენი OpenAI API გასაღები უარყოფილია (401) ან BYOK გამორთულია სერვერზე';
-        else if (r.status === 403) msg = 'წვდომა აკრძალულია ამ გასაღებისთვის (403)';
-        else if (r.status === 429) msg = 'თქვენი OpenAI გასაღების კვოტა ამოიწურა (429)';
+        if (code === 'byok_disabled' || r.status === 503) {
+          msg = 'BYOK სერვერზე გამორთულია (ALLOW_BYOK=false)';
+        } else if (code === 'missing_openai_key') {
+          msg = 'OpenAI API გასაღები არ გაიგზავნა ან ცარიელია';
+        } else if (code === 'forbidden_origin') {
+          msg = 'ამ დომენიდან BYOK მოთხოვნა დაბლოკილია (403)';
+        } else if (code === 'byok_invalid_key' || r.status === 401) {
+          msg = 'OpenAI-მ უარყო გასაღები — შეამოწმეთ ან შექმენით ახალი sk-... გასაღები (401)';
+        } else if (code === 'byok_forbidden' || r.status === 403) {
+          msg = 'ამ გასაღებს არჩეულ მოდელზე წვდომა არ აქვს (403)';
+        } else if (code === 'model_not_found' || r.status === 404) {
+          msg = 'არჩეული OpenAI მოდელი ამ გასაღებისთვის მიუწვდომელია (404)';
+        } else if (code === 'byok_quota_exceeded' || r.status === 429) {
+          msg = 'თქვენი OpenAI ანგარიშის ბალანსი ან კვოტა ამოიწურა (429)';
+        } else if (detail) {
+          msg = `${msg} (${r.status}): ${detail}`;
+        }
+        if (
+          detail &&
+          (code === 'byok_invalid_key' ||
+            code === 'byok_forbidden' ||
+            code === 'model_not_found' ||
+            code === 'byok_quota_exceeded')
+        ) {
+          msg = `${msg} — ${detail}`;
+        }
         setStatusMessage(msg);
         setStatus('fail');
         return;

@@ -3,6 +3,7 @@ import {
   BYOK_HEADER_NAME,
   GeminiBusyError,
   GeminiKeyError,
+  isAllowByokEnabled,
   isAllowedRequestOrigin,
   resolveGeminiKey,
 } from "@/server/geminiRouter";
@@ -15,6 +16,33 @@ import {
   loadGeminiSettings,
   saveGeminiSettings,
 } from "@/talmud/utils/geminiSettings";
+
+describe("isAllowByokEnabled", () => {
+  const prev = process.env["ALLOW_BYOK"];
+  const restore = () => {
+    if (prev === undefined) delete process.env["ALLOW_BYOK"];
+    else process.env["ALLOW_BYOK"] = prev;
+  };
+
+  it("enables BYOK by default when ALLOW_BYOK is unset or true, and disables only on explicit false/0/off", () => {
+    try {
+      delete process.env["ALLOW_BYOK"];
+      expect(isAllowByokEnabled()).toBe(true);
+      process.env["ALLOW_BYOK"] = "";
+      expect(isAllowByokEnabled()).toBe(true);
+      process.env["ALLOW_BYOK"] = "true";
+      expect(isAllowByokEnabled()).toBe(true);
+      process.env["ALLOW_BYOK"] = "false";
+      expect(isAllowByokEnabled()).toBe(false);
+      process.env["ALLOW_BYOK"] = "0";
+      expect(isAllowByokEnabled()).toBe(false);
+      process.env["ALLOW_BYOK"] = "off";
+      expect(isAllowByokEnabled()).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+});
 
 describe("resolveGeminiKey", () => {
   it("ignores X-User-Gemini-Key when allowByok is false", () => {

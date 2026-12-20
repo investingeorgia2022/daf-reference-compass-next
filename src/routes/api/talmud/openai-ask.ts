@@ -3,8 +3,10 @@ import {
   buildRabbiSystemInstruction,
   normalizeChavrutaLang,
 } from "@/features/chavruta/chavrutaPrompt";
+import { normalizeChavrutaStudyLevel } from "@/features/chavruta/chavrutaTypes";
 import { isAllowByokEnabled, isAllowedRequestOrigin } from "@/server/geminiRouter";
 import {
+  OPENAI_BYOK_HEADER_NAME,
   OPENAI_MODEL_HEADER_NAME,
   resolveOpenAiKey,
   resolveOpenAiModel,
@@ -22,16 +24,36 @@ export const Route = createFileRoute("/api/talmud/openai-ask")({
 
         if (resolved.source === "byok" && !isAllowedRequestOrigin(request)) {
           return new Response(
-            JSON.stringify({ error: "forbidden_origin", message: "Origin not permitted for BYOK." }),
+            JSON.stringify({
+              error: "forbidden_origin",
+              code: "forbidden_origin",
+              message: "Origin not permitted for BYOK.",
+            }),
             { status: 403, headers: { "Content-Type": "application/json" } },
           );
         }
 
         if (!resolved.apiKey) {
+          const sentUserHeader = Boolean(
+            (request.headers.get(OPENAI_BYOK_HEADER_NAME) || "").trim(),
+          );
+          if (!allowByok && sentUserHeader) {
+            return new Response(
+              JSON.stringify({
+                error: "byok_disabled",
+                code: "byok_disabled",
+                source: "none",
+                message: "BYOK is explicitly disabled on the server (ALLOW_BYOK=false).",
+              }),
+              { status: 503, headers: { "Content-Type": "application/json" } },
+            );
+          }
           return new Response(
             JSON.stringify({
               error: "missing_openai_key",
-              message: "OpenAI API key is not configured or BYOK is disabled on server.",
+              code: "missing_openai_key",
+              source: "none",
+              message: "OpenAI API key is not configured.",
             }),
             { status: 401, headers: { "Content-Type": "application/json" } },
           );

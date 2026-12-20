@@ -34,11 +34,11 @@ const EXPLICIT_ALLOWED_ORIGINS = new Set<string>([
 ]);
 
 export function isAllowByokEnabled(): boolean {
-  return (
-    typeof process !== 'undefined' &&
-    typeof process.env === 'object' &&
-    process.env['ALLOW_BYOK'] === 'true'
-  );
+  if (typeof process === 'undefined' || typeof process.env !== 'object') {
+    return true;
+  }
+  const raw = String(process.env['ALLOW_BYOK'] ?? '').trim().toLowerCase();
+  return raw !== 'false' && raw !== '0' && raw !== 'off';
 }
 
 /**

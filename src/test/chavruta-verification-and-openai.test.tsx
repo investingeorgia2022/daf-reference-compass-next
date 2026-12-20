@@ -19,6 +19,8 @@ import {
   verifyHebrewDateWeekdays,
 } from "../server/hebrewCalendarVerifier";
 import { GeminiSettingsSection } from "../talmud/components/GeminiSettingsSection";
+import { OpenAiSettingsSection } from "../talmud/components/OpenAiSettingsSection";
+import { Route as OpenAiAskRoute } from "../routes/api/talmud/openai-ask";
 import {
   OPENAI_BYOK_HEADER_NAME,
   resolveOpenAiKey,
@@ -241,5 +243,166 @@ describe("OpenAI / ChatGPT BYOK key hygiene and Sefaria-verified router", () => 
       );
     });
     fetchSpy.mockRestore();
+  });
+
+  it("handles reasoning testMode and classifies 404 model_not_found explicitly", async () => {
+    const okReasoningFetch = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: "" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const okOut = await runVerifiedOpenAiChavruta(
+      {
+        apiKey: "sk-valid-reasoning",
+        model: "o4-mini",
+        systemInstruction: "",
+        question: "",
+        testMode: true,
+      },
+      okReasoningFetch as unknown as typeof fetch,
+    );
+    expect(okOut.ok).toBe(true);
+
+    const notFoundFetch = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ error: { message: "The model `gpt-4.1` does not exist" } }),
+        { status: 404, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const nfOut = await runVerifiedOpenAiChavruta(
+      {
+        apiKey: "sk-valid-key",
+        model: "gpt-4.1",
+        systemInstruction: "Be accurate.",
+        question: "Test",
+      },
+      notFoundFetch as unknown as typeof fetch,
+    );
+    expect(nfOut.ok).toBe(false);
+    if (!nfOut.ok) {
+      expect(nfOut.status).toBe(404);
+      expect(nfOut.code).toBe("model_not_found");
+    }
+  });
+
+  it("runs /api/talmud/openai-ask POST handler with study level normalization, origin check, and ALLOW_BYOK=false kill switch", async () => {
+    const prevAllow = process.env["ALLOW_BYOK"];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const postHandler = (
+      OpenAiAskRoute as unknown as {
+        options: {
+          server: {
+            handlers: {
+              POST: (ctx: { request: Request }) => Promise<Response>;
+            };
+          };
+        };
+      }
+    ).options.server.handlers.POST;
+
+    try {
+      delete process.env["ALLOW_BYOK"];
+
+      const okRes = await postHandler({
+        request: new Request("https://daf.linguavision.net/api/talmud/openai-ask", {
+          method: "POST",
+          headers: {
+            origin: "https://daf.linguavision.net",
+            host: "daf.linguavision.net",
+            "content-type": "application/json",
+            [OPENAI_BYOK_HEADER_NAME]: "sk-test-valid-12345",
+          },
+          body: JSON.stringify({ test: true, model: "gpt-4o", level: "scholar" }),
+        }),
+      });
+      expect(okRes.status).toBe(200);
+      expect(await okRes.json()).toMatchObject({ ok: true, source: "byok" });
+
+      const crossOriginRes = await postHandler({
+        request: new Request("https://daf.linguavision.net/api/talmud/openai-ask", {
+          method: "POST",
+          headers: {
+            origin: "https://evil.example.com",
+            host: "daf.linguavision.net",
+            "content-type": "application/json",
+            [OPENAI_BYOK_HEADER_NAME]: "sk-test-valid-12345",
+          },
+          body: JSON.stringify({ test: true }),
+        }),
+      });
+      expect(crossOriginRes.status).toBe(403);
+      expect(await crossOriginRes.json()).toMatchObject({ code: "forbidden_origin" });
+
+      process.env["ALLOW_BYOK"] = "false";
+      const disabledRes = await postHandler({
+        request: new Request("https://daf.linguavision.net/api/talmud/openai-ask", {
+          method: "POST",
+          headers: {
+            origin: "https://daf.linguavision.net",
+            host: "daf.linguavision.net",
+            "content-type": "application/json",
+            [OPENAI_BYOK_HEADER_NAME]: "sk-test-valid-12345",
+          },
+          body: JSON.stringify({ test: true }),
+        }),
+      });
+      expect(disabledRes.status).toBe(503);
+      expect(await disabledRes.json()).toMatchObject({ code: "byok_disabled" });
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevAllow === undefined) delete process.env["ALLOW_BYOK"];
+      else process.env["ALLOW_BYOK"] = prevAllow;
+    }
+  });
+
+  it("shows distinct safe Georgian error messages for disabled BYOK, invalid key, model error, and quota errors", async () => {
+    const cases = [
+      {
+        status: 503,
+        body: { code: "byok_disabled", message: "BYOK disabled" },
+        expectText: "ALLOW_BYOK=false",
+      },
+      {
+        status: 401,
+        body: { code: "byok_invalid_key", message: "Bad key sk-leak1234567890" },
+        expectText: "OpenAI-მ უარყო გასაღები",
+      },
+      {
+        status: 404,
+        body: { code: "model_not_found", message: "Model missing" },
+        expectText: "404",
+      },
+      {
+        status: 429,
+        body: { code: "byok_quota_exceeded", message: "Insufficient quota" },
+        expectText: "429",
+      },
+    ];
+
+    for (const c of cases) {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(JSON.stringify(c.body), {
+          status: c.status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      const { unmount } = render(<OpenAiSettingsSection isDark />);
+      fireEvent.change(screen.getByTestId("openai-byok-key-input"), {
+        target: { value: "sk-user-test-999999" },
+      });
+      fireEvent.click(screen.getByTestId("openai-byok-test-btn"));
+      await waitFor(() => {
+        expect(screen.getByText(new RegExp(c.expectText))).toBeTruthy();
+      });
+      expect(document.body.textContent).not.toContain("sk-leak1234567890");
+      unmount();
+      fetchSpy.mockRestore();
+    }
   });
 });
