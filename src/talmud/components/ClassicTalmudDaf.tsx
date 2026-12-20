@@ -4476,7 +4476,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           className={
             isDafFullViewport
               ? 'relative w-full max-w-none min-h-full flex flex-col items-center justify-start transition-all p-0 m-0'
-              : (aiChavrutaOpen || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized))
+              : ((aiChavrutaOpen && !aiChavrutaFloating) || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized))
                 ? 'relative w-full max-w-[1600px] mx-auto px-1 sm:px-3 flex flex-col items-center justify-center transition-all'
                 : 'relative w-full max-w-5xl mx-auto flex flex-col items-center justify-center transition-all'
           }
@@ -4484,12 +4484,12 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           <div
             ref={aiSplitContainerRef}
             data-chavruta-split-view={
-              aiChavrutaOpen || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)
+              (aiChavrutaOpen && !aiChavrutaFloating) || (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)
                 ? 'true'
                 : 'false'
             }
             className={
-              aiChavrutaOpen
+              aiChavrutaOpen && !aiChavrutaFloating
                 ? `w-full min-w-0 max-w-full flex flex-col md:flex-row items-stretch gap-2.5 md:gap-0 ${
                     isDraggingAiSplit ? 'select-none cursor-col-resize' : ''
                   }`
@@ -4501,12 +4501,12 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             <div
               data-daf-split-pane="true"
               style={
-                aiChavrutaOpen && isDesktopSplitViewport
+                aiChavrutaOpen && !aiChavrutaFloating && isDesktopSplitViewport
                   ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
                   : undefined
               }
               className={
-                aiChavrutaOpen
+                aiChavrutaOpen && !aiChavrutaFloating
                   ? 'w-full min-w-0 md:min-w-[300px] flex-1 max-h-[44dvh] md:max-h-[calc(100dvh-88px)] overflow-y-auto rounded-xl'
                   : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
                     ? 'md:col-span-6 lg:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'

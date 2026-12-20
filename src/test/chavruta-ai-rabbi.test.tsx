@@ -435,8 +435,8 @@ describe('ChavrutaPanel', () => {
     const toolbar = screen.getByTestId('chavruta-controls-toolbar');
     const leftRail = screen.getByTestId('chavruta-left-rail');
     const rightRail = screen.getByTestId('chavruta-right-rail');
-    expect(leftRail.children).toHaveLength(7);
-    expect(rightRail.children).toHaveLength(7);
+    expect(leftRail.children).toHaveLength(8);
+    expect(rightRail.children).toHaveLength(8);
     expect(toolbar.className).toContain('min-w-0');
     expect(toolbar.className).toContain('max-w-full');
     expect(toolbar.className).not.toContain('overflow-y-auto');
@@ -593,12 +593,30 @@ describe('ChavrutaPanel', () => {
       const floatingDock = screen.getByTestId('chavruta-expanded-floating-dock');
       expect(floatingDock.querySelectorAll('button')).toHaveLength(4);
 
+      // Always-visible Exit button remains accessible on mobile/touch even while rails are hidden
+      const exitExpandBtn = screen.getByTestId('chavruta-exit-expand-btn');
+      expect(exitExpandBtn).toBeInTheDocument();
+
+      // Opening Text (transcript) overlays cleanly without collapsing the avatar container
+      fireEvent.click(floatingDock.querySelectorAll('button')[3]!);
+      expect(screen.getByTestId('chavruta-transcript-drawer')).toBeInTheDocument();
+      const stageInExpand = screen.getByTestId('rabbi-avatar-stage');
+      expect(stageInExpand.parentElement?.className).toContain('flex-1');
+      expect(stageInExpand.parentElement?.className).toContain('min-h-[340px]');
+
       // Hovering over the Chavruta panel glides hidden rails smoothly back in
       fireEvent.mouseEnter(panel);
       expect(leftRail.className).toContain('opacity-100');
       expect(rightRail.className).toContain('opacity-100');
 
-      // Pressing Escape exits expanded stage mode before toggling wide split
+      // Clicking the always-visible Exit button exits expanded stage mode cleanly
+      fireEvent.click(exitExpandBtn);
+      expect(panel).toHaveAttribute('data-stage-expanded', 'false');
+      expect(onToggleWide).not.toHaveBeenCalled();
+
+      // Re-enter expand and verify Escape also exits expanded stage mode before toggling wide split
+      fireEvent.click(screen.getByTestId('chavruta-expand-stage-btn'));
+      expect(panel).toHaveAttribute('data-stage-expanded', 'true');
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(panel).toHaveAttribute('data-stage-expanded', 'false');
       expect(onToggleWide).not.toHaveBeenCalled();

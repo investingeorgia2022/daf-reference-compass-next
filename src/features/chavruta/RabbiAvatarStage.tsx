@@ -605,12 +605,12 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
         isolation: 'isolate',
       }}
       onClick={onStageClick}
-      className={`relative overflow-hidden bg-[#0C0F17] ${sizeClass}`}
+      className={`relative overflow-hidden bg-[#070c18] ${sizeClass}`}
     >
-      {/* Ambient candlelit Beit Midrash backdrop */}
+      {/* Ambient midnight study backdrop */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,rgba(212,164,74,0.22)_0%,rgba(19,23,34,0.92)_58%,rgba(10,12,18,1)_100%)]"
+        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_38%,rgba(218,175,85,0.16)_0%,rgba(10,16,30,0.92)_62%,rgba(5,9,18,1)_100%)]"
       />
 
       {/* Audio-reactive amber/gold halo ring — sibling behind portrait, omitted while video plays */}
@@ -627,12 +627,6 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
           className="pointer-events-none absolute left-1/2 top-1/2 h-[156px] w-[156px] sm:h-[188px] sm:w-[188px] rounded-full border border-amber-200/35"
         />
       )}
-
-      {/* Subtle gold arched study-window frame */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-300/18"
-      />
 
       {/* Static portrait fallback (webp -> png -> gold-framed silhouette) — never scales with audio */}
       <div
@@ -948,7 +942,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
         </div>
       </div>
 
-      {/* Sibling audio/posture overlay isolated outside the video repaint boundary */}
+      {/* Integrated bottom status bar (deep obsidian + gold accent + 3 audio activity dots) */}
       <div
         data-testid="rabbi-audio-overlay"
         style={{
@@ -956,25 +950,30 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
           isolation: 'isolate',
           transform: 'translate3d(0, 0, 0)',
         }}
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-2 bg-gradient-to-t from-[#090B11]/95 via-[#090B11]/55 to-transparent px-3 pb-2.5 pt-6"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-2 border-t border-amber-300/25 bg-[#060a14]/92 px-3 py-2"
       >
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`h-2 w-2 rounded-full shrink-0 ${
-              isLive ? 'bg-emerald-400' : 'bg-amber-400/70'
+              isLive
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                : 'bg-[#f0b43b] shadow-[0_0_8px_rgba(240,180,59,0.8)]'
             }`}
           />
-          <span className={`text-xs font-bold tracking-wide truncate ${meta.accentClass}`}>
+          <span className={`text-xs font-semibold tracking-wide truncate ${meta.accentClass}`}>
             {meta.label}
           </span>
-          <span dir="rtl" className="text-xs text-amber-100/70 font-serif shrink-0">
+          <span className="text-amber-200/35 text-xs" aria-hidden="true">
+            |
+          </span>
+          <span dir="rtl" className="text-xs text-amber-100/80 font-serif shrink-0">
             {meta.labelHe}
           </span>
         </div>
-        {/* Minimal 3-bar audio activity indicator (DOM ref transform scaleY — zero React re-renders) */}
-        <div className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
+        {/* Minimal 3-dot/bar audio activity indicator (DOM ref transform scaleY — zero React re-renders) */}
+        <div className="flex items-center gap-1 h-3.5 shrink-0" aria-hidden="true">
           {[0.45, 0.9, 0.6].map((weight, idx) => {
-            const scaleY = Math.max(0.22, Math.min(1, 0.18 + clampedLevel * weight));
+            const scaleY = Math.max(0.42, Math.min(1, 0.42 + clampedLevel * weight * 0.58));
             return (
               <span
                 key={idx}
@@ -982,7 +981,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
                   audioBarRefs.current[idx] = el;
                 }}
                 style={{ transform: `scaleY(${scaleY.toFixed(3)})` }}
-                className="h-full w-1 origin-bottom rounded-full bg-amber-300/85"
+                className="h-1.5 w-1.5 origin-center rounded-full bg-[#f0c05a] shadow-[0_0_6px_rgba(240,192,90,0.65)]"
               />
             );
           })}
