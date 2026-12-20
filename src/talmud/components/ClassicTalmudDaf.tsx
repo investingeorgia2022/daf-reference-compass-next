@@ -742,6 +742,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   const [chavrutaAnchorSyncSeq, setChavrutaAnchorSyncSeq] = useState<number>(0);
   const [aiChavrutaOpen, setAiChavrutaOpen] = useState<boolean>(false);
   const [aiChavrutaWide, setAiChavrutaWide] = useState<boolean>(false);
+  const [aiChavrutaFloating, setAiChavrutaFloating] = useState<boolean>(false);
   const [aiChavrutaRatio, setAiChavrutaRatio] = useState<number>(() =>
     loadChavrutaSplitRatio()
   );
@@ -4920,6 +4921,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             {/* CHAVRUTA AI RABBI RESIZABLE SIDE-BY-SIDE SPLIT DOCK */}
             {aiChavrutaOpen && (
               <>
+                {!aiChavrutaFloating && (
                 <div
                   role="separator"
                   aria-orientation="vertical"
@@ -4983,21 +4985,30 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                     }`}
                   />
                 </div>
+                )}
 
                 <div
-                  data-ai-chavruta-split-pane="true"
+                  data-ai-chavruta-split-pane={aiChavrutaFloating ? 'floating' : 'true'}
                   style={
-                    isDesktopSplitViewport
+                    !aiChavrutaFloating && isDesktopSplitViewport
                       ? { flex: `${(1 - aiChavrutaRatio).toFixed(4)} 1 0%` }
                       : undefined
                   }
-                  className="w-full min-w-0 max-w-full flex-1 overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)]"
+                  className={
+                    aiChavrutaFloating
+                      ? 'hidden'
+                      : 'w-full min-w-0 max-w-full flex-1 overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)]'
+                  }
                 >
                   <ChavrutaPanel
                     open={aiChavrutaOpen}
                     isWide={aiChavrutaWide}
                     onToggleWide={handleToggleAiChavrutaWide}
-                    onClose={() => setAiChavrutaOpen(false)}
+                    onFloatingChange={setAiChavrutaFloating}
+                    onClose={() => {
+                      setAiChavrutaFloating(false);
+                      setAiChavrutaOpen(false);
+                    }}
                   passageContext={aiChavrutaPassageContext}
                   getPdfCanvas={getVisibleVilnaPdfCanvas}
                   uiLang={uiLang}

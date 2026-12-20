@@ -67,6 +67,7 @@ export function chavrutaLiveWsDevPlugin(): Plugin {
             const host = firstHeader(req.headers.host);
             const forwardedHost = firstHeader(req.headers["x-forwarded-host"]);
             if (!bridge.isAllowedWsOrigin(origin, host, forwardedHost)) {
+              bridge.logWsOriginRejection(origin);
               socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
               socket.destroy();
               return;

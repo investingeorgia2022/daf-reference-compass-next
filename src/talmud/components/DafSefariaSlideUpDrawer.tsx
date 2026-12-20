@@ -170,6 +170,7 @@ export function findBestMatchingSegmentIndex(
 interface DafSefariaSlideUpDrawerProps {
   request: DafSefariaDrawerRequest | null;
   isDark: boolean;
+  isChavrutaOpen?: boolean;
   onClose: () => void;
   onOpenFullSefaria: (ref: string) => void;
   onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;
@@ -186,6 +187,7 @@ const LINK_FILTER_TABS: Array<{ id: 'all' | 'Commentary' | 'Talmud' | 'Halakhah'
 export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = ({
   request,
   isDark,
+  isChavrutaOpen = false,
   onClose,
   onOpenFullSefaria,
   onJumpToVilnaDaf,
@@ -193,6 +195,10 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   const prefersReducedMotion = useReducedMotion();
   const [navStack, setNavStack] = useState<DafSefariaDrawerRequest[]>([]);
   const activeReq = navStack.length > 0 ? navStack[navStack.length - 1] : request;
+  const [chavrutaDockLayout, setChavrutaDockLayout] = useState<{
+    mode: 'none' | 'beside' | 'floating-safe';
+    widthPx?: number;
+  }>({ mode: 'none' });
 
   const [page, setPage] = useState<SefariaReaderPage | null>(null);
   const [loadingPage, setLoadingPage] = useState(false);
@@ -232,6 +238,84 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [request, onClose]);
+
+  // Measure active Chavruta panel geometry so Sefaria opens side-by-side without overlapping it
+  useEffect(() => {
+    if (!activeReq || typeof window === 'undefined') {
+      setChavrutaDockLayout({ mode: 'none' });
+      return;
+    }
+
+    const measure = () => {
+      const vw = window.innerWidth;
+      const root = document.documentElement;
+      const panelActive = isChavrutaOpen || root.getAttribute('data-chavruta-active') === 'true';
+      if (!panelActive || vw < 768) {
+        setChavrutaDockLayout((prev) => (prev.mode === 'none' ? prev : { mode: 'none' }));
+        return;
+      }
+      const isFloating = root.getAttribute('data-chavruta-floating') === 'true';
+      if (isFloating) {
+        const floatingEl = document.querySelector('[data-testid="chavruta-floating-window"]');
+        const floatRect = floatingEl?.getBoundingClientRect();
+        const safeRight =
+          floatRect && floatRect.width > 0 ? Math.max(320, Math.floor(vw - floatRect.width - 28)) : Math.min(600, Math.floor(vw - 380));
+        const widthPx = Math.max(320, Math.min(680, safeRight));
+        setChavrutaDockLayout((prev) =>
+          prev.mode === 'floating-safe' && prev.widthPx === widthPx
+            ? prev
+            : { mode: 'floating-safe', widthPx }
+        );
+        return;
+      }
+      const paneEl =
+        document.querySelector('[data-ai-chavruta-split-pane="true"]') ||
+        document.querySelector('[data-testid="chavruta-ai-panel"]');
+      const rect = paneEl?.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.left >= 280) {
+        const widthPx = Math.max(280, Math.floor(rect.left - 16));
+        setChavrutaDockLayout((prev) =>
+          prev.mode === 'beside' && prev.widthPx === widthPx
+            ? prev
+            : { mode: 'beside', widthPx }
+        );
+      } else {
+        setChavrutaDockLayout((prev) => (prev.mode === 'none' ? prev : { mode: 'none' }));
+      }
+    };
+
+    let rafId: number | null = null;
+    const schedule = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        measure();
+      });
+    };
+
+    measure();
+    window.addEventListener('resize', schedule);
+    const paneEl = document.querySelector('[data-ai-chavruta-split-pane="true"]');
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    if (ro && paneEl) ro.observe(paneEl);
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(schedule)
+        : null;
+    if (mo) {
+      mo.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-chavruta-active', 'data-chavruta-floating'],
+      });
+    }
+
+    return () => {
+      window.removeEventListener('resize', schedule);
+      ro?.disconnect();
+      mo?.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [activeReq, isChavrutaOpen]);
 
   // Load Sefaria text whenever activeReq changes
   useEffect(() => {
@@ -446,34 +530,77 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     : 'bg-white border-[#E7E1D6] text-[#1C1917]';
   const mutedText = isDark ? 'text-[#A8A095]' : 'text-[#6B655E]';
 
+  const isSideDocked =
+    chavrutaDockLayout.mode === 'beside' || chavrutaDockLayout.mode === 'floating-safe';
+
   return createPortal(
     <AnimatePresence>
       {activeReq && (
         <div
           data-daf-sefaria-drawer-overlay="true"
-          className="fixed inset-0 z-[360] flex flex-col justify-end bg-black/45 backdrop-blur-[2px]"
-          onClick={onClose}
+          data-sefaria-docked-beside-chavruta={isSideDocked ? 'true' : 'false'}
+          style={
+            isSideDocked && chavrutaDockLayout.widthPx
+              ? {
+                  top: '64px',
+                  bottom: '8px',
+                  left: '8px',
+                  width: `${chavrutaDockLayout.widthPx}px`,
+                }
+              : undefined
+          }
+          className={
+            isSideDocked
+              ? 'fixed z-[340] flex flex-col pointer-events-none'
+              : 'fixed inset-0 z-[360] flex flex-col justify-end bg-black/45 backdrop-blur-[2px]'
+          }
+          onClick={isSideDocked ? undefined : onClose}
         >
           <motion.section
             role="dialog"
-            aria-modal="true"
+            aria-modal={isSideDocked ? 'false' : 'true'}
             aria-label={`სეფარია — ${displayTitleKa}`}
             data-daf-sefaria-drawer="true"
-            initial={prefersReducedMotion ? { opacity: 0 } : { y: '100%', opacity: 0.9 }}
-            animate={prefersReducedMotion ? { opacity: 1 } : { y: 0, opacity: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { y: '100%', opacity: 0.9 }}
+            data-sefaria-layout-mode={isSideDocked ? 'side-by-side' : 'bottom-sheet'}
+            initial={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : isSideDocked
+                  ? { x: -32, opacity: 0.85 }
+                  : { y: '100%', opacity: 0.9 }
+            }
+            animate={
+              prefersReducedMotion
+                ? { opacity: 1 }
+                : isSideDocked
+                  ? { x: 0, opacity: 1 }
+                  : { y: 0, opacity: 1 }
+            }
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : isSideDocked
+                  ? { x: -32, opacity: 0 }
+                  : { y: '100%', opacity: 0.9 }
+            }
             transition={
               prefersReducedMotion
                 ? { duration: 0.01 }
-                : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
             }
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-2xl mx-auto h-[82dvh] max-h-[82dvh] rounded-t-2xl border-t border-x shadow-2xl flex flex-col overflow-hidden ${surfaceBg}`}
+            className={
+              isSideDocked
+                ? `pointer-events-auto w-full h-full max-h-full rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${surfaceBg}`
+                : `w-full max-w-2xl mx-auto h-[82dvh] max-h-[82dvh] rounded-t-2xl border-t border-x shadow-2xl flex flex-col overflow-hidden ${surfaceBg}`
+            }
           >
-            {/* Drag Handle */}
-            <div className="flex justify-center pt-2 pb-1 shrink-0">
-              <div className="w-10 h-1 rounded-full bg-stone-400/50 dark:bg-stone-600/70" />
-            </div>
+            {/* Drag Handle (bottom-sheet mode only) */}
+            {!isSideDocked && (
+              <div className="flex justify-center pt-2 pb-1 shrink-0">
+                <div className="w-10 h-1 rounded-full bg-stone-400/50 dark:bg-stone-600/70" />
+              </div>
+            )}
 
             {/* Header Bar */}
             <header className="flex items-start justify-between gap-2 px-4 pb-3 pt-1 border-b border-black/10 dark:border-white/10 shrink-0">
@@ -609,6 +736,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                       <p
                         dir="rtl"
                         lang="he"
+                        data-chavruta-sync-target="sefaria"
                         className="font-serif text-[17px] leading-[1.9] text-right select-text"
                       >
                         {activeSegment.hebrewText}
@@ -657,7 +785,11 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                       </div>
 
                       {activeSegTranslation ? (
-                        <p lang="ka" className="text-[14px] leading-relaxed select-text">
+                        <p
+                          lang="ka"
+                          data-chavruta-sync-target="sefaria"
+                          className="text-[14px] leading-relaxed select-text"
+                        >
                           {activeSegTranslation}
                         </p>
                       ) : translatingRefs[activeSegment.ref] ? (

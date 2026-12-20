@@ -3,6 +3,7 @@ import {
   geminiGenerateJson,
   GeminiKeyError,
   GeminiBusyError,
+  isAllowedRequestOrigin,
   readUserGemini,
   type AiTier,
   type UserGemini,
@@ -13,7 +14,7 @@ export interface AiCtx {
   tier: AiTier;
 }
 
-const BASE_SYSTEM =
+export const BASE_SYSTEM =
   "You are an expert Talmud scholar fluent in Hebrew, Aramaic and Georgian. " +
   "Answer accurately, cite real sources (Tractate + daf, Rambam, Shulchan Aruch, Tanakh) and never invent citations. " +
   "Georgian text must be natural literary Georgian using standard Jewish terminology (თალმუდი, გემარა, მიშნა, რაში, თოსაფოთი, ჰალახა). " +
@@ -49,7 +50,7 @@ export function getServerGeminiClient(overrideKey?: string): GoogleGenAI {
   });
 }
 
-function serverModelsForTier(tier: AiTier): string[] {
+export function serverModelsForTier(tier: AiTier): string[] {
   if (tier === "lite") return ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
   return ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 }
@@ -93,7 +94,7 @@ export async function askJson(
   return {};
 }
 
-function parseJson(text: string): Record<string, unknown> {
+export function parseJson(text: string): Record<string, unknown> {
   const raw = text.trim();
   try {
     return JSON.parse(raw) as Record<string, unknown>;
@@ -143,26 +144,48 @@ export async function readJsonBody(request: Request): Promise<TalmudBody> {
 
 export const str = (v: unknown, max = 4000) => (typeof v === "string" ? v.slice(0, max) : "");
 
-export function errorResponse(e: unknown): Response {
-  if (e instanceof GeminiKeyError)
-    return Response.json({ error: "invalid_gemini_key" }, { status: 401 });
-  // Busy Gemini is temporary: answer 200 with a soft flag so the UI shows a retry hint instead of crashing.
-  if (e instanceof GeminiBusyError)
+export function errorResponse(e: unknown, source: 'byok' | 'system' = 'system'): Response {
+  if (e instanceof GeminiKeyError) {
+    if (source === 'byok') {
+      const code = e.status === 403 ? 'byok_forbidden' : 'byok_invalid_key';
+      const message =
+        e.status === 403
+          ? 'Your Gemini API key does not have permission for this request.'
+          : 'Your Gemini API key was rejected as invalid.';
+      return Response.json({ error: 'byok_key_error', code, source: 'byok', message }, { status: e.status });
+    }
+    return Response.json({ error: 'invalid_gemini_key' }, { status: e.status });
+  }
+  // Busy Gemini: for BYOK return explicit 429 so the client knows their own key hit quota.
+  if (e instanceof GeminiBusyError) {
+    if (source === 'byok' && e.status === 429) {
+      return Response.json(
+        {
+          error: 'byok_quota_exceeded',
+          code: 'byok_quota_exceeded',
+          source: 'byok',
+          message: 'Your Gemini API key hit its quota or rate limit.',
+          translation: '',
+        },
+        { status: 429, headers: { 'Retry-After': '30' } },
+      );
+    }
     return Response.json(
-      { error: "gemini_busy", busy: true, translation: "", text: "" },
+      { error: 'gemini_busy', busy: true, translation: '', text: '' },
       { status: 200 },
     );
+  }
   if (e instanceof MissingAiConfigError)
     return Response.json(
-      { error: "ai_unavailable", code: "missing_gemini_api_key" },
+      { error: 'ai_unavailable', code: 'missing_gemini_api_key' },
       { status: 503 },
     );
   const status = (e as { status?: unknown })?.status;
   if (status === 429 || status === 402) {
-    return Response.json({ error: "ai_unavailable", code: `status_${status}` }, { status });
+    return Response.json({ error: 'ai_unavailable', code: `status_${status}` }, { status });
   }
-  console.error("talmud ai error", e);
-  return Response.json({ error: "server_error" }, { status: 500 });
+  console.error('talmud ai error', e instanceof Error ? e.name : 'unknown_error');
+  return Response.json({ error: 'server_error' }, { status: 500 });
 }
 
 /** Wraps a JSON AI handler with body parsing and error handling. */
@@ -172,11 +195,15 @@ export function jsonAiHandler(
 ) {
   return async ({ request }: { request: Request }) => {
     const body = await readJsonBody(request);
-    const ctx: AiCtx = { user: readUserGemini(request), tier };
+    const user = readUserGemini(request);
+    if (user && !isAllowedRequestOrigin(request)) {
+      return Response.json({ error: 'origin_forbidden', code: 'origin_forbidden' }, { status: 403 });
+    }
+    const ctx: AiCtx = { user, tier };
     try {
       return Response.json(await fn(body, ctx));
     } catch (e) {
-      return errorResponse(e);
+      return errorResponse(e, user ? 'byok' : 'system');
     }
   };
 }

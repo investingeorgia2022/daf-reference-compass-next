@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BookOpenText,
   Camera,
   Check,
+  Columns2,
   Copy,
   Download,
   ExternalLink,
+  GripHorizontal,
   HardDrive,
   Info,
   Maximize2,
@@ -13,9 +16,10 @@ import {
   Mic,
   MicOff,
   Minimize2,
-  MoreHorizontal,
   Phone,
   PhoneOff,
+  PictureInPicture2,
+  Pin,
   RefreshCw,
   Send,
   Settings2,
@@ -38,6 +42,12 @@ import {
 } from './chavrutaTypes';
 import { RabbiAvatarStage } from './RabbiAvatarStage';
 import {
+  readStoredAvatarMode,
+  writeStoredAvatarMode,
+  type AvatarMode,
+} from './avatarTypes';
+import { useAvatarSync } from './useAvatarSync';
+import {
   clearRabbiCache,
   downloadRabbiAssetsOffline,
   getRabbiCacheStatus,
@@ -51,8 +61,39 @@ import {
 } from './sourceNavigation';
 import { useGeminiLiveChavruta } from './useGeminiLiveChavruta';
 
+const LazyRabbiAvatar3D = lazy(() => import('./RabbiAvatar3D'));
+
+interface Avatar3DErrorBoundaryProps {
+  onError: (reason: string) => void;
+  fallback: React.ReactNode;
+  children: React.ReactNode;
+}
+
+class Avatar3DErrorBoundary extends React.Component<
+  Avatar3DErrorBoundaryProps,
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(): void {
+    this.props.onError('3D renderer failed to load — switched to 2D avatar.');
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
 const AUTO_OPEN_SEFARIA_STORAGE_KEY = 'chavruta-auto-open-sefaria-v1';
 const SEFARIA_DRAWER_STATUS_EVENT = 'talmud-sefaria-drawer-status';
+const HIDE_DELAY_MS = 450;
 
 interface SefariaDrawerStatusEventDetail {
   ref?: string;
@@ -74,6 +115,22 @@ function triggerSafeSefariaAnchor(url: string): void {
   document.body.removeChild(link);
 }
 
+function clampFloatingPosition(
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): { x: number; y: number } {
+  if (typeof window === 'undefined') return { x, y };
+  const margin = 8;
+  const maxX = Math.max(margin, window.innerWidth - width - margin);
+  const maxY = Math.max(64, window.innerHeight - height - margin);
+  return {
+    x: Math.min(maxX, Math.max(margin, x)),
+    y: Math.min(maxY, Math.max(64, y)),
+  };
+}
+
 export type ChavrutaNavigateResult = boolean | 'pending' | 'fallback' | void;
 
 export interface ChavrutaPanelProps {
@@ -81,6 +138,7 @@ export interface ChavrutaPanelProps {
   isWide: boolean;
   onToggleWide: () => void;
   onClose: () => void;
+  onFloatingChange?: (floating: boolean) => void;
   passageContext: ChavrutaPassageContext;
   getPdfCanvas: () => HTMLCanvasElement | null;
   uiLang?: string;
@@ -92,6 +150,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   isWide,
   onToggleWide,
   onClose,
+  onFloatingChange,
   passageContext,
   getPdfCanvas,
   uiLang,
@@ -106,9 +165,22 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   const [showTranscript, setShowTranscript] = useState(false);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
   const [showPassageLine, setShowPassageLine] = useState(false);
-  const [showOverflowMenu, setShowOverflowMenu] = useState(false);
+  const [stageFullscreen, setStageFullscreen] = useState(false);
+  const [isStageHovered, setIsStageHovered] = useState(false);
+  const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const [isFloating, setIsFloating] = useState(false);
+  const [isFloatingCompact, setIsFloatingCompact] = useState(false);
+  const [floatingPos, setFloatingPos] = useState<{ x: number; y: number } | null>(null);
+  const [isDraggingFloat, setIsDraggingFloat] = useState(false);
   const [isNarrowPane, setIsNarrowPane] = useState(false);
   const panelRootRef = useRef<HTMLElement | null>(null);
+  const hoverLeaveTimerRef = useRef<number | null>(null);
+  const dragOriginRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
   const [draftText, setDraftText] = useState('');
   const [copiedBundle, setCopiedBundle] = useState(false);
   const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null);
@@ -119,6 +191,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(AUTO_OPEN_SEFARIA_STORAGE_KEY) === 'true';
   });
+  const [avatarMode, setAvatarMode] = useState<AvatarMode>(() => readStoredAvatarMode());
+  const [avatarFallbackNotice, setAvatarFallbackNotice] = useState<string | null>(null);
   const [cacheStatus, setCacheStatus] = useState<RabbiCacheStatus>({
     supported: true,
     cachedCount: 0,
@@ -143,6 +217,115 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   getPdfCanvasRef.current = getPdfCanvas;
   onNavigateSourceRef.current = onNavigateSource;
   autoOpenSefariaRef.current = autoOpenSefaria;
+
+  const clearHoverLeaveTimer = useCallback(() => {
+    if (hoverLeaveTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(hoverLeaveTimerRef.current);
+      hoverLeaveTimerRef.current = null;
+    }
+  }, []);
+
+  const handleStageMouseEnter = useCallback(() => {
+    if (!stageFullscreen) return;
+    clearHoverLeaveTimer();
+    setIsStageHovered(true);
+  }, [stageFullscreen, clearHoverLeaveTimer]);
+
+  const handleStageMouseLeave = useCallback(() => {
+    if (!stageFullscreen) return;
+    clearHoverLeaveTimer();
+    hoverLeaveTimerRef.current = window.setTimeout(() => {
+      hoverLeaveTimerRef.current = null;
+      setIsStageHovered(false);
+    }, HIDE_DELAY_MS);
+  }, [stageFullscreen, clearHoverLeaveTimer]);
+
+  const handleToggleStageFullscreen = useCallback(() => {
+    clearHoverLeaveTimer();
+    setStageFullscreen((prev) => {
+      const next = !prev;
+      setIsStageHovered(false);
+      if (next) {
+        setShowSettings(false);
+      }
+      return next;
+    });
+  }, [clearHoverLeaveTimer]);
+
+  const floatWidth = isFloatingCompact ? 248 : 336;
+  const floatHeight = isFloatingCompact ? 320 : showTranscript ? 520 : 464;
+
+  const setFloatingMode = useCallback(
+    (nextFloating: boolean) => {
+      setIsFloating(nextFloating);
+      if (nextFloating) {
+        setStageFullscreen(false);
+        setIsStageHovered(false);
+        setShowSettings(false);
+        if (typeof window !== 'undefined') {
+          setFloatingPos((prev) =>
+            prev
+              ? clampFloatingPosition(prev.x, prev.y, floatWidth, floatHeight)
+              : clampFloatingPosition(
+                  window.innerWidth - floatWidth - 16,
+                  window.innerHeight - floatHeight - 84,
+                  floatWidth,
+                  floatHeight
+                )
+          );
+        }
+      }
+      onFloatingChange?.(nextFloating);
+    },
+    [floatHeight, floatWidth, onFloatingChange]
+  );
+
+  // Sync floating attribute on documentElement so Sefaria side-docking knows when Chavruta floats
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (open && isFloating) {
+      root.setAttribute('data-chavruta-floating', 'true');
+    } else {
+      root.removeAttribute('data-chavruta-floating');
+    }
+    return () => {
+      root.removeAttribute('data-chavruta-floating');
+    };
+  }, [open, isFloating]);
+
+  // Reset floating state when panel closes
+  useEffect(() => {
+    if (!open && isFloating) {
+      setIsFloating(false);
+      onFloatingChange?.(false);
+    }
+  }, [open, isFloating, onFloatingChange]);
+
+  // Keep floating window inside viewport on resize
+  useEffect(() => {
+    if (!isFloating || typeof window === 'undefined') return;
+    const onResize = () => {
+      setFloatingPos((prev) =>
+        prev
+          ? clampFloatingPosition(prev.x, prev.y, floatWidth, floatHeight)
+          : clampFloatingPosition(
+              window.innerWidth - floatWidth - 16,
+              window.innerHeight - floatHeight - 84,
+              floatWidth,
+              floatHeight
+            )
+      );
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [isFloating, floatWidth, floatHeight]);
+
+  useEffect(() => {
+    return () => {
+      clearHoverLeaveTimer();
+    };
+  }, [clearHoverLeaveTimer]);
 
   const surfaceFallbackSefaria = useCallback(
     (target: ValidatedSourceTarget, reason?: string) => {
@@ -209,6 +392,28 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   });
   const liveSyncRef = useRef<typeof live.syncSourceContext | null>(null);
   liveSyncRef.current = live.syncSourceContext;
+
+  const isDriverConnected =
+    live.connectionStatus === 'connected' || live.connectionStatus === 'go_away';
+  const avatarSync = useAvatarSync({
+    state: live.rabbiState,
+    isLive: isDriverConnected,
+    active: open,
+    subscribeAudioLevel: live.subscribeAudioLevel,
+    subscribeBargeIn: live.subscribeBargeIn,
+  });
+
+  const handleSelectAvatarMode = useCallback((next: AvatarMode) => {
+    setAvatarFallbackNotice(null);
+    setAvatarMode(next);
+    writeStoredAvatarMode(next);
+  }, []);
+
+  const handle3DUnavailable = useCallback((reason: string) => {
+    setAvatarMode('2d');
+    writeStoredAvatarMode('2d');
+    setAvatarFallbackNotice(reason || 'WebGL unavailable — switched to 2D avatar.');
+  }, []);
 
   const toggleAutoOpenSefaria = (next: boolean) => {
     setAutoOpenSefaria(next);
@@ -296,7 +501,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   }, [live.transcript.length, showTranscript]);
 
   useEffect(() => {
-    if (!open || typeof ResizeObserver === 'undefined') return;
+    if (!open || isFloating || typeof ResizeObserver === 'undefined') return;
     const el = panelRootRef.current;
     if (!el) return;
     let rafId: number | null = null;
@@ -306,7 +511,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       const width = pendingWidth ?? el.getBoundingClientRect().width;
       pendingWidth = undefined;
       if (width > 0) {
-        const nextNarrow = width < 430;
+        const nextNarrow = width < 410;
         setIsNarrowPane((prev) => (prev === nextNarrow ? prev : nextNarrow));
       }
     };
@@ -329,7 +534,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [open]);
+  }, [open, isFloating]);
 
   // Signal desktop compositor performance mode while ChavrutaPanel is open.
   useEffect(() => {
@@ -342,27 +547,22 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   }, [open]);
 
   useEffect(() => {
-    if (!isNarrowPane && showOverflowMenu) {
-      setShowOverflowMenu(false);
-    }
-  }, [isNarrowPane, showOverflowMenu]);
-
-  useEffect(() => {
     if (!open || typeof window === 'undefined') return;
-    if (!showOverflowMenu && !showDisclaimer && !isWide) return;
+    if (!showDisclaimer && !stageFullscreen && !isWide) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (showOverflowMenu) {
-        setShowOverflowMenu(false);
-      } else if (showDisclaimer) {
+      if (showDisclaimer) {
         setShowDisclaimer(false);
+      } else if (stageFullscreen) {
+        setStageFullscreen(false);
+        setIsStageHovered(false);
       } else if (isWide) {
         onToggleWide();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, showOverflowMenu, showDisclaimer, isWide, onToggleWide]);
+  }, [open, showDisclaimer, stageFullscreen, isWide, onToggleWide]);
 
   if (!open) return null;
 
@@ -401,7 +601,6 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       setCopiedBundle(true);
       window.setTimeout(() => setCopiedBundle(false), 2400);
     } catch {
-      // Fallback for non-secure preview contexts
       const textarea = document.createElement('textarea');
       textarea.value = companionBundle;
       textarea.setAttribute('readonly', 'true');
@@ -459,346 +658,813 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     passageContext.selectedHotspotWord || passageContext.selectedLineTextHe
   );
 
-  const modeTabsEl = (
+  // Whether the peripheral rails & bars are currently glided away (expanded stage without hover)
+  const chromeHidden = stageFullscreen && !isStageHovered;
+  const glideTimingClass =
+    'transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none will-change-transform';
+
+  // Exact symmetric rail button base class (7 equal rows left & right)
+  const railSlotBase =
+    'group relative flex h-full min-h-[38px] w-full flex-col items-center justify-center gap-0.5 rounded-xl border px-1 text-[10px] font-semibold leading-none whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/75 disabled:opacity-35 disabled:cursor-not-allowed';
+
+  const railNeutral =
+    'border-amber-200/18 bg-[#121726]/92 text-amber-100/85 hover:border-amber-300/45 hover:bg-[#192136] hover:text-amber-50';
+  const railActive =
+    'border-amber-300/65 bg-amber-400/20 text-amber-100 hover:bg-amber-400/28';
+
+  // Left Rail — 7 symmetrical slots (Session & Study controls)
+  const leftRailEl = (
+    <nav
+      aria-label="Chavruta session controls"
+      data-testid="chavruta-left-rail"
+      className={`grid h-full grid-rows-7 gap-1.5 ${
+        isNarrowPane ? 'w-[50px]' : 'w-[60px]'
+      } shrink-0 ${
+        stageFullscreen
+          ? `absolute left-2 top-2 bottom-2 z-20 ${glideTimingClass} ${
+              chromeHidden
+                ? '-translate-x-[135%] opacity-0 pointer-events-none'
+                : 'translate-x-0 opacity-100 pointer-events-auto'
+            }`
+          : ''
+      }`}
+    >
+      {/* Row 1 Left: Start / End */}
+      <button
+        type="button"
+        onClick={() => void handleConnectClick()}
+        disabled={isBusyConnecting}
+        aria-label={isConnected ? 'End' : 'Start'}
+        title={isConnected ? 'End live session' : 'Start live session'}
+        className={`${railSlotBase} ${
+          isConnected
+            ? 'border-rose-400/55 bg-rose-500/22 text-rose-100 hover:bg-rose-500/32'
+            : 'border-emerald-400/55 bg-emerald-500/22 text-emerald-100 hover:bg-emerald-500/32'
+        }`}
+      >
+        {isConnected ? (
+          <PhoneOff className="h-4 w-4 shrink-0" />
+        ) : (
+          <Phone className="h-4 w-4 shrink-0" />
+        )}
+        {!isNarrowPane && <span>{isConnected ? 'End' : isBusyConnecting ? '…' : 'Start'}</span>}
+      </button>
+
+      {/* Row 2 Left: Mic */}
+      <button
+        type="button"
+        onClick={() => void live.toggleMic()}
+        aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
+        aria-pressed={live.isMicActive}
+        title={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
+        className={`${railSlotBase} ${live.isMicActive ? railActive : railNeutral}`}
+      >
+        {live.isMicActive ? (
+          <Mic className="h-4 w-4 shrink-0 text-amber-300" />
+        ) : (
+          <MicOff className="h-4 w-4 shrink-0" />
+        )}
+        {!isNarrowPane && <span>{live.isMicActive ? 'Live' : 'Mic'}</span>}
+      </button>
+
+      {/* Row 3 Left: Stop */}
+      <button
+        type="button"
+        onClick={live.interruptRabbi}
+        disabled={!live.isRabbiSpeaking}
+        aria-label="Interrupt Rabbi Avraham"
+        title="Stop / Interrupt Rabbi Avraham"
+        className={`${railSlotBase} border-orange-300/35 bg-orange-500/14 text-orange-100 hover:bg-orange-500/26`}
+      >
+        <Square className="h-3.5 w-3.5 shrink-0 fill-current" />
+        {!isNarrowPane && <span>Stop</span>}
+      </button>
+
+      {/* Row 4 Left: Text (Transcript) */}
+      <button
+        type="button"
+        onClick={() => setShowTranscript((v) => !v)}
+        aria-label="Toggle transcript"
+        aria-pressed={showTranscript}
+        title="Toggle session transcript"
+        className={`${railSlotBase} ${showTranscript ? railActive : railNeutral}`}
+      >
+        <MessageSquareText className="h-4 w-4 shrink-0" />
+        {!isNarrowPane && <span>Text</span>}
+      </button>
+
+      {/* Row 5 Left: Study */}
+      <button
+        type="button"
+        onClick={() => void handleStudyPassage()}
+        aria-label="Study This Passage"
+        title="Study This Passage"
+        className={`${railSlotBase} border-amber-300/40 bg-amber-500/16 text-amber-100 hover:bg-amber-500/26`}
+      >
+        <BookOpenText className="h-4 w-4 shrink-0 text-amber-300" />
+        {!isNarrowPane && <span>Study</span>}
+      </button>
+
+      {/* Row 6 Left: Snap */}
+      <button
+        type="button"
+        onClick={() => void handleSendSnapshot()}
+        aria-label="Send Page Snapshot"
+        title="Send Page Snapshot"
+        className={`${railSlotBase} ${railNeutral}`}
+      >
+        <Camera className="h-4 w-4 shrink-0 text-amber-300/90" />
+        {!isNarrowPane && <span>Snap</span>}
+      </button>
+
+      {/* Row 7 Left: Mode Toggle (Live / Companion) */}
+      <div
+        role="tablist"
+        aria-label="Chavruta modes"
+        className="grid h-full min-h-[38px] w-full grid-rows-2 gap-0.5 rounded-xl border border-amber-200/18 bg-[#0A0D15]/95 p-0.5"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-label="Live Mode"
+          aria-selected={mode === 'live'}
+          onClick={() => setMode('live')}
+          className={`flex items-center justify-center rounded-lg text-[9.5px] font-bold leading-none transition-colors cursor-pointer ${
+            mode === 'live'
+              ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
+              : 'text-amber-100/55 hover:text-amber-100 border border-transparent'
+          }`}
+        >
+          Live
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-label="Companion Mode (Zero-API)"
+          aria-selected={mode === 'companion'}
+          onClick={() => setMode('companion')}
+          className={`flex items-center justify-center rounded-lg text-[9.5px] font-bold leading-none transition-colors cursor-pointer ${
+            mode === 'companion'
+              ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
+              : 'text-amber-100/55 hover:text-amber-100 border border-transparent'
+          }`}
+        >
+          Comp
+        </button>
+      </div>
+    </nav>
+  );
+
+  // Right Rail — 7 symmetrical slots (Window, Layout & System controls)
+  const rightRailEl = (
+    <nav
+      aria-label="Chavruta window and settings controls"
+      data-testid="chavruta-right-rail"
+      className={`grid h-full grid-rows-7 gap-1.5 ${
+        isNarrowPane ? 'w-[50px]' : 'w-[60px]'
+      } shrink-0 ${
+        stageFullscreen
+          ? `absolute right-2 top-2 bottom-2 z-20 ${glideTimingClass} ${
+              chromeHidden
+                ? 'translate-x-[135%] opacity-0 pointer-events-none'
+                : 'translate-x-0 opacity-100 pointer-events-auto'
+            }`
+          : ''
+      }`}
+    >
+      {/* Row 1 Right: Close */}
+      <button
+        type="button"
+        onClick={() => {
+          setIsFloating(false);
+          onFloatingChange?.(false);
+          onClose();
+        }}
+        aria-label="Close Chavruta panel"
+        title="Close Chavruta"
+        className={`${railSlotBase} border-amber-200/18 bg-[#121726]/92 text-amber-100/85 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-100`}
+      >
+        <X className="h-4 w-4 shrink-0" />
+        {!isNarrowPane && <span>Close</span>}
+      </button>
+
+      {/* Row 2 Right: Expand stage (triggers slow glide-out & hover reveal) */}
+      <button
+        type="button"
+        data-testid="chavruta-expand-stage-btn"
+        aria-label={stageFullscreen ? 'Exit expanded stage' : 'Expand stage'}
+        aria-pressed={stageFullscreen}
+        title={stageFullscreen ? 'Show controls & exit expand' : 'Expand image (hover to reveal controls)'}
+        onClick={handleToggleStageFullscreen}
+        className={`${railSlotBase} ${stageFullscreen ? railActive : railNeutral}`}
+      >
+        {stageFullscreen ? (
+          <Minimize2 className="h-4 w-4 shrink-0" />
+        ) : (
+          <Maximize2 className="h-4 w-4 shrink-0" />
+        )}
+        {!isNarrowPane && <span>{stageFullscreen ? 'Exit' : 'Expand'}</span>}
+      </button>
+
+      {/* Row 3 Right: Floating window pop-out */}
+      <button
+        type="button"
+        data-testid="chavruta-float-window-btn"
+        aria-label="Pop out floating window"
+        title="Switch Chavruta to floating window"
+        onClick={() => setFloatingMode(true)}
+        className={`${railSlotBase} ${railNeutral}`}
+      >
+        <PictureInPicture2 className="h-4 w-4 shrink-0 text-amber-300/90" />
+        {!isNarrowPane && <span>Float</span>}
+      </button>
+
+      {/* Row 4 Right: Wide / Compact side-by-side split */}
+      <button
+        type="button"
+        data-testid="chavruta-toggle-wide-btn"
+        onClick={onToggleWide}
+        aria-label={isWide ? 'Switch to compact view' : 'Switch to wide view'}
+        aria-pressed={isWide}
+        title={isWide ? 'Compact split view' : 'Wide split view'}
+        className={`${railSlotBase} ${isWide ? railActive : railNeutral}`}
+      >
+        {isWide ? (
+          <Minimize2 className="h-4 w-4 shrink-0" />
+        ) : (
+          <Columns2 className="h-4 w-4 shrink-0" />
+        )}
+        {!isNarrowPane && <span>{isWide ? 'Split' : 'Wide'}</span>}
+      </button>
+
+      {/* Row 5 Right: Settings */}
+      <button
+        type="button"
+        onClick={() => setShowSettings((v) => !v)}
+        aria-label="Chavruta settings"
+        aria-pressed={showSettings}
+        title="Voice & offline video settings"
+        className={`${railSlotBase} ${showSettings ? railActive : railNeutral}`}
+      >
+        <Settings2 className="h-4 w-4 shrink-0" />
+        {!isNarrowPane && <span>Set</span>}
+      </button>
+
+      {/* Row 6 Right: Offline Cache count */}
+      <button
+        type="button"
+        onClick={() => setShowSettings((v) => !v)}
+        aria-label="Offline video cache controls"
+        title="Open voice, model & offline rabbi video cache controls"
+        className={`${railSlotBase} tabular-nums ${showSettings ? railActive : railNeutral}`}
+      >
+        <HardDrive className="h-4 w-4 shrink-0 text-amber-300" />
+        <span>
+          {cacheStatus.cachedCount}/{cacheStatus.totalCount}
+        </span>
+      </button>
+
+      {/* Row 7 Right: Disclaimer Info + optional Hebrew line toggle (mirrors Row 7 Left split) */}
+      {hasPassageLine ? (
+        <div className="grid h-full min-h-[38px] w-full grid-rows-2 gap-0.5 rounded-xl border border-amber-200/18 bg-[#0A0D15]/95 p-0.5">
+          <button
+            type="button"
+            data-testid="chavruta-disclaimer-badge"
+            aria-label={CHAVRUTA_DISCLAIMER_BADGE}
+            aria-expanded={showDisclaimer}
+            title={CHAVRUTA_DISCLAIMER_BADGE}
+            onClick={() => setShowDisclaimer((v) => !v)}
+            className={`flex items-center justify-center rounded-lg text-[9.5px] font-bold leading-none transition-colors cursor-pointer ${
+              showDisclaimer
+                ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
+                : 'text-amber-200/80 hover:text-amber-100 border border-transparent'
+            }`}
+          >
+            <Info className="h-3 w-3 shrink-0" />
+            <span className="sr-only">{CHAVRUTA_DISCLAIMER_BADGE}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="chavruta-toggle-rtl-line"
+            aria-label="Toggle active Hebrew line"
+            aria-expanded={showPassageLine}
+            title="Show or hide active Hebrew/Aramaic line"
+            onClick={() => setShowPassageLine((v) => !v)}
+            className={`flex items-center justify-center rounded-lg text-[9.5px] font-serif font-bold leading-none transition-colors cursor-pointer ${
+              showPassageLine
+                ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
+                : 'text-amber-100/65 hover:text-amber-100 border border-transparent'
+            }`}
+          >
+            <span dir="rtl">שורה</span>
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-testid="chavruta-disclaimer-badge"
+          aria-label={CHAVRUTA_DISCLAIMER_BADGE}
+          aria-expanded={showDisclaimer}
+          title={CHAVRUTA_DISCLAIMER_BADGE}
+          onClick={() => setShowDisclaimer((v) => !v)}
+          className={`${railSlotBase} ${showDisclaimer ? railActive : railNeutral}`}
+        >
+          <Info className="h-4 w-4 shrink-0 text-amber-200/85" />
+          {!isNarrowPane && <span>Info</span>}
+          <span className="sr-only">{CHAVRUTA_DISCLAIMER_BADGE}</span>
+        </button>
+      )}
+    </nav>
+  );
+
+  // Floating 4-button dock shown in Expanded Stage Mode (only Start, Stop, Mic, Text)
+  const expandedFloatingDockEl = (
     <div
-      role="tablist"
-      aria-label="Chavruta modes"
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-amber-200/15 bg-[#0A0D15] p-0.5"
+      data-testid="chavruta-expanded-floating-dock"
+      onClick={(e) => e.stopPropagation()}
+      className="pointer-events-auto absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-amber-300/35 bg-[#0B0F1A]/88 px-2.5 py-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.65)]"
     >
       <button
         type="button"
-        role="tab"
-        aria-label="Live Mode"
-        aria-selected={mode === 'live'}
-        onClick={() => setMode('live')}
-        className={`rounded px-2 py-0.5 text-xs font-bold leading-tight transition-colors cursor-pointer ${
-          mode === 'live'
-            ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
-            : 'text-amber-100/60 hover:text-amber-100 border border-transparent'
+        onClick={() => void handleConnectClick()}
+        disabled={isBusyConnecting}
+        aria-label={isConnected ? 'End' : 'Start'}
+        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 ${
+          isConnected
+            ? 'border-rose-400/55 bg-rose-500/25 text-rose-100 hover:bg-rose-500/35'
+            : 'border-emerald-400/55 bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/35'
         }`}
       >
-        Live
+        {isConnected ? (
+          <>
+            <PhoneOff className="h-3.5 w-3.5 shrink-0" />
+            <span>End</span>
+          </>
+        ) : (
+          <>
+            <Phone className="h-3.5 w-3.5 shrink-0" />
+            <span>{isBusyConnecting ? '…' : 'Start'}</span>
+          </>
+        )}
       </button>
+
       <button
         type="button"
-        role="tab"
-        aria-label="Companion Mode (Zero-API)"
-        aria-selected={mode === 'companion'}
-        onClick={() => setMode('companion')}
-        className={`rounded px-2 py-0.5 text-xs font-bold leading-tight transition-colors cursor-pointer ${
-          mode === 'companion'
-            ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
-            : 'text-amber-100/60 hover:text-amber-100 border border-transparent'
+        onClick={live.interruptRabbi}
+        disabled={!live.isRabbiSpeaking}
+        aria-label="Interrupt Rabbi Avraham"
+        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-orange-300/40 bg-orange-500/18 px-3 text-xs font-bold whitespace-nowrap text-orange-100 hover:bg-orange-500/28 disabled:opacity-35 transition-colors cursor-pointer"
+      >
+        <Square className="h-3 w-3 shrink-0 fill-current" />
+        <span>Stop</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => void live.toggleMic()}
+        aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
+        aria-pressed={live.isMicActive}
+        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+          live.isMicActive
+            ? 'border-amber-300/75 bg-amber-400/25 text-amber-100'
+            : 'border-amber-200/22 bg-white/8 text-amber-100/90 hover:bg-white/14'
         }`}
       >
-        Comp
+        {live.isMicActive ? (
+          <>
+            <Mic className="h-3.5 w-3.5 shrink-0" />
+            <span>Live</span>
+          </>
+        ) : (
+          <>
+            <MicOff className="h-3.5 w-3.5 shrink-0" />
+            <span>Mic</span>
+          </>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setShowTranscript((v) => !v)}
+        aria-label="Toggle transcript"
+        aria-pressed={showTranscript}
+        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+          showTranscript
+            ? 'border-amber-300/75 bg-amber-400/25 text-amber-100'
+            : 'border-amber-200/22 bg-white/8 text-amber-100/90 hover:bg-white/14'
+        }`}
+      >
+        <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+        <span>Text</span>
       </button>
     </div>
   );
 
-  const dafBadgeEl = (
-    <span
-      data-testid="chavruta-daf-badge"
-      className="inline-flex max-w-[110px] min-w-0 shrink-0 items-center rounded-md border border-amber-300/22 bg-[#0A0D15]/80 px-2 py-1 text-xs font-bold leading-none text-amber-200 truncate"
-      title={`${passageContext.folioLabel}${passageContext.dafMarkHe ? ` • ${passageContext.dafMarkHe}` : ''}`}
+  // Shared transcript drawer JSX
+  const transcriptDrawerEl = showTranscript ? (
+    <section
+      data-testid="chavruta-transcript-drawer"
+      className="h-full min-h-0 overflow-y-auto overflow-x-clip rounded-xl border border-amber-200/18 bg-[#090C14] p-2 space-y-1.5"
     >
-      <span className="truncate">{passageContext.folioLabel}</span>
-    </span>
-  );
-
-  const secondaryLiveActionsEl =
-    mode === 'live' ? (
-      <>
-        <button
-          type="button"
-          onClick={() => void handleStudyPassage()}
-          aria-label="Study This Passage"
-          title="Study This Passage"
-          className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-amber-300/45 bg-gradient-to-b from-amber-500/25 to-amber-700/20 px-2 py-1 text-xs font-bold leading-none text-amber-100 hover:from-amber-500/35 hover:to-amber-700/30 transition-colors cursor-pointer"
-        >
-          <BookOpenText className="h-3 w-3 text-amber-300 shrink-0" />
-          <span>Study</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void handleSendSnapshot()}
-          aria-label="Send Page Snapshot"
-          title="Send Page Snapshot"
-          className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-amber-200/25 bg-white/5 px-2 py-1 text-xs font-bold leading-none text-amber-50 hover:bg-white/10 transition-colors cursor-pointer"
-        >
-          <Camera className="h-3 w-3 text-amber-300 shrink-0" />
-          <span>Snap</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowTranscript((v) => !v)}
-          aria-label="Toggle transcript"
-          aria-pressed={showTranscript}
-          title="Toggle session transcript"
-          className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-bold leading-none transition-colors cursor-pointer ${
-            showTranscript
-              ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
-              : 'border-amber-200/20 bg-white/5 text-amber-100/85 hover:bg-white/10'
-          }`}
-        >
-          <MessageSquareText className="h-3 w-3 shrink-0" />
-          <span>Text</span>
-        </button>
-      </>
-    ) : null;
-
-  const cacheBtnEl = (
-    <button
-      type="button"
-      onClick={() => setShowSettings((v) => !v)}
-      aria-label="Offline video cache controls"
-      title="Open voice, model & offline rabbi video cache controls"
-      className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-bold leading-none tabular-nums transition-colors cursor-pointer ${
-        showSettings
-          ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
-          : 'border-amber-200/18 bg-white/5 text-amber-100/75 hover:bg-white/10'
-      }`}
-    >
-      <HardDrive className="h-3 w-3 shrink-0 text-amber-300" />
-      <span>
-        {cacheStatus.cachedCount}/{cacheStatus.totalCount}
-      </span>
-    </button>
-  );
-
-  const rtlToggleEl = hasPassageLine ? (
-    <button
-      type="button"
-      data-testid="chavruta-toggle-rtl-line"
-      aria-label="Toggle active Hebrew line"
-      aria-expanded={showPassageLine}
-      title="Show or hide active Hebrew/Aramaic line"
-      onClick={() => setShowPassageLine((v) => !v)}
-      className={`inline-flex shrink-0 items-center justify-center rounded-md border px-2 py-1 text-xs font-bold leading-none transition-colors cursor-pointer ${
-        showPassageLine
-          ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
-          : 'border-amber-200/18 bg-white/5 text-amber-100/70 hover:bg-white/10'
-      }`}
-    >
-      <span dir="rtl" className="font-serif leading-none">
-        שורה
-      </span>
-    </button>
+      <div className="flex items-center justify-between gap-2 pb-1 border-b border-amber-200/10">
+        <span className="text-[10.5px] font-bold text-amber-200/80">Session Transcript</span>
+        {live.transcript.length > 0 && (
+          <button
+            type="button"
+            onClick={live.clearTranscript}
+            className="text-[10px] font-semibold text-amber-100/55 hover:text-amber-100 cursor-pointer"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      {live.transcript.length === 0 ? (
+        <p className="py-2 text-center text-[11px] text-amber-100/45">
+          Spoken and typed turns will appear here live.
+        </p>
+      ) : (
+        live.transcript.map((entry) => (
+          <div
+            key={entry.id}
+            className={`rounded-lg px-2 py-1 text-xs leading-snug ${
+              entry.role === 'rabbi'
+                ? 'border border-amber-300/20 bg-amber-500/10 text-amber-50'
+                : entry.role === 'user'
+                  ? 'border border-sky-300/20 bg-sky-500/10 text-sky-50'
+                  : 'border border-amber-200/10 bg-white/5 text-amber-100/70 text-[10.5px]'
+            }`}
+          >
+            <div className="mb-0.5 text-[9.5px] font-bold uppercase tracking-wider opacity-65">
+              {entry.role === 'rabbi'
+                ? 'Rabbi Avraham'
+                : entry.role === 'user'
+                  ? 'You'
+                  : 'Context'}
+            </div>
+            <p dir="auto" className="whitespace-pre-wrap break-words">
+              {entry.text}
+            </p>
+          </div>
+        ))
+      )}
+      <div ref={transcriptEndRef} />
+    </section>
   ) : null;
 
-  const settingsBtnEl = (
-    <button
-      type="button"
-      onClick={() => setShowSettings((v) => !v)}
-      aria-label="Chavruta settings"
-      aria-pressed={showSettings}
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors cursor-pointer ${
-        showSettings
-          ? 'border-amber-300/70 bg-amber-400/20 text-amber-200'
-          : 'border-amber-200/18 bg-white/5 text-amber-100/80 hover:bg-white/10'
-      }`}
-      title="Voice & offline video settings"
-    >
-      <Settings2 className="h-3.5 w-3.5" />
-    </button>
+  // Shared bottom text composer
+  const composerEl = (
+    <form onSubmit={(e) => void handleSendText(e)} className="flex min-w-0 items-center gap-1.5">
+      <input
+        type="text"
+        dir="auto"
+        value={draftText}
+        onFocus={() => setIsComposerFocused(true)}
+        onBlur={() => setIsComposerFocused(false)}
+        onChange={(e) => setDraftText(e.target.value)}
+        placeholder="Ask Rabbi Avraham in Hebrew, English, or Georgian…"
+        aria-label="Message Rabbi Avraham"
+        className="min-h-[32px] flex-1 min-w-0 rounded-lg border border-amber-200/20 bg-[#0A0D15] px-2.5 text-xs text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300/60 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={!draftText.trim()}
+        aria-label="Send message"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-300/50 bg-amber-400/90 text-stone-950 hover:bg-amber-300 disabled:opacity-35 transition-colors cursor-pointer"
+      >
+        <Send className="h-3.5 w-3.5" />
+      </button>
+    </form>
   );
+
+  // Draggable Floating Window Portal Mode
+  if (isFloating && typeof document !== 'undefined') {
+    const pos =
+      floatingPos ??
+      clampFloatingPosition(
+        window.innerWidth - floatWidth - 16,
+        window.innerHeight - floatHeight - 84,
+        floatWidth,
+        floatHeight
+      );
+
+    return createPortal(
+      <aside
+        data-testid="chavruta-floating-window"
+        aria-label="Floating Chavruta Window"
+        style={{
+          left: `${pos.x}px`,
+          top: `${pos.y}px`,
+          width: `${floatWidth}px`,
+          height: `${floatHeight}px`,
+        }}
+        className="fixed z-[355] flex flex-col overflow-hidden rounded-2xl border border-amber-300/45 bg-[#0D111B] text-amber-50 shadow-[0_22px_54px_rgba(0,0,0,0.72)] select-none"
+      >
+        {/* Drag Handle Header */}
+        <header
+          data-testid="chavruta-floating-drag-handle"
+          style={{ touchAction: 'none' }}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            e.preventDefault();
+            setIsDraggingFloat(true);
+            dragOriginRef.current = {
+              pointerX: e.clientX,
+              pointerY: e.clientY,
+              startX: pos.x,
+              startY: pos.y,
+            };
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+          }}
+          onPointerMove={(e) => {
+            if (!isDraggingFloat || !dragOriginRef.current) return;
+            const dx = e.clientX - dragOriginRef.current.pointerX;
+            const dy = e.clientY - dragOriginRef.current.pointerY;
+            setFloatingPos(
+              clampFloatingPosition(
+                dragOriginRef.current.startX + dx,
+                dragOriginRef.current.startY + dy,
+                floatWidth,
+                floatHeight
+              )
+            );
+          }}
+          onPointerUp={(e) => {
+            if (!isDraggingFloat) return;
+            setIsDraggingFloat(false);
+            dragOriginRef.current = null;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+          }}
+          onPointerCancel={() => {
+            setIsDraggingFloat(false);
+            dragOriginRef.current = null;
+          }}
+          className={`flex shrink-0 items-center justify-between gap-2 border-b border-amber-300/20 bg-[#121726] px-2.5 py-1.5 ${
+            isDraggingFloat ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-1.5 text-xs">
+            <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-amber-300/60" />
+            <span className="font-serif font-bold text-amber-200 whitespace-nowrap">Chavruta</span>
+            <span className="text-amber-100/35">·</span>
+            <span className="truncate text-[11px] text-amber-100/75">{passageContext.folioLabel}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setIsFloatingCompact((v) => !v)}
+              aria-label={isFloatingCompact ? 'Expand floating window' : 'Shrink floating window'}
+              title={isFloatingCompact ? 'Standard size' : 'Compact PiP size'}
+              className="flex h-6 w-6 items-center justify-center rounded-md border border-amber-200/20 text-amber-100/80 hover:bg-white/10 cursor-pointer"
+            >
+              {isFloatingCompact ? (
+                <Maximize2 className="h-3 w-3" />
+              ) : (
+                <Minimize2 className="h-3 w-3" />
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="chavruta-dock-back-btn"
+              onClick={() => setFloatingMode(false)}
+              aria-label="Dock Chavruta back"
+              title="Return to side-by-side panel"
+              className="flex h-6 w-6 items-center justify-center rounded-md border border-amber-300/35 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25 cursor-pointer"
+            >
+              <Pin className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFloatingMode(false);
+                onClose();
+              }}
+              aria-label="Close Chavruta panel"
+              title="Close"
+              className="flex h-6 w-6 items-center justify-center rounded-md border border-amber-200/20 text-amber-100/80 hover:bg-rose-500/25 hover:text-rose-100 cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </header>
+
+        {/* Stage */}
+        <div
+          style={{ contain: 'layout style paint', isolation: 'isolate' }}
+          className="relative flex min-h-0 flex-1 flex-col p-1.5"
+        >
+          {avatarMode === '3d' ? (
+            <Avatar3DErrorBoundary
+              onError={handle3DUnavailable}
+              fallback={
+                <RabbiAvatarStage
+                  state={live.rabbiState}
+                  audioLevel={0}
+                  subscribeAudioLevel={live.subscribeAudioLevel}
+                  subscribeBargeIn={live.subscribeBargeIn}
+                  frameRef={avatarSync.frameRef}
+                  avatarDriver={avatarSync}
+                  isLive={isConnected}
+                  compact={true}
+                  panelOpen={open}
+                  fillHeight={true}
+                  expanded={false}
+                  hideExpandButton={true}
+                />
+              }
+            >
+              <Suspense
+                fallback={
+                  <RabbiAvatarStage
+                    state={live.rabbiState}
+                    audioLevel={0}
+                    subscribeAudioLevel={live.subscribeAudioLevel}
+                    subscribeBargeIn={live.subscribeBargeIn}
+                    frameRef={avatarSync.frameRef}
+                    avatarDriver={avatarSync}
+                    isLive={isConnected}
+                    compact={true}
+                    panelOpen={open}
+                    fillHeight={true}
+                    expanded={false}
+                    hideExpandButton={true}
+                  />
+                }
+              >
+                <LazyRabbiAvatar3D
+                  state={live.rabbiState}
+                  isLive={isConnected}
+                  compact={true}
+                  fillHeight={true}
+                  expanded={false}
+                  frameRef={avatarSync.frameRef}
+                  avatarDriver={avatarSync}
+                  onUnavailable={handle3DUnavailable}
+                />
+              </Suspense>
+            </Avatar3DErrorBoundary>
+          ) : (
+            <RabbiAvatarStage
+              state={live.rabbiState}
+              audioLevel={0}
+              subscribeAudioLevel={live.subscribeAudioLevel}
+              subscribeBargeIn={live.subscribeBargeIn}
+              frameRef={avatarSync.frameRef}
+              avatarDriver={avatarSync}
+              isLive={isConnected}
+              compact={true}
+              panelOpen={open}
+              fillHeight={true}
+              expanded={false}
+              hideExpandButton={true}
+            />
+          )}
+        </div>
+
+        {/* Optional compact transcript */}
+        {showTranscript && !isFloatingCompact && (
+          <div className="h-28 shrink-0 px-1.5 pb-1">{transcriptDrawerEl}</div>
+        )}
+
+        {/* Compact 4-button dock */}
+        <footer className="shrink-0 space-y-1.5 border-t border-amber-300/18 bg-[#121726] px-2 py-1.5">
+          <div className="grid grid-cols-4 gap-1">
+            <button
+              type="button"
+              onClick={() => void handleConnectClick()}
+              disabled={isBusyConnecting}
+              aria-label={isConnected ? 'End' : 'Start'}
+              className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[10.5px] font-bold cursor-pointer disabled:opacity-50 ${
+                isConnected
+                  ? 'border-rose-400/50 bg-rose-500/22 text-rose-100'
+                  : 'border-emerald-400/50 bg-emerald-500/22 text-emerald-100'
+              }`}
+            >
+              {isConnected ? <PhoneOff className="h-3 w-3" /> : <Phone className="h-3 w-3" />}
+              {!isFloatingCompact && <span>{isConnected ? 'End' : 'Start'}</span>}
+            </button>
+            <button
+              type="button"
+              onClick={live.interruptRabbi}
+              disabled={!live.isRabbiSpeaking}
+              aria-label="Interrupt Rabbi Avraham"
+              className="flex h-8 items-center justify-center gap-1 rounded-lg border border-orange-300/35 bg-orange-500/15 text-[10.5px] font-bold text-orange-100 disabled:opacity-35 cursor-pointer"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              {!isFloatingCompact && <span>Stop</span>}
+            </button>
+            <button
+              type="button"
+              onClick={() => void live.toggleMic()}
+              aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
+              aria-pressed={live.isMicActive}
+              className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[10.5px] font-bold cursor-pointer ${
+                live.isMicActive
+                  ? 'border-amber-300/70 bg-amber-400/25 text-amber-100'
+                  : 'border-amber-200/20 bg-white/5 text-amber-100/85'
+              }`}
+            >
+              {live.isMicActive ? <Mic className="h-3 w-3" /> : <MicOff className="h-3 w-3" />}
+              {!isFloatingCompact && <span>{live.isMicActive ? 'Live' : 'Mic'}</span>}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowTranscript((v) => !v)}
+              aria-label="Toggle transcript"
+              aria-pressed={showTranscript}
+              className={`flex h-8 items-center justify-center gap-1 rounded-lg border text-[10.5px] font-bold cursor-pointer ${
+                showTranscript
+                  ? 'border-amber-300/70 bg-amber-400/25 text-amber-100'
+                  : 'border-amber-200/20 bg-white/5 text-amber-100/85'
+              }`}
+            >
+              <MessageSquareText className="h-3 w-3" />
+              {!isFloatingCompact && <span>Text</span>}
+            </button>
+          </div>
+          {!isFloatingCompact && composerEl}
+        </footer>
+      </aside>,
+      document.body
+    );
+  }
 
   return (
     <aside
       ref={panelRootRef}
       data-testid="chavruta-ai-panel"
       aria-label="Chavruta AI Rabbi"
-      data-stage-expanded="false"
+      data-stage-expanded={stageFullscreen ? 'true' : 'false'}
       data-pane-narrow={isNarrowPane ? 'true' : 'false'}
-      className={`flex h-full max-h-[calc(100dvh-76px)] min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip rounded-2xl border border-amber-300/30 bg-[#0D111B] text-amber-50 pb-[env(safe-area-inset-bottom)] ${
+      onMouseEnter={handleStageMouseEnter}
+      onMouseMove={handleStageMouseEnter}
+      onMouseLeave={handleStageMouseLeave}
+      className={`relative flex h-full max-h-[calc(100dvh-76px)] min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip rounded-2xl border border-amber-300/30 bg-[#0D111B] text-amber-50 pb-[env(safe-area-inset-bottom)] ${
         isWide ? 'shadow-lg' : 'shadow-[0_12px_28px_rgba(0,0,0,0.48)]'
       }`}
     >
-      {/* Unified Compact Non-Scrolling Header & Controls Toolbar */}
-      <header className="relative shrink-0 min-w-0 max-w-full overflow-x-clip border-b border-amber-300/18 bg-[#111624] px-2 py-1">
-        <div
-          data-testid="chavruta-controls-toolbar"
-          className="flex flex-wrap items-center gap-1 min-w-0 max-w-full overflow-x-clip text-xs"
-        >
-          {/* Brand + Active Language + Compact Disclaimer Info Icon */}
-          <div className="flex min-w-0 shrink-0 items-center gap-1">
-            <span className="hidden 2xl:inline font-serif text-xs font-bold tracking-wide text-amber-200">
+      {/* Minimal unboxed identity strip — gently glides up in Expand mode */}
+      <header
+        className={`relative z-20 shrink-0 min-w-0 max-w-full overflow-x-clip border-b border-amber-300/15 bg-[#111624] px-3 py-1.5 ${
+          stageFullscreen
+            ? `absolute inset-x-0 top-0 ${glideTimingClass} ${
+                chromeHidden
+                  ? '-translate-y-[120%] opacity-0 pointer-events-none'
+                  : 'translate-y-0 opacity-100 pointer-events-auto'
+              }`
+            : ''
+        }`}
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="font-serif text-[13px] font-bold tracking-wide text-amber-200 whitespace-nowrap">
               Chavruta
+            </span>
+            <span className="text-amber-100/25" aria-hidden="true">
+              ·
             </span>
             <span
               data-testid="chavruta-active-lang"
-              className="shrink-0 rounded border border-amber-300/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200/90 leading-none"
+              className="text-[11px] font-semibold tracking-wider text-amber-200/80 whitespace-nowrap"
               title={`Active study language: ${activeLang.toUpperCase()}`}
             >
               {activeLang.toUpperCase()}
             </span>
-            <button
-              type="button"
-              data-testid="chavruta-disclaimer-badge"
-              aria-label={CHAVRUTA_DISCLAIMER_BADGE}
-              aria-expanded={showDisclaimer}
-              title={CHAVRUTA_DISCLAIMER_BADGE}
-              onClick={() => setShowDisclaimer((v) => !v)}
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors cursor-pointer ${
-                showDisclaimer
-                  ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
-                  : 'border-amber-300/25 bg-amber-500/10 text-amber-200/80 hover:bg-amber-400/20'
-              }`}
+            <span className="text-amber-100/25" aria-hidden="true">
+              ·
+            </span>
+            <span
+              data-testid="chavruta-daf-badge"
+              className="min-w-0 truncate text-[11px] font-semibold text-amber-100/85"
+              title={`${passageContext.folioLabel}${passageContext.dafMarkHe ? ` • ${passageContext.dafMarkHe}` : ''}`}
             >
-              <Info className="h-3.5 w-3.5 shrink-0" />
-              <span className="sr-only">{CHAVRUTA_DISCLAIMER_BADGE}</span>
-            </button>
+              {passageContext.folioLabel}
+            </span>
           </div>
 
-          {!isNarrowPane && (
-            <>
-              {modeTabsEl}
-              {dafBadgeEl}
-            </>
-          )}
-
-          {/* Core Live Action Controls (always visible even when pane is narrowed) */}
-          {mode === 'live' && (
-            <>
-              <button
-                type="button"
-                onClick={() => void handleConnectClick()}
-                disabled={isBusyConnecting}
-                className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-bold leading-none transition-colors cursor-pointer disabled:opacity-50 ${
-                  isConnected
-                    ? 'border-rose-400/45 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
-                    : 'border-emerald-400/45 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
-                }`}
-              >
-                {isConnected ? (
-                  <>
-                    <PhoneOff className="h-3 w-3 shrink-0" />
-                    <span>End</span>
-                  </>
-                ) : (
-                  <>
-                    <Phone className="h-3 w-3 shrink-0" />
-                    <span>{isBusyConnecting ? '…' : 'Start'}</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void live.toggleMic()}
-                aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-                aria-pressed={live.isMicActive}
-                title={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-                className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-bold leading-none transition-colors cursor-pointer ${
-                  live.isMicActive
-                    ? 'border-amber-300/70 bg-amber-400/25 text-amber-100'
-                    : 'border-amber-200/20 bg-white/5 text-amber-100/85 hover:bg-white/10'
-                }`}
-              >
-                {live.isMicActive ? (
-                  <>
-                    <Mic className="h-3 w-3 shrink-0" />
-                    <span>Live</span>
-                  </>
-                ) : (
-                  <>
-                    <MicOff className="h-3 w-3 shrink-0" />
-                    <span>Mic</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={live.interruptRabbi}
-                disabled={!live.isRabbiSpeaking}
-                aria-label="Interrupt Rabbi Avraham"
-                title="Stop / Interrupt Rabbi Avraham"
-                className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-orange-300/35 bg-orange-500/15 px-2 py-1 text-xs font-bold leading-none text-orange-100 hover:bg-orange-500/25 disabled:opacity-35 transition-colors cursor-pointer"
-              >
-                <Square className="h-2.5 w-2.5 shrink-0 fill-current" />
-                <span>Stop</span>
-              </button>
-            </>
-          )}
-
-          {!isNarrowPane && (
-            <>
-              {secondaryLiveActionsEl}
-              {cacheBtnEl}
-              {rtlToggleEl}
-            </>
-          )}
-
-          {/* Right-aligned Window Controls */}
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            {!isNarrowPane && settingsBtnEl}
-            <button
-              type="button"
-              onClick={onToggleWide}
-              aria-label={isWide ? 'Switch to compact view' : 'Switch to wide view'}
-              className="hidden md:flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-200/18 bg-white/5 text-amber-100/80 hover:bg-white/10 transition-colors cursor-pointer"
-              title={isWide ? 'Compact split view' : 'Wide split view'}
+          {live.syncedRefLabel && (
+            <span
+              data-testid="chavruta-synced-indicator"
+              className="inline-flex min-w-0 max-w-[160px] shrink-0 items-center gap-1 text-[10.5px] font-semibold text-emerald-300 truncate"
+              title={`Synced to ${live.syncedRefLabel}`}
             >
-              {isWide ? (
-                <Minimize2 className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
-              )}
-            </button>
-            {isNarrowPane && (
-              <button
-                type="button"
-                data-testid="chavruta-toolbar-more-btn"
-                aria-label="More Chavruta controls"
-                aria-expanded={showOverflowMenu}
-                aria-controls="chavruta-toolbar-overflow-menu"
-                title="More controls"
-                onClick={() => setShowOverflowMenu((v) => !v)}
-                className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-bold leading-none transition-colors cursor-pointer ${
-                  showOverflowMenu
-                    ? 'border-amber-300/70 bg-amber-400/20 text-amber-100'
-                    : 'border-amber-200/22 bg-white/5 text-amber-100/85 hover:bg-white/10'
-                }`}
-              >
-                <MoreHorizontal className="h-3.5 w-3.5 shrink-0" />
-                <span>More</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Chavruta panel"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-200/18 bg-white/5 text-amber-100/80 hover:bg-rose-500/20 hover:text-rose-200 transition-colors cursor-pointer"
-              title="Close"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+              <Check className="h-3 w-3 shrink-0" />
+              <span className="truncate">Synced to {live.syncedRefLabel}</span>
+            </span>
+          )}
         </div>
-
-        {/* Overflow menu for secondary controls when pane is dragged narrow */}
-        {isNarrowPane && showOverflowMenu && (
-          <div
-            id="chavruta-toolbar-overflow-menu"
-            data-testid="chavruta-toolbar-overflow-menu"
-            className="mt-1 flex flex-wrap items-center gap-1 min-w-0 max-w-full overflow-x-clip rounded-lg border border-amber-300/22 bg-[#0B0F1A] p-1.5"
-          >
-            {modeTabsEl}
-            {dafBadgeEl}
-            {secondaryLiveActionsEl}
-            {cacheBtnEl}
-            {rtlToggleEl}
-            {settingsBtnEl}
-          </div>
-        )}
 
         {showDisclaimer && (
           <div
             role="note"
-            className="mt-1 flex min-w-0 max-w-full items-center justify-between gap-2 rounded-md border border-amber-400/30 bg-amber-500/12 px-2 py-1 text-[10px] font-semibold text-amber-200"
+            className="mt-1.5 flex min-w-0 max-w-full items-center justify-between gap-2 rounded-md border border-amber-400/30 bg-amber-500/12 px-2 py-1 text-[10px] font-semibold text-amber-200"
           >
             <span className="min-w-0 break-words">{CHAVRUTA_DISCLAIMER_BADGE}</span>
             <button
@@ -814,7 +1480,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       </header>
 
       {/* Non-scrolling Settings & Offline Video Cache Drawer */}
-      {showSettings && (
+      {showSettings && !stageFullscreen && (
         <section
           data-testid="chavruta-settings-drawer"
           className="shrink-0 min-w-0 max-w-full overflow-x-clip border-b border-amber-300/20 bg-[#151A28]/95 px-2.5 py-2 space-y-1.5"
@@ -862,7 +1528,53 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               />
               <span className="truncate">Auto-open Sefaria fallback</span>
             </label>
+
+            <div
+              data-testid="chavruta-avatar-mode-toggle"
+              role="group"
+              aria-label="Avatar renderer mode"
+              className="flex h-8 items-center gap-0.5 rounded-lg border border-amber-200/20 bg-[#0A0D15] p-0.5 shrink-0"
+            >
+              <span className="px-1.5 text-[10px] font-semibold text-amber-100/70">Avatar</span>
+              {(['2d', '3d'] as const).map((option) => {
+                const selected = avatarMode === option;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    data-testid={`chavruta-avatar-mode-${option}`}
+                    aria-pressed={selected}
+                    onClick={() => handleSelectAvatarMode(option)}
+                    className={`h-6 rounded-md px-2 text-[10px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
+                        : 'text-amber-100/60 hover:text-amber-100 border border-transparent'
+                    }`}
+                  >
+                    {option.toUpperCase()}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          {avatarFallbackNotice && (
+            <div
+              data-testid="chavruta-avatar-fallback-notice"
+              role="status"
+              className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-100/85"
+            >
+              <span>{avatarFallbackNotice}</span>
+              <button
+                type="button"
+                aria-label="Dismiss avatar notice"
+                onClick={() => setAvatarFallbackNotice(null)}
+                className="text-amber-200/80 hover:text-amber-100 cursor-pointer shrink-0"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
 
           {/* Isolated Rabbi Media Offline Cache Controls */}
           <div
@@ -888,9 +1600,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             >
               <Download className="h-3 w-3 shrink-0" />
               <span>
-                {cacheBusy && cacheProgressText
-                  ? cacheProgressText
-                  : 'Save rabbi videos offline'}
+                {cacheBusy && cacheProgressText ? cacheProgressText : 'Save rabbi videos offline'}
               </span>
             </button>
             <button
@@ -918,21 +1628,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         </section>
       )}
 
-      {/* Compact Synced Indicator / Collapsible RTL Line / Fallback Sefaria Action */}
-      {(live.syncedRefLabel ||
-        (hasPassageLine && showPassageLine) ||
-        externalSefariaTarget) && (
-        <div className="shrink-0 min-w-0 max-w-full overflow-x-clip flex flex-wrap items-center gap-1.5 border-b border-amber-300/12 bg-[#141928]/70 px-2 py-1">
-          {live.syncedRefLabel && (
-            <span
-              data-testid="chavruta-synced-indicator"
-              className="inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 rounded border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 truncate"
-              title={`Synced to ${live.syncedRefLabel}`}
-            >
-              <Check className="h-2.5 w-2.5 shrink-0" />
-              <span className="truncate">Synced to {live.syncedRefLabel}</span>
-            </span>
-          )}
+      {/* Optional collapsible RTL line & fallback Sefaria action */}
+      {!stageFullscreen && ((hasPassageLine && showPassageLine) || externalSefariaTarget) && (
+        <div className="shrink-0 min-w-0 max-w-full overflow-x-clip flex flex-wrap items-center gap-1.5 border-b border-amber-300/12 bg-[#141928]/70 px-2.5 py-1">
           {hasPassageLine && showPassageLine && (
             <p
               dir="auto"
@@ -983,202 +1681,253 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         </div>
       )}
 
-      {mode === 'live' ? (
-        <>
-          {/* Enlarged Flex-Grow Rabbi Video Stage (isolated repaint boundary) */}
+      {/* Symmetrical Left Rail · Center Stage/Companion · Right Rail */}
+      <div
+        data-testid="chavruta-controls-toolbar"
+        className={`relative flex min-h-0 min-w-0 max-w-full flex-1 items-stretch overflow-hidden ${
+          stageFullscreen ? 'p-0' : 'gap-1.5 p-1.5'
+        }`}
+      >
+        {leftRailEl}
+
+        {mode === 'live' ? (
           <div
             style={{ contain: 'layout style paint', isolation: 'isolate' }}
-            className={`flex min-h-0 min-w-0 max-w-full flex-col overflow-x-clip px-1.5 ${
-              showTranscript
-                ? 'flex-[3] min-h-[200px] pt-1.5 pb-1'
-                : 'flex-1 min-h-[340px] py-1.5'
-            }`}
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
-            <RabbiAvatarStage
-              state={live.rabbiState}
-              audioLevel={0}
-              subscribeAudioLevel={live.subscribeAudioLevel}
-              isLive={isConnected}
-              compact={!isWide}
-              panelOpen={open}
-              fillHeight={true}
-              expanded={false}
-              onToggleExpand={onToggleWide}
-            />
-
-            {/* Compact Status / Reconnect / Snapshot Notice Strip */}
-            {(live.errorMessage ||
-              live.connectionStatus === 'go_away' ||
-              live.connectionStatus === 'idle_timeout' ||
-              live.statusMessage ||
-              snapshotNotice) && (
-              <div
-                className={`mt-1 shrink-0 min-w-0 max-w-full flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-0.5 text-[10.5px] ${
-                  live.errorMessage
-                    ? 'border-rose-400/40 bg-rose-950/50 text-rose-200'
-                    : live.connectionStatus === 'go_away' ||
-                        live.connectionStatus === 'idle_timeout'
-                      ? 'border-amber-400/45 bg-amber-950/50 text-amber-100'
-                      : 'border-amber-200/18 bg-[#141928]/70 text-amber-100/80'
-                }`}
-              >
-                <span dir="auto" className="min-w-0 leading-tight truncate">
-                  {snapshotNotice || live.errorMessage || live.statusMessage}
-                  {!snapshotNotice && live.connectionStatus === 'connected' && (
-                    <span className="ml-1.5 text-[9.5px] text-amber-200/60 tabular-nums">
-                      Idle {live.idleSecondsLeft}s
-                    </span>
-                  )}
-                  {!snapshotNotice &&
-                    live.connectionStatus === 'go_away' &&
-                    live.goAwaySecondsLeft !== null && (
-                      <span className="ml-1.5 text-[9.5px] font-bold text-amber-300 tabular-nums">
-                        ({live.goAwaySecondsLeft}s)
-                      </span>
-                    )}
-                </span>
-                {(live.connectionStatus === 'go_away' ||
-                  live.connectionStatus === 'idle_timeout' ||
-                  live.connectionStatus === 'error') && (
+            <div
+              className={`flex min-h-0 min-w-0 flex-col ${
+                showTranscript ? 'flex-[3] min-h-[190px]' : 'flex-1 min-h-[340px]'
+              }`}
+            >
+              {avatarMode === '3d' ? (
+                <Avatar3DErrorBoundary
+                  onError={handle3DUnavailable}
+                  fallback={
+                    <RabbiAvatarStage
+                      state={live.rabbiState}
+                      audioLevel={0}
+                      subscribeAudioLevel={live.subscribeAudioLevel}
+                      subscribeBargeIn={live.subscribeBargeIn}
+                      frameRef={avatarSync.frameRef}
+                      avatarDriver={avatarSync}
+                      isLive={isConnected}
+                      compact={!isWide}
+                      panelOpen={open}
+                      fillHeight={true}
+                      expanded={stageFullscreen}
+                      hideExpandButton={true}
+                      onStageClick={
+                        stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                      }
+                      expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                    />
+                  }
+                >
+                  <Suspense
+                    fallback={
+                      <RabbiAvatarStage
+                        state={live.rabbiState}
+                        audioLevel={0}
+                        subscribeAudioLevel={live.subscribeAudioLevel}
+                        subscribeBargeIn={live.subscribeBargeIn}
+                        frameRef={avatarSync.frameRef}
+                        avatarDriver={avatarSync}
+                        isLive={isConnected}
+                        compact={!isWide}
+                        panelOpen={open}
+                        fillHeight={true}
+                        expanded={stageFullscreen}
+                        hideExpandButton={true}
+                        onStageClick={
+                          stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                        }
+                        expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                      />
+                    }
+                  >
+                    <LazyRabbiAvatar3D
+                      state={live.rabbiState}
+                      isLive={isConnected}
+                      compact={!isWide}
+                      fillHeight={true}
+                      expanded={stageFullscreen}
+                      frameRef={avatarSync.frameRef}
+                      avatarDriver={avatarSync}
+                      onUnavailable={handle3DUnavailable}
+                      onStageClick={
+                        stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                      }
+                      expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                    />
+                  </Suspense>
+                </Avatar3DErrorBoundary>
+              ) : (
+                <RabbiAvatarStage
+                  state={live.rabbiState}
+                  audioLevel={0}
+                  subscribeAudioLevel={live.subscribeAudioLevel}
+                  subscribeBargeIn={live.subscribeBargeIn}
+                  frameRef={avatarSync.frameRef}
+                  avatarDriver={avatarSync}
+                  isLive={isConnected}
+                  compact={!isWide}
+                  panelOpen={open}
+                  fillHeight={true}
+                  expanded={stageFullscreen}
+                  hideExpandButton={true}
+                  onStageClick={
+                    stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                  }
+                  expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                />
+              )}
+              {avatarFallbackNotice && !showSettings && (
+                <div
+                  data-testid="chavruta-avatar-fallback-notice"
+                  role="status"
+                  className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-[#151A28]/95 px-2 py-1 text-[10px] text-amber-100/85"
+                >
+                  <span className="truncate">{avatarFallbackNotice}</span>
                   <button
                     type="button"
-                    onClick={() => void live.connect()}
-                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-300/50 bg-amber-400/20 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-400/30 cursor-pointer"
+                    aria-label="Dismiss avatar notice"
+                    onClick={() => setAvatarFallbackNotice(null)}
+                    className="text-amber-200/80 hover:text-amber-100 cursor-pointer shrink-0"
                   >
-                    <RefreshCw className="h-2.5 w-2.5" />
-                    <span>Reconnect</span>
+                    <X className="h-3 w-3" />
                   </button>
+                </div>
+              )}
+
+              {/* Compact Status / Reconnect / Snapshot Notice Strip */}
+              {!stageFullscreen &&
+                (live.errorMessage ||
+                  live.connectionStatus === 'go_away' ||
+                  live.connectionStatus === 'idle_timeout' ||
+                  live.statusMessage ||
+                  snapshotNotice) && (
+                  <div
+                    className={`mt-1 shrink-0 min-w-0 max-w-full flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-0.5 text-[10.5px] ${
+                      live.errorMessage
+                        ? 'border-rose-400/40 bg-rose-950/50 text-rose-200'
+                        : live.connectionStatus === 'go_away' ||
+                            live.connectionStatus === 'idle_timeout'
+                          ? 'border-amber-400/45 bg-amber-950/50 text-amber-100'
+                          : 'border-amber-200/18 bg-[#141928]/70 text-amber-100/80'
+                    }`}
+                  >
+                    <span dir="auto" className="min-w-0 leading-tight truncate">
+                      {snapshotNotice || live.errorMessage || live.statusMessage}
+                      {!snapshotNotice && live.connectionStatus === 'connected' && (
+                        <span className="ml-1.5 text-[9.5px] text-amber-200/60 tabular-nums">
+                          Idle {live.idleSecondsLeft}s
+                        </span>
+                      )}
+                      {!snapshotNotice &&
+                        live.connectionStatus === 'go_away' &&
+                        live.goAwaySecondsLeft !== null && (
+                          <span className="ml-1.5 text-[9.5px] font-bold text-amber-300 tabular-nums">
+                            ({live.goAwaySecondsLeft}s)
+                          </span>
+                        )}
+                    </span>
+                    {(live.connectionStatus === 'go_away' ||
+                      live.connectionStatus === 'idle_timeout' ||
+                      live.connectionStatus === 'error') && (
+                      <button
+                        type="button"
+                        onClick={() => void live.connect()}
+                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-300/50 bg-amber-400/20 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-400/30 cursor-pointer"
+                      >
+                        <RefreshCw className="h-2.5 w-2.5" />
+                        <span>Reconnect</span>
+                      </button>
+                    )}
+                  </div>
                 )}
+            </div>
+
+            {showTranscript && (
+              <div
+                className={`min-h-[110px] min-w-0 max-w-full flex-[2] overflow-hidden ${
+                  stageFullscreen
+                    ? 'absolute inset-x-3 bottom-24 z-25 max-h-[38%]'
+                    : 'pt-1.5'
+                }`}
+              >
+                {transcriptDrawerEl}
               </div>
             )}
           </div>
-
-          {/* Scroll-isolated Transcript / History Area (only takes space when toggled open) */}
-          {showTranscript && (
-            <div className="min-h-[110px] min-w-0 max-w-full flex-[2] overflow-hidden px-1.5 pb-1.5">
-              <section
-                data-testid="chavruta-transcript-drawer"
-                className="h-full min-h-0 overflow-y-auto overflow-x-clip rounded-xl border border-amber-200/18 bg-[#090C14] p-2 space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2 pb-1 border-b border-amber-200/10">
-                  <span className="text-[10.5px] font-bold text-amber-200/80">
-                    Session Transcript
-                  </span>
-                  {live.transcript.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={live.clearTranscript}
-                      className="text-[10px] font-semibold text-amber-100/55 hover:text-amber-100 cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                {live.transcript.length === 0 ? (
-                  <p className="py-2 text-center text-[11px] text-amber-100/45">
-                    Spoken and typed turns will appear here live.
-                  </p>
-                ) : (
-                  live.transcript.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className={`rounded-lg px-2 py-1 text-xs leading-snug ${
-                        entry.role === 'rabbi'
-                          ? 'border border-amber-300/20 bg-amber-500/10 text-amber-50'
-                          : entry.role === 'user'
-                            ? 'border border-sky-300/20 bg-sky-500/10 text-sky-50'
-                            : 'border border-amber-200/10 bg-white/5 text-amber-100/70 text-[10.5px]'
-                      }`}
-                    >
-                      <div className="mb-0.5 text-[9.5px] font-bold uppercase tracking-wider opacity-65">
-                        {entry.role === 'rabbi'
-                          ? 'Rabbi Avraham'
-                          : entry.role === 'user'
-                            ? 'You'
-                            : 'Context'}
-                      </div>
-                      <p dir="auto" className="whitespace-pre-wrap break-words">
-                        {entry.text}
-                      </p>
-                    </div>
-                  ))
-                )}
-                <div ref={transcriptEndRef} />
-              </section>
-            </div>
-          )}
-
-          {/* Compact Bottom Text Composer */}
-          <footer className="shrink-0 min-w-0 max-w-full overflow-x-clip border-t border-amber-300/18 bg-[#121726]/95 px-2 py-1">
-            <form onSubmit={(e) => void handleSendText(e)} className="flex min-w-0 items-center gap-1.5">
-              <input
-                type="text"
-                dir="auto"
-                value={draftText}
-                onChange={(e) => setDraftText(e.target.value)}
-                placeholder="Ask Rabbi Avraham in Hebrew, English, or Georgian…"
-                aria-label="Message Rabbi Avraham"
-                className="min-h-[32px] flex-1 min-w-0 rounded-lg border border-amber-200/20 bg-[#0A0D15] px-2.5 text-xs text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300/60 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!draftText.trim()}
-                aria-label="Send message"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-300/50 bg-amber-400/90 text-stone-950 hover:bg-amber-300 disabled:opacity-35 transition-colors cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
-          </footer>
-        </>
-      ) : (
-        /* Companion Mode (Zero-API) — Copy button fixed above scroll-isolated bundle preview */
-        <section
-          data-testid="chavruta-companion-mode"
-          className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-2 px-2.5 py-2 overflow-hidden overflow-x-clip"
-        >
-          <div className="shrink-0 min-w-0 rounded-xl border border-amber-300/20 bg-[#141928]/85 p-2.5 space-y-1 text-[11px] text-amber-100/85 leading-snug">
-            <div className="font-bold text-amber-200">
-              Use with Gemini Live Screen Share — Zero API Key
-            </div>
-            <ol className="list-decimal list-inside space-y-0.5 text-[10.5px] text-amber-100/75">
-              <li>Tap Copy Bundle below to grab the active folio, marginalia, and Rabbi Avraham prompt.</li>
-              <li>Open Gemini mobile or desktop app and start Live Screen Share on this page.</li>
-              <li>Paste the bundle once and begin learning together by voice.</li>
-            </ol>
-          </div>
-
-          <button
-            type="button"
-            data-testid="chavruta-copy-bundle-btn"
-            onClick={() => void handleCopyCompanion()}
-            className="shrink-0 flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-400 to-amber-500 px-3 text-xs font-black text-stone-950 shadow-md hover:from-amber-300 hover:to-amber-400 transition-colors cursor-pointer"
+        ) : (
+          /* Companion Mode (Zero-API) centered cleanly between the symmetrical rails */
+          <section
+            data-testid="chavruta-companion-mode"
+            className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-2 overflow-hidden overflow-x-clip px-1"
           >
-            {copiedBundle ? (
-              <>
-                <Check className="h-4 w-4" />
-                <span>Copied Companion Bundle</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4" />
-                <span>Copy Bundle for Gemini Live</span>
-              </>
-            )}
-          </button>
-
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-amber-200/18 bg-[#090C14] p-2.5">
-            <div className="mb-1 shrink-0 text-[10px] font-bold uppercase tracking-wider text-amber-200/60">
-              Bundle Preview
+            <div className="shrink-0 min-w-0 rounded-xl border border-amber-300/20 bg-[#141928]/85 p-2.5 space-y-1 text-[11px] text-amber-100/85 leading-snug">
+              <div className="font-bold text-amber-200">
+                Use with Gemini Live Screen Share — Zero API Key
+              </div>
+              <ol className="list-decimal list-inside space-y-0.5 text-[10.5px] text-amber-100/75">
+                <li>Tap Copy Bundle below to grab the active folio, marginalia, and Rabbi Avraham prompt.</li>
+                <li>Open Gemini mobile or desktop app and start Live Screen Share on this page.</li>
+                <li>Paste the bundle once and begin learning together by voice.</li>
+              </ol>
             </div>
-            <pre
-              dir="auto"
-              className="min-h-0 flex-1 overflow-y-auto overflow-x-clip whitespace-pre-wrap break-words font-sans text-[11px] leading-relaxed text-amber-50/85"
+
+            <button
+              type="button"
+              data-testid="chavruta-copy-bundle-btn"
+              onClick={() => void handleCopyCompanion()}
+              className="shrink-0 flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-400 to-amber-500 px-3 text-xs font-black text-stone-950 shadow-md hover:from-amber-300 hover:to-amber-400 transition-colors cursor-pointer"
             >
-              {companionBundle}
-            </pre>
-          </div>
-        </section>
+              {copiedBundle ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Copied Companion Bundle</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  <span>Copy Bundle for Gemini Live</span>
+                </>
+              )}
+            </button>
+
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-amber-200/18 bg-[#090C14] p-2.5">
+              <div className="mb-1 shrink-0 text-[10px] font-bold uppercase tracking-wider text-amber-200/60">
+                Bundle Preview
+              </div>
+              <pre
+                dir="auto"
+                className="min-h-0 flex-1 overflow-y-auto overflow-x-clip whitespace-pre-wrap break-words font-sans text-[11px] leading-relaxed text-amber-50/85"
+              >
+                {companionBundle}
+              </pre>
+            </div>
+          </section>
+        )}
+
+        {rightRailEl}
+      </div>
+
+      {/* Compact Bottom Text Composer — glides down smoothly in Expand mode unless focused */}
+      {mode === 'live' && (
+        <footer
+          className={`z-20 shrink-0 min-w-0 max-w-full overflow-x-clip border-t border-amber-300/18 bg-[#121726]/95 px-2 py-1.5 ${
+            stageFullscreen
+              ? `absolute inset-x-0 bottom-0 ${glideTimingClass} ${
+                  chromeHidden && !isComposerFocused
+                    ? 'translate-y-[120%] opacity-0 pointer-events-none'
+                    : 'translate-y-0 opacity-100 pointer-events-auto'
+                }`
+              : ''
+          }`}
+        >
+          {composerEl}
+        </footer>
       )}
     </aside>
   );

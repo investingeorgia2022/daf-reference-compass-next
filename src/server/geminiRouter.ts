@@ -1,6 +1,15 @@
 // Routes a task to the user's own Gemini model by tier, falling back to the Flash alias on any failure.
 export type AiTier = 'lite' | 'balanced' | 'deep' | 'complex';
 
+export type GeminiKeySource = 'byok' | 'system' | 'none';
+
+export const BYOK_HEADER_NAME = 'X-User-Gemini-Key';
+
+export interface ResolvedGeminiKey {
+  apiKey: string;
+  source: GeminiKeySource;
+}
+
 export interface UserGemini {
   key: string;
   mode: 'auto' | 'fixed';
@@ -19,13 +28,86 @@ const TIER_MODEL: Record<AiTier, string> = {
 
 const MODEL_RE = /^[a-zA-Z0-9._-]{3,80}$/;
 
-export function readUserGemini(request: Request): UserGemini | null {
-  const key = (request.headers.get('x-gemini-key') || '').trim();
-  if (!key || key.length > 200) return null;
+const EXPLICIT_ALLOWED_ORIGINS = new Set<string>([
+  'https://daf.linguavision.net',
+  'https://www.daf.linguavision.net',
+]);
+
+export function isAllowByokEnabled(): boolean {
+  return (
+    typeof process !== 'undefined' &&
+    typeof process.env === 'object' &&
+    process.env['ALLOW_BYOK'] === 'true'
+  );
+}
+
+/**
+ * Checks whether an HTTP request's Origin header is permitted (daf.linguavision.net,
+ * localhost dev hosts, or same-host). Requests without an Origin header (non-browser /
+ * same-origin server calls) are allowed.
+ */
+export function isAllowedRequestOrigin(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return true;
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (EXPLICIT_ALLOWED_ORIGINS.has(parsed.origin.toLowerCase())) {
+    return true;
+  }
+  if (
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+  ) {
+    return true;
+  }
+  const originHost = parsed.host.toLowerCase();
+  const candidates = [request.headers.get('x-forwarded-host'), request.headers.get('host')]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .flatMap((v) => v.split(','))
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+  return candidates.includes(originHost);
+}
+
+/**
+ * Resolves the Gemini API key for an HTTP request.
+ * - Reads X-User-Gemini-Key ONLY when allowByok is true.
+ * - Never reads user API keys from URL query parameters.
+ * - Falls back to systemKey ONLY when no user key header is provided.
+ * - Never logs raw API keys.
+ */
+export function resolveGeminiKey(
+  request: Request,
+  systemKey: string | undefined,
+  allowByok: boolean,
+): ResolvedGeminiKey {
+  if (allowByok) {
+    const headerKey = (request.headers.get(BYOK_HEADER_NAME) || '').trim();
+    if (headerKey && headerKey.length <= 200) {
+      return { apiKey: headerKey, source: 'byok' };
+    }
+  }
+  const cleanSystem = (systemKey || '').trim();
+  if (cleanSystem) {
+    return { apiKey: cleanSystem, source: 'system' };
+  }
+  return { apiKey: '', source: 'none' };
+}
+
+export function readUserGemini(
+  request: Request,
+  allowByok = isAllowByokEnabled(),
+): UserGemini | null {
+  const resolved = resolveGeminiKey(request, '', allowByok);
+  if (resolved.source !== 'byok' || !resolved.apiKey) return null;
   const fixed = (request.headers.get('x-gemini-model') || '').trim();
   const complex = (request.headers.get('x-gemini-complex') || '').trim();
   return {
-    key,
+    key: resolved.apiKey,
     mode: request.headers.get('x-gemini-mode') === 'fixed' ? 'fixed' : 'auto',
     fixedModel: MODEL_RE.test(fixed) ? fixed : FALLBACK_MODEL,
     complexModel: MODEL_RE.test(complex) ? complex : '',
@@ -33,7 +115,10 @@ export function readUserGemini(request: Request): UserGemini | null {
 }
 
 /** Ordered, de-duplicated list of models to try for a tier; always ends with the Flash fallback. */
-export function modelChain(user: Pick<UserGemini, 'mode' | 'fixedModel' | 'complexModel'>, tier: AiTier): string[] {
+export function modelChain(
+  user: Pick<UserGemini, 'mode' | 'fixedModel' | 'complexModel'>,
+  tier: AiTier,
+): string[] {
   const first =
     user.mode === 'fixed'
       ? user.fixedModel
@@ -43,13 +128,30 @@ export function modelChain(user: Pick<UserGemini, 'mode' | 'fixedModel' | 'compl
   return Array.from(new Set([first, FALLBACK_MODEL, 'gemini-flash-lite-latest']));
 }
 
-export class GeminiKeyError extends Error {}
-/** Every model was rate-limited or overloaded (Gemini 429/503). */
-export class GeminiBusyError extends Error {
-  constructor(public status: 429 | 503) { super(`gemini_busy_${status}`); }
+export class GeminiKeyError extends Error {
+  readonly status: 401 | 403;
+  constructor(message = 'invalid_key', status: 401 | 403 = 401) {
+    super(message);
+    this.name = 'GeminiKeyError';
+    this.status = status;
+  }
 }
 
-export async function geminiGenerateJson(user: UserGemini, tier: AiTier, system: string, prompt: string, alreadyRetried = false): Promise<string> {
+/** Every model was rate-limited or overloaded (Gemini 429/503). */
+export class GeminiBusyError extends Error {
+  constructor(public status: 429 | 503) {
+    super(`gemini_busy_${status}`);
+    this.name = 'GeminiBusyError';
+  }
+}
+
+export async function geminiGenerateJson(
+  user: UserGemini,
+  tier: AiTier,
+  system: string,
+  prompt: string,
+  alreadyRetried = false,
+): Promise<string> {
   let lastErr: unknown = null;
   let retried503 = alreadyRetried;
   let busy: 429 | 503 | null = null;
@@ -67,9 +169,14 @@ export async function geminiGenerateJson(user: UserGemini, tier: AiTier, system:
           }),
         },
       );
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
+      if (res.status === 401 || res.status === 403) {
+        throw new GeminiKeyError(res.status === 403 ? 'forbidden_key' : 'invalid_key', res.status);
+      }
+      if (res.status === 400) {
         const t = await res.text();
-        if (/API_KEY|api key|PERMISSION_DENIED/i.test(t)) throw new GeminiKeyError('invalid_key');
+        if (/API_KEY|api key|PERMISSION_DENIED/i.test(t)) {
+          throw new GeminiKeyError('invalid_key', 401);
+        }
         lastErr = new Error(`gemini ${res.status}`);
         continue;
       }
@@ -86,7 +193,9 @@ export async function geminiGenerateJson(user: UserGemini, tier: AiTier, system:
         lastErr = new Error(`gemini ${res.status}`);
         continue;
       }
-      const j = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+      const j = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
       const text = (j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
       if (text) return text;
       lastErr = new Error('empty');
@@ -103,26 +212,40 @@ export async function geminiGenerateJson(user: UserGemini, tier: AiTier, system:
 export async function geminiSpeak(key: string, text: string, voice = 'Iapetus'): Promise<Uint8Array> {
   let lastErr = 'tts_failed';
   for (const model of TTS_MODELS) {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
-        },
-      }),
-    },
-  );
-  if (!res.ok) { lastErr = `tts ${res.status}`; continue; }
-  const j = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string } }> } }> };
-  const b64 = j.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!b64) { lastErr = 'tts_empty'; continue; }
-  const pcm = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  return pcmToWav(pcm, 24000);
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+          },
+        }),
+      },
+    );
+    if (res.status === 401 || res.status === 403) {
+      throw new GeminiKeyError(res.status === 403 ? 'forbidden_key' : 'invalid_key', res.status);
+    }
+    if (res.status === 429) {
+      throw new GeminiBusyError(429);
+    }
+    if (!res.ok) {
+      lastErr = `tts ${res.status}`;
+      continue;
+    }
+    const j = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string } }> } }>;
+    };
+    const b64 = j.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!b64) {
+      lastErr = 'tts_empty';
+      continue;
+    }
+    const pcm = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    return pcmToWav(pcm, 24000);
   }
   throw new Error(lastErr);
 }
@@ -132,10 +255,22 @@ const TTS_MODELS = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'
 function pcmToWav(pcm: Uint8Array, rate: number): Uint8Array {
   const out = new Uint8Array(44 + pcm.length);
   const v = new DataView(out.buffer);
-  const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) out[o + i] = s.charCodeAt(i); };
-  w(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); w(8, 'WAVE'); w(12, 'fmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  w(36, 'data'); v.setUint32(40, pcm.length, true); out.set(pcm, 44);
+  const w = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i++) out[o + i] = s.charCodeAt(i);
+  };
+  w(0, 'RIFF');
+  v.setUint32(4, 36 + pcm.length, true);
+  w(8, 'WAVE');
+  w(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  w(36, 'data');
+  v.setUint32(40, pcm.length, true);
+  out.set(pcm, 44);
   return out;
 }

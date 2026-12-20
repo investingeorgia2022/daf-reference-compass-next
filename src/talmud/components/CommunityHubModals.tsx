@@ -641,7 +641,19 @@ const COMM_STRINGS: Record<
   },
 };
 
+const PRESENCE_HEARTBEAT_INTERVAL_MS = 60_000;
 let presenceEndpointUnavailable = false;
+let presenceCooldownUntil = 0;
+let inFlightPresenceHeartbeat: Promise<{ status: number; onlineCount?: number; retryAfterMs?: number }> | null = null;
+
+function parseHeartbeatRetryAfterMs(headerVal: string | null): number {
+  if (!headerVal) return PRESENCE_HEARTBEAT_INTERVAL_MS;
+  const trimmed = headerVal.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Math.min(10 * 60_000, Math.max(PRESENCE_HEARTBEAT_INTERVAL_MS, Number(trimmed) * 1000));
+  }
+  return PRESENCE_HEARTBEAT_INTERVAL_MS;
+}
 
 export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: string) {
   const [onlineCount, setOnlineCount] = useState<number>(38);
@@ -686,39 +698,69 @@ export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: 
         stopPolling();
         return;
       }
-      fetch('/api/presence/heartbeat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clientId,
-          realm: currentRealm,
-          studying: activeLabel,
-        }),
-      })
-        .then((r) => {
-          if (r.status === 404 || r.status === 405 || r.status === 501) {
-            presenceEndpointUnavailable = true;
-            stopPolling();
-            return null;
-          }
-          return r.ok ? r.json() : null;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      if (Date.now() < presenceCooldownUntil) {
+        return;
+      }
+
+      if (!inFlightPresenceHeartbeat) {
+        inFlightPresenceHeartbeat = fetch('/api/presence/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clientId,
+            realm: currentRealm,
+            studying: activeLabel,
+          }),
         })
-        .then((data) => {
-          if (cancelled) return;
-          if (data && typeof data.onlineCount === 'number') {
-            setOnlineCount(data.onlineCount);
-          } else {
-            driftCount();
-          }
-        })
-        .catch(() => {
-          if (!cancelled) driftCount();
-        });
+          .then(async (r) => {
+            if (r.status === 404 || r.status === 405 || r.status === 501) {
+              presenceEndpointUnavailable = true;
+              return { status: r.status };
+            }
+            if (r.status === 429) {
+              const retryAfterMs = parseHeartbeatRetryAfterMs(r.headers.get('Retry-After'));
+              presenceCooldownUntil = Date.now() + retryAfterMs;
+              return { status: r.status, retryAfterMs };
+            }
+            if (r.status === 204 || !r.ok) {
+              return { status: r.status };
+            }
+            const contentType = r.headers.get('content-type') || '';
+            if (!contentType.includes('application/json')) {
+              return { status: r.status };
+            }
+            const data = await r.json().catch(() => null);
+            return typeof data?.onlineCount === 'number'
+              ? { status: r.status, onlineCount: data.onlineCount }
+              : { status: r.status };
+          })
+          .catch(() => ({ status: 0 }))
+          .finally(() => {
+            inFlightPresenceHeartbeat = null;
+          });
+      }
+
+      inFlightPresenceHeartbeat.then((res) => {
+        if (cancelled) return;
+        if (res.status === 404 || res.status === 405 || res.status === 501) {
+          stopPolling();
+          driftCount();
+          return;
+        }
+        if (typeof res.onlineCount === 'number') {
+          setOnlineCount(res.onlineCount);
+        } else {
+          driftCount();
+        }
+      });
     };
 
     pingPresence();
     if (!presenceEndpointUnavailable) {
-      intervalId = setInterval(pingPresence, 15000);
+      intervalId = setInterval(pingPresence, PRESENCE_HEARTBEAT_INTERVAL_MS);
     }
     return () => {
       cancelled = true;

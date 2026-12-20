@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { TranslationEngine, UILang } from '../types/talmud';
+import { hasActiveByokKey } from './geminiSettings';
 import {
   lookupSiddurLineTranslationKa,
   repairSiddurOcrLine,
@@ -102,24 +103,15 @@ async function fetchGoogleTranslateText(
     // Fall back to same-origin server proxy
   }
 
-  // 2) Same-origin server proxy fallback
+  // 2) Same-origin server proxy fallback (deduped + Retry-After cooldown)
   try {
-    const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        provider: 'google',
-        text: trimmed.slice(0, 6000),
-        sourceLang: sl,
-        targetLang: tl,
-      }),
+    const res = await fetchTranslateProfessional({
+      provider: 'google',
+      text: trimmed.slice(0, 6000),
+      sourceLang: sl,
+      targetLang: tl,
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (typeof data?.translation === 'string' && data.translation.trim()) {
-        return data.translation.trim();
-      }
-    }
+    if (res.translation) return res.translation;
   } catch {
     // ignore network failure
   }
@@ -130,21 +122,145 @@ async function fetchGoogleTranslateText(
 const CLOUD_BACKEND_ORIGIN =
   'https://ais-pre-kreqvqjknxvke7ewnhj4hz-717879045090.europe-west2.run.app';
 
-const AI_TRANSLATE_503_COOLDOWN_MS = 5 * 60 * 1000;
-let aiTranslateUnavailableUntil = 0;
+const AI_TRANSLATE_429_COOLDOWN_MS = 30 * 1000;
+const AI_TRANSLATE_503_COOLDOWN_MS = 60 * 1000;
+const AI_TRANSLATE_MISSING_KEY_COOLDOWN_MS = 5 * 60 * 1000;
+const GOOGLE_PROXY_COOLDOWN_MS = 30 * 1000;
+const MIN_RETRY_AFTER_MS = 10 * 1000;
+const MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
 
-function hasUserGeminiKey(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    const raw = JSON.parse(window.localStorage.getItem('talmud-gemini-settings-v1') || '{}');
-    return typeof raw?.apiKey === 'string' && raw.apiKey.trim().length > 0;
-  } catch {
-    return false;
-  }
+let aiTranslateUnavailableUntil = 0;
+let googleProxyUnavailableUntil = 0;
+const inFlightTranslateRequests = new Map<string, Promise<TranslateProfessionalResult>>();
+
+export interface TranslateProfessionalPayload {
+  provider?: 'google';
+  text?: string;
+  hebrewOriginal?: string;
+  sectionType?: string;
+  tractate?: string;
+  daf?: string;
+  sourceLang?: string;
+  targetLang?: string;
 }
 
-function shouldSkipAiTranslate(): boolean {
-  return !hasUserGeminiKey() && Date.now() < aiTranslateUnavailableUntil;
+export interface TranslateProfessionalResult {
+  ok: boolean;
+  status: number;
+  translation: string;
+  skipped?: boolean;
+  retryAfterMs?: number;
+}
+
+function hasUserGeminiKey(): boolean {
+  return hasActiveByokKey();
+}
+
+function parseRetryAfterMs(headerVal: string | null, fallbackMs: number): number {
+  if (!headerVal) return fallbackMs;
+  const trimmed = headerVal.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, Number(trimmed) * 1000));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, dateMs - Date.now()));
+  }
+  return fallbackMs;
+}
+
+function buildClientTranslateDedupeKey(
+  payload: TranslateProfessionalPayload,
+  usesUserKey: boolean
+): string {
+  const norm = (s?: string) => (s || '').replace(/\s+/g, ' ').trim();
+  return JSON.stringify([
+    payload.provider === 'google' ? 'google' : 'ai',
+    usesUserKey ? 'user' : 'server',
+    norm(payload.sourceLang).toLowerCase(),
+    norm(payload.targetLang).toLowerCase() || 'ka',
+    norm(payload.sectionType).toLowerCase(),
+    norm(payload.hebrewOriginal),
+    norm(payload.text),
+  ]);
+}
+
+/**
+ * Shared client caller for /api/talmud/translate-professional.
+ * - Deduplicates concurrent identical requests.
+ * - Pauses automatic burst retries on 429/503 using the Retry-After header.
+ */
+export async function fetchTranslateProfessional(
+  payload: TranslateProfessionalPayload
+): Promise<TranslateProfessionalResult> {
+  const isGoogle = payload.provider === 'google';
+  const usesUserKey = !isGoogle && hasUserGeminiKey();
+  const now = Date.now();
+
+  if (isGoogle && now < googleProxyUnavailableUntil) {
+    return { ok: false, status: 429, translation: '', skipped: true };
+  }
+  if (!isGoogle && !usesUserKey && now < aiTranslateUnavailableUntil) {
+    return { ok: false, status: 503, translation: '', skipped: true };
+  }
+
+  const dedupeKey = buildClientTranslateDedupeKey(payload, usesUserKey);
+  const existing = inFlightTranslateRequests.get(dedupeKey);
+  if (existing) {
+    return existing;
+  }
+
+  const requestPromise = (async (): Promise<TranslateProfessionalResult> => {
+    const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (res.status === 429 || res.status === 503) {
+      let errCode = '';
+      try {
+        const errBody = await res.json();
+        errCode = typeof errBody?.code === 'string' ? errBody.code : '';
+      } catch {
+        // ignore non-JSON body
+      }
+      const fallbackMs = isGoogle
+        ? GOOGLE_PROXY_COOLDOWN_MS
+        : errCode === 'missing_gemini_api_key'
+          ? AI_TRANSLATE_MISSING_KEY_COOLDOWN_MS
+          : res.status === 429
+            ? AI_TRANSLATE_429_COOLDOWN_MS
+            : AI_TRANSLATE_503_COOLDOWN_MS;
+      const retryAfterMs = parseRetryAfterMs(res.headers.get('Retry-After'), fallbackMs);
+      if (isGoogle) {
+        googleProxyUnavailableUntil = Date.now() + retryAfterMs;
+      } else if (!usesUserKey && errCode !== 'byok_quota_exceeded') {
+        aiTranslateUnavailableUntil = Date.now() + retryAfterMs;
+      }
+      return { ok: false, status: res.status, translation: '', retryAfterMs };
+    }
+
+    if (!res.ok) {
+      return { ok: false, status: res.status, translation: '' };
+    }
+
+    const data = await res.json();
+    const translation = typeof data?.translation === 'string' ? data.translation.trim() : '';
+    return { ok: true, status: res.status, translation };
+  })().finally(() => {
+    inFlightTranslateRequests.delete(dedupeKey);
+  });
+
+  inFlightTranslateRequests.set(dedupeKey, requestPromise);
+  return requestPromise;
+}
+
+/** Resets client cooldown and in-flight deduplication state (intended for unit tests). */
+export function resetTranslateClientStateForTests(): void {
+  aiTranslateUnavailableUntil = 0;
+  googleProxyUnavailableUntil = 0;
+  inFlightTranslateRequests.clear();
 }
 
 const translationCache = new Map<string, string>();
@@ -664,38 +780,27 @@ export async function translateWithTorahTalmudSpecServer(
     return translationCache.get(cacheKey)!;
   }
 
-  if (!shouldSkipAiTranslate()) {
-    try {
-      const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: raw,
-          hebrewOriginal: heOrig,
-          sectionType: secType,
-          tractate: options?.tractate || '',
-          daf: options?.daf || '',
-          targetLang,
-        }),
-      });
-      if (res.status === 503) {
-        aiTranslateUnavailableUntil = Date.now() + AI_TRANSLATE_503_COOLDOWN_MS;
-      } else if (res.ok) {
-        const data = await res.json();
-        if (data?.translation) {
-          const cleaned =
-            targetLang === 'ka'
-              ? normalizeGeorgianJewishTerms(String(data.translation))
-              : String(data.translation).trim();
-          if (cleaned) {
-            persistCacheEntry(cacheKey, cleaned);
-            return cleaned;
-          }
-        }
+  try {
+    const res = await fetchTranslateProfessional({
+      text: raw,
+      hebrewOriginal: heOrig,
+      sectionType: secType,
+      tractate: options?.tractate || '',
+      daf: options?.daf || '',
+      targetLang,
+    });
+    if (res.translation) {
+      const cleaned =
+        targetLang === 'ka'
+          ? normalizeGeorgianJewishTerms(res.translation)
+          : res.translation.trim();
+      if (cleaned) {
+        persistCacheEntry(cacheKey, cleaned);
+        return cleaned;
       }
-    } catch {
-      // Fallback to live Torah/Talmud specification pipeline
     }
+  } catch {
+    // Fallback to live Torah/Talmud specification pipeline
   }
 
   return targetLang === 'ka'
@@ -753,38 +858,27 @@ export async function translateToGeorgianLive(
       return translationCache.get(aiCacheKey)!;
     }
 
-    if (!shouldSkipAiTranslate()) {
-      try {
-        const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            hebrewOriginal: raw,
-            tractate: context?.tractate || '',
-            daf: context?.daf || '',
-            sectionType: context?.section || 'gemara',
-            text: context?.englishHint || '',
-            targetLang: 'ka',
-          }),
-        });
-        if (res.status === 503) {
-          aiTranslateUnavailableUntil = Date.now() + AI_TRANSLATE_503_COOLDOWN_MS;
-        } else if (res.ok) {
-          const data = await res.json();
-          if (data?.translation && /[\u10A0-\u10FF]/.test(data.translation)) {
-            const geminiKa = normalizeGeorgianJewishTerms(data.translation)
-              .replace(/[A-Za-z]{3,}/g, '')
-              .replace(/\s{2,}/g, ' ')
-              .trim();
-            if (geminiKa) {
-              persistCacheEntry(aiCacheKey, geminiKa);
-              return geminiKa;
-            }
-          }
+    try {
+      const res = await fetchTranslateProfessional({
+        hebrewOriginal: raw,
+        tractate: context?.tractate || '',
+        daf: context?.daf || '',
+        sectionType: context?.section || 'gemara',
+        text: context?.englishHint || '',
+        targetLang: 'ka',
+      });
+      if (res.translation && /[\u10A0-\u10FF]/.test(res.translation)) {
+        const geminiKa = normalizeGeorgianJewishTerms(res.translation)
+          .replace(/[A-Za-z]{3,}/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        if (geminiKa) {
+          persistCacheEntry(aiCacheKey, geminiKa);
+          return geminiKa;
         }
-      } catch {
-        // Backend not reached or offline; fall through to Google Translate pipeline
       }
+    } catch {
+      // Backend not reached or offline; fall through to Google Translate pipeline
     }
   }
 

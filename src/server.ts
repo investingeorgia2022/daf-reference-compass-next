@@ -6,6 +6,7 @@ import {
   CHAVRUTA_LIVE_WS_PATH,
   attachChavrutaLiveBridge,
   isAllowedWsOrigin,
+  logWsOriginRejection,
   type LiveBridgeClientSocket,
 } from "./server/chavrutaLiveBridge";
 
@@ -55,6 +56,7 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
       request.headers.get("x-forwarded-host"),
     )
   ) {
+    logWsOriginRejection(request.headers.get("origin"));
     return new Response("Forbidden", { status: 403 });
   }
 

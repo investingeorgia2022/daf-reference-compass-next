@@ -1,8 +1,52 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { askJson, jsonAiHandler, readJsonBody, str } from "@/server/talmudAi";
+import {
+  GeminiBusyError,
+  GeminiKeyError,
+  geminiGenerateJson,
+  isAllowByokEnabled,
+  isAllowedRequestOrigin,
+  modelChain,
+  readUserGemini,
+  resolveGeminiKey,
+  type GeminiKeySource,
+  type UserGemini,
+} from "@/server/geminiRouter";
+import {
+  BASE_SYSTEM,
+  MissingAiConfigError,
+  getServerGeminiClient,
+  parseJson,
+  readJsonBody,
+  serverModelsForTier,
+  str,
+} from "@/server/talmudAi";
+import {
+  ConcurrencyLimiter,
+  InFlightDeduper,
+  QueueSaturatedError,
+  TtlLruCache,
+  UpstreamTimeoutError,
+  buildTranslateCacheKey,
+  extractHttpStatus,
+  isTransientUpstreamError,
+  withRetryAndFallback,
+} from "@/server/translateResilience";
 
 const ALLOWED_SOURCE_LANGS = new Set(["auto", "iw", "he", "en", "ka", "ru", "fr", "es", "de"]);
 const ALLOWED_TARGET_LANGS = new Set(["ka", "iw", "he", "en", "ru", "fr", "es", "de"]);
+
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour warm cache
+const AI_ATTEMPT_TIMEOUT_MS = 12_000;
+const GOOGLE_PROXY_TIMEOUT_MS = 8_000;
+
+const translateCache = new TtlLruCache<string>({ maxEntries: 300, ttlMs: CACHE_TTL_MS });
+const aiLimiter = new ConcurrencyLimiter({ maxConcurrent: 3, maxQueue: 12, waitTimeoutMs: 8_000 });
+const googleLimiter = new ConcurrencyLimiter({
+  maxConcurrent: 3,
+  maxQueue: 12,
+  waitTimeoutMs: 6_000,
+});
+const inFlightDeduper = new InFlightDeduper<string>();
 
 function normalizeGoogleLang(raw: string, allowed: Set<string>, fallback: string): string {
   const code = raw.trim().toLowerCase();
@@ -59,12 +103,14 @@ async function translateViaGoogleServer(
 
     const res = await fetch(url.toString(), {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(GOOGLE_PROXY_TIMEOUT_MS),
     });
     if (!res.ok) {
-      throw new Error(`google_translate_http_${res.status}`);
+      const err = new Error(`google_translate_http_${res.status}`) as Error & { status: number };
+      err.status = res.status;
+      throw err;
     }
-    const data = await res.json();
+    const data = (await res.json()) as unknown;
     if (Array.isArray(data) && Array.isArray(data[0])) {
       const joined = data[0]
         .map((part: unknown) => (Array.isArray(part) ? String(part[0] || "") : ""))
@@ -75,49 +121,321 @@ async function translateViaGoogleServer(
   return translatedParts.join(" ").replace(/\s{2,}/g, " ").trim();
 }
 
-const aiTranslateHandler = jsonAiHandler("balanced", async (b, ctx) => {
-  const target = str(b.targetLang, 5) === "he" ? "Hebrew" : "Georgian";
-  const out = await askJson(
-    `Translate the Hebrew/Aramaic original (use the English hint only as help) into fluent, faithful ${target}. Expand abbreviations. Translation only, no commentary.`,
-    `{"translation":"string"}`,
-    {
-      hebrewOriginal: str(b.hebrewOriginal, 6000),
-      englishHint: str(b.text, 6000),
-      sectionType: str(b.sectionType, 40),
-      tractate: str(b.tractate, 100),
-      daf: str(b.daf, 20),
+function buildUserModelScope(user: UserGemini | null): string {
+  if (!user) {
+    return `server:${serverModelsForTier("balanced").join(">")}`;
+  }
+  return `user:${modelChain(user, "balanced").join(">")}`;
+}
+
+function jsonWithHeaders(
+  payload: Record<string, unknown>,
+  status: number,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      ...extraHeaders,
     },
-    ctx,
-  );
-  return { translation: typeof out["translation"] === "string" ? out["translation"] : "" };
-});
+  });
+}
+
+function translateErrorResponse(err: unknown, source: GeminiKeySource = "system"): Response {
+  if (err instanceof GeminiKeyError) {
+    if (source === "byok") {
+      const code = err.status === 403 ? "byok_forbidden" : "byok_invalid_key";
+      const message =
+        err.status === 403
+          ? "Your Gemini API key does not have permission for this request."
+          : "Your Gemini API key was rejected as invalid.";
+      return jsonWithHeaders(
+        { error: "byok_key_error", code, source: "byok", message, translation: "" },
+        err.status,
+      );
+    }
+    return jsonWithHeaders({ error: "invalid_gemini_key" }, err.status);
+  }
+  if (err instanceof MissingAiConfigError) {
+    return jsonWithHeaders(
+      { error: "ai_unavailable", code: "missing_gemini_api_key" },
+      503,
+      { "Retry-After": "60" },
+    );
+  }
+  if (err instanceof QueueSaturatedError) {
+    return jsonWithHeaders(
+      { error: "rate_limited", code: "queue_busy", translation: "" },
+      429,
+      { "Retry-After": String(err.retryAfterSeconds) },
+    );
+  }
+  if (err instanceof UpstreamTimeoutError) {
+    return jsonWithHeaders(
+      { error: "ai_unavailable", code: "upstream_timeout", translation: "" },
+      503,
+      { "Retry-After": String(err.retryAfterSeconds) },
+    );
+  }
+  if (err instanceof GeminiBusyError) {
+    const status = err.status === 429 ? 429 : 503;
+    if (source === "byok" && status === 429) {
+      return jsonWithHeaders(
+        {
+          error: "byok_quota_exceeded",
+          code: "byok_quota_exceeded",
+          source: "byok",
+          message: "Your Gemini API key hit its quota or rate limit.",
+          translation: "",
+        },
+        429,
+        { "Retry-After": "30" },
+      );
+    }
+    return jsonWithHeaders(
+      { error: "gemini_busy", busy: true, translation: "" },
+      status,
+      { "Retry-After": status === 429 ? "10" : "15" },
+    );
+  }
+  const status = extractHttpStatus(err);
+  if (source === "byok" && (status === 401 || status === 403)) {
+    return jsonWithHeaders(
+      {
+        error: "byok_key_error",
+        code: status === 403 ? "byok_forbidden" : "byok_invalid_key",
+        source: "byok",
+        message: "Your Gemini API key failed authentication or lacks permission.",
+        translation: "",
+      },
+      status,
+    );
+  }
+  if (status === 429 || status === 503) {
+    if (source === "byok" && status === 429) {
+      return jsonWithHeaders(
+        {
+          error: "byok_quota_exceeded",
+          code: "byok_quota_exceeded",
+          source: "byok",
+          message: "Your Gemini API key hit its quota or rate limit.",
+          translation: "",
+        },
+        429,
+        { "Retry-After": "30" },
+      );
+    }
+    return jsonWithHeaders(
+      { error: "ai_unavailable", code: `status_${status}`, translation: "" },
+      status,
+      { "Retry-After": status === 429 ? "10" : "15" },
+    );
+  }
+  if (status === 402) {
+    return jsonWithHeaders(
+      { error: "ai_unavailable", code: "status_402", translation: "" },
+      402,
+      { "Retry-After": "60" },
+    );
+  }
+  if (isTransientUpstreamError(err)) {
+    return jsonWithHeaders(
+      { error: "ai_unavailable", code: "transient_upstream", translation: "" },
+      503,
+      { "Retry-After": "15" },
+    );
+  }
+  console.error("translate-professional error", err instanceof Error ? err.name : "unknown_error");
+  return jsonWithHeaders({ error: "server_error", translation: "" }, 500);
+}
+
+async function runServerAiTranslate(
+  prompt: string,
+  user: UserGemini | null,
+): Promise<string> {
+  if (user) {
+    // User-supplied key uses its own model chain on the user's single key (never rotates system keys).
+    const models = modelChain(user, "balanced");
+    return await withRetryAndFallback<string>({
+      models,
+      maxRetriesPerModel: 1,
+      maxTotalAttempts: 3,
+      attemptTimeoutMs: AI_ATTEMPT_TIMEOUT_MS,
+      baseBackoffMs: 300,
+      maxBackoffMs: 1800,
+      isValid: (text) => text.trim().length > 0,
+      attemptFn: async (model) => {
+        const raw = await geminiGenerateJson(
+          { key: user.key, mode: "fixed", fixedModel: model, complexModel: user.complexModel },
+          "balanced",
+          BASE_SYSTEM,
+          prompt,
+        );
+        const parsed = parseJson(raw);
+        return typeof parsed["translation"] === "string" ? parsed["translation"].trim() : "";
+      },
+    });
+  }
+
+  // Server project key: fail fast with 503 if missing, never rotate system keys.
+  const ai = getServerGeminiClient();
+  const models = serverModelsForTier("balanced");
+  return await withRetryAndFallback<string>({
+    models,
+    maxRetriesPerModel: 1,
+    maxTotalAttempts: 3,
+    attemptTimeoutMs: AI_ATTEMPT_TIMEOUT_MS,
+    baseBackoffMs: 350,
+    maxBackoffMs: 2000,
+    isValid: (text) => text.trim().length > 0,
+    attemptFn: async (model) => {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          systemInstruction: BASE_SYSTEM,
+          responseMimeType: "application/json",
+        },
+      });
+      const parsed = parseJson(response.text ?? "");
+      return typeof parsed["translation"] === "string" ? parsed["translation"].trim() : "";
+    },
+  });
+}
 
 export const Route = createFileRoute("/api/talmud/translate-professional")({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
-        const cloned = request.clone();
-        const body = (await readJsonBody(cloned)) as Record<string, unknown>;
+        const body = (await readJsonBody(request)) as Record<string, unknown>;
+        const hebrewOriginal = str(body["hebrewOriginal"], 6000);
+        const englishHint = str(body["text"], 6000);
+        const sectionType = str(body["sectionType"], 40);
+        const tractate = str(body["tractate"], 100);
+        const daf = str(body["daf"], 20);
+
         if (body["provider"] === "google") {
-          const text = str(body["text"], 6000) || str(body["hebrewOriginal"], 6000);
+          const text = englishHint || hebrewOriginal;
           if (!text.trim()) {
-            return Response.json({ translation: "", provider: "google" });
+            return jsonWithHeaders({ translation: "", provider: "google" }, 200);
           }
-          try {
-            const translation = await translateViaGoogleServer(
-              text,
-              str(body["sourceLang"], 10) || "auto",
-              str(body["targetLang"], 10) || "ka",
+          const sl = normalizeGoogleLang(str(body["sourceLang"], 10) || "auto", ALLOWED_SOURCE_LANGS, "auto");
+          const tl = normalizeGoogleLang(str(body["targetLang"], 10) || "ka", ALLOWED_TARGET_LANGS, "ka");
+          const cacheKey = buildTranslateCacheKey({
+            provider: "google",
+            hebrewOriginal: "",
+            englishHint: text,
+            sourceLang: sl,
+            targetLang: tl,
+            sectionType,
+            modelScope: "google-gtx",
+          });
+
+          const cached = translateCache.get(cacheKey);
+          if (cached !== undefined) {
+            return jsonWithHeaders(
+              { translation: cached, provider: "google" },
+              200,
+              { "X-Translate-Cache": "HIT" },
             );
-            return Response.json({ translation, provider: "google" });
-          } catch {
-            return Response.json(
+          }
+
+          try {
+            const { promise, deduped } = inFlightDeduper.run(cacheKey, () =>
+              googleLimiter.run(() => translateViaGoogleServer(text, sl, tl)),
+            );
+            const translation = await promise;
+            if (translation) {
+              translateCache.set(cacheKey, translation);
+            }
+            return jsonWithHeaders(
+              { translation, provider: "google" },
+              200,
+              { "X-Translate-Cache": deduped ? "DEDUPED" : "MISS" },
+            );
+          } catch (err) {
+            if (err instanceof QueueSaturatedError) {
+              return jsonWithHeaders(
+                { unavailable: true, translation: "", provider: "google" },
+                429,
+                { "Retry-After": String(err.retryAfterSeconds) },
+              );
+            }
+            return jsonWithHeaders(
               { unavailable: true, translation: "", provider: "google" },
-              { status: 200 },
+              200,
             );
           }
         }
-        return aiTranslateHandler({ request });
+
+        if (!hebrewOriginal.trim() && !englishHint.trim()) {
+          return jsonWithHeaders({ translation: "" }, 200);
+        }
+
+        const allowByok = isAllowByokEnabled();
+        const resolvedKey = resolveGeminiKey(request, process.env["GEMINI_API_KEY"], allowByok);
+
+        if (resolvedKey.source === "byok" && !isAllowedRequestOrigin(request)) {
+          return jsonWithHeaders(
+            { error: "origin_forbidden", code: "origin_forbidden", translation: "" },
+            403,
+          );
+        }
+
+        if (resolvedKey.source === "none") {
+          return translateErrorResponse(new MissingAiConfigError(), "none");
+        }
+
+        const user = resolvedKey.source === "byok" ? readUserGemini(request, allowByok) : null;
+        const targetLang = str(body["targetLang"], 5) === "he" ? "he" : "ka";
+        const targetName = targetLang === "he" ? "Hebrew" : "Georgian";
+        const cacheKey = buildTranslateCacheKey({
+          provider: "ai",
+          hebrewOriginal,
+          englishHint,
+          sourceLang: "auto",
+          targetLang,
+          sectionType,
+          modelScope: buildUserModelScope(user),
+        });
+
+        const cached = translateCache.get(cacheKey);
+        if (cached !== undefined) {
+          return jsonWithHeaders(
+            { translation: cached },
+            200,
+            { "X-Translate-Cache": "HIT" },
+          );
+        }
+
+        const task = `Translate the Hebrew/Aramaic original (use the English hint only as help) into fluent, faithful ${targetName}. Expand abbreviations. Translation only, no commentary.`;
+        const prompt = `${task}\n\nReturn JSON only, with exactly this shape:\n{"translation":"string"}\n\nInput:\n${JSON.stringify(
+          {
+            hebrewOriginal,
+            englishHint,
+            sectionType,
+            tractate,
+            daf,
+          },
+        )}`;
+
+        try {
+          const { promise, deduped } = inFlightDeduper.run(cacheKey, () =>
+            aiLimiter.run(() => runServerAiTranslate(prompt, user)),
+          );
+          const translation = await promise;
+          if (translation) {
+            translateCache.set(cacheKey, translation);
+          }
+          return jsonWithHeaders(
+            { translation },
+            200,
+            { "X-Translate-Cache": deduped ? "DEDUPED" : "MISS" },
+          );
+        } catch (err) {
+          return translateErrorResponse(err, resolvedKey.source);
+        }
       },
     },
   },

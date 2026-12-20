@@ -22,8 +22,11 @@ import {
 import {
   NAVIGATE_TO_SOURCE_DECLARATION,
   attachChavrutaLiveBridge,
+  classifyWsCloseCode,
   isAllowedWsOrigin,
+  logWsOriginRejection,
   processLiveToolCalls,
+  sanitizeWsDiagnosticReason,
   type LiveBridgeClientSocket,
 } from '../server/chavrutaLiveBridge';
 import {
@@ -312,6 +315,34 @@ describe('ChavrutaPanel', () => {
       })
     ).toBe('ws://localhost:3000/api/chavruta/live-ws?voice=Orus&model=gemini-4-live&lang=ka');
 
+    // Structured close classification & secret redaction
+    expect(classifyWsCloseCode(1008, 'idle timeout')).toBe('policy_or_idle_timeout');
+    expect(classifyWsCloseCode(1011, 'internal error')).toBe('internal_or_quota_error');
+    expect(classifyWsCloseCode(429, 'too many requests')).toBe('rate_limited');
+    expect(classifyWsCloseCode(1011, 'RESOURCE_EXHAUSTED quota')).toBe('rate_limited');
+    expect(
+      sanitizeWsDiagnosticReason(
+        'connect failed wss://x?key=secret123&access_token=tok456 AIzaSyFakeKey1234567890 Bearer abc.def'
+      )
+    ).not.toMatch(/secret123|tok456|AIzaSyFakeKey1234567890|abc\.def/);
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      logWsOriginRejection('https://evil.example.com/secret?token=xyz');
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const logged = String(warnSpy.mock.calls[0]?.[0] ?? '');
+      expect(JSON.parse(logged)).toMatchObject({
+        scope: 'chavruta-live-ws',
+        event: 'origin_rejected',
+        category: 'origin_rejected',
+        code: 403,
+        originHost: 'evil.example.com',
+      });
+      expect(logged).not.toContain('token=xyz');
+    } finally {
+      warnSpy.mockRestore();
+    }
+
     const sent: string[] = [];
     const closeSpy = vi.fn();
     const socket: LiveBridgeClientSocket = {
@@ -402,10 +433,12 @@ describe('ChavrutaPanel', () => {
     expect(panel.className).toContain('overflow-x-clip');
 
     const toolbar = screen.getByTestId('chavruta-controls-toolbar');
-    expect(toolbar.className).toContain('flex-wrap');
+    const leftRail = screen.getByTestId('chavruta-left-rail');
+    const rightRail = screen.getByTestId('chavruta-right-rail');
+    expect(leftRail.children).toHaveLength(7);
+    expect(rightRail.children).toHaveLength(7);
     expect(toolbar.className).toContain('min-w-0');
     expect(toolbar.className).toContain('max-w-full');
-    expect(toolbar.className).toContain('overflow-x-clip');
     expect(toolbar.className).not.toContain('overflow-y-auto');
     expect(hasScrollableAncestor(toolbar)).toBe(false);
 
@@ -445,7 +478,7 @@ describe('ChavrutaPanel', () => {
     expect(preview?.className).toContain('overflow-y-auto');
   });
 
-  it('merges mode tabs/daf badge/controls, collapses RTL line, enlarges stage, and toggles side-by-side wide view without a fixed inset-0 portal', async () => {
+  it('distributes controls symmetrically left/right, glides rails away on expand with floating Start/Stop/Mic/Text dock, and reveals them on hover', async () => {
     class MockWebSocket {
       static OPEN = 1;
       static instances: MockWebSocket[] = [];
@@ -483,10 +516,11 @@ describe('ChavrutaPanel', () => {
         />
       );
 
+      const panel = screen.getByTestId('chavruta-ai-panel');
       const toolbar = screen.getByTestId('chavruta-controls-toolbar');
       expect(toolbar.contains(screen.getByRole('tab', { name: /^Live Mode$/i }))).toBe(true);
       expect(toolbar.contains(screen.getByRole('tab', { name: /Companion Mode/i }))).toBe(true);
-      expect(toolbar.contains(screen.getByTestId('chavruta-daf-badge'))).toBe(true);
+      expect(screen.getByTestId('chavruta-daf-badge')).toBeInTheDocument();
       expect(toolbar.contains(screen.getByTestId('chavruta-disclaimer-badge'))).toBe(true);
 
       // Disclaimer info icon toggles compact note
@@ -512,7 +546,7 @@ describe('ChavrutaPanel', () => {
       const portraitImg = screen.getByRole('img', { name: /Rabbi Avraham portrait/i });
       expect(portraitImg.className).toContain('object-contain');
 
-      // Sync a source so Synced to <ref> indicator stays visible above the stage
+      // Sync a source so Synced to <ref> indicator stays visible in identity strip
       fireEvent.click(screen.getByRole('button', { name: /^Start$/i }));
       const ws = MockWebSocket.instances[0]!;
       act(() => {
@@ -546,41 +580,64 @@ describe('ChavrutaPanel', () => {
         );
       });
 
-      // Stage Expand button toggles side-by-side wide dock (no fixed inset-0 portal)
+      // Expand button enters immersive expand mode: rails glide away slowly and floating 4-button dock appears
       fireEvent.click(screen.getByTestId('chavruta-expand-stage-btn'));
-      expect(onToggleWide).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('chavruta-expanded-portal')).not.toBeInTheDocument();
-      expect(screen.getByTestId('chavruta-ai-panel')).toHaveAttribute(
-        'data-stage-expanded',
-        'false'
-      );
-      expect(screen.getByTestId('chavruta-controls-toolbar')).toBeInTheDocument();
+      expect(panel).toHaveAttribute('data-stage-expanded', 'true');
+      const leftRail = screen.getByTestId('chavruta-left-rail');
+      const rightRail = screen.getByTestId('chavruta-right-rail');
+      expect(leftRail.className).toContain('opacity-0');
+      expect(leftRail.className).toContain('duration-700');
+      expect(rightRail.className).toContain('opacity-0');
+      expect(rightRail.className).toContain('duration-700');
 
-      // When in wide side-by-side view, pressing Escape calls onToggleWide to return to compact view
-      rerender(
-        <ChavrutaPanel
-          open={true}
-          isWide={true}
-          onToggleWide={onToggleWide}
-          onClose={vi.fn()}
-          passageContext={{
-            ...sampleContext,
-            folioLabel: 'Shabbat 31a',
-            tractateId: 'Shabbat',
-            dafId: '31a',
-          }}
-          getPdfCanvas={() => null}
-          onNavigateSource={() => true}
-        />
-      );
+      const floatingDock = screen.getByTestId('chavruta-expanded-floating-dock');
+      expect(floatingDock.querySelectorAll('button')).toHaveLength(4);
+
+      // Hovering over the Chavruta panel glides hidden rails smoothly back in
+      fireEvent.mouseEnter(panel);
+      expect(leftRail.className).toContain('opacity-100');
+      expect(rightRail.className).toContain('opacity-100');
+
+      // Pressing Escape exits expanded stage mode before toggling wide split
       fireEvent.keyDown(window, { key: 'Escape' });
-      expect(onToggleWide).toHaveBeenCalledTimes(2);
+      expect(panel).toHaveAttribute('data-stage-expanded', 'false');
+      expect(onToggleWide).not.toHaveBeenCalled();
+
+      // Dedicated Wide button still toggles side-by-side wide split
+      fireEvent.click(screen.getByTestId('chavruta-toggle-wide-btn'));
+      expect(onToggleWide).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('collapses secondary controls into a bounded More overflow menu when pane is dragged narrow', async () => {
+  it('pops out into a draggable floating window and docks back cleanly', async () => {
+    const onFloatingChange = vi.fn();
+    render(
+      <ChavrutaPanel
+        open={true}
+        isWide={false}
+        onToggleWide={vi.fn()}
+        onClose={vi.fn()}
+        onFloatingChange={onFloatingChange}
+        passageContext={sampleContext}
+        getPdfCanvas={() => null}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('chavruta-float-window-btn'));
+    expect(onFloatingChange).toHaveBeenCalledWith(true);
+    expect(document.documentElement.getAttribute('data-chavruta-floating')).toBe('true');
+    expect(screen.getByTestId('chavruta-floating-window')).toBeInTheDocument();
+    expect(screen.getByTestId('chavruta-floating-drag-handle')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('chavruta-dock-back-btn'));
+    expect(onFloatingChange).toHaveBeenCalledWith(false);
+    expect(document.documentElement.getAttribute('data-chavruta-floating')).toBeNull();
+    expect(screen.getByTestId('chavruta-ai-panel')).toBeInTheDocument();
+  });
+
+  it('switches rails to compact icon width when pane is dragged narrow', async () => {
     let observerCb: ResizeObserverCallback | null = null;
     class MockResizeObserver {
       constructor(cb: ResizeObserverCallback) {
@@ -615,30 +672,18 @@ describe('ChavrutaPanel', () => {
         expect(panel).toHaveAttribute('data-pane-narrow', 'true');
       });
 
-      const toolbar = screen.getByTestId('chavruta-controls-toolbar');
-      expect(toolbar.contains(screen.getByRole('button', { name: /^Start$/i }))).toBe(true);
-      expect(toolbar.contains(screen.getByRole('button', { name: /Unmute microphone/i }))).toBe(true);
-      expect(toolbar.contains(screen.getByRole('button', { name: /Interrupt Rabbi Avraham/i }))).toBe(true);
-      expect(toolbar.contains(screen.getByTestId('chavruta-toolbar-more-btn'))).toBe(true);
-      expect(screen.queryByRole('button', { name: /Study This Passage/i })).not.toBeInTheDocument();
+      const leftRail = screen.getByTestId('chavruta-left-rail');
+      const rightRail = screen.getByTestId('chavruta-right-rail');
+      expect(leftRail.className).toContain('w-[50px]');
+      expect(rightRail.className).toContain('w-[50px]');
+      expect(leftRail.contains(screen.getByRole('button', { name: /^Start$/i }))).toBe(true);
+      expect(leftRail.contains(screen.getByRole('button', { name: /Unmute microphone/i }))).toBe(true);
+      expect(leftRail.contains(screen.getByRole('button', { name: /Interrupt Rabbi Avraham/i }))).toBe(true);
+      expect(rightRail.contains(screen.getByTestId('chavruta-expand-stage-btn'))).toBe(true);
+      expect(rightRail.contains(screen.getByTestId('chavruta-float-window-btn'))).toBe(true);
 
-      // Open overflow menu -> secondary controls appear inside bounded container
-      fireEvent.click(screen.getByTestId('chavruta-toolbar-more-btn'));
-      const overflowMenu = screen.getByTestId('chavruta-toolbar-overflow-menu');
-      expect(overflowMenu.className).toContain('min-w-0');
-      expect(overflowMenu.className).toContain('max-w-full');
-      expect(overflowMenu.className).toContain('overflow-x-clip');
-      expect(overflowMenu.contains(screen.getByRole('button', { name: /Study This Passage/i }))).toBe(true);
-      expect(overflowMenu.contains(screen.getByRole('button', { name: /Send Page Snapshot/i }))).toBe(true);
-      expect(overflowMenu.contains(screen.getByRole('button', { name: /Toggle transcript/i }))).toBe(true);
-      expect(overflowMenu.contains(screen.getByRole('button', { name: /Offline video cache controls/i }))).toBe(true);
-      expect(overflowMenu.contains(screen.getByTestId('chavruta-toggle-rtl-line'))).toBe(true);
-      expect(overflowMenu.contains(screen.getByRole('button', { name: /Chavruta settings/i }))).toBe(true);
-
-      // Escape closes overflow menu first without collapsing wide dock
       fireEvent.keyDown(window, { key: 'Escape' });
-      expect(screen.queryByTestId('chavruta-toolbar-overflow-menu')).not.toBeInTheDocument();
-      expect(onToggleWide).not.toHaveBeenCalled();
+      expect(onToggleWide).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }

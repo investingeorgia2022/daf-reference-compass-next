@@ -318,3 +318,26 @@ html.dark[data-color-palette="classic-sapphire"] {
   }
 }
 
+/* =========================================================================
+ * 5. CHAVRUTA SYNCHRONIZED READING HIGHLIGHTS (CSS Custom Highlight API)
+ *    Whole sentence wash + exact spoken word emphasis without DOM mutation.
+ * ========================================================================= */
+::highlight(chavruta-sentence) {
+  background-color: rgba(245, 191, 66, 0.22);
+}
+
+::highlight(chavruta-word) {
+  background-color: rgba(245, 158, 11, 0.58);
+  color: inherit;
+  text-decoration: underline 2px solid #d97706;
+}
+
+.dark ::highlight(chavruta-sentence) {
+  background-color: rgba(245, 191, 66, 0.20);
+}
+
+.dark ::highlight(chavruta-word) {
+  background-color: rgba(251, 191, 36, 0.48);
+  color: #fffbeb;
+  text-decoration: underline 2px solid #fbbf24;
+}

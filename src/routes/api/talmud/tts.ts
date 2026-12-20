@@ -1,6 +1,13 @@
 import { GoogleGenAI } from "@google/genai/web";
 import { createFileRoute } from "@tanstack/react-router";
-import { geminiSpeak, readUserGemini } from "@/server/geminiRouter";
+import {
+  GeminiBusyError,
+  GeminiKeyError,
+  geminiSpeak,
+  isAllowByokEnabled,
+  isAllowedRequestOrigin,
+  resolveGeminiKey,
+} from "@/server/geminiRouter";
 import { readJsonBody, str } from "@/server/talmudAi";
 
 const ALLOWED_VOICES = new Set([
@@ -176,32 +183,82 @@ export const Route = createFileRoute("/api/talmud/tts")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const user = readUserGemini(request);
-        const hasServerKey = Boolean((process.env["GEMINI_API_KEY"] || "").trim());
+        const resolved = resolveGeminiKey(
+          request,
+          process.env["GEMINI_API_KEY"],
+          isAllowByokEnabled(),
+        );
         return Response.json({
-          cloudConfigured: hasServerKey || Boolean(user?.key),
+          cloudConfigured: resolved.source !== "none",
           voices: Array.from(ALLOWED_VOICES),
         });
       },
       POST: async ({ request }) => {
-        const user = readUserGemini(request);
+        const resolved = resolveGeminiKey(
+          request,
+          process.env["GEMINI_API_KEY"],
+          isAllowByokEnabled(),
+        );
+        if (resolved.source === "byok" && !isAllowedRequestOrigin(request)) {
+          return Response.json(
+            { error: "origin_forbidden", code: "origin_forbidden" },
+            { status: 403 },
+          );
+        }
         const b = (await readJsonBody(request)) as Record<string, unknown>;
         const mode = str(b["mode"], 24);
+        const isByok = resolved.source === "byok";
+
+        const byokErrorResponse = (e: unknown): Response | null => {
+          const msg = e instanceof Error ? e.message : "";
+          const status = (e as { status?: unknown })?.status;
+          if (e instanceof GeminiKeyError) {
+            return Response.json(
+              {
+                error: "byok_key_error",
+                code: e.status === 403 ? "byok_forbidden" : "byok_invalid_key",
+                source: "byok",
+              },
+              { status: e.status },
+            );
+          }
+          if ((e instanceof GeminiBusyError && e.status === 429) || status === 429 || /429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+            return Response.json(
+              { error: "byok_quota_exceeded", code: "byok_quota_exceeded", source: "byok" },
+              { status: 429, headers: { "Retry-After": "30" } },
+            );
+          }
+          if (status === 401 || status === 403 || /API_KEY|PERMISSION_DENIED/i.test(msg)) {
+            const errStatus = status === 403 ? 403 : 401;
+            return Response.json(
+              {
+                error: "byok_key_error",
+                code: errStatus === 403 ? "byok_forbidden" : "byok_invalid_key",
+                source: "byok",
+              },
+              { status: errStatus },
+            );
+          }
+          return null;
+        };
 
         // Preserve legacy Kacuna greeter & key-test contract when mode !== "sefaria"
         if (mode !== "sefaria") {
-          const apiKey = (user?.key || process.env["GEMINI_API_KEY"] || "").trim();
-          if (!apiKey) return Response.json({ error: "no_key" }, { status: 503 });
+          if (resolved.source === "none") return Response.json({ error: "no_key" }, { status: 503 });
           const text = str(b["text"], 1200).trim();
           if (!text) return Response.json({ error: "no_text" }, { status: 400 });
           try {
-            const wav = await geminiSpeak(apiKey, text);
+            const wav = await geminiSpeak(resolved.apiKey, text);
             const buf = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer;
             return new Response(buf, {
               headers: { "content-type": "audio/wav", "cache-control": "no-store" },
             });
           } catch (e) {
-            console.warn("[tts] Gemini speech unavailable:", e instanceof Error ? e.message : e);
+            if (isByok) {
+              const mapped = byokErrorResponse(e);
+              if (mapped) return mapped;
+            }
+            console.warn("[tts] Gemini speech unavailable:", e instanceof Error ? e.name : "unknown_error");
             return Response.json({ error: "tts_unavailable" }, { status: 424 });
           }
         }
@@ -212,8 +269,7 @@ export const Route = createFileRoute("/api/talmud/tts")({
           return Response.json({ error: "no_text" }, { status: 400 });
         }
 
-        const apiKey = (user?.key || process.env["GEMINI_API_KEY"] || "").trim();
-        if (!apiKey) {
+        if (resolved.source === "none") {
           return Response.json(
             { error: "tts_not_configured", code: "missing_gemini_api_key" },
             { status: 503 },
@@ -228,7 +284,7 @@ export const Route = createFileRoute("/api/talmud/tts")({
 
         try {
           const audio = await generateSefariaTtsAudio({
-            apiKey,
+            apiKey: resolved.apiKey,
             text,
             lang,
             voice,
@@ -245,6 +301,10 @@ export const Route = createFileRoute("/api/talmud/tts")({
             },
           });
         } catch (e) {
+          if (isByok) {
+            const mapped = byokErrorResponse(e);
+            if (mapped) return mapped;
+          }
           const msg = e instanceof Error ? e.message : String(e);
           const status = (e as { status?: unknown })?.status;
           if (status === 429 || /429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
@@ -253,7 +313,7 @@ export const Route = createFileRoute("/api/talmud/tts")({
           if (status === 401 || status === 403 || /API_KEY|PERMISSION_DENIED/i.test(msg)) {
             return Response.json({ error: "tts_auth_error" }, { status: 401 });
           }
-          console.warn("[sefaria-tts] Gemini speech error:", msg);
+          console.warn("[sefaria-tts] Gemini speech error:", e instanceof Error ? e.name : "unknown_error");
           return Response.json({ error: "tts_unavailable" }, { status: 502 });
         }
       },

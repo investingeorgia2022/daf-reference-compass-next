@@ -281,15 +281,19 @@ export class PcmPlaybackQueue {
         this.levelRafId = null;
         return;
       }
-      this.analyser.getByteTimeDomainData(this.analyserData);
-      let sumSq = 0;
-      for (let i = 0; i < this.analyserData.length; i += 1) {
-        const v = ((this.analyserData[i] ?? 128) - 128) / 128;
-        sumSq += v * v;
+      try {
+        this.analyser.getByteTimeDomainData(this.analyserData);
+        let sumSq = 0;
+        for (let i = 0; i < this.analyserData.length; i += 1) {
+          const v = ((this.analyserData[i] ?? 128) - 128) / 128;
+          sumSq += v * v;
+        }
+        const rms = Math.min(1, Math.sqrt(sumSq / this.analyserData.length) * 4.2);
+        this.onStateChange?.(true, rms);
+      } catch {
+        // UI/analyser errors must never interrupt scheduled Web Audio playback or the Live socket.
       }
-      const rms = Math.min(1, Math.sqrt(sumSq / this.analyserData.length) * 4.2);
-      this.onStateChange?.(true, rms);
-      this.levelRafId = window.requestAnimationFrame(tick);
+      this.levelRafId = this.playing ? window.requestAnimationFrame(tick) : null;
     };
     this.levelRafId = window.requestAnimationFrame(tick);
   }
@@ -361,6 +365,12 @@ export class PcmPlaybackQueue {
 
   isPlaying(): boolean {
     return this.playing;
+  }
+
+  getRemainingDurationMs(): number {
+    if (!this.audioCtx || !this.playing || this.nextStartTime <= 0) return 0;
+    const remainingSec = this.nextStartTime - this.audioCtx.currentTime;
+    return remainingSec > 0 ? Math.round(remainingSec * 1000) : 0;
   }
 
   async dispose(): Promise<void> {

@@ -2,21 +2,32 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
 import {
   RABBI_STATES,
-  RABBI_STATE_META,
   type RabbiState,
 } from './chavrutaTypes';
+import {
+  RABBI_EXPRESSION_META,
+  RabbiExpressionMachine,
+  rabbiStateToExpression,
+  type RabbiExpressionSnapshot,
+} from './rabbiExpressionMachine';
+import type { AvatarFrame, AvatarSyncHandle } from './avatarTypes';
 
 interface RabbiAvatarStageProps {
   state: RabbiState;
   audioLevel: number;
   subscribeAudioLevel?: (listener: (level: number) => void) => () => void;
+  subscribeBargeIn?: ((listener: () => void) => () => void) | undefined;
+  frameRef?: React.MutableRefObject<AvatarFrame> | undefined;
+  avatarDriver?: AvatarSyncHandle | undefined;
   isLive: boolean;
   compact?: boolean;
   panelOpen?: boolean;
   fillHeight?: boolean;
   expanded?: boolean;
   onToggleExpand?: () => void;
-  expandOverlay?: React.ReactNode;
+  hideExpandButton?: boolean;
+  onStageClick?: (() => void) | undefined;
+  expandOverlay?: React.ReactNode | undefined;
 }
 
 type PortraitStage = 'webp' | 'png' | 'silhouette';
@@ -84,12 +95,17 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
   state,
   audioLevel,
   subscribeAudioLevel,
+  subscribeBargeIn,
+  frameRef,
+  avatarDriver,
   isLive,
   compact = false,
   panelOpen = true,
   fillHeight = false,
   expanded = false,
   onToggleExpand,
+  hideExpandButton = false,
+  onStageClick,
   expandOverlay,
 }) => {
   const [failedVideos, setFailedVideos] = useState<Partial<Record<RabbiState, boolean>>>({});
@@ -98,6 +114,16 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
   const [reducedMotion, setReducedMotion] = useState(false);
   const videoRefs = useRef<Partial<Record<RabbiState, HTMLVideoElement | null>>>({});
   const audioBarRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const browLeftRef = useRef<HTMLSpanElement | null>(null);
+  const browRightRef = useRef<HTMLSpanElement | null>(null);
+  const browClusterRef = useRef<HTMLDivElement | null>(null);
+  const gazeGlintRef = useRef<HTMLSpanElement | null>(null);
+  const cadenceBarRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const microPauseDotRef = useRef<HTMLSpanElement | null>(null);
+  const expressionMachineRef = useRef<RabbiExpressionMachine | null>(null);
+  if (!expressionMachineRef.current) {
+    expressionMachineRef.current = new RabbiExpressionMachine();
+  }
   const haloRef = useRef<HTMLDivElement | null>(null);
   const liveAudioLevelRef = useRef<number>(Math.max(0, Math.min(1, audioLevel)));
   const pauseTimersRef = useRef<Partial<Record<RabbiState, number>>>({});
@@ -365,22 +391,35 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
     };
   }, []);
 
-  const meta = RABBI_STATE_META[state];
+  const expression = rabbiStateToExpression(state);
+  const meta = RABBI_EXPRESSION_META[expression];
   const clampedLevel = Math.max(0, Math.min(1, audioLevel));
   const hasActiveVideo = !failedVideos[state];
   const isVideoPlaying = panelOpen && hasActiveVideo && Boolean(readyVideos[state]);
   const haloScale = reducedMotion || isVideoPlaying ? 1 : 1 + clampedLevel * 0.14;
   const haloOpacity = isLive ? 0.35 + clampedLevel * 0.55 : 0.2;
 
-  // Drive ONLY the sibling audio meter bars & ambient halo via refs/rAF —
+  // Keep the decoupled expression state machine synced with session posture transitions.
+  useEffect(() => {
+    expressionMachineRef.current?.setBaseState(state, {
+      isLive,
+      isSpeaking: state === 'speaking',
+    });
+  }, [state, isLive]);
+
+  // Drive ONLY the sibling audio meter bars, ambient halo & expression micro-overlays via refs/rAF —
   // NEVER apply scale/translate/transform to <video>, <img>, or the stage wrapper.
   useEffect(() => {
     const weights = [0.45, 0.9, 0.6];
-    let rafId: number | null = null;
+    const cadenceWeights = [0.5, 0.85, 1.0, 0.8, 0.45];
+    let audioRafId: number | null = null;
+    let exprRafId: number | null = null;
+    let active = true;
 
     const paintLevel = () => {
-      rafId = null;
+      audioRafId = null;
       const lvl = liveAudioLevelRef.current;
+      expressionMachineRef.current?.setAudioLevel(lvl);
       for (let idx = 0; idx < weights.length; idx += 1) {
         const bar = audioBarRefs.current[idx];
         if (!bar) continue;
@@ -396,25 +435,147 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
       }
     };
 
+    const applyExpressionSnapshot = (snap: RabbiExpressionSnapshot) => {
+      const cluster = browClusterRef.current;
+      if (cluster) {
+        const breathY = (snap.breath * 1.4).toFixed(2);
+        const tiltDeg = (snap.headTilt * 1.8).toFixed(2);
+        cluster.style.transform = `translate3d(0, ${breathY}px, 0) rotate(${tiltDeg}deg)`;
+      }
+
+      const leftBrow = browLeftRef.current;
+      const rightBrow = browRightRef.current;
+      if (leftBrow && rightBrow) {
+        const liftPx = (-snap.browLift * 3.5).toFixed(2);
+        const leftRot = (snap.browTilt * 11).toFixed(2);
+        const rightRot = (-snap.browTilt * 11).toFixed(2);
+        leftBrow.style.transform = `translate3d(0, ${liftPx}px, 0) rotate(${leftRot}deg)`;
+        rightBrow.style.transform = `translate3d(0, ${liftPx}px, 0) rotate(${rightRot}deg)`;
+        const browOpacity = (0.35 + Math.min(0.55, Math.abs(snap.browLift) * 0.38 + snap.gestureEnergy * 0.25)).toFixed(2);
+        leftBrow.style.opacity = browOpacity;
+        rightBrow.style.opacity = browOpacity;
+      }
+
+      const glint = gazeGlintRef.current;
+      if (glint) {
+        const gx = (snap.gazeX * 18).toFixed(2);
+        const gy = (-snap.gazeY * 6).toFixed(2);
+        glint.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+        glint.style.opacity = (isLive ? 0.55 + snap.gestureEnergy * 0.35 : 0.22).toFixed(2);
+      }
+
+      for (let i = 0; i < cadenceWeights.length; i += 1) {
+        const seg = cadenceBarRefs.current[i];
+        if (!seg) continue;
+        const w = cadenceWeights[i] ?? 0.6;
+        const energy = i === 0 || i === 4 ? snap.gestureEnergy : snap.mouthEnergy;
+        const scaleX = Math.max(0.18, Math.min(1, 0.18 + energy * w * (snap.microPause ? 0.35 : 0.85)));
+        seg.style.transform = `scaleX(${scaleX.toFixed(3)})`;
+      }
+
+      const pauseDot = microPauseDotRef.current;
+      if (pauseDot) {
+        pauseDot.style.opacity = snap.microPause ? '1' : '0';
+      }
+    };
+
+    const paintExpression = (nowMs: number) => {
+      const machine = expressionMachineRef.current;
+      if (!machine) return;
+      applyExpressionSnapshot(machine.step(nowMs));
+    };
+
+    const activeFrameRef = frameRef ?? avatarDriver?.frameRef;
+    if (avatarDriver) {
+      const unsubDriver = avatarDriver.subscribe((snap, lvl) => {
+        const frame = activeFrameRef?.current ?? snap;
+        liveAudioLevelRef.current = activeFrameRef?.current?.audioLevel ?? lvl;
+        paintLevel();
+        if (!reducedMotion) {
+          applyExpressionSnapshot(frame);
+        }
+      });
+      return () => {
+        active = false;
+        unsubDriver();
+        if (audioRafId !== null && typeof window !== 'undefined') {
+          window.cancelAnimationFrame(audioRafId);
+        }
+      };
+    }
+
+    const tickExpression = (ts: number) => {
+      exprRafId = null;
+      if (!active || !panelOpen || reducedMotion) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      paintExpression(ts);
+      if (isLive) {
+        exprRafId = window.requestAnimationFrame(tickExpression);
+      }
+    };
+
     if (!subscribeAudioLevel) {
       liveAudioLevelRef.current = clampedLevel;
       paintLevel();
-      return;
     }
 
-    const unsubscribe = subscribeAudioLevel((nextLevel) => {
-      liveAudioLevelRef.current = Math.max(0, Math.min(1, nextLevel));
-      if (rafId !== null || typeof window === 'undefined') return;
-      rafId = window.requestAnimationFrame(paintLevel);
-    });
+    const unsubscribe = subscribeAudioLevel
+      ? subscribeAudioLevel((nextLevel) => {
+          liveAudioLevelRef.current = Math.max(0, Math.min(1, nextLevel));
+          expressionMachineRef.current?.setAudioLevel(liveAudioLevelRef.current);
+          if (audioRafId !== null || typeof window === 'undefined') return;
+          audioRafId = window.requestAnimationFrame(paintLevel);
+        })
+      : undefined;
 
-    return () => {
-      unsubscribe();
-      if (rafId !== null && typeof window !== 'undefined') {
-        window.cancelAnimationFrame(rafId);
+    const unsubscribeBargeIn = subscribeBargeIn
+      ? subscribeBargeIn(() => {
+          liveAudioLevelRef.current = 0;
+          expressionMachineRef.current?.triggerBargeInDecay(
+            typeof performance !== 'undefined' ? performance.now() : Date.now()
+          );
+          if (audioRafId === null && typeof window !== 'undefined') {
+            audioRafId = window.requestAnimationFrame(paintLevel);
+          }
+        })
+      : undefined;
+
+    if (typeof window !== 'undefined' && panelOpen && !reducedMotion) {
+      paintExpression(typeof performance !== 'undefined' ? performance.now() : Date.now());
+      if (isLive) {
+        exprRafId = window.requestAnimationFrame(tickExpression);
+      }
+    }
+
+    const handleVisibility = () => {
+      if (!active || !panelOpen || reducedMotion || !isLive) return;
+      if (document.visibilityState === 'visible' && exprRafId === null) {
+        exprRafId = window.requestAnimationFrame(tickExpression);
+      } else if (document.visibilityState === 'hidden' && exprRafId !== null) {
+        window.cancelAnimationFrame(exprRafId);
+        exprRafId = null;
       }
     };
-  }, [subscribeAudioLevel, clampedLevel, isLive, isVideoPlaying, reducedMotion]);
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+      unsubscribeBargeIn?.();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      if (audioRafId !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(audioRafId);
+      }
+      if (exprRafId !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(exprRafId);
+      }
+    };
+  }, [avatarDriver, frameRef, subscribeAudioLevel, subscribeBargeIn, clampedLevel, isLive, isVideoPlaying, reducedMotion, panelOpen, state]);
 
   const mediaFitClass =
     fillHeight || expanded
@@ -432,7 +593,9 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
   return (
     <div
       data-testid="rabbi-avatar-stage"
+      data-avatar-mode="2d"
       data-rabbi-state={state}
+      data-rabbi-expression={expression}
       data-video-playing={isVideoPlaying ? 'true' : 'false'}
       data-stage-expanded={expanded ? 'true' : 'false'}
       style={{
@@ -441,6 +604,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
         contain: 'layout style paint',
         isolation: 'isolate',
       }}
+      onClick={onStageClick}
       className={`relative overflow-hidden bg-[#0C0F17] ${sizeClass}`}
     >
       {/* Ambient candlelit Beit Midrash backdrop */}
@@ -693,8 +857,8 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
         })}
       </div>
 
-      {/* Top-right Expand stage button (normal mode) */}
-      {onToggleExpand && !expanded && (
+      {/* Top-right Expand stage button (normal mode, omitted when rail hosts expand control) */}
+      {onToggleExpand && !expanded && !hideExpandButton && (
         <button
           type="button"
           data-testid="chavruta-expand-stage-btn"
@@ -709,6 +873,80 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
 
       {/* Optional floating overlay in Expand mode (no backdrop-blur for smooth video playback) */}
       {expanded && expandOverlay}
+
+      {/* Compositor-isolated expressive brow/gaze/cadence micro-cue overlay (sibling to video — zero repaint impact) */}
+      <div
+        data-testid="rabbi-expression-overlay"
+        aria-hidden="true"
+        style={{
+          contain: 'layout style paint',
+          isolation: 'isolate',
+          transform: 'translate3d(0, 0, 0)',
+        }}
+        className="pointer-events-none absolute inset-x-0 top-3 bottom-9 z-[5] flex flex-col items-center justify-between"
+      >
+        <div
+          ref={browClusterRef}
+          data-testid="rabbi-brow-cluster"
+          style={{ transform: 'translate3d(0, 0, 0) rotate(0deg)' }}
+          className="flex items-center gap-3"
+        >
+          <span
+            ref={browLeftRef}
+            data-testid="rabbi-brow-left"
+            style={{
+              backgroundColor: meta.browColor,
+              transform: 'translate3d(0, 0, 0) rotate(0deg)',
+            }}
+            className="h-[2px] w-5 rounded-full transition-colors duration-300"
+          />
+          <span
+            ref={gazeGlintRef}
+            data-testid="rabbi-gaze-glint"
+            style={{
+              backgroundColor: meta.browColor,
+              boxShadow: `0 0 8px 1px ${meta.ringColor}`,
+              transform: 'translate3d(0, 0, 0)',
+            }}
+            className="h-1.5 w-1.5 rounded-full transition-colors duration-300"
+          />
+          <span
+            ref={browRightRef}
+            data-testid="rabbi-brow-right"
+            style={{
+              backgroundColor: meta.browColor,
+              transform: 'translate3d(0, 0, 0) rotate(0deg)',
+            }}
+            className="h-[2px] w-5 rounded-full transition-colors duration-300"
+          />
+        </div>
+        <div className="flex items-center gap-2 self-end pr-3">
+          <span
+            ref={microPauseDotRef}
+            data-testid="rabbi-micro-pause-dot"
+            style={{ opacity: 0 }}
+            className="h-1 w-1 rounded-full bg-amber-100/80 transition-opacity duration-200 shrink-0"
+          />
+          <div
+            data-testid="rabbi-mouth-cadence"
+            className="hidden sm:flex items-center gap-0.5"
+          >
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <span
+                key={idx}
+                ref={(el) => {
+                  cadenceBarRefs.current[idx] = el;
+                }}
+                style={{
+                  backgroundColor: meta.browColor,
+                  transform: 'scaleX(0.22)',
+                }}
+                className="h-[2px] w-2 origin-center rounded-full opacity-75 transition-colors duration-300"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* Sibling audio/posture overlay isolated outside the video repaint boundary */}
       <div

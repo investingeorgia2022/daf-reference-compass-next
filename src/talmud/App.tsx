@@ -8804,6 +8804,7 @@ export function App() {
       <DafSefariaSlideUpDrawer
         request={dafSefariaDrawerRequest}
         isDark={isDark}
+        isChavrutaOpen={isAiChavrutaOpen}
         onClose={() => setDafSefariaDrawerRequest(null)}
         onOpenFullSefaria={(targetRef) => openFullSefariaFromDaf(targetRef)}
         onJumpToVilnaDaf={(jump) => {

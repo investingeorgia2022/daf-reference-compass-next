@@ -231,6 +231,88 @@ export function isAllowedWsOrigin(
   return candidates.includes(originHost);
 }
 
+export type WsCloseCategory =
+  | "normal"
+  | "going_away"
+  | "policy_or_idle_timeout"
+  | "internal_or_quota_error"
+  | "rate_limited"
+  | "origin_rejected"
+  | "abnormal";
+
+export function sanitizeWsDiagnosticReason(raw: unknown, maxLen = 180): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/(AIza[0-9A-Za-z_-]{8,})/g, "[redacted_key]")
+    .replace(/([?&](?:key|access_token|token|api_?key)=)[^&\s"'<>]+/gi, "$1[redacted]")
+    .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function classifyWsCloseCode(code: number, reason = ""): WsCloseCategory {
+  if (code === 429 || /\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED/i.test(reason)) {
+    return "rate_limited";
+  }
+  if (code === 1000) return "normal";
+  if (code === 1001) return "going_away";
+  if (code === 1008) return "policy_or_idle_timeout";
+  if (code === 1011) return "internal_or_quota_error";
+  return "abnormal";
+}
+
+function extractSafeOriginHost(origin: string | null | undefined): string {
+  if (!origin) return "none";
+  try {
+    return new URL(origin).host.toLowerCase().slice(0, 120) || "invalid";
+  } catch {
+    return "invalid";
+  }
+}
+
+export function logWsOriginRejection(origin: string | null | undefined): void {
+  console.warn(
+    JSON.stringify({
+      scope: "chavruta-live-ws",
+      event: "origin_rejected",
+      category: "origin_rejected",
+      code: 403,
+      originHost: extractSafeOriginHost(origin),
+    }),
+  );
+}
+
+function logWsUpstreamEvent(
+  level: "warn" | "error",
+  payload: {
+    event: "missing_api_key" | "upstream_error" | "upstream_close" | "upstream_connect_failed";
+    code: number;
+    model: string;
+    voice: string;
+    lang: string;
+    reason?: string;
+  },
+): void {
+  const safeReason = sanitizeWsDiagnosticReason(payload.reason);
+  const category = classifyWsCloseCode(payload.code, safeReason);
+  const line = JSON.stringify({
+    scope: "chavruta-live-ws",
+    event: payload.event,
+    category,
+    code: payload.code,
+    model: payload.model,
+    voice: payload.voice,
+    lang: payload.lang,
+    ...(safeReason ? { reason: safeReason } : {}),
+  });
+  if (level === "error") {
+    console.error(line);
+  } else {
+    console.warn(line);
+  }
+}
+
 function isValidRabbiState(value: unknown): value is RabbiState {
   return typeof value === "string" && ALLOWED_RABBI_STATES.has(value);
 }
@@ -317,7 +399,14 @@ export function attachChavrutaLiveBridge(
   ).trim();
 
   if (!apiKey) {
-    console.error("[chavruta-live-ws] missing GEMINI_API_KEY on server");
+    logWsUpstreamEvent("error", {
+      event: "missing_api_key",
+      code: 1011,
+      model: resolveModel(options.model),
+      voice: resolveVoice(options.voice),
+      lang: normalizeChavrutaLang(options.lang),
+      reason: "missing_gemini_api_key",
+    });
     safeSendJson(client, {
       type: "error",
       code: "missing_gemini_api_key",
@@ -492,28 +581,35 @@ export function attachChavrutaLiveBridge(
         },
         onmessage: handleGeminiMessage,
         onerror: (err: ErrorEvent) => {
-          console.error("[chavruta-live-ws] upstream Gemini Live error", {
+          const safeMsg = sanitizeWsDiagnosticReason(err.message) || "unknown_error";
+          const detectedCode = /\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED/i.test(safeMsg)
+            ? 429
+            : 1011;
+          logWsUpstreamEvent("error", {
+            event: "upstream_error",
+            code: detectedCode,
             model: modelName,
             voice: voiceName,
             lang: activeLang,
-            message: err.message || "unknown_error",
+            reason: safeMsg,
           });
           if (closed) return;
           safeSendJson(client, {
             type: "error",
-            message: err.message || "Live connection error on server.",
+            message: safeMsg !== "unknown_error" ? safeMsg : "Live connection error on server.",
           });
         },
         onclose: (event: CloseEvent) => {
           const code = event.code || 1000;
-          const reason = event.reason || "";
+          const safeReason = sanitizeWsDiagnosticReason(event.reason);
           if (code !== 1000) {
-            console.warn("[chavruta-live-ws] upstream Gemini Live closed abnormally", {
+            logWsUpstreamEvent(code === 1011 ? "error" : "warn", {
+              event: "upstream_close",
+              code,
               model: modelName,
               voice: voiceName,
               lang: activeLang,
-              code,
-              reason,
+              reason: safeReason,
             });
           }
           session = null;
@@ -522,9 +618,14 @@ export function attachChavrutaLiveBridge(
           safeSendJson(client, {
             type: "closed",
             code,
-            reason,
+            reason: safeReason,
           });
-          client.close(code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015 ? code : 1000, reason || "upstream_closed");
+          client.close(
+            code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015
+              ? code
+              : 1000,
+            safeReason || "upstream_closed",
+          );
         },
       },
     })
@@ -544,17 +645,24 @@ export function attachChavrutaLiveBridge(
       }
     })
     .catch((err) => {
-      const message =
-        err instanceof Error ? err.message : "Failed to open Gemini Live session on server.";
-      console.error("[chavruta-live-ws] upstream Gemini Live connect failed", {
+      const safeMessage =
+        sanitizeWsDiagnosticReason(
+          err instanceof Error ? err.message : "Failed to open Gemini Live session on server.",
+        ) || "Failed to open Gemini Live session on server.";
+      const detectedCode = /\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED/i.test(safeMessage)
+        ? 429
+        : 1011;
+      logWsUpstreamEvent("error", {
+        event: "upstream_connect_failed",
+        code: detectedCode,
         model: modelName,
         voice: voiceName,
         lang: activeLang,
-        message,
+        reason: safeMessage,
       });
       if (closed) return;
       closed = true;
-      safeSendJson(client, { type: "error", message });
+      safeSendJson(client, { type: "error", message: safeMessage });
       client.close(1011, "live_connect_failed");
     });
 }

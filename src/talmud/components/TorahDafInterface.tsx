@@ -42,7 +42,7 @@ import {
 } from '../utils/sefariaGeorgianApi';
 import {
   setTranslationEngine,
-  getBackendUrl,
+  fetchTranslateProfessional,
   normalizeGeorgianJewishTerms,
 } from '../utils/georgianTranslator';
 
@@ -404,23 +404,18 @@ async function translateWithAIExplicit(params: {
   const en = (params.english || '').trim();
   if (!he && !en) return '';
 
-  const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      hebrewOriginal: he.slice(0, 5000),
-      text: en.slice(0, 5000),
-      tractate: params.bookName,
-      daf: String(params.chapter),
-      sectionType: params.sectionType || 'torah',
-      targetLang: 'ka',
-    }),
+  const res = await fetchTranslateProfessional({
+    hebrewOriginal: he.slice(0, 5000),
+    text: en.slice(0, 5000),
+    tractate: params.bookName,
+    daf: String(params.chapter),
+    sectionType: params.sectionType || 'torah',
+    targetLang: 'ka',
   });
   if (!res.ok) {
-    throw new Error(`ai_http_${res.status}`);
+    throw new Error(res.skipped ? 'ai_cooldown_active' : `ai_http_${res.status}`);
   }
-  const data = await res.json();
-  const translated = typeof data?.translation === 'string' ? data.translation.trim() : '';
+  const translated = res.translation.trim();
   if (!translated || !/[\u10A0-\u10FF]/.test(translated)) {
     throw new Error('ai_empty_translation');
   }
@@ -463,22 +458,17 @@ async function translateWithGoogleExplicit(params: {
     // fall through to server proxy
   }
 
-  // 2) Same-origin server Google Translate proxy
-  const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      provider: 'google',
-      text: trimmed,
-      sourceLang,
-      targetLang: 'ka',
-    }),
+  // 2) Same-origin server Google Translate proxy (deduped + Retry-After cooldown)
+  const res = await fetchTranslateProfessional({
+    provider: 'google',
+    text: trimmed,
+    sourceLang,
+    targetLang: 'ka',
   });
   if (!res.ok) {
-    throw new Error(`google_http_${res.status}`);
+    throw new Error(res.skipped ? 'google_cooldown_active' : `google_http_${res.status}`);
   }
-  const data = await res.json();
-  const translated = typeof data?.translation === 'string' ? data.translation.trim() : '';
+  const translated = res.translation.trim();
   if (!translated || !/[\u10A0-\u10FF]/.test(translated)) {
     throw new Error('google_empty_translation');
   }
