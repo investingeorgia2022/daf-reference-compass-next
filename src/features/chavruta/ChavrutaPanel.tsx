@@ -115,6 +115,40 @@ function triggerSafeSefariaAnchor(url: string): void {
   document.body.removeChild(link);
 }
 
+const FLOAT_MIN_WIDTH = 176;
+const FLOAT_MIN_HEIGHT = 216;
+const FLOAT_COMPACT_CHROME_WIDTH = 270;
+
+function clampFloatingSize(
+  width: number,
+  height: number
+): { width: number; height: number } {
+  if (typeof window === 'undefined') {
+    return {
+      width: Math.max(FLOAT_MIN_WIDTH, width),
+      height: Math.max(FLOAT_MIN_HEIGHT, height),
+    };
+  }
+  const maxWidth = Math.max(
+    FLOAT_MIN_WIDTH,
+    Math.min(720, Math.floor(window.innerWidth * 0.92))
+  );
+  const maxHeight = Math.max(
+    FLOAT_MIN_HEIGHT,
+    Math.min(820, Math.floor(window.innerHeight * 0.88))
+  );
+  return {
+    width: Math.round(Math.min(maxWidth, Math.max(FLOAT_MIN_WIDTH, width))),
+    height: Math.round(Math.min(maxHeight, Math.max(FLOAT_MIN_HEIGHT, height))),
+  };
+}
+
+function getTouchDistance(t1: Touch, t2: Touch): number {
+  const dx = t1.clientX - t2.clientX;
+  const dy = t1.clientY - t2.clientY;
+  return Math.hypot(dx, dy);
+}
+
 function clampFloatingPosition(
   x: number,
   y: number,
@@ -171,15 +205,34 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   const [isFloating, setIsFloating] = useState(false);
   const [isFloatingCompact, setIsFloatingCompact] = useState(false);
   const [floatingPos, setFloatingPos] = useState<{ x: number; y: number } | null>(null);
+  const [floatingSize, setFloatingSize] = useState<{ width: number; height: number } | null>(null);
   const [isDraggingFloat, setIsDraggingFloat] = useState(false);
+  const [isResizingFloat, setIsResizingFloat] = useState(false);
   const [isNarrowPane, setIsNarrowPane] = useState(false);
   const panelRootRef = useRef<HTMLElement | null>(null);
+  const floatingAsideRef = useRef<HTMLElement | null>(null);
   const hoverLeaveTimerRef = useRef<number | null>(null);
   const dragOriginRef = useRef<{
     pointerX: number;
     pointerY: number;
     startX: number;
     startY: number;
+  } | null>(null);
+  const resizeOriginRef = useRef<{
+    corner: 'se' | 'sw';
+    pointerX: number;
+    pointerY: number;
+    startWidth: number;
+    startHeight: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const pinchOriginRef = useRef<{
+    startDist: number;
+    startWidth: number;
+    startHeight: number;
+    centerX: number;
+    centerY: number;
   } | null>(null);
   const [draftText, setDraftText] = useState('');
   const [copiedBundle, setCopiedBundle] = useState(false);
@@ -252,8 +305,22 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     });
   }, [clearHoverLeaveTimer]);
 
-  const floatWidth = isFloatingCompact ? 248 : 336;
-  const floatHeight = isFloatingCompact ? 320 : showTranscript ? 520 : 464;
+  const defaultFloatWidth = isFloatingCompact ? 248 : 336;
+  const defaultFloatHeight = isFloatingCompact ? 320 : showTranscript ? 520 : 464;
+  const clampedFloatSize = clampFloatingSize(
+    floatingSize?.width ?? defaultFloatWidth,
+    floatingSize?.height ?? defaultFloatHeight
+  );
+  const floatWidth = clampedFloatSize.width;
+  const floatHeight = clampedFloatSize.height;
+  const isFloatChromeCompact = isFloatingCompact || floatWidth < FLOAT_COMPACT_CHROME_WIDTH;
+  const floatPosRef = useRef<{ x: number; y: number } | null>(floatingPos);
+  const floatSizeRef = useRef<{ width: number; height: number }>({
+    width: floatWidth,
+    height: floatHeight,
+  });
+  floatPosRef.current = floatingPos;
+  floatSizeRef.current = { width: floatWidth, height: floatHeight };
 
   const setFloatingMode = useCallback(
     (nextFloating: boolean) => {
@@ -306,20 +373,106 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   useEffect(() => {
     if (!isFloating || typeof window === 'undefined') return;
     const onResize = () => {
-      setFloatingPos((prev) =>
-        prev
-          ? clampFloatingPosition(prev.x, prev.y, floatWidth, floatHeight)
+      setFloatingSize((prev) => (prev ? clampFloatingSize(prev.width, prev.height) : prev));
+      setFloatingPos((prev) => {
+        const size = floatSizeRef.current;
+        return prev
+          ? clampFloatingPosition(prev.x, prev.y, size.width, size.height)
           : clampFloatingPosition(
-              window.innerWidth - floatWidth - 16,
-              window.innerHeight - floatHeight - 84,
-              floatWidth,
-              floatHeight
-            )
-      );
+              window.innerWidth - size.width - 16,
+              window.innerHeight - size.height - 84,
+              size.width,
+              size.height
+            );
+      });
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [isFloating, floatWidth, floatHeight]);
+  }, [isFloating]);
+
+  // Two-finger pinch-to-zoom resize for floating window (non-passive so page does not zoom)
+  useEffect(() => {
+    if (!isFloating) return;
+    const el = floatingAsideRef.current;
+    if (!el) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      if (!t1 || !t2) return;
+      const dist = getTouchDistance(t1, t2);
+      if (dist < 10) return;
+
+      const curSize = floatSizeRef.current;
+      const curPos =
+        floatPosRef.current ??
+        clampFloatingPosition(
+          window.innerWidth - curSize.width - 16,
+          window.innerHeight - curSize.height - 84,
+          curSize.width,
+          curSize.height
+        );
+
+      pinchOriginRef.current = {
+        startDist: dist,
+        startWidth: curSize.width,
+        startHeight: curSize.height,
+        centerX: curPos.x + curSize.width / 2,
+        centerY: curPos.y + curSize.height / 2,
+      };
+      setIsDraggingFloat(false);
+      dragOriginRef.current = null;
+      resizeOriginRef.current = null;
+      setIsResizingFloat(true);
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      const origin = pinchOriginRef.current;
+      if (!origin || e.touches.length !== 2) return;
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      if (!t1 || !t2) return;
+      const dist = getTouchDistance(t1, t2);
+      if (dist < 10) return;
+
+      e.preventDefault();
+      const ratio = dist / origin.startDist;
+      const next = clampFloatingSize(
+        origin.startWidth * ratio,
+        origin.startHeight * ratio
+      );
+      setFloatingSize(next);
+      setFloatingPos(
+        clampFloatingPosition(
+          origin.centerX - next.width / 2,
+          origin.centerY - next.height / 2,
+          next.width,
+          next.height
+        )
+      );
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2 && pinchOriginRef.current) {
+        pinchOriginRef.current = null;
+        setIsResizingFloat(false);
+      }
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
+      pinchOriginRef.current = null;
+    };
+  }, [isFloating]);
 
   useEffect(() => {
     return () => {
@@ -1147,9 +1300,64 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         floatHeight
       );
 
+    const startCornerResize = (corner: 'se' | 'sw') => (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFloat(false);
+      dragOriginRef.current = null;
+      setIsResizingFloat(true);
+      resizeOriginRef.current = {
+        corner,
+        pointerX: e.clientX,
+        pointerY: e.clientY,
+        startWidth: floatWidth,
+        startHeight: floatHeight,
+        startX: pos.x,
+        startY: pos.y,
+      };
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+
+    const moveCornerResize = (e: React.PointerEvent<HTMLDivElement>) => {
+      const origin = resizeOriginRef.current;
+      if (!origin) return;
+      e.stopPropagation();
+      const dx = e.clientX - origin.pointerX;
+      const dy = e.clientY - origin.pointerY;
+      const rawWidth = origin.corner === 'se' ? origin.startWidth + dx : origin.startWidth - dx;
+      const rawHeight = origin.startHeight + dy;
+      const nextSize = clampFloatingSize(rawWidth, rawHeight);
+      setFloatingSize(nextSize);
+      const nextX =
+        origin.corner === 'sw'
+          ? origin.startX + (origin.startWidth - nextSize.width)
+          : origin.startX;
+      setFloatingPos(
+        clampFloatingPosition(nextX, origin.startY, nextSize.width, nextSize.height)
+      );
+    };
+
+    const endCornerResize = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!resizeOriginRef.current) return;
+      e.stopPropagation();
+      resizeOriginRef.current = null;
+      setIsResizingFloat(false);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+
     return createPortal(
       <aside
+        ref={floatingAsideRef}
         data-testid="chavruta-floating-window"
+        data-resizing={isResizingFloat ? 'true' : 'false'}
         aria-label="Floating Chavruta Window"
         style={{
           left: `${pos.x}px`,
@@ -1219,12 +1427,15 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={() => setIsFloatingCompact((v) => !v)}
-              aria-label={isFloatingCompact ? 'Expand floating window' : 'Shrink floating window'}
-              title={isFloatingCompact ? 'Standard size' : 'Compact PiP size'}
+              onClick={() => {
+                setFloatingSize(null);
+                setIsFloatingCompact((v) => !v);
+              }}
+              aria-label={isFloatChromeCompact ? 'Expand floating window' : 'Shrink floating window'}
+              title={isFloatChromeCompact ? 'Standard size' : 'Compact PiP size'}
               className="flex h-6 w-6 items-center justify-center rounded-md border border-amber-200/20 text-amber-100/80 hover:bg-white/10 cursor-pointer"
             >
-              {isFloatingCompact ? (
+              {isFloatChromeCompact ? (
                 <Maximize2 className="h-3 w-3" />
               ) : (
                 <Minimize2 className="h-3 w-3" />
@@ -1329,12 +1540,12 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         </div>
 
         {/* Optional compact transcript */}
-        {showTranscript && !isFloatingCompact && (
+        {showTranscript && !isFloatChromeCompact && (
           <div className="h-28 shrink-0 px-1.5 pb-1">{transcriptDrawerEl}</div>
         )}
 
         {/* Compact 4-button dock */}
-        <footer className="shrink-0 space-y-1.5 border-t border-amber-300/18 bg-[#121726] px-2 py-1.5">
+        <footer className="relative shrink-0 space-y-1.5 border-t border-amber-300/18 bg-[#121726] px-2 py-1.5">
           <div className="grid grid-cols-4 gap-1">
             <button
               type="button"
@@ -1348,7 +1559,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               }`}
             >
               {isConnected ? <PhoneOff className="h-3 w-3" /> : <Phone className="h-3 w-3" />}
-              {!isFloatingCompact && <span>{isConnected ? 'End' : 'Start'}</span>}
+              {!isFloatChromeCompact && <span>{isConnected ? 'End' : 'Start'}</span>}
             </button>
             <button
               type="button"
@@ -1358,7 +1569,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               className="flex h-8 items-center justify-center gap-1 rounded-lg border border-orange-300/35 bg-orange-500/15 text-[10.5px] font-bold text-orange-100 disabled:opacity-35 cursor-pointer"
             >
               <Square className="h-2.5 w-2.5 fill-current" />
-              {!isFloatingCompact && <span>Stop</span>}
+              {!isFloatChromeCompact && <span>Stop</span>}
             </button>
             <button
               type="button"
@@ -1372,7 +1583,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               }`}
             >
               {live.isMicActive ? <Mic className="h-3 w-3" /> : <MicOff className="h-3 w-3" />}
-              {!isFloatingCompact && <span>{live.isMicActive ? 'Live' : 'Mic'}</span>}
+              {!isFloatChromeCompact && <span>{live.isMicActive ? 'Live' : 'Mic'}</span>}
             </button>
             <button
               type="button"
@@ -1386,11 +1597,47 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               }`}
             >
               <MessageSquareText className="h-3 w-3" />
-              {!isFloatingCompact && <span>Text</span>}
+              {!isFloatChromeCompact && <span>Text</span>}
             </button>
           </div>
-          {!isFloatingCompact && composerEl}
+          {!isFloatChromeCompact && composerEl}
         </footer>
+
+        {/* Bottom-left resize handle */}
+        <div
+          data-testid="chavruta-floating-resize-sw"
+          role="separator"
+          aria-label="Resize floating Chavruta window from bottom-left"
+          title="Drag to resize"
+          style={{ touchAction: 'none' }}
+          onPointerDown={startCornerResize('sw')}
+          onPointerMove={moveCornerResize}
+          onPointerUp={endCornerResize}
+          onPointerCancel={endCornerResize}
+          className="absolute bottom-0 left-0 z-20 flex h-7 w-7 cursor-nesw-resize items-end justify-start p-1 text-amber-300/55 hover:text-amber-200"
+        >
+          <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" aria-hidden="true">
+            <path d="M10 10L2 2M6 10L2 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </div>
+
+        {/* Bottom-right resize handle */}
+        <div
+          data-testid="chavruta-floating-resize-se"
+          role="separator"
+          aria-label="Resize floating Chavruta window from bottom-right"
+          title="Drag to resize"
+          style={{ touchAction: 'none' }}
+          onPointerDown={startCornerResize('se')}
+          onPointerMove={moveCornerResize}
+          onPointerUp={endCornerResize}
+          onPointerCancel={endCornerResize}
+          className="absolute bottom-0 right-0 z-20 flex h-7 w-7 cursor-nwse-resize items-end justify-end p-1 text-amber-300/55 hover:text-amber-200"
+        >
+          <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" aria-hidden="true">
+            <path d="M2 10L10 2M6 10L10 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </div>
       </aside>,
       document.body
     );

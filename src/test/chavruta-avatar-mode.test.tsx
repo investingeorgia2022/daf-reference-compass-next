@@ -116,4 +116,118 @@ describe('Chavruta avatarMode (2D/3D) & shared driver', () => {
     expect(screen.getByTestId('rabbi-avatar-stage')).toHaveAttribute('data-avatar-mode', '2d');
     expect(window.sessionStorage.getItem(AVATAR_MODE_STORAGE_KEY)).toBe('2d');
   });
+
+  it('resizes floating Chavruta window via SE/SW corner drag and two-finger pinch with clamping', () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+
+    try {
+      render(
+        <ChavrutaPanel
+          open={true}
+          onClose={() => undefined}
+          passageContext={{
+            folioLabel: 'Berakhot 2a',
+            tractateId: 'berakhot',
+            dafId: '2a',
+            marginalia: [],
+          }}
+          getPdfCanvas={() => null}
+          isWide={false}
+          onToggleWide={() => undefined}
+          uiLang="en"
+        />
+      );
+
+      fireEvent.click(screen.getByLabelText('Pop out floating window'));
+      const floatingWin = screen.getByTestId('chavruta-floating-window');
+      const initialWidth = parseFloat(floatingWin.style.width);
+      const initialHeight = parseFloat(floatingWin.style.height);
+      expect(initialWidth).toBeGreaterThanOrEqual(176);
+      expect(initialHeight).toBeGreaterThanOrEqual(216);
+
+      const pointerEvent = (type: string, clientX: number, clientY: number, pointerId: number) => {
+        const evt = new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX,
+          clientY,
+        });
+        Object.defineProperty(evt, 'pointerId', { value: pointerId });
+        return evt;
+      };
+
+      // Drag bottom-right corner outward to enlarge
+      const seHandle = screen.getByTestId('chavruta-floating-resize-se');
+      act(() => {
+        seHandle.dispatchEvent(pointerEvent('pointerdown', 500, 500, 1));
+      });
+      act(() => {
+        seHandle.dispatchEvent(pointerEvent('pointermove', 580, 560, 1));
+      });
+      act(() => {
+        seHandle.dispatchEvent(pointerEvent('pointerup', 580, 560, 1));
+      });
+
+      const afterSeW = parseFloat(floatingWin.style.width);
+      const afterSeH = parseFloat(floatingWin.style.height);
+      expect(afterSeW).toBe(initialWidth + 80);
+      expect(afterSeH).toBe(initialHeight + 60);
+
+      // Drag bottom-left corner strongly right to shrink down to minimum clamp
+      const swHandle = screen.getByTestId('chavruta-floating-resize-sw');
+      act(() => {
+        swHandle.dispatchEvent(pointerEvent('pointerdown', 300, 500, 2));
+      });
+      act(() => {
+        swHandle.dispatchEvent(pointerEvent('pointermove', 900, 100, 2));
+      });
+      act(() => {
+        swHandle.dispatchEvent(pointerEvent('pointerup', 900, 100, 2));
+      });
+
+      expect(parseFloat(floatingWin.style.width)).toBe(176);
+      expect(parseFloat(floatingWin.style.height)).toBe(216);
+
+      // Two-finger pinch outward to double the size proportionally
+      const touchEvent = (type: string, pts: Array<[number, number]>) => {
+        const evt = new Event(type, { bubbles: true, cancelable: true }) as Event & {
+          touches: Array<{ clientX: number; clientY: number }>;
+        };
+        Object.defineProperty(evt, 'touches', {
+          value: pts.map(([clientX, clientY]) => ({ clientX, clientY })),
+        });
+        return evt;
+      };
+
+      act(() => {
+        floatingWin.dispatchEvent(
+          touchEvent('touchstart', [
+            [200, 300],
+            [300, 300],
+          ])
+        );
+      });
+      const moveEvt = touchEvent('touchmove', [
+        [150, 300],
+        [350, 300],
+      ]);
+      act(() => {
+        floatingWin.dispatchEvent(moveEvt);
+      });
+      expect(moveEvt.defaultPrevented).toBe(true);
+      expect(parseFloat(floatingWin.style.width)).toBe(352);
+      expect(parseFloat(floatingWin.style.height)).toBe(432);
+
+      act(() => {
+        floatingWin.dispatchEvent(touchEvent('touchend', [[150, 300]]));
+      });
+      expect(floatingWin).toHaveAttribute('data-resizing', 'false');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origWidth, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: origHeight, configurable: true });
+    }
+  });
 });
