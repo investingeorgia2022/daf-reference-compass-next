@@ -765,9 +765,8 @@ export function App() {
     };
   }, []);
 
-  const [isDafMobileFullscreen, setIsDafMobileFullscreen] = useState<boolean>(() =>
-    Boolean(!initialSessionInfo.hasUrlOverride && initialSessionInfo.savedLastDaf?.isDafFullViewport)
-  );
+  // Always start with the top navigation panel visible on fresh domain launch (never hydrate stale fullscreen from localStorage)
+  const [isDafMobileFullscreen, setIsDafMobileFullscreen] = useState<boolean>(false);
   const [selectedSederId, setSelectedSederId] = useState<string>('all');
   const [selectedTractateId, setSelectedTractateId] = useState<string>(initialSessionInfo.tractateId);
   const [selectedDafId, setSelectedDafId] = useState<string>(initialSessionInfo.dafId);
@@ -2128,6 +2127,8 @@ export function App() {
   const [isDesktopSplitViewport, setIsDesktopSplitViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
+  const [mobileSplitTopOffset, setMobileSplitTopOffset] = useState<number>(56);
+  const topHeaderRef = useRef<HTMLElement | null>(null);
   const [dockSplitStyle, setDockSplitStyle] = useState<{ left: number; width: number } | null>(null);
   const hideBarsBeforeSearchRef = useRef<boolean>(false);
   const [isScrolledCompact, setIsScrolledCompact] = useState<boolean>(false);
@@ -2297,7 +2298,12 @@ export function App() {
   ]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || (!isChavrutaSplitActive && !isAiChavrutaOpen) || isGlobeOpen) {
+    if (
+      typeof window === 'undefined' ||
+      !isDesktopSplitViewport ||
+      (!isChavrutaSplitActive && !isAiChavrutaOpen) ||
+      isGlobeOpen
+    ) {
       setDockSplitStyle(null);
       return;
     }
@@ -2333,7 +2339,7 @@ export function App() {
       window.removeEventListener('resize', measureDafPane);
       ro?.disconnect();
     };
-  }, [isChavrutaSplitActive, isAiChavrutaOpen, isAiChavrutaFloating, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId, aiChavrutaRatio]);
+  }, [isDesktopSplitViewport, isChavrutaSplitActive, isAiChavrutaOpen, isAiChavrutaFloating, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId, aiChavrutaRatio]);
 
   const handleRevealBothBars = useCallback(() => {
     manualRevealLockUntilRef.current = Date.now() + 900;
@@ -2450,22 +2456,19 @@ export function App() {
       });
     }
 
+    if (activeRealm !== 'talmud' || isGlobeOpen) {
+      if (isDafMobileFullscreenRef.current) {
+        isDafMobileFullscreenRef.current = false;
+        setIsDafMobileFullscreen(false);
+      }
+    }
+
     const saved = loadLastDafStateIfMatches(selectedTractateId, selectedDafId);
     const hasSavedPos =
       activeRealm === 'talmud' &&
       !isGlobeOpen &&
       saved &&
       (saved.scrollY > 10 || saved.folioScrollTop > 10 || saved.folioRatio > 0.01);
-
-    if (
-      activeRealm === 'talmud' &&
-      !isGlobeOpen &&
-      !isDifferentDaf &&
-      typeof saved?.isDafFullViewport === 'boolean' &&
-      saved.isDafFullViewport !== isDafMobileFullscreenRef.current
-    ) {
-      setIsDafMobileFullscreen(saved.isDafFullViewport);
-    }
 
     if (typeof window !== 'undefined' && !hasSavedPos) {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -2555,7 +2558,7 @@ export function App() {
     const applyScrollRestore = () => {
       if (cancelled) return;
       const folioEl = document.getElementById('talmud-daf-folio-anchor');
-      const useFull = typeof saved.isDafFullViewport === 'boolean' ? saved.isDafFullViewport : isDafMobileFullscreenRef.current;
+      const useFull = isDafMobileFullscreenRef.current;
       if (useFull && folioEl) {
         const targetTop =
           saved.folioScrollTop > 10
@@ -4716,6 +4719,29 @@ export function App() {
     LANGUAGE_OPTIONS.find((l) => l.id === uiLang) || LANGUAGE_OPTIONS[0];
 
   const barsHidden = hideBarsOnScroll;
+  const isMobileChavrutaSplitActive =
+    !isDesktopSplitViewport && isAiChavrutaOpen && !isAiChavrutaFloating && !isGlobeOpen;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isMobileChavrutaSplitActive || activeRealm === 'sefaria-ka') {
+      return;
+    }
+    const measureHeader = () => {
+      const h = topHeaderRef.current?.getBoundingClientRect().height ?? 0;
+      setMobileSplitTopOffset(h > 20 ? Math.ceil(h) : 56);
+    };
+    measureHeader();
+    const raf = window.requestAnimationFrame(measureHeader);
+    window.addEventListener('resize', measureHeader, { passive: true });
+    const headerEl = topHeaderRef.current;
+    const ro = headerEl && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureHeader) : null;
+    if (ro && headerEl) ro.observe(headerEl);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measureHeader);
+      ro?.disconnect();
+    };
+  }, [isMobileChavrutaSplitActive, activeRealm, isScrolledCompact]);
 
   return (
     <div
@@ -4724,16 +4750,20 @@ export function App() {
         {
           '--sacred-folio-h-mobile': isDafMobileFullscreen
             ? '100dvh'
-            : `calc(100dvh - ${(barsHidden ? 0 : 64) + (isDockCollapsed ? 12 : 124)}px)`,
+            : isMobileChavrutaSplitActive
+              ? `calc(55dvh - ${Math.round(mobileSplitTopOffset * 0.55)}px)`
+              : `calc(100dvh - ${(barsHidden ? 0 : 64) + (isDockCollapsed ? 12 : 124)}px)`,
           '--sacred-folio-h-desktop': isDafMobileFullscreen
             ? '100dvh'
             : `calc(100dvh - ${(barsHidden ? 0 : 68) + (isDockCollapsed ? 12 : 140)}px)`,
         } as React.CSSProperties
       }
       className={`min-h-screen w-full max-w-[100vw] overflow-x-clip ${
-        isDafMobileFullscreen || activeRealm === 'sefaria-ka'
-          ? 'pt-0 pb-0'
-          : `${barsHidden ? 'pt-0' : 'pt-[60px] sm:pt-[64px]'} ${isDockCollapsed ? 'pb-0' : 'pb-28'}`
+        isMobileChavrutaSplitActive
+          ? 'h-[100dvh] overflow-hidden pb-0'
+          : isDafMobileFullscreen || activeRealm === 'sefaria-ka'
+            ? 'pt-0 pb-0'
+            : `${barsHidden ? 'pt-0' : 'pt-[60px] sm:pt-[64px]'} ${isDockCollapsed ? 'pb-0' : 'pb-28'}`
       } transition-all duration-300 ${
         isClassicPalette
           ? theme === 'celestial-slate'
@@ -4750,6 +4780,7 @@ export function App() {
     >
       {/* FIXED CRYSTAL TOP HEADER — UNIFIED WITH BOTTOM CRYSTAL DOCK (GRAPHITE & GOLD / CLASSIC SAPPHIRE) */}
       <header
+        ref={topHeaderRef}
         data-crystal-bar="true"
         style={{
           background: isClassicPalette
@@ -4764,12 +4795,13 @@ export function App() {
         } ${
           isScrolledCompact ? 'py-1.5 sm:py-1.5' : 'py-1.5 sm:py-2'
         } backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-3 transition-all duration-500 ease-in-out ${
-          barsHidden ||
-          isDafMobileFullscreen ||
           activeRealm === 'sefaria-ka' ||
-          isDafSearchOpen ||
-          isGazeHudOpen ||
-          isAudioSyncOpen
+          (!isMobileChavrutaSplitActive &&
+            (barsHidden ||
+              isDafMobileFullscreen ||
+              isDafSearchOpen ||
+              isGazeHudOpen ||
+              isAudioSyncOpen))
             ? '-translate-y-full opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
         }`}
@@ -5455,27 +5487,43 @@ export function App() {
           scrollPaddingTop: '64px',
         }}
         className={`w-full max-w-[1920px] mx-auto transition-all ${
-          isDafMobileFullscreen || (activeRealm === 'sefaria-ka' && !isAiChavrutaOpen)
+          isMobileChavrutaSplitActive ||
+          isDafMobileFullscreen ||
+          (activeRealm === 'sefaria-ka' && !isAiChavrutaOpen)
             ? 'p-0 m-0 max-w-none'
             : 'px-1 sm:px-3 lg:px-5 py-1.5'
         }`}
       >
         <div
           ref={aiSplitContainerRef}
+          data-mobile-chavruta-split={isMobileChavrutaSplitActive ? 'true' : 'false'}
+          style={
+            isMobileChavrutaSplitActive
+              ? { top: `${activeRealm === 'sefaria-ka' ? 0 : mobileSplitTopOffset}px` }
+              : undefined
+          }
           className={
-            isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
-              ? 'flex flex-row items-start w-full min-w-0 gap-0'
-              : 'w-full min-w-0'
+            isMobileChavrutaSplitActive
+              ? 'fixed inset-x-0 bottom-0 z-[80] flex flex-col w-full min-w-0 overflow-hidden'
+              : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+                ? 'flex flex-row items-start w-full min-w-0 gap-0'
+                : 'w-full min-w-0'
           }
         >
         <div
           data-global-realm-pane="true"
           style={
-            isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
-              ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
-              : undefined
+            isMobileChavrutaSplitActive
+              ? { flex: '0 0 55%' }
+              : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+                ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
+                : undefined
           }
-          className="w-full min-w-0 max-w-full flex-1"
+          className={
+            isMobileChavrutaSplitActive
+              ? 'w-full min-w-0 max-w-full min-h-0 overflow-y-auto overscroll-contain border-b border-amber-300/35 px-1 py-1'
+              : 'w-full min-w-0 max-w-full flex-1'
+          }
         >
         {activeRealm === 'sefaria-ka' ? (
           <SefariaGeorgiaView
@@ -5826,21 +5874,32 @@ export function App() {
             )}
 
             <div
-              data-ai-chavruta-split-pane={isAiChavrutaFloating ? 'floating' : 'true'}
+              data-ai-chavruta-split-pane={
+                isAiChavrutaFloating
+                  ? 'floating'
+                  : isMobileChavrutaSplitActive
+                    ? 'mobile-vertical'
+                    : 'true'
+              }
               style={
-                !isAiChavrutaFloating && isDesktopSplitViewport
-                  ? { flex: `${(1 - aiChavrutaRatio).toFixed(4)} 1 0%` }
-                  : undefined
+                !isAiChavrutaFloating && isMobileChavrutaSplitActive
+                  ? { flex: '0 0 45%' }
+                  : !isAiChavrutaFloating && isDesktopSplitViewport
+                    ? { flex: `${(1 - aiChavrutaRatio).toFixed(4)} 1 0%` }
+                    : undefined
               }
               className={
                 isAiChavrutaFloating
                   ? 'hidden'
-                  : 'w-full min-w-0 max-w-full flex-1 overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)]'
+                  : isMobileChavrutaSplitActive
+                    ? 'w-full min-w-0 max-w-full min-h-0 overflow-hidden'
+                    : 'w-full min-w-0 max-w-full flex-1 overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)]'
               }
             >
               <ChavrutaPanel
                 open={isAiChavrutaOpen}
                 isWide={isAiChavrutaWide}
+                compactMobileSplit={isMobileChavrutaSplitActive}
                 onToggleWide={handleToggleGlobalAiChavrutaWide}
                 onFloatingChange={setIsAiChavrutaFloating}
                 onClose={() => {
@@ -5992,7 +6051,7 @@ export function App() {
       />
 
       {/* UNIFIED STRETCHING BOTTOM NAVIGATION PANEL — SPRING PHYSICS & SLEEK MODERN FILTERING */}
-      {!isGlobeOpen && activeRealm !== 'sefaria-ka' && (
+      {!isGlobeOpen && activeRealm !== 'sefaria-ka' && !isMobileChavrutaSplitActive && (
         <>
           <AnimatePresence>
             {isGlobalBottomSheetOpen && (

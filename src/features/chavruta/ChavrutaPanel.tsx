@@ -188,6 +188,7 @@ export type ChavrutaNavigateResult = boolean | 'pending' | 'fallback' | void;
 export interface ChavrutaPanelProps {
   open: boolean;
   isWide: boolean;
+  compactMobileSplit?: boolean;
   onToggleWide: () => void;
   onClose: () => void;
   onFloatingChange?: (floating: boolean) => void;
@@ -201,6 +202,7 @@ export interface ChavrutaPanelProps {
 export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   open,
   isWide,
+  compactMobileSplit = false,
   onToggleWide,
   onClose,
   onFloatingChange,
@@ -1848,10 +1850,15 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       aria-label="Chavruta AI Rabbi"
       data-stage-expanded={stageFullscreen ? 'true' : 'false'}
       data-pane-narrow={isNarrowPane ? 'true' : 'false'}
+      data-mobile-split={compactMobileSplit ? 'true' : 'false'}
       onMouseEnter={handleStageMouseEnter}
       onMouseMove={handleStageMouseEnter}
       onMouseLeave={handleStageMouseLeave}
-      className={`chavruta-outer-frame flex h-full max-h-[calc(100dvh-76px)] min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip text-amber-50 pb-[env(safe-area-inset-bottom)]`}
+      className={`chavruta-outer-frame flex h-full min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip text-amber-50 ${
+        compactMobileSplit
+          ? 'max-h-full !rounded-none !border-x-0 !border-b-0'
+          : 'max-h-[calc(100dvh-76px)] pb-[env(safe-area-inset-bottom)]'
+      }`}
     >
       {/* Inner deep midnight obsidian shell */}
       <div className="chavruta-inner-shell relative flex h-full min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
@@ -1912,60 +1919,72 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       {/* Full-width sculpted architectural top header bar with sweeping S-curve right book pocket */}
       <header
         className={`chavruta-header-shell z-30 shrink-0 min-w-0 max-w-full ${
-          stageFullscreen
-            ? `absolute inset-x-0 top-0 ${glideTimingClass} ${
-                chromeHidden
-                  ? '-translate-y-[120%] opacity-0 pointer-events-none'
-                  : 'translate-y-0 opacity-100 pointer-events-auto'
-              }`
-            : ''
+          compactMobileSplit
+            ? 'border-b border-[#e8bc62]/45 bg-[#080e1d]/96'
+            : stageFullscreen
+              ? `absolute inset-x-0 top-0 ${glideTimingClass} ${
+                  chromeHidden
+                    ? '-translate-y-[120%] opacity-0 pointer-events-none'
+                    : 'translate-y-0 opacity-100 pointer-events-auto'
+                }`
+              : ''
         }`}
       >
         {/* Inline SVG sweeping S-curve cradling the top-right golden open-book button */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 400 58"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-0 h-full w-full z-0"
-        >
-          <defs>
-            <linearGradient id="chavrutaHeaderCurveGold" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#fff0be" stopOpacity="0.92" />
-              <stop offset="48%" stopColor="#d9a443" stopOpacity="0.62" />
-              <stop offset="78%" stopColor="#fff0be" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#c49034" stopOpacity="0.7" />
-            </linearGradient>
-            <linearGradient id="chavrutaBookPocketFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#1b2c4e" stopOpacity="0.88" />
-              <stop offset="100%" stopColor="#091124" stopOpacity="0.96" />
-            </linearGradient>
-          </defs>
-          {/* Curved right pocket fill behind golden open book */}
-          <path
-            d="M286 0 L400 0 L400 54 C 370 54, 342 52, 326 38 C 312 25, 304 8, 286 0 Z"
-            fill="url(#chavrutaBookPocketFill)"
-          />
-          {/* Continuous sweeping champagne-gold S-curve border */}
-          <path
-            d="M0 55.5 L 284 55.5 C 310 55.5, 318 46, 330 28 C 340 12, 358 4, 400 4"
-            fill="none"
-            stroke="url(#chavrutaHeaderCurveGold)"
-            strokeWidth="1.5"
-          />
-          {/* Soft lower curve framing the golden book pocket */}
-          <path
-            d="M312 55.5 C 338 55.5, 368 55.5, 400 52"
-            fill="none"
-            stroke="url(#chavrutaHeaderCurveGold)"
-            strokeOpacity="0.48"
-            strokeWidth="1.1"
-          />
-        </svg>
+        {!compactMobileSplit && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 400 58"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full z-0"
+          >
+            <defs>
+              <linearGradient id="chavrutaHeaderCurveGold" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#fff0be" stopOpacity="0.92" />
+                <stop offset="48%" stopColor="#d9a443" stopOpacity="0.62" />
+                <stop offset="78%" stopColor="#fff0be" stopOpacity="0.95" />
+                <stop offset="100%" stopColor="#c49034" stopOpacity="0.7" />
+              </linearGradient>
+              <linearGradient id="chavrutaBookPocketFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#1b2c4e" stopOpacity="0.88" />
+                <stop offset="100%" stopColor="#091124" stopOpacity="0.96" />
+              </linearGradient>
+            </defs>
+            {/* Curved right pocket fill behind golden open book */}
+            <path
+              d="M286 0 L400 0 L400 54 C 370 54, 342 52, 326 38 C 312 25, 304 8, 286 0 Z"
+              fill="url(#chavrutaBookPocketFill)"
+            />
+            {/* Continuous sweeping champagne-gold S-curve border */}
+            <path
+              d="M0 55.5 L 284 55.5 C 310 55.5, 318 46, 330 28 C 340 12, 358 4, 400 4"
+              fill="none"
+              stroke="url(#chavrutaHeaderCurveGold)"
+              strokeWidth="1.5"
+            />
+            {/* Soft lower curve framing the golden book pocket */}
+            <path
+              d="M312 55.5 C 338 55.5, 368 55.5, 400 52"
+              fill="none"
+              stroke="url(#chavrutaHeaderCurveGold)"
+              strokeOpacity="0.48"
+              strokeWidth="1.1"
+            />
+          </svg>
+        )}
 
-        <div className="relative z-10 flex h-[56px] min-w-0 items-center justify-between gap-2 pl-3.5 sm:pl-4 pr-0">
+        <div
+          className={`relative z-10 flex min-w-0 items-center justify-between gap-2 ${
+            compactMobileSplit ? 'h-[40px] px-2.5' : 'h-[56px] pl-3.5 sm:pl-4 pr-0'
+          }`}
+        >
           {/* Left & Center brand / language / daf bar */}
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <span className="chavruta-brand-wordmark text-[19px] sm:text-[23px] font-bold tracking-[0.02em] whitespace-nowrap">
+            <span
+              className={`chavruta-brand-wordmark font-bold tracking-[0.02em] whitespace-nowrap ${
+                compactMobileSplit ? 'text-[15px]' : 'text-[19px] sm:text-[23px]'
+              }`}
+            >
               Chavruta
             </span>
             <span className="h-5 w-px bg-[#f4d892]/40 shrink-0" aria-hidden="true" />
@@ -2042,19 +2061,70 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                 <span className="truncate">Synced to {live.syncedRefLabel}</span>
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => void handleStudyPassage()}
-              aria-label="Open passage study"
-              title="Study this passage"
-              className="relative flex h-full w-[66px] sm:w-[78px] shrink-0 items-center justify-center text-[#ffde84] hover:brightness-125 transition-[filter] cursor-pointer"
-            >
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,198,74,0.34)_0%,transparent_72%)]"
-              />
-              <BookOpen className="relative h-5 w-5 sm:h-6 sm:w-6 drop-shadow-[0_0_12px_rgba(255,212,96,0.95)]" />
-            </button>
+            {compactMobileSplit ? (
+              <div className="flex shrink-0 items-center gap-1 pr-0.5">
+                <button
+                  type="button"
+                  onClick={() => void handleStudyPassage()}
+                  aria-label="Open passage study"
+                  title="Study this passage"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-300/35 bg-[#091224]/85 text-[#ffde84] hover:bg-amber-400/20 cursor-pointer"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSettings((v) => !v)}
+                  aria-label="Chavruta settings"
+                  aria-pressed={showSettings}
+                  title="Settings"
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border cursor-pointer ${
+                    showSettings
+                      ? 'border-[#f3cb77]/75 bg-amber-400/25 text-[#ffe8a6]'
+                      : 'border-amber-200/20 bg-[#091224]/85 text-amber-100/85 hover:bg-white/10'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="chavruta-float-window-btn"
+                  onClick={() => setFloatingMode(true)}
+                  aria-label="Pop out floating window"
+                  title="Switch Chavruta to floating window"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-200/20 bg-[#091224]/85 text-[#f7d27a] hover:bg-white/10 cursor-pointer"
+                >
+                  <PictureInPicture2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsFloating(false);
+                    onFloatingChange?.(false);
+                    onClose();
+                  }}
+                  aria-label="Close Chavruta panel"
+                  title="Close Chavruta"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-200/20 bg-[#091224]/85 text-white hover:bg-rose-500/25 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleStudyPassage()}
+                aria-label="Open passage study"
+                title="Study this passage"
+                className="relative flex h-full w-[66px] sm:w-[78px] shrink-0 items-center justify-center text-[#ffde84] hover:brightness-125 transition-[filter] cursor-pointer"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,198,74,0.34)_0%,transparent_72%)]"
+                />
+                <BookOpen className="relative h-5 w-5 sm:h-6 sm:w-6 drop-shadow-[0_0_12px_rgba(255,212,96,0.95)]" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -2084,7 +2154,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           aria-label="Chavruta settings"
           onWheel={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
-          className="absolute inset-x-2 top-[60px] bottom-2 z-40 flex flex-col min-w-0 max-w-full overflow-y-auto overflow-x-clip overscroll-contain rounded-2xl border border-[#e8bc62]/55 bg-[#091020]/96 px-3 pb-3 shadow-[0_18px_46px_rgba(0,0,0,0.82)] backdrop-blur-md space-y-2.5"
+          className={`absolute inset-x-2 bottom-2 z-40 flex flex-col min-w-0 max-w-full overflow-y-auto overflow-x-clip overscroll-contain rounded-2xl border border-[#e8bc62]/55 bg-[#091020]/96 px-3 pb-3 shadow-[0_18px_46px_rgba(0,0,0,0.82)] backdrop-blur-md space-y-2.5 ${
+            compactMobileSplit ? 'top-[42px]' : 'top-[60px]'
+          }`}
         >
           <div className="sticky top-0 z-10 -mx-3 flex items-center justify-between gap-2 border-b border-amber-300/20 bg-[#091020]/98 px-3 py-2">
             <span className="text-xs font-bold tracking-wide text-[#f3cb77]">
@@ -2372,7 +2444,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           data-testid="chavruta-level-quick-bar"
           role="group"
           aria-label="Chavruta study level"
-          className="relative z-20 shrink-0 flex items-center gap-0.5 border-b border-amber-300/18 bg-[#0b1326]/92 px-2 py-1 min-w-0 max-w-full overflow-x-auto"
+          className={`relative z-20 shrink-0 flex items-center gap-0.5 border-b border-amber-300/18 bg-[#0b1326]/92 px-2 min-w-0 max-w-full overflow-x-auto ${
+            compactMobileSplit ? 'py-0.5' : 'py-1'
+          }`}
         >
           {CHAVRUTA_STUDY_LEVELS.map((levelId) => {
             const meta = getChavrutaStudyLevelMeta(levelId, activeLang);
@@ -2391,8 +2465,12 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                     : 'text-amber-100/65 border border-transparent hover:text-amber-50 hover:bg-white/5'
                 }`}
               >
-                <span className={isNarrowPane ? 'inline' : 'sm:hidden'}>{meta.short}</span>
-                <span className={isNarrowPane ? 'hidden' : 'hidden sm:inline'}>{meta.label}</span>
+                <span className={compactMobileSplit || isNarrowPane ? 'inline' : 'sm:hidden'}>
+                  {meta.short}
+                </span>
+                <span className={compactMobileSplit || isNarrowPane ? 'hidden' : 'hidden sm:inline'}>
+                  {meta.label}
+                </span>
               </button>
             );
           })}
@@ -2405,27 +2483,29 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         className={`relative z-10 flex min-h-0 min-w-0 max-w-full flex-1 items-stretch overflow-hidden ${
           stageFullscreen
             ? 'p-0'
-            : isNarrowPane
-              ? 'gap-1.5 px-1.5 pt-2 pb-4'
-              : 'gap-2 px-2.5 pt-2.5 pb-4'
+            : compactMobileSplit
+              ? 'flex-col gap-0 p-0'
+              : isNarrowPane
+                ? 'gap-1.5 px-1.5 pt-2 pb-4'
+                : 'gap-2 px-2.5 pt-2.5 pb-4'
         }`}
       >
-        {leftRailEl}
+        {!compactMobileSplit && leftRailEl}
 
         {mode === 'live' ? (
           <div
             style={{ contain: 'layout style paint', isolation: 'isolate' }}
             className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
-              stageFullscreen ? '' : 'chavruta-stage-outer'
+              stageFullscreen || compactMobileSplit ? '' : 'chavruta-stage-outer'
             }`}
           >
             <div
               className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
-                stageFullscreen ? '' : 'chavruta-stage-inner p-[4px]'
+                stageFullscreen || compactMobileSplit ? 'px-1.5 pt-1' : 'chavruta-stage-inner p-[4px]'
               }`}
             >
               {/* Top dark navy sculpted band with glowing gold — • — indicator (exact mockup) */}
-              {!stageFullscreen && (
+              {!stageFullscreen && !compactMobileSplit && (
                 <div
                   aria-hidden="true"
                   className="relative z-20 flex h-8 shrink-0 items-center justify-center gap-2 rounded-t-[24px] bg-[linear-gradient(180deg,#080f1f_0%,#050914_100%)] border-b border-amber-200/15"
@@ -2455,8 +2535,12 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                 </button>
               )}
 
-              {/* Avatar keeps full flex-1 min-h-[340px] priority — never crushed when Text is opened */}
-              <div className="flex min-h-[340px] min-w-0 flex-1 flex-col">
+              {/* Avatar keeps full flex-1 priority — min-h-0 inside compact mobile 45% vertical split */}
+              <div
+                className={`flex min-w-0 flex-1 flex-col ${
+                  compactMobileSplit ? 'min-h-0' : 'min-h-[340px]'
+                }`}
+              >
                 {avatarMode === '3d' ? (
                   <Avatar3DErrorBoundary
                     onError={handle3DUnavailable}
@@ -2643,15 +2727,19 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                   className={`absolute inset-x-2 z-30 flex flex-col gap-1.5 min-w-0 max-w-full ${
                     stageFullscreen
                       ? 'bottom-24 max-h-[55%]'
-                      : 'bottom-[60px] max-h-[60%]'
+                      : compactMobileSplit
+                        ? 'bottom-1.5 max-h-[92%]'
+                        : 'bottom-[60px] max-h-[60%]'
                   }`}
                 >
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {transcriptDrawerEl}
                   </div>
-                  <div className="shrink-0 rounded-full border border-amber-300/35 bg-[#070c18]/92 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
-                    {composerEl}
-                  </div>
+                  {!compactMobileSplit && (
+                    <div className="shrink-0 rounded-full border border-amber-300/35 bg-[#070c18]/92 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
+                      {composerEl}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2706,7 +2794,72 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           </section>
         )}
 
-        {rightRailEl}
+        {compactMobileSplit ? (
+          <footer
+            data-testid="chavruta-mobile-split-footer"
+            className="relative z-20 shrink-0 space-y-1 border-t border-[#e8bc62]/30 bg-[#080e1d]/96 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleConnectClick()}
+                disabled={isBusyConnecting}
+                aria-label={isConnected ? 'End' : 'Start'}
+                className={`chavruta-medallion !flex-row h-9 gap-1 px-1.5 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55 ${
+                  isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
+                }`}
+              >
+                {isConnected ? (
+                  <PhoneOff className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Phone className="h-3.5 w-3.5 shrink-0 fill-white text-white" />
+                )}
+                <span>{isConnected ? 'End' : 'Start'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={live.interruptRabbi}
+                disabled={!live.isRabbiSpeaking}
+                aria-label="Interrupt Rabbi Avraham"
+                className="chavruta-medallion chavruta-medallion-gold-edge !flex-row h-9 gap-1 px-1.5 text-[11px] font-bold text-[#ffeaad] disabled:opacity-55 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85"
+              >
+                <Square className="h-3 w-3 shrink-0 rounded-[1.5px] fill-[#ffe29e] text-[#ffe29e]" />
+                <span>Stop</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void live.toggleMic()}
+                aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
+                aria-pressed={live.isMicActive}
+                className={`chavruta-medallion !flex-row h-9 gap-1 px-1.5 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
+                  live.isMicActive ? 'chavruta-medallion-gold' : ''
+                }`}
+              >
+                {live.isMicActive ? (
+                  <Mic className="h-3.5 w-3.5 shrink-0 text-[#ffe08a]" />
+                ) : (
+                  <MicOff className="h-3.5 w-3.5 shrink-0 text-[#f5f3ec]" />
+                )}
+                <span>{live.isMicActive ? 'Live' : 'Mic'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTranscript((v) => !v)}
+                aria-label="Toggle transcript"
+                aria-pressed={showTranscript}
+                className={`chavruta-medallion !flex-row h-9 gap-1 px-1.5 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
+                  showTranscript ? 'chavruta-medallion-gold' : ''
+                }`}
+              >
+                <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+                <span>Text</span>
+              </button>
+            </div>
+            {composerEl}
+          </footer>
+        ) : (
+          rightRailEl
+        )}
       </div>
       </div>
     </aside>
