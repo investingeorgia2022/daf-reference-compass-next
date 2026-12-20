@@ -186,19 +186,40 @@ type ClientInboundMessage =
   | { type: "client_text"; text: string }
   | { type: "close" };
 
+const EXPLICIT_ALLOWED_WS_ORIGINS = new Set<string>([
+  "https://daf.linguavision.net",
+  "https://www.daf.linguavision.net",
+]);
+
+function isLocalhostOrigin(parsedOrigin: URL): boolean {
+  if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+    return false;
+  }
+  const host = parsedOrigin.hostname.toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+}
+
 export function isAllowedWsOrigin(
   origin: string | null | undefined,
   host: string | null | undefined,
   forwardedHost?: string | null | undefined,
 ): boolean {
   if (!origin) return true;
-  let originHost = "";
+  let parsedOrigin: URL;
   try {
-    originHost = new URL(origin).host.toLowerCase();
+    parsedOrigin = new URL(origin);
   } catch {
     return false;
   }
+  const originHost = parsedOrigin.host.toLowerCase();
   if (!originHost) return false;
+
+  if (EXPLICIT_ALLOWED_WS_ORIGINS.has(parsedOrigin.origin.toLowerCase())) {
+    return true;
+  }
+  if (isLocalhostOrigin(parsedOrigin)) {
+    return true;
+  }
 
   const candidates = [forwardedHost, host]
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
@@ -296,6 +317,7 @@ export function attachChavrutaLiveBridge(
   ).trim();
 
   if (!apiKey) {
+    console.error("[chavruta-live-ws] missing GEMINI_API_KEY on server");
     safeSendJson(client, {
       type: "error",
       code: "missing_gemini_api_key",
@@ -470,6 +492,12 @@ export function attachChavrutaLiveBridge(
         },
         onmessage: handleGeminiMessage,
         onerror: (err: ErrorEvent) => {
+          console.error("[chavruta-live-ws] upstream Gemini Live error", {
+            model: modelName,
+            voice: voiceName,
+            lang: activeLang,
+            message: err.message || "unknown_error",
+          });
           if (closed) return;
           safeSendJson(client, {
             type: "error",
@@ -477,15 +505,26 @@ export function attachChavrutaLiveBridge(
           });
         },
         onclose: (event: CloseEvent) => {
+          const code = event.code || 1000;
+          const reason = event.reason || "";
+          if (code !== 1000) {
+            console.warn("[chavruta-live-ws] upstream Gemini Live closed abnormally", {
+              model: modelName,
+              voice: voiceName,
+              lang: activeLang,
+              code,
+              reason,
+            });
+          }
           session = null;
           if (closed) return;
           closed = true;
           safeSendJson(client, {
             type: "closed",
-            code: event.code || 1000,
-            reason: event.reason || "",
+            code,
+            reason,
           });
-          client.close(1000, "upstream_closed");
+          client.close(code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015 ? code : 1000, reason || "upstream_closed");
         },
       },
     })
@@ -505,10 +544,16 @@ export function attachChavrutaLiveBridge(
       }
     })
     .catch((err) => {
-      if (closed) return;
-      closed = true;
       const message =
         err instanceof Error ? err.message : "Failed to open Gemini Live session on server.";
+      console.error("[chavruta-live-ws] upstream Gemini Live connect failed", {
+        model: modelName,
+        voice: voiceName,
+        lang: activeLang,
+        message,
+      });
+      if (closed) return;
+      closed = true;
       safeSendJson(client, { type: "error", message });
       client.close(1011, "live_connect_failed");
     });

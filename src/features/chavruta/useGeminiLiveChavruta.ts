@@ -29,7 +29,9 @@ import {
   type RabbiState,
 } from './chavrutaTypes';
 
-const LIVE_WS_PATH = '/api/chavruta/live-ws';
+export const CHAVRUTA_LIVE_WS_PATH = '/api/chavruta/live-ws';
+export const DEFAULT_CHAVRUTA_LIVE_WS_RELAY_URL =
+  'wss://daf-reference-compass-next.investingeorgia2022.workers.dev/api/chavruta/live-ws';
 const VOICE_STORAGE_KEY = 'chavruta-live-voice-v1';
 const MODEL_STORAGE_KEY = 'chavruta-live-model-v1';
 const IDLE_TIMEOUT_SECONDS = 120;
@@ -70,10 +72,69 @@ function parseGoAwaySeconds(timeLeft: string | undefined): number | null {
   return Number.isFinite(secs) ? Math.max(0, Math.round(secs)) : null;
 }
 
-function buildLiveWsUrl(voice: string, model: string, lang: ChavrutaLang): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const params = new URLSearchParams({ voice, model, lang });
-  return `${protocol}//${window.location.host}${LIVE_WS_PATH}?${params.toString()}`;
+export interface ChavrutaLiveWsUrlParams {
+  voice: string;
+  model: string;
+  lang: ChavrutaLang;
+  /** Optional overrides for testing. */
+  relayUrl?: string | undefined;
+  hostname?: string | undefined;
+  protocol?: string | undefined;
+  host?: string | undefined;
+}
+
+function shouldUseDefaultRelay(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase();
+  if (!clean) return true;
+  if (clean === 'daf.linguavision.net' || clean.endsWith('.linguavision.net')) {
+    return true;
+  }
+  if (clean.endsWith('.vercel.app')) {
+    return true;
+  }
+  return false;
+}
+
+export function buildChavrutaLiveWsUrl({
+  voice,
+  model,
+  lang,
+  relayUrl,
+  hostname,
+  protocol,
+  host,
+}: ChavrutaLiveWsUrlParams): string {
+  const envRelay = (
+    relayUrl !== undefined
+      ? relayUrl
+      : (import.meta.env?.['VITE_CHAVRUTA_LIVE_WS_RELAY_URL'] as string | undefined) ?? ''
+  ).trim();
+
+  const winLoc = typeof window !== 'undefined' ? window.location : undefined;
+  const resolvedHostname = (hostname ?? winLoc?.hostname ?? '').trim();
+  const resolvedHost = (host ?? winLoc?.host ?? '').trim();
+  const resolvedProtocol = (protocol ?? winLoc?.protocol ?? 'https:') === 'http:' ? 'ws:' : 'wss:';
+
+  let baseUrl: string;
+  if (envRelay) {
+    baseUrl = envRelay;
+  } else if (!resolvedHost || shouldUseDefaultRelay(resolvedHostname)) {
+    baseUrl = DEFAULT_CHAVRUTA_LIVE_WS_RELAY_URL;
+  } else {
+    baseUrl = `${resolvedProtocol}//${resolvedHost}${CHAVRUTA_LIVE_WS_PATH}`;
+  }
+
+  try {
+    const parsed = new URL(baseUrl);
+    parsed.searchParams.set('voice', voice);
+    parsed.searchParams.set('model', model);
+    parsed.searchParams.set('lang', lang);
+    return parsed.toString();
+  } catch {
+    const params = new URLSearchParams({ voice, model, lang });
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    return `${baseUrl}${sep}${params.toString()}`;
+  }
 }
 
 export interface UseGeminiLiveChavrutaOptions {
@@ -498,11 +559,11 @@ export function useGeminiLiveChavruta(
       });
     }
 
-    const wsUrl = buildLiveWsUrl(
-      voiceNameRef.current || 'Orus',
-      modelNameRef.current || CHAVRUTA_DEFAULT_LIVE_MODEL,
-      activeLangRef.current
-    );
+    const wsUrl = buildChavrutaLiveWsUrl({
+      voice: voiceNameRef.current || 'Orus',
+      model: modelNameRef.current || CHAVRUTA_DEFAULT_LIVE_MODEL,
+      lang: activeLangRef.current,
+    });
 
     return await new Promise<boolean>((resolve) => {
       let settled = false;

@@ -641,6 +641,8 @@ const COMM_STRINGS: Record<
   },
 };
 
+let presenceEndpointUnavailable = false;
+
 export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: string) {
   const [onlineCount, setOnlineCount] = useState<number>(38);
   const [activeScholars, setActiveScholars] = useState<
@@ -660,7 +662,30 @@ export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: 
       localStorage.setItem('talmud_presence_client_id', clientId);
     }
 
+    const driftCount = () => {
+      setOnlineCount((prev) => Math.max(34, Math.min(62, prev + (Math.random() > 0.5 ? 1 : -1))));
+    };
+
+    if (presenceEndpointUnavailable) {
+      driftCount();
+      return;
+    }
+
+    let cancelled = false;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
     const pingPresence = () => {
+      if (cancelled || presenceEndpointUnavailable) {
+        stopPolling();
+        return;
+      }
       fetch('/api/presence/heartbeat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -670,22 +695,35 @@ export function useLiveOnlinePresence(currentRealm: SacredRealmId, activeLabel: 
           studying: activeLabel,
         }),
       })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => {
+          if (r.status === 404 || r.status === 405 || r.status === 501) {
+            presenceEndpointUnavailable = true;
+            stopPolling();
+            return null;
+          }
+          return r.ok ? r.json() : null;
+        })
         .then((data) => {
+          if (cancelled) return;
           if (data && typeof data.onlineCount === 'number') {
             setOnlineCount(data.onlineCount);
           } else {
-            setOnlineCount((prev) => Math.max(34, Math.min(62, prev + (Math.random() > 0.5 ? 1 : -1))));
+            driftCount();
           }
         })
         .catch(() => {
-          setOnlineCount((prev) => Math.max(34, Math.min(62, prev + (Math.random() > 0.5 ? 1 : -1))));
+          if (!cancelled) driftCount();
         });
     };
 
     pingPresence();
-    const interval = setInterval(pingPresence, 15000);
-    return () => clearInterval(interval);
+    if (!presenceEndpointUnavailable) {
+      intervalId = setInterval(pingPresence, 15000);
+    }
+    return () => {
+      cancelled = true;
+      stopPolling();
+    };
   }, [currentRealm, activeLabel]);
 
   return { onlineCount, activeScholars };

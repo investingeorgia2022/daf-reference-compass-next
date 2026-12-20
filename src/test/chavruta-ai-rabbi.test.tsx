@@ -27,6 +27,10 @@ import {
   type LiveBridgeClientSocket,
 } from '../server/chavrutaLiveBridge';
 import {
+  DEFAULT_CHAVRUTA_LIVE_WS_RELAY_URL,
+  buildChavrutaLiveWsUrl,
+} from '../features/chavruta/useGeminiLiveChavruta';
+import {
   base64ToUint8,
   computeRmsLevel,
   downsampleFloat32,
@@ -233,8 +237,80 @@ describe('ChavrutaPanel', () => {
     expect(
       isAllowedWsOrigin('https://app.example.com', 'localhost:3000', 'app.example.com, proxy')
     ).toBe(true);
+    expect(
+      isAllowedWsOrigin(
+        'https://daf.linguavision.net',
+        'daf-reference-compass-next.investingeorgia2022.workers.dev'
+      )
+    ).toBe(true);
+    expect(
+      isAllowedWsOrigin(
+        'http://localhost:3000',
+        'daf-reference-compass-next.investingeorgia2022.workers.dev'
+      )
+    ).toBe(true);
+    expect(
+      isAllowedWsOrigin(
+        'http://127.0.0.1:5173',
+        'daf-reference-compass-next.investingeorgia2022.workers.dev'
+      )
+    ).toBe(true);
     expect(isAllowedWsOrigin('https://evil.example.com', 'app.example.com')).toBe(false);
     expect(isAllowedWsOrigin(null, 'app.example.com')).toBe(true);
+
+    // buildChavrutaLiveWsUrl: explicit env/relay override wins and preserves query params
+    expect(
+      buildChavrutaLiveWsUrl({
+        voice: 'Orus',
+        model: 'gemini-live-2.5-flash-preview',
+        lang: 'ka',
+        relayUrl: 'wss://custom.example.com/ws',
+        hostname: 'localhost',
+        host: 'localhost:3000',
+        protocol: 'http:',
+      })
+    ).toBe(
+      'wss://custom.example.com/ws?voice=Orus&model=gemini-live-2.5-flash-preview&lang=ka'
+    );
+
+    // Vercel / daf.linguavision.net falls back directly to Cloudflare Worker relay
+    expect(
+      buildChavrutaLiveWsUrl({
+        voice: 'Charon',
+        model: 'gemini-4-live',
+        lang: 'he',
+        relayUrl: '',
+        hostname: 'daf.linguavision.net',
+        host: 'daf.linguavision.net',
+        protocol: 'https:',
+      })
+    ).toBe(
+      `${DEFAULT_CHAVRUTA_LIVE_WS_RELAY_URL}?voice=Charon&model=gemini-4-live&lang=he`
+    );
+    expect(
+      buildChavrutaLiveWsUrl({
+        voice: 'Orus',
+        model: 'gemini-4-live',
+        lang: 'en',
+        relayUrl: '',
+        hostname: 'daf-preview.vercel.app',
+        host: 'daf-preview.vercel.app',
+        protocol: 'https:',
+      })
+    ).toBe(`${DEFAULT_CHAVRUTA_LIVE_WS_RELAY_URL}?voice=Orus&model=gemini-4-live&lang=en`);
+
+    // Local dev keeps same-origin WS endpoint
+    expect(
+      buildChavrutaLiveWsUrl({
+        voice: 'Orus',
+        model: 'gemini-4-live',
+        lang: 'ka',
+        relayUrl: '',
+        hostname: 'localhost',
+        host: 'localhost:3000',
+        protocol: 'http:',
+      })
+    ).toBe('ws://localhost:3000/api/chavruta/live-ws?voice=Orus&model=gemini-4-live&lang=ka');
 
     const sent: string[] = [];
     const closeSpy = vi.fn();

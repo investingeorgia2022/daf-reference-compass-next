@@ -130,6 +130,23 @@ async function fetchGoogleTranslateText(
 const CLOUD_BACKEND_ORIGIN =
   'https://ais-pre-kreqvqjknxvke7ewnhj4hz-717879045090.europe-west2.run.app';
 
+const AI_TRANSLATE_503_COOLDOWN_MS = 5 * 60 * 1000;
+let aiTranslateUnavailableUntil = 0;
+
+function hasUserGeminiKey(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = JSON.parse(window.localStorage.getItem('talmud-gemini-settings-v1') || '{}');
+    return typeof raw?.apiKey === 'string' && raw.apiKey.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function shouldSkipAiTranslate(): boolean {
+  return !hasUserGeminiKey() && Date.now() < aiTranslateUnavailableUntil;
+}
+
 const translationCache = new Map<string, string>();
 
 // Load persisted professional Torah & Talmud translations from localStorage
@@ -647,34 +664,38 @@ export async function translateWithTorahTalmudSpecServer(
     return translationCache.get(cacheKey)!;
   }
 
-  try {
-    const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: raw,
-        hebrewOriginal: heOrig,
-        sectionType: secType,
-        tractate: options?.tractate || '',
-        daf: options?.daf || '',
-        targetLang,
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.translation) {
-        const cleaned =
-          targetLang === 'ka'
-            ? normalizeGeorgianJewishTerms(String(data.translation))
-            : String(data.translation).trim();
-        if (cleaned) {
-          persistCacheEntry(cacheKey, cleaned);
-          return cleaned;
+  if (!shouldSkipAiTranslate()) {
+    try {
+      const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: raw,
+          hebrewOriginal: heOrig,
+          sectionType: secType,
+          tractate: options?.tractate || '',
+          daf: options?.daf || '',
+          targetLang,
+        }),
+      });
+      if (res.status === 503) {
+        aiTranslateUnavailableUntil = Date.now() + AI_TRANSLATE_503_COOLDOWN_MS;
+      } else if (res.ok) {
+        const data = await res.json();
+        if (data?.translation) {
+          const cleaned =
+            targetLang === 'ka'
+              ? normalizeGeorgianJewishTerms(String(data.translation))
+              : String(data.translation).trim();
+          if (cleaned) {
+            persistCacheEntry(cacheKey, cleaned);
+            return cleaned;
+          }
         }
       }
+    } catch {
+      // Fallback to live Torah/Talmud specification pipeline
     }
-  } catch {
-    // Fallback to live Torah/Talmud specification pipeline
   }
 
   return targetLang === 'ka'
@@ -732,34 +753,38 @@ export async function translateToGeorgianLive(
       return translationCache.get(aiCacheKey)!;
     }
 
-    try {
-      const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hebrewOriginal: raw,
-          tractate: context?.tractate || '',
-          daf: context?.daf || '',
-          sectionType: context?.section || 'gemara',
-          text: context?.englishHint || '',
-          targetLang: 'ka',
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.translation && /[\u10A0-\u10FF]/.test(data.translation)) {
-          const geminiKa = normalizeGeorgianJewishTerms(data.translation)
-            .replace(/[A-Za-z]{3,}/g, '')
-            .replace(/\s{2,}/g, ' ')
-            .trim();
-          if (geminiKa) {
-            persistCacheEntry(aiCacheKey, geminiKa);
-            return geminiKa;
+    if (!shouldSkipAiTranslate()) {
+      try {
+        const res = await fetch(getBackendUrl('/api/talmud/translate-professional'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hebrewOriginal: raw,
+            tractate: context?.tractate || '',
+            daf: context?.daf || '',
+            sectionType: context?.section || 'gemara',
+            text: context?.englishHint || '',
+            targetLang: 'ka',
+          }),
+        });
+        if (res.status === 503) {
+          aiTranslateUnavailableUntil = Date.now() + AI_TRANSLATE_503_COOLDOWN_MS;
+        } else if (res.ok) {
+          const data = await res.json();
+          if (data?.translation && /[\u10A0-\u10FF]/.test(data.translation)) {
+            const geminiKa = normalizeGeorgianJewishTerms(data.translation)
+              .replace(/[A-Za-z]{3,}/g, '')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+            if (geminiKa) {
+              persistCacheEntry(aiCacheKey, geminiKa);
+              return geminiKa;
+            }
           }
         }
+      } catch {
+        // Backend not reached or offline; fall through to Google Translate pipeline
       }
-    } catch {
-      // Backend not reached or offline; fall through to Google Translate pipeline
     }
   }
 
