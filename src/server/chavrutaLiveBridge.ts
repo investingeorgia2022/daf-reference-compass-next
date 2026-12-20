@@ -727,14 +727,13 @@ export function attachChavrutaLiveBridge(
   client: LiveBridgeClientSocket,
   options: LiveBridgeOptions = {},
 ): void {
-  const apiKey = (
-    options.apiKeyOverride ??
-    (typeof process !== "undefined" ? process.env["GEMINI_API_KEY"] : undefined) ??
-    ""
-  ).trim();
+  const apiKey =
+    options.apiKeyOverride?.trim() ||
+    (typeof process !== "undefined" ? process.env["GEMINI_API_KEY"]?.trim() : "") ||
+    "";
 
   if (!apiKey) {
-    logWsUpstreamEvent("error", {
+    logWsUpstreamEvent("warn", {
       event: "missing_api_key",
       code: 1011,
       model: resolveModel(options.model),

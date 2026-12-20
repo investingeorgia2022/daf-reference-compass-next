@@ -27,6 +27,7 @@ import {
   Square,
   Trash2,
   Trophy,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -78,6 +79,13 @@ import {
   type ValidatedSourceTarget,
 } from './sourceNavigation';
 import { useGeminiLiveChavruta } from './useGeminiLiveChavruta';
+import { useChavrutaRoom } from './useChavrutaRoom';
+import { ChavrutaGroupRoomWorkspace } from './ChavrutaGroupRoomModal';
+import {
+  CHAVRUTA_ROOM_QUERY_PARAM,
+  normalizeInviteCode,
+  type SyncedDafState,
+} from './roomTypes';
 
 const LazyRabbiAvatar3D = lazy(() => import('./RabbiAvatar3D'));
 
@@ -197,6 +205,7 @@ export interface ChavrutaPanelProps {
   uiLang?: string;
   onLanguageChange?: (nextLang: string) => void;
   onNavigateSource?: (target: ValidatedSourceTarget) => ChavrutaNavigateResult;
+  onSyncRemoteDaf?: (syncedDaf: SyncedDafState) => void;
 }
 
 export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
@@ -211,6 +220,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   uiLang,
   onLanguageChange,
   onNavigateSource,
+  onSyncRemoteDaf,
 }) => {
   const [localLangOverride, setLocalLangOverride] = useState<ChavrutaLang | null>(null);
   const [showLangMenu, setShowLangMenu] = useState(false);
@@ -589,6 +599,103 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   });
   const liveSyncRef = useRef<typeof live.syncSourceContext | null>(null);
   liveSyncRef.current = live.syncSourceContext;
+
+  // ---- Multi-user Zoom-style Chavruta Group Rooms ----
+  const [showGroupRooms, setShowGroupRooms] = useState(false);
+  const [groupRoomInviteCode, setGroupRoomInviteCode] = useState<string | null>(null);
+  const [groupRoomFullWidth, setGroupRoomFullWidth] = useState(false);
+  const onSyncRemoteDafRef = useRef(onSyncRemoteDaf);
+  onSyncRemoteDafRef.current = onSyncRemoteDaf;
+  const isApplyingRemoteDafRef = useRef<string | null>(null);
+  const lastHostSyncedDafKeyRef = useRef<string | null>(null);
+
+  const handleRemoteDafJump = useCallback((syncedDaf: SyncedDafState) => {
+    const key = `${syncedDaf.tractateId}::${syncedDaf.dafId}`;
+    isApplyingRemoteDafRef.current = key;
+    if (typeof onSyncRemoteDafRef.current === 'function') {
+      onSyncRemoteDafRef.current(syncedDaf);
+    }
+  }, []);
+
+  const handleRemoteRoomNavigateSource = useCallback(
+    (ref: string, kind: string, mode: string) => {
+      const normalizedKind =
+        kind === 'tanakh' || kind === 'halakha' || kind === 'talmud' || kind === 'commentary'
+          ? kind
+          : 'talmud';
+      const normalizedMode = mode === 'compare' ? 'compare' : 'open';
+      const parsed = validateAndParseSourceRef(ref, normalizedKind, normalizedMode);
+      if (parsed.ok) {
+        handleNavigateToSource(parsed);
+      }
+    },
+    [handleNavigateToSource]
+  );
+
+  const groupRoom = useChavrutaRoom({
+    onRemoteDafSync: handleRemoteDafJump,
+    onRemoteNavigateSource: handleRemoteRoomNavigateSource,
+  });
+
+  // Auto-open group room pre-join if URL has ?chavrutaRoom=CODE
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const code = normalizeInviteCode(params.get(CHAVRUTA_ROOM_QUERY_PARAM));
+    if (code) {
+      setGroupRoomInviteCode(code);
+      setIsFloating(false);
+      setShowGroupRooms(true);
+    }
+  }, []);
+
+  // Avoid double mic/audio contention between 1-on-1 Rabbi and group room Rabbi.
+  useEffect(() => {
+    if (groupRoom.inRoom && live.connectionStatus !== 'disconnected') {
+      live.disconnect();
+    }
+  }, [groupRoom.inRoom, live.connectionStatus, live.disconnect]);
+
+  // Reset fullscreen portal state if room view is closed.
+  useEffect(() => {
+    if (!showGroupRooms && groupRoomFullWidth) {
+      setGroupRoomFullWidth(false);
+    }
+  }, [showGroupRooms, groupRoomFullWidth]);
+
+  // When host/co-host turns the daf, broadcast synced daf (echo-loop guarded).
+  useEffect(() => {
+    if (!groupRoom.inRoom || !groupRoom.isModerator) {
+      lastHostSyncedDafKeyRef.current = null;
+      return;
+    }
+    const key = `${passageContext.tractateId}::${passageContext.dafId}`;
+    if (isApplyingRemoteDafRef.current === key) {
+      isApplyingRemoteDafRef.current = null;
+      lastHostSyncedDafKeyRef.current = key;
+      return;
+    }
+    if (lastHostSyncedDafKeyRef.current === key) return;
+    lastHostSyncedDafKeyRef.current = key;
+    groupRoom.syncDafToRoom({
+      tractateId: passageContext.tractateId,
+      dafId: passageContext.dafId,
+      folioLabel: passageContext.folioLabel,
+    });
+    if (groupRoom.rabbi.status === 'connected') {
+      groupRoom.sendRabbiSnapshot(getPdfCanvas(), passageContext.folioLabel);
+    }
+  }, [
+    groupRoom.inRoom,
+    groupRoom.isModerator,
+    groupRoom.rabbi.status,
+    groupRoom.syncDafToRoom,
+    groupRoom.sendRabbiSnapshot,
+    passageContext.tractateId,
+    passageContext.dafId,
+    passageContext.folioLabel,
+    getPdfCanvas,
+  ]);
 
   const isDriverConnected =
     live.connectionStatus === 'connected' || live.connectionStatus === 'go_away';
@@ -2474,6 +2581,30 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            data-testid="chavruta-open-group-rooms-btn"
+            aria-pressed={showGroupRooms}
+            title="ჯგუფური ხავრუთას ოთახები (Zoom)"
+            onClick={() => {
+              setIsFloating(false);
+              setShowGroupRooms((v) => !v);
+            }}
+            className={`ml-1 h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+              showGroupRooms || groupRoom.inRoom
+                ? 'bg-[#D4A44A]/30 text-[#ffe8a6] border border-[#f3cb77]/75'
+                : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
+            }`}
+          >
+            <Users className="h-3 w-3 shrink-0" />
+            <span>
+              {groupRoom.inRoom
+                ? `ოთახი (${groupRoom.participants.length})`
+                : activeLang === 'ka'
+                  ? 'ოთახები'
+                  : 'Rooms'}
+            </span>
+          </button>
         </div>
       )}
 
@@ -2862,6 +2993,48 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         )}
       </div>
       </div>
+
+      {showGroupRooms && !groupRoomFullWidth && (
+        <div className="absolute inset-0 z-40 flex flex-col bg-[#060911]/98 p-1.5">
+          <ChavrutaGroupRoomWorkspace
+            open={showGroupRooms}
+            onClose={() => {
+              setGroupRoomFullWidth(false);
+              setShowGroupRooms(false);
+            }}
+            room={groupRoom}
+            passageContext={passageContext}
+            getPdfCanvas={getPdfCanvas}
+            uiLang={activeLang}
+            initialInviteCode={groupRoomInviteCode}
+            onRequestDafJump={handleRemoteDafJump}
+            onFullWidthChange={setGroupRoomFullWidth}
+          />
+        </div>
+      )}
+
+      {showGroupRooms &&
+        groupRoomFullWidth &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] flex flex-col bg-[#05080f]/98 p-2 sm:p-3">
+            <ChavrutaGroupRoomWorkspace
+              open={showGroupRooms}
+              onClose={() => {
+                setGroupRoomFullWidth(false);
+                setShowGroupRooms(false);
+              }}
+              room={groupRoom}
+              passageContext={passageContext}
+              getPdfCanvas={getPdfCanvas}
+              uiLang={activeLang}
+              initialInviteCode={groupRoomInviteCode}
+              onRequestDafJump={handleRemoteDafJump}
+              onFullWidthChange={setGroupRoomFullWidth}
+            />
+          </div>,
+          document.body
+        )}
     </aside>
   );
 };

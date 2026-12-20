@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import type { LiveBridgeClientSocket } from "./chavrutaLiveBridge";
 
 const CHAVRUTA_WS_PATH = "/api/chavruta/live-ws";
+const CHAVRUTA_ROOM_WS_PATH = "/api/chavruta/room-ws";
 
 function firstHeader(value: string | string[] | undefined): string | null {
   if (typeof value === "string") return value;
@@ -55,7 +56,9 @@ export function chavrutaLiveWsDevPlugin(): Plugin {
         } catch {
           return;
         }
-        if (parsed.pathname !== CHAVRUTA_WS_PATH) return;
+        const isLiveWs = parsed.pathname === CHAVRUTA_WS_PATH;
+        const isRoomWs = parsed.pathname === CHAVRUTA_ROOM_WS_PATH;
+        if (!isLiveWs && !isRoomWs) return;
 
         void (async () => {
           try {
@@ -79,6 +82,27 @@ export function chavrutaLiveWsDevPlugin(): Plugin {
               envFromFile["GEMINI_API_KEY"] ||
               ""
             ).trim();
+
+            if (isRoomWs) {
+              const roomHubMod = (await server.ssrLoadModule(
+                "/src/server/chavrutaRoomHub.ts",
+              )) as typeof import("./chavrutaRoomHub");
+              // Ensure LiveKit env vars from .env are visible in dev
+              for (const k of ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"]) {
+                if (!process.env[k] && envFromFile[k]) {
+                  process.env[k] = envFromFile[k];
+                }
+              }
+              wss.handleUpgrade(req, socket, head, (ws) => {
+                roomHubMod.getChavrutaRoomHub().attachSocket(adaptNodeWs(ws), {
+                  roomId: parsed.searchParams.get("roomId"),
+                  participantId: parsed.searchParams.get("participantId"),
+                  token: parsed.searchParams.get("token"),
+                  apiKeyOverride: serverKey || null,
+                });
+              });
+              return;
+            }
 
             wss.handleUpgrade(req, socket, head, (ws) => {
               bridge.attachChavrutaLiveBridge(adaptNodeWs(ws), {

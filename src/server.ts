@@ -29,11 +29,11 @@ function getEnvString(env: unknown, key: string): string | undefined {
       return val.trim();
     }
   }
-  const procEnv =
-    typeof globalThis !== "undefined" &&
-    "process" in globalThis &&
-    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-  const procVal = procEnv?.[key];
+  const procObj =
+    typeof globalThis !== "undefined" && "process" in globalThis
+      ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+      : undefined;
+  const procVal = procObj?.env?.[key];
   return typeof procVal === "string" && procVal.trim().length > 0
     ? procVal.trim()
     : undefined;
@@ -47,7 +47,9 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
   } catch {
     return null;
   }
-  if (parsed.pathname !== CHAVRUTA_LIVE_WS_PATH) return null;
+  const isLiveWs = parsed.pathname === CHAVRUTA_LIVE_WS_PATH;
+  const isRoomWs = parsed.pathname === "/api/chavruta/room-ws";
+  if (!isLiveWs && !isRoomWs) return null;
 
   if (
     !isAllowedWsOrigin(
@@ -64,7 +66,7 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
     .WebSocketPair;
   if (typeof WebSocketPairCtor !== "function") {
     const relayBase = getEnvString(env, "CHAVRUTA_LIVE_WS_RELAY_URL");
-    if (relayBase) {
+    if (relayBase && isLiveWs) {
       try {
         const relayUrl = new URL(relayBase);
         relayUrl.search = parsed.search;
@@ -83,8 +85,9 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
     return new Response(
       JSON.stringify({
         error: "live_ws_runtime_unsupported",
-        message:
-          "WebSocketPair is unavailable in this runtime. Configure CHAVRUTA_LIVE_WS_RELAY_URL or run on Cloudflare Workers.",
+        message: isRoomWs
+          ? "Multi-user room WebSockets require a stateful WS runtime (Node.js server or Cloudflare Durable Objects relay)."
+          : "WebSocketPair is unavailable in this runtime. Configure CHAVRUTA_LIVE_WS_RELAY_URL or run on Cloudflare Workers.",
       }),
       {
         status: 503,
@@ -128,13 +131,24 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
 
   const envKey = getEnvString(env, "GEMINI_API_KEY");
 
-  attachChavrutaLiveBridge(adapter, {
-    voice: parsed.searchParams.get("voice"),
-    model: parsed.searchParams.get("model"),
-    lang: parsed.searchParams.get("lang"),
-    level: parsed.searchParams.get("level"),
-    apiKeyOverride: envKey ?? null,
-  });
+  if (isRoomWs) {
+    void import("./server/chavrutaRoomHub").then((mod) => {
+      mod.getChavrutaRoomHub().attachSocket(adapter, {
+        roomId: parsed.searchParams.get("roomId"),
+        participantId: parsed.searchParams.get("participantId"),
+        token: parsed.searchParams.get("token"),
+        apiKeyOverride: envKey ?? null,
+      });
+    });
+  } else {
+    attachChavrutaLiveBridge(adapter, {
+      voice: parsed.searchParams.get("voice"),
+      model: parsed.searchParams.get("model"),
+      lang: parsed.searchParams.get("lang"),
+      level: parsed.searchParams.get("level"),
+      apiKeyOverride: envKey ?? null,
+    });
+  }
 
   return new Response(null, {
     status: 101,

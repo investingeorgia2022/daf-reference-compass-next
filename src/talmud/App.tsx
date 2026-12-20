@@ -2113,6 +2113,13 @@ export function App() {
   const [isChavrutaDrawerOpen, setIsChavrutaDrawerOpen] = useState<boolean>(false);
   const [isChavrutaSplitActive, setIsChavrutaSplitActive] = useState<boolean>(false);
   const [isAiChavrutaOpen, setIsAiChavrutaOpen] = useState<boolean>(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('chavrutaRoom')) {
+      setIsAiChavrutaOpen(true);
+    }
+  }, []);
   const [isAiChavrutaFloating, setIsAiChavrutaFloating] = useState<boolean>(false);
   const [isAiChavrutaWide, setIsAiChavrutaWide] = useState<boolean>(false);
   const [aiChavrutaRatio, setAiChavrutaRatio] = useState<number>(() => loadChavrutaSplitRatio());
@@ -5910,6 +5917,10 @@ export function App() {
                 getPdfCanvas={getRegisteredChavrutaPdfCanvas}
                 uiLang={uiLang}
                 onLanguageChange={(nextLang) => setUiLang(nextLang as UILang)}
+                onSyncRemoteDaf={(synced) => {
+                  setActiveRealm('talmud');
+                  handleNavigateFromVoiceOrAi(synced.tractateId, synced.dafId);
+                }}
                 onNavigateSource={(target) => {
                   const commentaryFilter: DafSefariaDrawerRequest['commentaryFilter'] =
                     target.kind === 'tanakh'

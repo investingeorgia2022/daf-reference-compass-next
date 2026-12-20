@@ -1,0 +1,1340 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { AccessToken } from 'livekit-server-sdk';
+import {
+  attachChavrutaLiveBridge,
+  type LiveBridgeClientSocket,
+} from './chavrutaLiveBridge';
+import {
+  CHAVRUTA_ROOM_MAX_PARTICIPANTS,
+  normalizeInviteCode,
+  sanitizeChatText,
+  sanitizeDisplayName,
+  sanitizeRoomTitle,
+  type CreateRoomPayload,
+  type JoinRoomMediaInfo,
+  type JoinRoomResponse,
+  type RoomChatMessage,
+  type RoomClientEvent,
+  type RoomParticipant,
+  type RoomPublicSummary,
+  type RoomRabbiState,
+  type RoomRabbiStatus,
+  type RoomRole,
+  type RoomServerEvent,
+  type RoomSettings,
+  type RoomSnapshot,
+  type RoomVisibility,
+  type SyncedDafState,
+} from '../features/chavruta/roomTypes';
+import {
+  normalizeChavrutaLang,
+  type ChavrutaLang,
+} from '../features/chavruta/chavrutaPrompt';
+import {
+  RABBI_STATES,
+  normalizeChavrutaStudyLevel,
+  type ChavrutaStudyLevel,
+  type RabbiState,
+} from '../features/chavruta/chavrutaTypes';
+
+const ALLOWED_RABBI_STATES = new Set<string>(RABBI_STATES);
+const MAX_CHAT_HISTORY = 120;
+const EMPTY_ROOM_TTL_MS = 2 * 60 * 1000;
+const MAX_AUDIO_CHUNK_LEN = 1_000_000;
+const MAX_SNAPSHOT_LEN = 1_500_000;
+const MAX_CLIENT_MSG_BYTES = 2 * 1024 * 1024;
+const MAX_ROOMS = 100;
+
+export interface RoomSocketAdapter {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  onMessage(handler: (raw: string) => void): void;
+  onClose(handler: () => void): void;
+}
+
+interface InternalParticipantRecord extends RoomParticipant {
+  token: string;
+  socket: RoomSocketAdapter | null;
+  connected: boolean;
+  joinedAt: number;
+}
+
+interface InternalRabbiHandle {
+  sendToBridge: (payload: Record<string, unknown>) => void;
+  closeBridge: () => void;
+  activeOutputMessageId: string | null;
+  activeOutputText: string;
+  activeInputMessageId: string | null;
+  activeInputText: string;
+  usingUserKey: boolean;
+  hasConnectedOnce: boolean;
+  fallbackAttempted: boolean;
+}
+
+interface InternalRoom {
+  id: string;
+  title: string;
+  visibility: RoomVisibility;
+  inviteCode: string;
+  lang: ChavrutaLang;
+  studyLevel: ChavrutaStudyLevel;
+  hostId: string;
+  settings: RoomSettings;
+  syncedDaf: SyncedDafState;
+  participants: Map<string, InternalParticipantRecord>;
+  chat: RoomChatMessage[];
+  chatIdSet: Set<string>;
+  rabbiState: RoomRabbiState;
+  rabbiHandle: InternalRabbiHandle | null;
+  createdAt: number;
+  cleanupTimer: ReturnType<typeof setTimeout> | null;
+}
+
+function generateId(prefix: string): string {
+  return `${prefix}_${randomBytes(6).toString('hex')}`;
+}
+
+function generateInviteCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = randomBytes(8);
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += alphabet[bytes[i]! % alphabet.length];
+    if (i === 3) out += '-';
+  }
+  return out;
+}
+
+function generateToken(): string {
+  return randomBytes(24).toString('base64url');
+}
+
+function tokensEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function readEnv(key: string): string {
+  if (typeof process === 'undefined' || !process.env) return '';
+  return (process.env[key] ?? '').trim();
+}
+
+export function isLiveKitConfigured(): boolean {
+  return Boolean(
+    readEnv('LIVEKIT_URL') &&
+      readEnv('LIVEKIT_API_KEY') &&
+      readEnv('LIVEKIT_API_SECRET')
+  );
+}
+
+export async function mintLiveKitToken(params: {
+  roomId: string;
+  participantId: string;
+  participantName: string;
+  role: RoomRole;
+}): Promise<JoinRoomMediaInfo> {
+  const url = readEnv('LIVEKIT_URL');
+  const apiKey = readEnv('LIVEKIT_API_KEY');
+  const apiSecret = readEnv('LIVEKIT_API_SECRET');
+  if (!url || !apiKey || !apiSecret) {
+    return { configured: false };
+  }
+  try {
+    const at = new AccessToken(apiKey, apiSecret, {
+      identity: params.participantId,
+      name: params.participantName,
+      ttl: '2h',
+    });
+    at.addGrant({
+      room: `chavruta-${params.roomId}`,
+      roomJoin: true,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: false,
+      roomAdmin: params.role === 'host' || params.role === 'cohost',
+    });
+    const token = await at.toJwt();
+    return { configured: true, url, token };
+  } catch (err) {
+    console.error('[chavruta-room-hub] Failed to mint LiveKit token:', err);
+    return { configured: false };
+  }
+}
+
+function toPublicParticipant(p: InternalParticipantRecord): RoomParticipant {
+  return {
+    id: p.id,
+    name: p.name,
+    role: p.role,
+    muted: p.muted,
+    videoOn: p.videoOn,
+    handRaisedAt: p.handRaisedAt,
+    isSpotlight: p.isSpotlight,
+    hasRabbiFloor: p.hasRabbiFloor,
+    joinedAt: p.joinedAt,
+  };
+}
+
+function toPublicSummary(room: InternalRoom): RoomPublicSummary {
+  const host = room.participants.get(room.hostId);
+  return {
+    id: room.id,
+    title: room.title,
+    hostName: host?.name ?? 'Host',
+    participantCount: room.participants.size,
+    maxParticipants: CHAVRUTA_ROOM_MAX_PARTICIPANTS,
+    lang: room.lang,
+    studyLevel: room.studyLevel,
+    visibility: room.visibility,
+    isLocked: room.settings.isLocked,
+    dafLabel: room.syncedDaf.folioLabel,
+    hasRabbiActive:
+      room.rabbiState.status === 'connected' ||
+      room.rabbiState.status === 'connecting',
+    createdAt: room.createdAt,
+  };
+}
+
+function toSnapshot(room: InternalRoom): RoomSnapshot {
+  return {
+    id: room.id,
+    title: room.title,
+    visibility: room.visibility,
+    inviteCode: room.inviteCode,
+    maxParticipants: CHAVRUTA_ROOM_MAX_PARTICIPANTS,
+    lang: room.lang,
+    studyLevel: room.studyLevel,
+    hostId: room.hostId,
+    settings: { ...room.settings },
+    syncedDaf: { ...room.syncedDaf },
+    participants: Array.from(room.participants.values())
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map(toPublicParticipant),
+    chat: room.chat.slice(-MAX_CHAT_HISTORY),
+    rabbi: { ...room.rabbiState },
+    livekitConfigured: isLiveKitConfigured(),
+    createdAt: room.createdAt,
+  };
+}
+
+function sendJson(socket: RoomSocketAdapter | null, event: RoomServerEvent): void {
+  if (!socket) return;
+  try {
+    socket.send(JSON.stringify(event));
+  } catch {
+    // Ignore closed sockets
+  }
+}
+
+function broadcast(room: InternalRoom, event: RoomServerEvent, excludeId?: string): void {
+  const encoded = JSON.stringify(event);
+  for (const p of room.participants.values()) {
+    if (excludeId && p.id === excludeId) continue;
+    if (!p.socket) continue;
+    try {
+      p.socket.send(encoded);
+    } catch {
+      // Ignore closed sockets
+    }
+  }
+}
+
+function pushChatMessage(room: InternalRoom, message: RoomChatMessage): boolean {
+  if (room.chatIdSet.has(message.id)) return false;
+  room.chatIdSet.add(message.id);
+  room.chat.push(message);
+  if (room.chat.length > MAX_CHAT_HISTORY) {
+    const removed = room.chat.shift();
+    if (removed) room.chatIdSet.delete(removed.id);
+  }
+  broadcast(room, { type: 'chat:message', message });
+  return true;
+}
+
+function isModerator(p: InternalParticipantRecord): boolean {
+  return p.role === 'host' || p.role === 'cohost';
+}
+
+function parseClientEvent(raw: string): RoomClientEvent | null {
+  if (raw.length > MAX_CLIENT_MSG_BYTES) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const obj = parsed as Record<string, unknown>;
+  const type = obj['type'];
+
+  switch (type) {
+    case 'ping':
+      return { type: 'ping' };
+    case 'chat:send': {
+      const id = typeof obj['id'] === 'string' ? obj['id'].slice(0, 80) : '';
+      const text = sanitizeChatText(obj['text']);
+      if (!id || !text) return null;
+      return { type: 'chat:send', id, text };
+    }
+    case 'hand:toggle':
+      return { type: 'hand:toggle', raised: Boolean(obj['raised']) };
+    case 'media:state':
+      return {
+        type: 'media:state',
+        ...(typeof obj['muted'] === 'boolean' ? { muted: obj['muted'] } : {}),
+        ...(typeof obj['videoOn'] === 'boolean' ? { videoOn: obj['videoOn'] } : {}),
+      };
+    case 'daf:sync': {
+      const tractateId = typeof obj['tractateId'] === 'string' ? obj['tractateId'].trim().slice(0, 80) : '';
+      const dafId = typeof obj['dafId'] === 'string' ? obj['dafId'].trim().slice(0, 40) : '';
+      const folioLabel = sanitizeRoomTitle(obj['folioLabel']);
+      if (!tractateId || !dafId || !folioLabel) return null;
+      const activeSourceRef =
+        typeof obj['activeSourceRef'] === 'string' ? obj['activeSourceRef'].trim().slice(0, 140) : undefined;
+      const highlightWord =
+        typeof obj['highlightWord'] === 'string' ? obj['highlightWord'].trim().slice(0, 120) : undefined;
+      return {
+        type: 'daf:sync',
+        tractateId,
+        dafId,
+        folioLabel,
+        ...(activeSourceRef ? { activeSourceRef } : {}),
+        ...(highlightWord ? { highlightWord } : {}),
+      };
+    }
+    case 'rabbi:start': {
+      const passageText = typeof obj['passageText'] === 'string' ? obj['passageText'].slice(0, 20_000) : undefined;
+      let userApiKey: string | undefined;
+      if (typeof obj['userApiKey'] === 'string') {
+        const trimmed = obj['userApiKey'].trim();
+        if (trimmed.length >= 10 && trimmed.length <= 200 && !/\s/.test(trimmed)) {
+          userApiKey = trimmed;
+        }
+      }
+      return {
+        type: 'rabbi:start',
+        ...(passageText ? { passageText } : {}),
+        ...(userApiKey ? { userApiKey } : {}),
+      };
+    }
+    case 'rabbi:stop':
+      return { type: 'rabbi:stop' };
+    case 'rabbi:interrupt':
+      return { type: 'rabbi:interrupt' };
+    case 'rabbi:ask': {
+      const id = typeof obj['id'] === 'string' ? obj['id'].slice(0, 80) : '';
+      const text = sanitizeChatText(obj['text']);
+      if (!id || !text) return null;
+      return { type: 'rabbi:ask', id, text };
+    }
+    case 'rabbi:audio': {
+      const data = typeof obj['data'] === 'string' ? obj['data'] : '';
+      if (!data || data.length > MAX_AUDIO_CHUNK_LEN) return null;
+      return { type: 'rabbi:audio', data };
+    }
+    case 'rabbi:audio_end':
+      return { type: 'rabbi:audio_end' };
+    case 'rabbi:snapshot': {
+      const data = typeof obj['data'] === 'string' ? obj['data'] : '';
+      const folioLabel = sanitizeRoomTitle(obj['folioLabel']);
+      if (!data || data.length > MAX_SNAPSHOT_LEN || !folioLabel) return null;
+      return { type: 'rabbi:snapshot', data, folioLabel };
+    }
+    case 'rabbi:claim_floor':
+      return { type: 'rabbi:claim_floor' };
+    case 'rabbi:release_floor':
+      return { type: 'rabbi:release_floor' };
+    case 'host:grant_floor': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : null;
+      return { type: 'host:grant_floor', targetId };
+    }
+    case 'host:mute_participant': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
+      if (!targetId) return null;
+      return { type: 'host:mute_participant', targetId };
+    }
+    case 'host:mute_all':
+      return { type: 'host:mute_all' };
+    case 'host:set_settings': {
+      const rawSettings = obj['settings'];
+      if (!rawSettings || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) return null;
+      const rs = rawSettings as Record<string, unknown>;
+      const settings: Partial<RoomSettings> = {};
+      if (typeof rs['allowSelfUnmute'] === 'boolean') settings.allowSelfUnmute = rs['allowSelfUnmute'];
+      if (typeof rs['allowParticipantAskRabbi'] === 'boolean') {
+        settings.allowParticipantAskRabbi = rs['allowParticipantAskRabbi'];
+      }
+      if (typeof rs['isLocked'] === 'boolean') settings.isLocked = rs['isLocked'];
+      return { type: 'host:set_settings', settings };
+    }
+    case 'host:set_spotlight': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : null;
+      return { type: 'host:set_spotlight', targetId };
+    }
+    case 'host:set_role': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
+      const role = obj['role'];
+      if (!targetId || (role !== 'cohost' && role !== 'participant')) return null;
+      return { type: 'host:set_role', targetId, role };
+    }
+    case 'host:remove_participant': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
+      if (!targetId) return null;
+      return { type: 'host:remove_participant', targetId };
+    }
+    default:
+      return null;
+  }
+}
+
+class ChavrutaRoomHub {
+  private rooms = new Map<string, InternalRoom>();
+  private inviteIndex = new Map<string, string>();
+
+  listPublicRooms(): RoomPublicSummary[] {
+    const out: RoomPublicSummary[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.visibility === 'public') {
+        out.push(toPublicSummary(room));
+      }
+    }
+    return out.sort((a, b) => b.participantCount - a.participantCount || b.createdAt - a.createdAt);
+  }
+
+  getRoomByIdOrCode(roomIdOrCode: string): InternalRoom | undefined {
+    const trimmed = roomIdOrCode.trim();
+    const direct = this.rooms.get(trimmed);
+    if (direct) return direct;
+    const code = normalizeInviteCode(trimmed);
+    const mappedId = code ? this.inviteIndex.get(code) : undefined;
+    return mappedId ? this.rooms.get(mappedId) : undefined;
+  }
+
+  async createRoom(
+    payload: CreateRoomPayload,
+    _apiKeyOverride?: string | null
+  ): Promise<{ ok: true; data: JoinRoomResponse } | { ok: false; status: number; message: string }> {
+    if (this.rooms.size >= MAX_ROOMS) {
+      return { ok: false, status: 429, message: 'Maximum active rooms reached. Try joining an existing room.' };
+    }
+
+    const title = sanitizeRoomTitle(payload.title);
+    const displayName = sanitizeDisplayName(payload.displayName);
+    if (!title) {
+      return { ok: false, status: 400, message: 'Room title is required.' };
+    }
+    if (!displayName) {
+      return { ok: false, status: 400, message: 'Your display name is required.' };
+    }
+
+    const roomId = generateId('rm');
+    let inviteCode = generateInviteCode();
+    while (this.inviteIndex.has(inviteCode)) {
+      inviteCode = generateInviteCode();
+    }
+
+    const hostId = generateId('pt');
+    const hostToken = generateToken();
+    const now = Date.now();
+    const lang = normalizeChavrutaLang(payload.lang);
+    const studyLevel: ChavrutaStudyLevel = normalizeChavrutaStudyLevel(payload.studyLevel);
+    const visibility: RoomVisibility = payload.visibility === 'private' ? 'private' : 'public';
+
+    const hostRecord: InternalParticipantRecord = {
+      id: hostId,
+      name: displayName,
+      role: 'host',
+      muted: true,
+      videoOn: false,
+      handRaisedAt: null,
+      isSpotlight: false,
+      hasRabbiFloor: true,
+      joinedAt: now,
+      token: hostToken,
+      socket: null,
+      connected: false,
+    };
+
+    const room: InternalRoom = {
+      id: roomId,
+      title,
+      visibility,
+      inviteCode,
+      lang,
+      studyLevel,
+      hostId,
+      settings: {
+        allowSelfUnmute: payload.allowSelfUnmute !== false,
+        allowParticipantAskRabbi: payload.allowParticipantAskRabbi !== false,
+        isLocked: false,
+      },
+      syncedDaf: {
+        tractateId: (payload.initialDaf?.tractateId || 'berakhot').slice(0, 80),
+        dafId: (payload.initialDaf?.dafId || '2a').slice(0, 40),
+        folioLabel: sanitizeRoomTitle(payload.initialDaf?.folioLabel) || 'Berakhot 2a',
+        updatedAt: now,
+        updatedByName: displayName,
+      },
+      participants: new Map([[hostId, hostRecord]]),
+      chat: [
+        {
+          id: generateId('msg'),
+          senderId: 'system',
+          senderName: 'System',
+          kind: 'system',
+          text: `${displayName} შექმნა ოთახი „${title}“`,
+          timestamp: now,
+        },
+      ],
+      chatIdSet: new Set(),
+      rabbiState: {
+        status: 'disconnected',
+        expression: 'listening',
+        errorMessage: null,
+        errorCode: null,
+        floorParticipantId: hostId,
+        floorParticipantName: displayName,
+        syncedRefLabel: null,
+      },
+      rabbiHandle: null,
+      createdAt: now,
+      cleanupTimer: null,
+    };
+
+    room.chatIdSet.add(room.chat[0]!.id);
+    this.rooms.set(roomId, room);
+    this.inviteIndex.set(inviteCode, roomId);
+    this.scheduleCleanupIfEmpty(room);
+
+    const media = await mintLiveKitToken({
+      roomId,
+      participantId: hostId,
+      participantName: displayName,
+      role: 'host',
+    });
+
+    return {
+      ok: true,
+      data: {
+        ok: true,
+        room: toPublicSummary(room),
+        inviteCode,
+        participantId: hostId,
+        participantToken: hostToken,
+        role: 'host',
+        media,
+      },
+    };
+  }
+
+  async joinRoom(params: {
+    roomIdOrCode: string;
+    displayName: string;
+  }): Promise<{ ok: true; data: JoinRoomResponse } | { ok: false; status: number; message: string }> {
+    const room = this.getRoomByIdOrCode(params.roomIdOrCode);
+    if (!room) {
+      return { ok: false, status: 404, message: 'Room not found or invite code expired.' };
+    }
+    if (room.settings.isLocked) {
+      return { ok: false, status: 403, message: 'This room is currently locked by the host.' };
+    }
+    if (room.participants.size >= CHAVRUTA_ROOM_MAX_PARTICIPANTS) {
+      return {
+        ok: false,
+        status: 409,
+        message: `Room is full (${CHAVRUTA_ROOM_MAX_PARTICIPANTS}/${CHAVRUTA_ROOM_MAX_PARTICIPANTS}).`,
+      };
+    }
+
+    const displayName = sanitizeDisplayName(params.displayName);
+    if (!displayName) {
+      return { ok: false, status: 400, message: 'Display name is required.' };
+    }
+
+    const participantId = generateId('pt');
+    const participantToken = generateToken();
+    const now = Date.now();
+    const record: InternalParticipantRecord = {
+      id: participantId,
+      name: displayName,
+      role: 'participant',
+      muted: true,
+      videoOn: false,
+      handRaisedAt: null,
+      isSpotlight: false,
+      hasRabbiFloor: false,
+      joinedAt: now,
+      token: participantToken,
+      socket: null,
+      connected: false,
+    };
+
+    room.participants.set(participantId, record);
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+
+    const media = await mintLiveKitToken({
+      roomId: room.id,
+      participantId,
+      participantName: displayName,
+      role: 'participant',
+    });
+
+    return {
+      ok: true,
+      data: {
+        ok: true,
+        room: toPublicSummary(room),
+        inviteCode: room.inviteCode,
+        participantId,
+        participantToken,
+        role: 'participant',
+        media,
+      },
+    };
+  }
+
+  private scheduleCleanupIfEmpty(room: InternalRoom): void {
+    const anyConnected = Array.from(room.participants.values()).some((p) => p.connected);
+    if (anyConnected) {
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = null;
+      }
+      return;
+    }
+    if (room.cleanupTimer) return;
+    room.cleanupTimer = setTimeout(() => {
+      const stillEmpty = !Array.from(room.participants.values()).some((p) => p.connected);
+      if (stillEmpty) {
+        this.stopRabbiSession(room, false);
+        this.inviteIndex.delete(room.inviteCode);
+        this.rooms.delete(room.id);
+      }
+    }, EMPTY_ROOM_TTL_MS);
+  }
+
+  private setRabbiFloor(room: InternalRoom, nextTargetId: string | null): void {
+    const prevId = room.rabbiState.floorParticipantId;
+    if (prevId && prevId !== nextTargetId) {
+      const prev = room.participants.get(prevId);
+      if (prev) {
+        prev.hasRabbiFloor = false;
+        broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(prev) });
+      }
+    }
+
+    let resolvedName: string | null = null;
+    if (nextTargetId) {
+      const next = room.participants.get(nextTargetId);
+      if (next) {
+        next.hasRabbiFloor = true;
+        next.handRaisedAt = null;
+        resolvedName = next.name;
+        broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(next) });
+      } else {
+        nextTargetId = null;
+      }
+    }
+
+    room.rabbiState.floorParticipantId = nextTargetId;
+    room.rabbiState.floorParticipantName = resolvedName;
+    broadcast(room, {
+      type: 'rabbi:floor',
+      participantId: nextTargetId,
+      participantName: resolvedName,
+    });
+  }
+
+  private setRabbiStatus(
+    room: InternalRoom,
+    status: RoomRabbiStatus,
+    errorMessage: string | null = null,
+    errorCode: string | null = null
+  ): void {
+    room.rabbiState.status = status;
+    room.rabbiState.errorMessage = errorMessage;
+    room.rabbiState.errorCode = errorCode;
+    broadcast(room, { type: 'rabbi:status', status, errorMessage, errorCode });
+  }
+
+  private startRabbiSession(
+    room: InternalRoom,
+    serverApiKeyOverride: string | null,
+    passageText?: string,
+    userApiKey?: string | null,
+    isFallbackAttempt = false
+  ): void {
+    if (room.rabbiHandle) {
+      if (passageText) {
+        room.rabbiHandle.sendToBridge({
+          type: 'client_text',
+          text: `The group is studying ${room.syncedDaf.folioLabel}. ${passageText}`,
+        });
+      }
+      return;
+    }
+
+    const cleanUserKey = (userApiKey ?? '').trim();
+    const cleanServerKey =
+      (serverApiKeyOverride ?? '').trim() ||
+      (typeof process !== 'undefined' ? (process.env['GEMINI_API_KEY'] ?? '').trim() : '');
+    const selectedKey = cleanUserKey || cleanServerKey;
+    const usingUserKey = Boolean(cleanUserKey);
+
+    if (!selectedKey) {
+      this.setRabbiStatus(
+        room,
+        'error',
+        'დაამატეთ Gemini გასაღები პარამეტრებში ან სერვერის Secrets-ში.',
+        'missing_api_key'
+      );
+      return;
+    }
+
+    this.setRabbiStatus(room, 'connecting', null, null);
+
+    let onBridgeMessage: ((raw: string) => void) | null = null;
+    let onBridgeClose: (() => void) | null = null;
+    let bridgeClosed = false;
+
+    const handle: InternalRabbiHandle = {
+      sendToBridge(payload: Record<string, unknown>) {
+        if (bridgeClosed || !onBridgeMessage) return;
+        onBridgeMessage(JSON.stringify(payload));
+      },
+      closeBridge() {
+        if (bridgeClosed) return;
+        bridgeClosed = true;
+        onBridgeClose?.();
+      },
+      activeOutputMessageId: null,
+      activeOutputText: '',
+      activeInputMessageId: null,
+      activeInputText: '',
+      usingUserKey,
+      hasConnectedOnce: false,
+      fallbackAttempted: isFallbackAttempt,
+    };
+
+    const virtualSocket: LiveBridgeClientSocket = {
+      send: (raw: string) => {
+        if (bridgeClosed) return;
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(raw) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const type = msg['type'];
+        switch (type) {
+          case 'ready':
+            handle.hasConnectedOnce = true;
+            this.setRabbiStatus(room, 'connected', null, null);
+            pushChatMessage(room, {
+              id: generateId('sys'),
+              senderId: 'system',
+              senderName: 'System',
+              kind: 'system',
+              text: 'რაბი აბრაამი შეუერთდა ოთახს — ყველა მონაწილეს ერთდროულად ესმის.',
+              timestamp: Date.now(),
+            });
+            handle.sendToBridge({
+              type: 'client_text',
+              text: `You are joining a LIVE GROUP Chavruta study room ("${room.title}") with multiple learners studying ${room.syncedDaf.folioLabel} together (like Zoom). Keep your answers warm, scholarly, concise, and clear for a group. Address each speaker by name when shown in brackets like [Name]:. ${
+                passageText ? `\n\nCurrent passage:\n${passageText}` : ''
+              }`,
+            });
+            break;
+          case 'audio':
+            if (typeof msg['data'] === 'string' && msg['data']) {
+              broadcast(room, { type: 'rabbi:audio', data: msg['data'] });
+            }
+            break;
+          case 'rabbi_state':
+            if (typeof msg['state'] === 'string' && ALLOWED_RABBI_STATES.has(msg['state'])) {
+              const expr = msg['state'] as RabbiState;
+              room.rabbiState.expression = expr;
+              broadcast(room, { type: 'rabbi:state', state: expr });
+            }
+            break;
+          case 'interrupted':
+            handle.activeOutputMessageId = null;
+            handle.activeOutputText = '';
+            broadcast(room, { type: 'rabbi:interrupted' });
+            break;
+          case 'input_transcription':
+            if (typeof msg['text'] === 'string' && msg['text']) {
+              const chunk = msg['text'];
+              const speaker = room.rabbiState.floorParticipantName || 'Speaker';
+              if (!handle.activeInputMessageId) {
+                handle.activeInputMessageId = generateId('rin');
+                handle.activeInputText = chunk;
+              } else {
+                handle.activeInputText += `${handle.activeInputText.endsWith(' ') ? '' : ' '}${chunk}`;
+              }
+              const message: RoomChatMessage = {
+                id: handle.activeInputMessageId,
+                senderId: room.rabbiState.floorParticipantId || 'speaker',
+                senderName: speaker,
+                kind: 'rabbi_question',
+                text: handle.activeInputText.trim(),
+                timestamp: Date.now(),
+              };
+              const idx = room.chat.findIndex((m) => m.id === message.id);
+              if (idx >= 0) room.chat[idx] = message;
+              else {
+                room.chatIdSet.add(message.id);
+                room.chat.push(message);
+              }
+              broadcast(room, { type: 'chat:message', message });
+            }
+            break;
+          case 'output_transcription':
+            if (typeof msg['text'] === 'string' && msg['text']) {
+              const chunk = msg['text'];
+              if (!handle.activeOutputMessageId) {
+                handle.activeOutputMessageId = generateId('rout');
+                handle.activeOutputText = chunk;
+              } else {
+                handle.activeOutputText += `${handle.activeOutputText.endsWith(' ') ? '' : ' '}${chunk}`;
+              }
+              const message: RoomChatMessage = {
+                id: handle.activeOutputMessageId,
+                senderId: 'rabbi',
+                senderName: 'Rabbi Avraham',
+                kind: 'rabbi_transcript',
+                text: handle.activeOutputText.trim(),
+                timestamp: Date.now(),
+              };
+              const idx = room.chat.findIndex((m) => m.id === message.id);
+              if (idx >= 0) room.chat[idx] = message;
+              else {
+                room.chatIdSet.add(message.id);
+                room.chat.push(message);
+              }
+              broadcast(room, { type: 'chat:message', message });
+            }
+            break;
+          case 'turn_complete':
+            handle.activeInputMessageId = null;
+            handle.activeInputText = '';
+            handle.activeOutputMessageId = null;
+            handle.activeOutputText = '';
+            break;
+          case 'navigate_to_source':
+            if (typeof msg['ref'] === 'string' && msg['ref']) {
+              broadcast(room, {
+                type: 'rabbi:navigate_source',
+                ref: msg['ref'],
+                kind: typeof msg['kind'] === 'string' ? msg['kind'] : 'talmud',
+                mode: typeof msg['mode'] === 'string' ? msg['mode'] : 'study',
+              });
+            }
+            break;
+          case 'go_away':
+            this.setRabbiStatus(room, 'rotating', 'AI session is rotating — host can restart Rabbi.', 'go_away');
+            break;
+          case 'error': {
+            const rawCode = typeof msg['code'] === 'string' ? msg['code'] : null;
+            const errMsg =
+              typeof msg['message'] === 'string' && msg['message'].trim()
+                ? msg['message']
+                : 'საერთო რაბისთან კავშირის შეცდომა.';
+            const isKeyOrAuthIssue =
+              rawCode === 'missing_gemini_api_key' ||
+              /api.?key|unauth|401|403|invalid|permission|quota|429|RESOURCE_EXHAUSTED/i.test(errMsg);
+            if (
+              handle.usingUserKey &&
+              !handle.hasConnectedOnce &&
+              !handle.fallbackAttempted &&
+              cleanServerKey &&
+              isKeyOrAuthIssue
+            ) {
+              bridgeClosed = true;
+              if (room.rabbiHandle === handle) {
+                room.rabbiHandle = null;
+              }
+              onBridgeClose?.();
+              pushChatMessage(room, {
+                id: generateId('sys'),
+                senderId: 'system',
+                senderName: 'System',
+                kind: 'system',
+                text: 'პირადი გასაღებით კავშირი ვერ მოხერხდა — გადაირთო სერვერის გასაღებზე.',
+                timestamp: Date.now(),
+              });
+              this.startRabbiSession(room, cleanServerKey, passageText, null, true);
+              return;
+            }
+            const normalizedCode =
+              rawCode === 'missing_gemini_api_key'
+                ? 'missing_api_key'
+                : handle.usingUserKey && isKeyOrAuthIssue
+                  ? 'user_key_failed'
+                  : rawCode || 'rabbi_error';
+            const friendlyMsg =
+              normalizedCode === 'missing_api_key'
+                ? 'დაამატეთ Gemini გასაღები პარამეტრებში ან სერვერის Secrets-ში.'
+                : normalizedCode === 'user_key_failed'
+                  ? 'პირადი Gemini გასაღებით კავშირი ვერ მოხერხდა — შეამოწმეთ პარამეტრებში.'
+                  : errMsg;
+            this.setRabbiStatus(room, 'error', friendlyMsg, normalizedCode);
+            break;
+          }
+          case 'closed':
+            if (room.rabbiHandle === handle) {
+              room.rabbiHandle = null;
+              if (room.rabbiState.status !== 'error') {
+                this.setRabbiStatus(room, 'disconnected', null, null);
+              }
+            }
+            break;
+        }
+      },
+      close: () => {
+        bridgeClosed = true;
+        if (room.rabbiHandle === handle) {
+          room.rabbiHandle = null;
+          if (room.rabbiState.status !== 'error') {
+            this.setRabbiStatus(room, 'disconnected', null, null);
+          }
+        }
+      },
+      onMessage: (fn) => {
+        onBridgeMessage = fn;
+      },
+      onClose: (fn) => {
+        onBridgeClose = fn;
+      },
+    };
+
+    room.rabbiHandle = handle;
+    attachChavrutaLiveBridge(virtualSocket, {
+      lang: room.lang,
+      level: room.studyLevel,
+      apiKeyOverride: selectedKey,
+    });
+  }
+
+  private stopRabbiSession(room: InternalRoom, announce = true): void {
+    const active = room.rabbiHandle;
+    room.rabbiHandle = null;
+    if (active) {
+      active.sendToBridge({ type: 'close' });
+      active.closeBridge();
+    }
+    this.setRabbiStatus(room, 'disconnected', null);
+    room.rabbiState.expression = 'listening';
+    broadcast(room, { type: 'rabbi:state', state: 'listening' });
+    if (announce) {
+      pushChatMessage(room, {
+        id: generateId('sys'),
+        senderId: 'system',
+        senderName: 'System',
+        kind: 'system',
+        text: 'რაბი აბრაამის სესია შეჩერდა.',
+        timestamp: Date.now(),
+      });
+    }
+  }
+
+  attachSocket(
+    socket: RoomSocketAdapter,
+    params: {
+      roomId: string | null;
+      participantId: string | null;
+      token: string | null;
+      apiKeyOverride?: string | null;
+    }
+  ): void {
+    const room = params.roomId ? this.rooms.get(params.roomId) : undefined;
+    const participant =
+      room && params.participantId ? room.participants.get(params.participantId) : undefined;
+
+    if (!room || !participant || !params.token || !tokensEqual(participant.token, params.token)) {
+      sendJson(socket, {
+        type: 'error',
+        code: 'unauthorized',
+        message: 'Invalid room or participant credentials.',
+      });
+      socket.close(4401, 'unauthorized');
+      return;
+    }
+
+    // Close previous socket for same participant (reconnect race safety)
+    if (participant.socket && participant.socket !== socket) {
+      try {
+        participant.socket.close(1000, 'replaced_by_reconnect');
+      } catch {
+        // ignore
+      }
+    }
+
+    const wasAlreadyConnected = participant.connected;
+    participant.socket = socket;
+    participant.connected = true;
+
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+
+    sendJson(socket, {
+      type: 'room:init',
+      snapshot: toSnapshot(room),
+      selfId: participant.id,
+    });
+
+    if (!wasAlreadyConnected) {
+      broadcast(
+        room,
+        { type: 'participant:joined', participant: toPublicParticipant(participant) },
+        participant.id
+      );
+      if (participant.role !== 'host') {
+        pushChatMessage(room, {
+          id: generateId('sys'),
+          senderId: 'system',
+          senderName: 'System',
+          kind: 'system',
+          text: `${participant.name} შემოუერთდა სესიას`,
+          timestamp: Date.now(),
+        });
+      }
+    }
+
+    socket.onMessage((raw) => {
+      const ev = parseClientEvent(raw);
+      if (!ev) return;
+      this.handleEvent(room, participant, ev, params.apiKeyOverride ?? null);
+    });
+
+    socket.onClose(() => {
+      if (participant.socket !== socket) return;
+      participant.socket = null;
+      participant.connected = false;
+      this.handleDisconnect(room, participant);
+    });
+  }
+
+  private handleDisconnect(room: InternalRoom, participant: InternalParticipantRecord): void {
+    // Release Rabbi floor if this speaker disconnected
+    if (room.rabbiState.floorParticipantId === participant.id) {
+      const nextHost = room.participants.get(room.hostId);
+      this.setRabbiFloor(
+        room,
+        nextHost && nextHost.id !== participant.id && nextHost.connected ? nextHost.id : null
+      );
+    }
+
+    room.participants.delete(participant.id);
+
+    let newHostId: string | undefined;
+    if (room.hostId === participant.id) {
+      const candidates = Array.from(room.participants.values()).sort((a, b) => {
+        if (a.role === 'cohost' && b.role !== 'cohost') return -1;
+        if (b.role === 'cohost' && a.role !== 'cohost') return 1;
+        return a.joinedAt - b.joinedAt;
+      });
+      const nextHost = candidates[0];
+      if (nextHost) {
+        nextHost.role = 'host';
+        room.hostId = nextHost.id;
+        newHostId = nextHost.id;
+        broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(nextHost) });
+        if (!room.rabbiState.floorParticipantId) {
+          this.setRabbiFloor(room, nextHost.id);
+        }
+      }
+    }
+
+    broadcast(room, {
+      type: 'participant:left',
+      participantId: participant.id,
+      ...(newHostId ? { newHostId } : {}),
+    });
+
+    if (room.participants.size > 0) {
+      pushChatMessage(room, {
+        id: generateId('sys'),
+        senderId: 'system',
+        senderName: 'System',
+        kind: 'system',
+        text: `${participant.name} გავიდა ოთახიდან`,
+        timestamp: Date.now(),
+      });
+    }
+
+    this.scheduleCleanupIfEmpty(room);
+  }
+
+  private handleEvent(
+    room: InternalRoom,
+    actor: InternalParticipantRecord,
+    ev: RoomClientEvent,
+    apiKeyOverride: string | null
+  ): void {
+    switch (ev.type) {
+      case 'ping':
+        sendJson(actor.socket, { type: 'pong' });
+        break;
+
+      case 'chat:send':
+        pushChatMessage(room, {
+          id: ev.id,
+          senderId: actor.id,
+          senderName: actor.name,
+          kind: 'chat',
+          text: ev.text,
+          timestamp: Date.now(),
+        });
+        break;
+
+      case 'hand:toggle':
+        actor.handRaisedAt = ev.raised ? Date.now() : null;
+        broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(actor) });
+        break;
+
+      case 'media:state': {
+        let changed = false;
+        if (typeof ev.muted === 'boolean') {
+          if (!ev.muted && !room.settings.allowSelfUnmute && !isModerator(actor)) {
+            sendJson(actor.socket, {
+              type: 'error',
+              code: 'unmute_blocked',
+              message: 'მასპინძელმა დროებით შეზღუდა მიკროფონის ჩართვა.',
+            });
+            sendJson(actor.socket, { type: 'force:mute' });
+          } else if (actor.muted !== ev.muted) {
+            actor.muted = ev.muted;
+            changed = true;
+          }
+        }
+        if (typeof ev.videoOn === 'boolean' && actor.videoOn !== ev.videoOn) {
+          actor.videoOn = ev.videoOn;
+          changed = true;
+        }
+        if (changed) {
+          broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(actor) });
+        }
+        break;
+      }
+
+      case 'daf:sync': {
+        if (!isModerator(actor)) {
+          sendJson(actor.socket, {
+            type: 'error',
+            code: 'forbidden',
+            message: 'მხოლოდ მასპინძელს შეუძლია საერთო დაფის შეცვლა.',
+          });
+          return;
+        }
+        room.syncedDaf = {
+          tractateId: ev.tractateId,
+          dafId: ev.dafId,
+          folioLabel: ev.folioLabel,
+          ...(ev.activeSourceRef ? { activeSourceRef: ev.activeSourceRef } : {}),
+          ...(ev.highlightWord ? { highlightWord: ev.highlightWord } : {}),
+          updatedAt: Date.now(),
+          updatedByName: actor.name,
+        };
+        broadcast(room, { type: 'daf:sync', syncedDaf: { ...room.syncedDaf } });
+        if (room.rabbiHandle) {
+          room.rabbiHandle.sendToBridge({
+            type: 'text_realtime',
+            text: `Host ${actor.name} switched the shared Vilna Daf to ${ev.folioLabel}${
+              ev.activeSourceRef ? ` (source: ${ev.activeSourceRef})` : ''
+            }. Follow along smoothly on this page.`,
+          });
+        }
+        break;
+      }
+
+      case 'rabbi:start':
+        if (!isModerator(actor)) {
+          sendJson(actor.socket, {
+            type: 'error',
+            code: 'forbidden',
+            message: 'მხოლოდ მასპინძელს შეუძლია AI რაბის სესიის ჩართვა.',
+          });
+          return;
+        }
+        this.startRabbiSession(room, apiKeyOverride, ev.passageText, ev.userApiKey ?? null);
+        break;
+
+      case 'rabbi:stop':
+        if (!isModerator(actor)) return;
+        this.stopRabbiSession(room, true);
+        break;
+
+      case 'rabbi:interrupt':
+        if (!isModerator(actor) && room.rabbiState.floorParticipantId !== actor.id) return;
+        broadcast(room, { type: 'rabbi:interrupted' });
+        break;
+
+      case 'rabbi:ask': {
+        if (!isModerator(actor) && !room.settings.allowParticipantAskRabbi) {
+          sendJson(actor.socket, {
+            type: 'error',
+            code: 'rabbi_ask_restricted',
+            message: 'ამჟამად მხოლოდ მასპინძელს შეუძლია რაბისთან კითხვის გაგზავნა.',
+          });
+          return;
+        }
+        if (!room.rabbiHandle) {
+          sendJson(actor.socket, {
+            type: 'error',
+            code: 'rabbi_offline',
+            message: 'ჯერ მასპინძელმა უნდა ჩართოს საერთო AI რაბი.',
+          });
+          return;
+        }
+        pushChatMessage(room, {
+          id: ev.id,
+          senderId: actor.id,
+          senderName: actor.name,
+          kind: 'rabbi_question',
+          text: ev.text,
+          timestamp: Date.now(),
+        });
+        room.rabbiHandle.sendToBridge({
+          type: 'client_text',
+          text: `[${actor.name}]: ${ev.text}`,
+        });
+        break;
+      }
+
+      case 'rabbi:claim_floor':
+        if (!isModerator(actor) && !room.settings.allowParticipantAskRabbi) {
+          actor.handRaisedAt = Date.now();
+          broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(actor) });
+          return;
+        }
+        this.setRabbiFloor(room, actor.id);
+        break;
+
+      case 'rabbi:release_floor':
+        if (room.rabbiState.floorParticipantId === actor.id || isModerator(actor)) {
+          this.setRabbiFloor(room, null);
+        }
+        break;
+
+      case 'rabbi:audio':
+        if (!room.rabbiHandle) return;
+        if (room.rabbiState.floorParticipantId !== actor.id) return;
+        room.rabbiHandle.sendToBridge({ type: 'audio', data: ev.data });
+        break;
+
+      case 'rabbi:audio_end':
+        if (!room.rabbiHandle) return;
+        if (room.rabbiState.floorParticipantId !== actor.id) return;
+        room.rabbiHandle.sendToBridge({ type: 'audio_end' });
+        break;
+
+      case 'rabbi:snapshot':
+        if (!room.rabbiHandle || !isModerator(actor)) return;
+        room.rabbiHandle.sendToBridge({
+          type: 'video',
+          data: ev.data,
+          mimeType: 'image/jpeg',
+        });
+        room.rabbiHandle.sendToBridge({
+          type: 'text_realtime',
+          text: `Shared Vilna Daf snapshot from host: ${ev.folioLabel}.`,
+        });
+        break;
+
+      case 'host:grant_floor':
+        if (!isModerator(actor)) return;
+        this.setRabbiFloor(room, ev.targetId);
+        break;
+
+      case 'host:mute_participant': {
+        if (!isModerator(actor)) return;
+        const target = room.participants.get(ev.targetId);
+        if (!target || (target.role === 'host' && actor.role !== 'host')) return;
+        target.muted = true;
+        broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(target) });
+        sendJson(target.socket, { type: 'force:mute' });
+        break;
+      }
+
+      case 'host:mute_all':
+        if (!isModerator(actor)) return;
+        for (const p of room.participants.values()) {
+          if (p.id === actor.id || p.role === 'host') continue;
+          p.muted = true;
+          broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(p) });
+          sendJson(p.socket, { type: 'force:mute' });
+        }
+        pushChatMessage(room, {
+          id: generateId('sys'),
+          senderId: 'system',
+          senderName: 'System',
+          kind: 'system',
+          text: `${actor.name}-მ გააჩუმა ყველა მონაწილე`,
+          timestamp: Date.now(),
+        });
+        break;
+
+      case 'host:set_settings':
+        if (!isModerator(actor)) return;
+        room.settings = {
+          ...room.settings,
+          ...ev.settings,
+        };
+        broadcast(room, { type: 'room:settings', settings: { ...room.settings } });
+        break;
+
+      case 'host:set_spotlight': {
+        if (!isModerator(actor)) return;
+        for (const p of room.participants.values()) {
+          const shouldSpotlight = ev.targetId !== null && p.id === ev.targetId;
+          if (p.isSpotlight !== shouldSpotlight) {
+            p.isSpotlight = shouldSpotlight;
+            broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(p) });
+          }
+        }
+        break;
+      }
+
+      case 'host:set_role': {
+        if (actor.role !== 'host') return;
+        const target = room.participants.get(ev.targetId);
+        if (!target || target.role === 'host') return;
+        target.role = ev.role;
+        broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(target) });
+        break;
+      }
+
+      case 'host:remove_participant': {
+        if (!isModerator(actor)) return;
+        const target = room.participants.get(ev.targetId);
+        if (!target || target.id === actor.id || target.role === 'host') return;
+        sendJson(target.socket, { type: 'kicked', reason: 'Removed by room host.' });
+        try {
+          target.socket?.close(4403, 'removed_by_host');
+        } catch {
+          // ignore
+        }
+        this.handleDisconnect(room, target);
+        break;
+      }
+    }
+  }
+}
+
+const GLOBAL_KEY = '__chavrutaRoomHubInstance__';
+
+export function getChavrutaRoomHub(): ChavrutaRoomHub {
+  const g = globalThis as Record<string, unknown>;
+  if (!g[GLOBAL_KEY]) {
+    g[GLOBAL_KEY] = new ChavrutaRoomHub();
+  }
+  return g[GLOBAL_KEY] as ChavrutaRoomHub;
+}
