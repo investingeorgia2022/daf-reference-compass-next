@@ -12,6 +12,7 @@ import {
   InMemoryRoomStore,
   RoomStoreError,
   SupabaseRoomStore,
+  resolveChavrutaRoomStore,
   resolveRoomRelayHttpOrigin,
   tryProxyRoomApiToRelay,
 } from '../server/chavrutaRoomStore';
@@ -66,7 +67,7 @@ describe('Chavruta invite code normalization', () => {
 
 describe('Cross-isolate room persistence and expiration', () => {
   it('allows Isolate B to list, join, and attach sockets to rooms created in Isolate A', async () => {
-    let fakeNow = 1_700_000_000_000;
+    const fakeNow = 1_700_000_000_000;
     const sharedStore = new InMemoryRoomStore();
 
     const isolateA = createChavrutaRoomHub({ store: sharedStore, now: () => fakeNow });
@@ -231,5 +232,78 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
 
     const sameOriginReq = new Request('https://relay.linguavision.net/api/talmud/rooms');
     expect(await tryProxyRoomApiToRelay(sameOriginReq, '/api/talmud/rooms', env)).toBeNull();
+  });
+
+  it('fails closed with 503 room_store_unavailable when Supabase env vars are missing', () => {
+    const prevUrl = process.env['SUPABASE_URL'];
+    const prevKey = process.env['SUPABASE_SERVICE_ROLE_KEY'];
+    const g = globalThis as Record<string, unknown>;
+    const prevRuntime = g['__chavrutaRuntimeEnv__'];
+    try {
+      delete process.env['SUPABASE_URL'];
+      delete process.env['SUPABASE_SERVICE_ROLE_KEY'];
+      delete g['__chavrutaRuntimeEnv__'];
+      expect(() => resolveChavrutaRoomStore({})).toThrowError(RoomStoreError);
+      try {
+        resolveChavrutaRoomStore({});
+      } catch (err) {
+        expect(err).toMatchObject({
+          code: 'room_store_unavailable',
+          status: 503,
+        });
+      }
+    } finally {
+      if (prevUrl !== undefined) process.env['SUPABASE_URL'] = prevUrl;
+      if (prevKey !== undefined) process.env['SUPABASE_SERVICE_ROLE_KEY'] = prevKey;
+      if (prevRuntime !== undefined) g['__chavrutaRuntimeEnv__'] = prevRuntime;
+    }
+  });
+
+  it('rejects WS attach when room is closed or participant is removed in the shared store', async () => {
+    const fakeNow = 1_700_000_000_000;
+    const sharedStore = new InMemoryRoomStore();
+    const hub = createChavrutaRoomHub({ store: sharedStore, now: () => fakeNow });
+
+    const created = await hub.createRoom({
+      title: 'Store-authoritative WS Room',
+      displayName: 'Host',
+      visibility: 'private',
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      initialDaf: { tractateId: 'berakhot', dafId: '2a', folioLabel: 'Berakhot 2a' },
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const joined = await hub.joinRoom({
+      roomIdOrCode: created.data.inviteCode,
+      displayName: 'Guest',
+    });
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    // Simulate another isolate removing the guest from Supabase
+    await sharedStore.removeParticipant(created.data.room.id, joined.data.participantId);
+    const removedSock = createMockSocket();
+    await hub.attachSocketAsync(removedSock.socket, {
+      roomId: created.data.room.id,
+      participantId: joined.data.participantId,
+      token: joined.data.participantToken,
+    });
+    expect(removedSock.closed[0]?.code).toBe(4401);
+
+    // Simulate another isolate closing the room in Supabase
+    await sharedStore.updateRoom(created.data.room.id, {
+      updatedAt: fakeNow + 1000,
+      closedAt: fakeNow + 1000,
+      expiresAt: fakeNow + 1000,
+    });
+    const closedSock = createMockSocket();
+    await hub.attachSocketAsync(closedSock.socket, {
+      roomId: created.data.room.id,
+      participantId: created.data.participantId,
+      token: created.data.participantToken,
+    });
+    expect(closedSock.closed[0]?.code).toBe(4410);
   });
 });

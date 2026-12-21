@@ -102,12 +102,33 @@ export function chavrutaLiveWsDevPlugin(): Plugin {
                 }
               }
               wss.handleUpgrade(req, socket, head, (ws) => {
-                void roomHubMod.getChavrutaRoomHub().attachSocketAsync(adaptNodeWs(ws), {
-                  roomId: parsed.searchParams.get("roomId"),
-                  participantId: parsed.searchParams.get("participantId"),
-                  token: parsed.searchParams.get("token"),
-                  apiKeyOverride: serverKey || null,
-                });
+                const adapter = adaptNodeWs(ws);
+                void roomHubMod
+                  .getChavrutaRoomHub()
+                  .attachSocketAsync(adapter, {
+                    roomId: parsed.searchParams.get("roomId"),
+                    participantId: parsed.searchParams.get("participantId"),
+                    token: parsed.searchParams.get("token"),
+                    apiKeyOverride: serverKey || null,
+                  })
+                  .catch((err) => {
+                    console.error(
+                      "[chavruta-room-ws] attach error:",
+                      err instanceof Error ? err.message : "unknown",
+                    );
+                    try {
+                      adapter.send(
+                        JSON.stringify({
+                          type: "error",
+                          code: "room_store_unavailable",
+                          message: "Room storage is temporarily unavailable.",
+                        }),
+                      );
+                    } catch {
+                      // Ignore send errors
+                    }
+                    adapter.close(1011, "room_store_unavailable");
+                  });
               });
               return;
             }

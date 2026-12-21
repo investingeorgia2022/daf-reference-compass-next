@@ -665,24 +665,23 @@ export function resolveChavrutaRoomStore(overrideEnv?: unknown): ChavrutaRoomSto
   const serviceRoleKey = readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv);
   const g = globalThis as Record<string, unknown>;
 
-  if (supabaseUrl && serviceRoleKey) {
-    const signature = `supabase:${supabaseUrl}:${serviceRoleKey.slice(-6)}`;
-    if (g[GLOBAL_STORE_KEY] && g[GLOBAL_STORE_SIG_KEY] === signature) {
-      return g[GLOBAL_STORE_KEY] as ChavrutaRoomStore;
-    }
-    const store = new SupabaseRoomStore({ supabaseUrl, serviceRoleKey });
-    g[GLOBAL_STORE_KEY] = store;
-    g[GLOBAL_STORE_SIG_KEY] = signature;
-    return store;
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new RoomStoreError(
+      'room_store_unavailable',
+      'Chavruta room storage requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
+      503
+    );
   }
 
-  if (g[GLOBAL_STORE_KEY] && g[GLOBAL_STORE_SIG_KEY] === 'memory') {
+  const keyDigest = hashParticipantToken(serviceRoleKey);
+  const signature = `supabase:${supabaseUrl}:${keyDigest}`;
+  if (g[GLOBAL_STORE_KEY] && g[GLOBAL_STORE_SIG_KEY] === signature) {
     return g[GLOBAL_STORE_KEY] as ChavrutaRoomStore;
   }
-  const mem = new InMemoryRoomStore();
-  g[GLOBAL_STORE_KEY] = mem;
-  g[GLOBAL_STORE_SIG_KEY] = 'memory';
-  return mem;
+  const store = new SupabaseRoomStore({ supabaseUrl, serviceRoleKey });
+  g[GLOBAL_STORE_KEY] = store;
+  g[GLOBAL_STORE_SIG_KEY] = signature;
+  return store;
 }
 
 export function resolveRoomRelayHttpOrigin(overrideEnv?: unknown): string | null {
@@ -758,7 +757,8 @@ export async function tryProxyRoomApiToRelay(
       headers: respHeaders,
     });
   } catch (err) {
-    console.error('[chavruta-room-store] Relay HTTP proxy error:', err);
+    const safeMsg = err instanceof Error ? err.message : 'unknown';
+    console.error('[chavruta-room-store] Relay HTTP proxy error:', safeMsg);
     return new Response(
       JSON.stringify({
         ok: false,

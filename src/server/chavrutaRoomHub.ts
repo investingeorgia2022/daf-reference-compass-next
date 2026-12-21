@@ -224,7 +224,10 @@ export async function mintLiveKitToken(params: {
     const token = await at.toJwt();
     return { configured: true, url, token };
   } catch (err) {
-    console.error('[chavruta-room-hub] Failed to mint LiveKit token:', err);
+    console.error(
+      '[chavruta-room-hub] Failed to mint LiveKit token:',
+      err instanceof Error ? err.message : 'unknown'
+    );
     return { configured: false };
   }
 }
@@ -556,7 +559,10 @@ class ChavrutaRoomHub {
 
   private persistInBackground(task: Promise<unknown>, context: string): void {
     void task.catch((err) => {
-      console.error(`[chavruta-room-hub] Persist failed (${context}):`, err);
+      console.error(
+        `[chavruta-room-hub] Persist failed (${context}):`,
+        err instanceof Error ? err.message : 'unknown'
+      );
     });
   }
 
@@ -674,8 +680,11 @@ class ChavrutaRoomHub {
       if (byCode) return byCode;
     }
 
-    // Last resort exact ID lookup for non-standard IDs
-    return store.getRoomById(trimmed);
+    // Last resort exact ID lookup only for safe ID-shaped inputs
+    if (/^[a-zA-Z0-9_-]{3,64}$/.test(trimmed)) {
+      return store.getRoomById(trimmed);
+    }
+    return null;
   }
 
   listPublicRooms(): RoomPublicSummary[] {
@@ -745,10 +754,11 @@ class ChavrutaRoomHub {
       };
     }
 
-    const store = this.getStore(env);
     const roomId = generateId('rm');
     let inviteCode = generateInviteCode();
+    let store: ChavrutaRoomStore;
     try {
+      store = this.getStore(env);
       for (let attempts = 0; attempts < 5; attempts++) {
         if (this.inviteIndex.has(inviteCode)) {
           inviteCode = generateInviteCode();
@@ -856,7 +866,10 @@ class ChavrutaRoomHub {
       if (err instanceof RoomStoreError) {
         return { ok: false, status: err.status, code: err.code, message: err.message };
       }
-      console.error('[chavruta-room-hub] Failed to persist new room:', err);
+      console.error(
+        '[chavruta-room-hub] Failed to persist new room:',
+        err instanceof Error ? err.message : 'unknown'
+      );
       return {
         ok: false,
         status: 503,
@@ -906,9 +919,10 @@ class ChavrutaRoomHub {
       };
     }
 
-    const store = this.getStore(params.env);
+    let store: ChavrutaRoomStore;
     let persisted: PersistedRoomWithParticipants | null = null;
     try {
+      store = this.getStore(params.env);
       persisted = await this.lookupPersistedRoom(params.roomIdOrCode, params.env);
     } catch (err) {
       if (err instanceof RoomStoreError) {
@@ -990,7 +1004,10 @@ class ChavrutaRoomHub {
       if (err instanceof RoomStoreError) {
         return { ok: false, status: err.status, code: err.code, message: err.message };
       }
-      console.error('[chavruta-room-hub] Failed to persist joining participant:', err);
+      console.error(
+        '[chavruta-room-hub] Failed to persist joining participant:',
+        err instanceof Error ? err.message : 'unknown'
+      );
       return {
         ok: false,
         status: 503,
@@ -1050,14 +1067,21 @@ class ChavrutaRoomHub {
         room.closedAt = closedAt;
         room.expiresAt = closedAt;
         this.stopRabbiSession(room, false);
-        this.persistInBackground(
-          this.getStore().updateRoom(room.id, {
-            updatedAt: closedAt,
-            expiresAt: closedAt,
-            closedAt,
-          }),
-          'expire_empty_room'
-        );
+        try {
+          this.persistInBackground(
+            this.getStore().updateRoom(room.id, {
+              updatedAt: closedAt,
+              expiresAt: closedAt,
+              closedAt,
+            }),
+            'expire_empty_room'
+          );
+        } catch (err) {
+          console.error(
+            '[chavruta-room-hub] Could not resolve store for room expiry:',
+            err instanceof Error ? err.message : 'unknown'
+          );
+        }
         this.inviteIndex.delete(room.inviteCode);
         this.rooms.delete(room.id);
       }
@@ -1412,47 +1436,36 @@ class ChavrutaRoomHub {
       return;
     }
 
-    const store = this.getStore(params.env);
-    let room = this.rooms.get(params.roomId);
-    let participant = room?.participants.get(params.participantId);
-
-    // Hydrate from shared store if this isolate doesn't have the room or participant yet
-    if (!room || !participant) {
-      try {
-        const persisted = await store.getRoomById(params.roomId);
-        if (!persisted) {
-          sendJson(socket, {
-            type: 'error',
-            code: 'room_not_found',
-            message: 'No active room matches this invite or room ID.',
-          });
-          socket.close(4404, 'room_not_found');
-          return;
-        }
-        if (isRoomExpired(persisted.room, this.nowFn())) {
-          sendJson(socket, {
-            type: 'error',
-            code: 'room_expired',
-            message: 'This room has expired or been closed. Ask the host for a new link.',
-          });
-          socket.close(4410, 'room_expired');
-          return;
-        }
-        room = this.hydrateRoom(persisted);
-        participant = room.participants.get(params.participantId);
-      } catch (err) {
-        console.error('[chavruta-room-hub] Failed to load room for WebSocket:', err);
-        sendJson(socket, {
-          type: 'error',
-          code: 'room_store_unavailable',
-          message: 'Room storage is temporarily unavailable.',
-        });
-        socket.close(1011, 'room_store_unavailable');
-        return;
-      }
+    let persisted: PersistedRoomWithParticipants | null = null;
+    try {
+      const store = this.getStore(params.env);
+      persisted = await store.getRoomById(params.roomId);
+    } catch (err) {
+      console.error(
+        '[chavruta-room-hub] Failed to load room for WebSocket:',
+        err instanceof Error ? err.message : 'unknown'
+      );
+      sendJson(socket, {
+        type: 'error',
+        code: 'room_store_unavailable',
+        message: 'Room storage is temporarily unavailable.',
+      });
+      socket.close(1011, 'room_store_unavailable');
+      return;
     }
 
-    if (isRoomExpired(room, this.nowFn())) {
+    if (!persisted) {
+      sendJson(socket, {
+        type: 'error',
+        code: 'room_not_found',
+        message: 'No active room matches this invite or room ID.',
+      });
+      socket.close(4404, 'room_not_found');
+      return;
+    }
+    if (isRoomExpired(persisted.room, this.nowFn())) {
+      this.inviteIndex.delete(persisted.room.inviteCode.toUpperCase());
+      this.rooms.delete(persisted.room.id);
       sendJson(socket, {
         type: 'error',
         code: 'room_expired',
@@ -1461,6 +1474,14 @@ class ChavrutaRoomHub {
       socket.close(4410, 'room_expired');
       return;
     }
+
+    const persistedParticipant = persisted.participants.find(
+      (p) => p.id === params.participantId
+    );
+    const room = this.hydrateRoom(persisted);
+    const participant = persistedParticipant
+      ? room.participants.get(persistedParticipant.id)
+      : undefined;
 
     this.finalizeSocketAttachment(socket, room, participant, params.token, params.apiKeyOverride ?? null, params.env);
   }

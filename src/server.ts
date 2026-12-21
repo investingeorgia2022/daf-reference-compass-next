@@ -159,15 +159,34 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
   const envKey = getEnvString(env, "GEMINI_API_KEY");
 
   if (isRoomWs) {
-    void import("./server/chavrutaRoomHub").then((mod) => {
-      return mod.getChavrutaRoomHub().attachSocketAsync(adapter, {
-        roomId: parsed.searchParams.get("roomId"),
-        participantId: parsed.searchParams.get("participantId"),
-        token: parsed.searchParams.get("token"),
-        apiKeyOverride: envKey ?? null,
-        env,
+    void import("./server/chavrutaRoomHub")
+      .then((mod) =>
+        mod.getChavrutaRoomHub().attachSocketAsync(adapter, {
+          roomId: parsed.searchParams.get("roomId"),
+          participantId: parsed.searchParams.get("participantId"),
+          token: parsed.searchParams.get("token"),
+          apiKeyOverride: envKey ?? null,
+          env,
+        }),
+      )
+      .catch((err) => {
+        console.error(
+          "[chavruta-room-ws] attach error:",
+          err instanceof Error ? err.message : "unknown",
+        );
+        try {
+          adapter.send(
+            JSON.stringify({
+              type: "error",
+              code: "room_store_unavailable",
+              message: "Room storage is temporarily unavailable.",
+            }),
+          );
+        } catch {
+          // Ignore send errors
+        }
+        adapter.close(1011, "room_store_unavailable");
       });
-    });
   } else {
     attachChavrutaLiveBridge(adapter, {
       voice: parsed.searchParams.get("voice"),

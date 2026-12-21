@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { isAllowedWsOrigin } from '../server/chavrutaLiveBridge';
 import { isAllowedRequestOrigin } from '../server/geminiRouter';
-import { getChavrutaRoomHub, type RoomSocketAdapter } from '../server/chavrutaRoomHub';
+import { createChavrutaRoomHub, type RoomSocketAdapter } from '../server/chavrutaRoomHub';
+import { InMemoryRoomStore } from '../server/chavrutaRoomStore';
 import { canParticipantShareScreen, type RoomServerEvent } from '../features/chavruta/roomTypes';
 import { buildChavrutaRoomWsUrl } from '../features/chavruta/useChavrutaRoom';
 
@@ -103,7 +104,7 @@ describe('screen share permissions & signaling in ChavrutaRoomHub', () => {
   });
 
   it('supports WebRTC signaling relay and enforces host restriction live', async () => {
-    const hub = getChavrutaRoomHub();
+    const hub = createChavrutaRoomHub({ store: new InMemoryRoomStore() });
     const created = await hub.createRoom({
       title: 'Screen Share Room',
       displayName: 'Host User',
@@ -125,12 +126,12 @@ describe('screen share permissions & signaling in ChavrutaRoomHub', () => {
     const hostSock = createMockSocket();
     const guestSock = createMockSocket();
 
-    hub.attachSocket(hostSock.socket, {
+    await hub.attachSocketAsync(hostSock.socket, {
       roomId: created.data.room.id,
       participantId: created.data.participantId,
       token: created.data.participantToken,
     });
-    hub.attachSocket(guestSock.socket, {
+    await hub.attachSocketAsync(guestSock.socket, {
       roomId: joined.data.room.id,
       participantId: joined.data.participantId,
       token: joined.data.participantToken,
