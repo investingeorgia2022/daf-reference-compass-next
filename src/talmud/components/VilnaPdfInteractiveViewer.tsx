@@ -18,7 +18,8 @@ import { findMarginGutters, normalizeVilnaX, REFERENCE_GUTTERS } from '../utils/
 import { assignPrintedSections } from '../utils/vilnaCommentaryStreams';
 import { findScrollParent, scrollToTarget } from '../utils/scrollToTarget';
 import { readCachedDafPdf, writeCachedDafPdf } from '../utils/dafPdfCache';
-import { dafRenderCacheKey, readDafRender, writeDafRender } from '../utils/dafRenderCache';
+import { dafRenderCacheKey, deleteDafRender, readDafRender, writeDafRender } from '../utils/dafRenderCache';
+import { canvasHasVisibleInk, isMobileMemoryConstrained, shouldTriggerCanvasRecovery } from '../utils/canvasBlankGuard';
 import { getTorahOrEntryHotspots, getTorahOrSentenceId } from '../utils/torahOrNavigation';
 import { getIndependentMarkerBoxes, getGilyonNote, getGilyonNoteByOrder, getExactMarginEntry } from '../utils/pdfMarkerNavigation';
 import { parseBiblicalCitation } from '../utils/biblicalCitation';
@@ -2272,6 +2273,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const [loadingPdf, setLoadingPdf] = useState<boolean>(false);
   const [pdfLoadFailed, setPdfLoadFailed] = useState<boolean>(false);
   const [pdfLoadError, setPdfLoadError] = useState<string>('');
+  const [canvasRecoverySeq, setCanvasRecoverySeq] = useState<number>(0);
+  const recoveryAttemptsRef = useRef<number>(0);
+  const skipRenderCacheRef = useRef<boolean>(false);
+  const lastRenderedUrlRef = useRef<string | null>(null);
   const [pdfAspectRatio, setPdfAspectRatio] = useState<number>(643.575 / 992.575);
   const [hotspots, setHotspots] = useState<VilnaPdfHotspot[]>([]);
   const [biblicalCitation, setBiblicalCitation] = useState(null);
@@ -3924,10 +3929,17 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       return citSet;
     };
 
+    const isSilentRecovery =
+      canvasRecoverySeq > 0 &&
+      lastPdfTextLayerRef.current?.dafKey === dafKey &&
+      lastRenderedUrlRef.current === activePdfUrl;
+
     async function loadAndRenderPdf() {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      setLoadingPdf(true);
+      if (!isSilentRecovery) {
+        setLoadingPdf(true);
+      }
 
       // Always load the authentic Vilna PDF for this Daf via bundled file or server proxy
       try {
@@ -4096,10 +4108,11 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         // iOS Safari silently drops very large canvases; cap the longest side at ~2600px.
         // Sharp zoom beyond that is handled by PdfSharpZoomTile.
         const maxSide = Math.max(baseViewport.width, baseViewport.height) || 1191;
-        const isTouchDevice = typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0;
+        const isMobile = isMobileMemoryConstrained();
         const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent || '');
-        // iOS Safari holds both the offscreen and visible canvas; keep each well under its memory budget.
-        const renderScale = Math.min(3.2, 2.2 * dpr, isTouchDevice ? (isIOS ? 2100 : 2600) / maxSide : 3.2);
+        // Mobile browsers (especially during video calls / PiP) hold both offscreen and visible
+        // canvases in limited memory; keep each well under the eviction budget.
+        const renderScale = Math.min(3.2, 2.2 * dpr, isMobile ? (isIOS ? 2100 : 2200) / maxSide : 3.2);
         const renderViewport = page.getViewport({ scale: renderScale });
         const renderW = Math.floor(renderViewport.width);
         const renderH = Math.floor(renderViewport.height);
@@ -4107,23 +4120,35 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           ? dafRenderCacheKey(activePdfUrl, renderW, renderH, false)
           : null;
 
+        const bypassRenderCache = skipRenderCacheRef.current;
+        if (bypassRenderCache) {
+          skipRenderCacheRef.current = false;
+        }
+
         // Fast path: an already processed daf paints its finished picture immediately.
-        if (renderKey) {
+        if (renderKey && !bypassRenderCache) {
           const cachedRender = await readDafRender(renderKey);
           if (isCancelled) return;
           if (cachedRender && cachedRender.width === renderW && cachedRender.height === renderH) {
             try {
               const bitmap = await createImageBitmap(cachedRender.image);
               if (isCancelled) return;
-              const fastCtx = canvas.getContext('2d');
+              const fastCtx = canvas.getContext('2d', { willReadFrequently: true });
               if (fastCtx) {
                 canvas.width = renderW;
                 canvas.height = renderH;
+                fastCtx.fillStyle = '#FFFFFF';
+                fastCtx.fillRect(0, 0, renderW, renderH);
                 fastCtx.drawImage(bitmap, 0, 0);
                 try { bitmap.close(); } catch { /* ignore */ }
-                const items = JSON.parse(cachedRender.itemsJson) as Array<Record<string, unknown>>;
-                applyCachedOrFreshItems(items, fastCtx, true);
-                return;
+                if (canvasHasVisibleInk(canvas)) {
+                  const items = JSON.parse(cachedRender.itemsJson) as Array<Record<string, unknown>>;
+                  lastRenderedUrlRef.current = activePdfUrl;
+                  applyCachedOrFreshItems(items, fastCtx, true);
+                  return;
+                }
+                // Cached image turned out blank/transparent; evict it and fall through to a fresh PDF render.
+                void deleteDafRender(renderKey);
               }
             } catch {
               // fall through to a normal render
@@ -4176,14 +4201,17 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         const textContent = await page.getTextContent();
         if (isCancelled) { offscreenCanvas.width = 0; offscreenCanvas.height = 0; return; }
 
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
         canvas.width = offscreenCanvas.width;
         canvas.height = offscreenCanvas.height;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(offscreenCanvas, 0, 0);
         // WebKit frees canvas memory only once its size is zeroed.
         offscreenCanvas.width = 0;
         offscreenCanvas.height = 0;
+        lastRenderedUrlRef.current = activePdfUrl;
 
         // Only stamp header if using a fallback clone (never over authentic PDFs where text might be covered)
         const shouldStampHeader = isUsingFallbackClone;
@@ -4241,7 +4269,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           const rawItems = decodeLegacyHebrewItems(textContent.items as Array<Record<string, unknown>>);
           if (import.meta.env.DEV) (window as any).__dafTextItems = { items: rawItems, orig: textContent.items, vp: page.getViewport({ scale: 1 }) };
           applyCachedOrFreshItems(rawItems, ctx, false);
-          if (renderKey && !shouldStampHeader) {
+          if (renderKey && !shouldStampHeader && darkInkSampleCount >= 3 && canvasHasVisibleInk(canvas)) {
             const w = canvas.width;
             const h = canvas.height;
             let itemsJson = '';
@@ -4249,7 +4277,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             if (itemsJson) {
               canvas.toBlob(
                 (blob) => {
-                  if (blob) void writeDafRender({ key: renderKey, image: blob, width: w, height: h, itemsJson });
+                  if (blob && blob.size >= 1024) {
+                    void writeDafRender({ key: renderKey, image: blob, width: w, height: h, itemsJson });
+                  }
                 },
                 'image/webp',
                 0.9
@@ -4346,7 +4376,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         } else {
           console.error('[vilna-pdf] render failed', err);
         }
-        if (!isCancelled) {
+        if (!isCancelled && !isSilentRecovery) {
           setPdfLoadError(String((err as Error)?.message || err || '').slice(0, 140));
           setHotspots([]);
           setPdfLoadFailed(true);
@@ -4378,7 +4408,93 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         }
       }
     };
-  }, [activePdfUrl, dafKey, tractateNameHe, tractateNameKa, dafMarkHe]);
+  }, [activePdfUrl, dafKey, tractateNameHe, tractateNameKa, dafMarkHe, canvasRecoverySeq]);
+
+  // Reset blank-canvas recovery state when moving to a different daf or scan URL.
+  useEffect(() => {
+    recoveryAttemptsRef.current = 0;
+    skipRenderCacheRef.current = false;
+  }, [dafKey, activePdfUrl]);
+
+  // Detect & recover silently if mobile browsers (e.g. Android Chrome during a video call / PiP)
+  // discard the base <canvas> backing store while the HTML reading-line overlays stay visible.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let settleTimer: number | null = null;
+    let visibilityTimer: number | null = null;
+
+    const triggerRecovery = (bypassCache = false) => {
+      if (recoveryAttemptsRef.current >= 4) return;
+      recoveryAttemptsRef.current += 1;
+      if (bypassCache) skipRenderCacheRef.current = true;
+      setCanvasRecoverySeq((prev) => prev + 1);
+    };
+
+    const checkAndRecover = (bypassCache = false) => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const hasInk = canvasHasVisibleInk(canvasRef.current);
+      if (
+        shouldTriggerCanvasRecovery({
+          loading: loadingPdf,
+          failed: pdfLoadFailed,
+          hasHotspots: hotspots.length > 0,
+          hasInk,
+          attempts: recoveryAttemptsRef.current,
+          maxAttempts: 4,
+        })
+      ) {
+        triggerRecovery(bypassCache);
+      }
+    };
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      triggerRecovery(true);
+    };
+    const onContextRestored = () => {
+      triggerRecovery(true);
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) return;
+      if (visibilityTimer) window.clearTimeout(visibilityTimer);
+      visibilityTimer = window.setTimeout(() => checkAndRecover(false), 120);
+    };
+    const onPageShowOrFocus = () => {
+      if (visibilityTimer) window.clearTimeout(visibilityTimer);
+      visibilityTimer = window.setTimeout(() => checkAndRecover(false), 120);
+    };
+    const onSettle = () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => checkAndRecover(false), 400);
+    };
+
+    canvas.addEventListener('contextlost', onContextLost);
+    canvas.addEventListener('contextrestored', onContextRestored);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShowOrFocus);
+    window.addEventListener('focus', onPageShowOrFocus);
+    window.addEventListener('touchend', onSettle, { passive: true });
+    window.addEventListener('scroll', onSettle, { passive: true, capture: true });
+
+    const intervalId = window.setInterval(() => {
+      if (document.hidden || loadingPdf || pdfLoadFailed || hotspots.length === 0) return;
+      checkAndRecover(true);
+    }, 2500);
+
+    return () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      if (visibilityTimer) window.clearTimeout(visibilityTimer);
+      window.clearInterval(intervalId);
+      canvas.removeEventListener('contextlost', onContextLost);
+      canvas.removeEventListener('contextrestored', onContextRestored);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShowOrFocus);
+      window.removeEventListener('focus', onPageShowOrFocus);
+      window.removeEventListener('touchend', onSettle);
+      window.removeEventListener('scroll', onSettle, { capture: true } as EventListenerOptions);
+    };
+  }, [dafKey, activePdfUrl, loadingPdf, pdfLoadFailed, hotspots.length]);
 
   // Refresh hotspot sentence mappings when asynchronous Sefaria commentary/text arrives WITHOUT re-rendering or cancelling the PDF canvas
   useEffect(() => {
@@ -7726,7 +7842,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             baseCanvasRef={canvasRef}
             pageRef={pdfPageRef}
             tintRef={tintDataRef}
-            renderKey={dafKey}
+            renderKey={`${dafKey}|${canvasRecoverySeq}`}
             filter={isDark ? 'sepia(0.18) contrast(1.06) brightness(0.95)' : 'contrast(1.05)'}
           />
           <PdfInkHighlight

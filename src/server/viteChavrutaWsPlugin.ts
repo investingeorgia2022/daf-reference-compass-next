@@ -87,14 +87,22 @@ export function chavrutaLiveWsDevPlugin(): Plugin {
               const roomHubMod = (await server.ssrLoadModule(
                 "/src/server/chavrutaRoomHub.ts",
               )) as typeof import("./chavrutaRoomHub");
-              // Ensure LiveKit env vars from .env are visible in dev
-              for (const k of ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"]) {
+              // Ensure room persistence and LiveKit env vars from .env are visible in dev
+              for (const k of [
+                "LIVEKIT_URL",
+                "LIVEKIT_API_KEY",
+                "LIVEKIT_API_SECRET",
+                "SUPABASE_URL",
+                "SUPABASE_SERVICE_ROLE_KEY",
+                "CHAVRUTA_ROOM_WS_RELAY_URL",
+                "CHAVRUTA_ROOM_HTTP_RELAY_URL",
+              ]) {
                 if (!process.env[k] && envFromFile[k]) {
                   process.env[k] = envFromFile[k];
                 }
               }
               wss.handleUpgrade(req, socket, head, (ws) => {
-                roomHubMod.getChavrutaRoomHub().attachSocket(adaptNodeWs(ws), {
+                void roomHubMod.getChavrutaRoomHub().attachSocketAsync(adaptNodeWs(ws), {
                   roomId: parsed.searchParams.get("roomId"),
                   participantId: parsed.searchParams.get("participantId"),
                   token: parsed.searchParams.get("token"),

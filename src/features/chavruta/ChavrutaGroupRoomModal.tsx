@@ -372,6 +372,25 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     );
   }, [room.participants, room.activeSpeakerIds]);
 
+  const formatRoomError = (code?: string, status?: number, fallback?: string): string => {
+    if (code === 'room_expired' || status === 410) {
+      return 'ეს ოთახი ვადაგასულია ან დახურულია უმოქმედობის გამო. სთხოვეთ მასპინძელს ახალი ბმული ან შექმენით ახალი ოთახი.';
+    }
+    if (code === 'room_not_found' || status === 404) {
+      return 'ამ მოწვევის კოდით აქტიური ოთახი ვერ მოიძებნა. გადაამოწმეთ კოდი ან მოითხოვეთ ახალი ბმული მასპინძლისგან.';
+    }
+    if (code === 'room_locked' || status === 403) {
+      return 'ეს ოთახი დროებით ჩაკეტილია მასპინძლის მიერ.';
+    }
+    if (code === 'room_full' || status === 409) {
+      return `ოთახი სავსეა (${CHAVRUTA_ROOM_MAX_PARTICIPANTS}/${CHAVRUTA_ROOM_MAX_PARTICIPANTS}).`;
+    }
+    if (code === 'room_store_unavailable' || status === 503 || status === 502) {
+      return fallback || 'ოთახების საცავი დროებით მიუწვდომელია — შეამოწმეთ Supabase ან relay სერვერის კონფიგურაცია.';
+    }
+    return fallback || 'ოთახში შესვლა ვერ მოხერხდა.';
+  };
+
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = sanitizeDisplayName(displayName);
@@ -402,14 +421,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           },
         }),
       });
-      const parsed = await readJsonResponseSafe<JoinRoomResponse & { message?: string }>(res);
+      const parsed = await readJsonResponseSafe<
+        JoinRoomResponse & { code?: string; message?: string }
+      >(res);
       if (!parsed.ok) {
         setLobbyError(parsed.message);
         return;
       }
       const json = parsed.data;
       if (!res.ok || !json.ok) {
-        setLobbyError(json.message || 'ოთახის შექმნა ვერ მოხერხდა.');
+        setLobbyError(formatRoomError(json.code, res.status, json.message || 'ოთახის შექმნა ვერ მოხერხდა.'));
         return;
       }
       stopPrejoinPreview();
@@ -447,14 +468,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           displayName: cleanName,
         }),
       });
-      const parsed = await readJsonResponseSafe<JoinRoomResponse & { message?: string }>(res);
+      const parsed = await readJsonResponseSafe<
+        JoinRoomResponse & { code?: string; message?: string }
+      >(res);
       if (!parsed.ok) {
         setLobbyError(parsed.message);
         return;
       }
       const json = parsed.data;
       if (!res.ok || !json.ok) {
-        setLobbyError(json.message || 'ოთახში შესვლა ვერ მოხერხდა.');
+        setLobbyError(formatRoomError(json.code, res.status, json.message));
         return;
       }
       stopPrejoinPreview();

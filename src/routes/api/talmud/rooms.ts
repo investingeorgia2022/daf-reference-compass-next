@@ -1,5 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { getChavrutaRoomHub, isLiveKitConfigured } from '@/server/chavrutaRoomHub';
+import {
+  RoomStoreError,
+  readChavrutaEnv,
+  tryProxyRoomApiToRelay,
+} from '@/server/chavrutaRoomStore';
 import type { CreateRoomPayload } from '@/features/chavruta/roomTypes';
 
 function json(body: unknown, status = 200): Response {
@@ -15,39 +20,74 @@ function json(body: unknown, status = 200): Response {
 export const Route = createFileRoute('/api/talmud/rooms')({
   server: {
     handlers: {
-      GET: async () => {
+      GET: async ({ request }) => {
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms');
+        if (proxied) return proxied;
+
         const hub = getChavrutaRoomHub();
         const hasWebSocketPair =
           typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair === 'function';
-        const relayUrl =
-          typeof process !== 'undefined'
-            ? (process.env['CHAVRUTA_ROOM_WS_RELAY_URL'] ?? '').trim()
-            : '';
+        const relayUrl = readChavrutaEnv('CHAVRUTA_ROOM_WS_RELAY_URL');
         const isDev =
           typeof process !== 'undefined' && process.env['NODE_ENV'] !== 'production';
-        return json({
-          ok: true,
-          rooms: hub.listPublicRooms(),
-          livekitConfigured: isLiveKitConfigured(),
-          roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
-          roomWsRelayConfigured: Boolean(relayUrl),
-        });
+
+        try {
+          const rooms = await hub.listPublicRoomsAsync();
+          return json({
+            ok: true,
+            rooms,
+            livekitConfigured: isLiveKitConfigured(),
+            roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
+            roomWsRelayConfigured: Boolean(relayUrl),
+          });
+        } catch (err) {
+          if (err instanceof RoomStoreError) {
+            return json(
+              {
+                ok: false,
+                code: err.code,
+                message: err.message,
+                rooms: [],
+                livekitConfigured: isLiveKitConfigured(),
+                roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
+                roomWsRelayConfigured: Boolean(relayUrl),
+              },
+              err.status
+            );
+          }
+          return json(
+            {
+              ok: false,
+              code: 'room_store_unavailable',
+              message: 'Could not load rooms from persistent storage.',
+            },
+            503
+          );
+        }
       },
       POST: async ({ request }) => {
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms');
+        if (proxied) return proxied;
+
         let body: Partial<CreateRoomPayload>;
         try {
           body = (await request.json()) as Partial<CreateRoomPayload>;
         } catch {
-          return json({ ok: false, message: 'Invalid JSON request body.' }, 400);
+          return json(
+            { ok: false, code: 'invalid_request', message: 'Invalid JSON request body.' },
+            400
+          );
         }
 
         if (!body || typeof body !== 'object') {
-          return json({ ok: false, message: 'Invalid request body.' }, 400);
+          return json(
+            { ok: false, code: 'invalid_request', message: 'Invalid request body.' },
+            400
+          );
         }
 
         const hub = getChavrutaRoomHub();
-        const apiKeyOverride =
-          typeof process !== 'undefined' ? process.env['GEMINI_API_KEY'] || null : null;
+        const apiKeyOverride = readChavrutaEnv('GEMINI_API_KEY') || null;
 
         const payload: CreateRoomPayload = {
           title: typeof body.title === 'string' ? body.title : '',
@@ -75,7 +115,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
 
         const res = await hub.createRoom(payload, apiKeyOverride);
         if (!res.ok) {
-          return json({ ok: false, message: res.message }, res.status);
+          return json({ ok: false, code: res.code, message: res.message }, res.status);
         }
         return json(res.data, 201);
       },

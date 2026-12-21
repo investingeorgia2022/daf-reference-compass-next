@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { getChavrutaRoomHub } from '@/server/chavrutaRoomHub';
+import { tryProxyRoomApiToRelay } from '@/server/chavrutaRoomStore';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -15,26 +16,38 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms-join');
+        if (proxied) return proxied;
+
         let body: { roomIdOrCode?: unknown; displayName?: unknown };
         try {
           body = (await request.json()) as { roomIdOrCode?: unknown; displayName?: unknown };
         } catch {
-          return json({ ok: false, message: 'Invalid JSON request body.' }, 400);
+          return json(
+            { ok: false, code: 'invalid_request', message: 'Invalid JSON request body.' },
+            400
+          );
         }
 
         const roomIdOrCode = typeof body?.roomIdOrCode === 'string' ? body.roomIdOrCode : '';
         const displayName = typeof body?.displayName === 'string' ? body.displayName : '';
         if (!roomIdOrCode.trim()) {
-          return json({ ok: false, message: 'Room ID or invite code is required.' }, 400);
+          return json(
+            { ok: false, code: 'invalid_request', message: 'Room ID or invite code is required.' },
+            400
+          );
         }
         if (!displayName.trim()) {
-          return json({ ok: false, message: 'Display name is required.' }, 400);
+          return json(
+            { ok: false, code: 'invalid_request', message: 'Display name is required.' },
+            400
+          );
         }
 
         const hub = getChavrutaRoomHub();
         const res = await hub.joinRoom({ roomIdOrCode, displayName });
         if (!res.ok) {
-          return json({ ok: false, message: res.message }, res.status);
+          return json({ ok: false, code: res.code, message: res.message }, res.status);
         }
         return json(res.data, 200);
       },

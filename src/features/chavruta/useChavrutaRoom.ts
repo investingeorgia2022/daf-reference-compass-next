@@ -855,8 +855,24 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         if (wsRef.current === socket) {
           wsRef.current = null;
         }
-        if (manualLeaveRef.current || evt.code === 4401 || evt.code === 4403) {
-          if (evt.code === 4401) {
+        if (
+          manualLeaveRef.current ||
+          evt.code === 4401 ||
+          evt.code === 4403 ||
+          evt.code === 4404 ||
+          evt.code === 4410
+        ) {
+          if (evt.code === 4410) {
+            setConnectionStatus('error');
+            setErrorMessage(
+              'ეს ოთახი ვადაგასულია ან დახურულია — სთხოვეთ მასპინძელს ახალი ბმული ან შექმენით ახალი ოთახი.'
+            );
+          } else if (evt.code === 4404) {
+            setConnectionStatus('error');
+            setErrorMessage(
+              'აქტიური ოთახი ვერ მოიძებნა — შეამოწმეთ მოწვევის ბმული ან შექმენით ახალი ოთახი.'
+            );
+          } else if (evt.code === 4401) {
             setConnectionStatus('error');
             setErrorMessage('ოთახის სესია ვადაგასულია — გთხოვთ ხელახლა შემოუერთდეთ.');
           }

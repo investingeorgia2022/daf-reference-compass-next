@@ -1,0 +1,777 @@
+import { createHash } from 'node:crypto';
+import type {
+  RoomChatMessage,
+  RoomErrorCode,
+  RoomRabbiState,
+  RoomRole,
+  RoomSettings,
+  RoomVisibility,
+  SyncedDafState,
+} from '../features/chavruta/roomTypes';
+import type { ChavrutaLang } from '../features/chavruta/chavrutaPrompt';
+import type { ChavrutaStudyLevel } from '../features/chavruta/chavrutaTypes';
+
+export const CHAVRUTA_ROOM_DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
+export const CHAVRUTA_ROOM_EMPTY_TTL_MS = 15 * 60 * 1000;
+export const CHAVRUTA_ROOM_RETENTION_AFTER_EXPIRY_MS = 24 * 60 * 60 * 1000;
+
+export interface PersistedParticipantRecord {
+  id: string;
+  roomId: string;
+  name: string;
+  role: RoomRole;
+  muted: boolean;
+  videoOn: boolean;
+  screenSharing: boolean;
+  handRaisedAt: number | null;
+  isSpotlight: boolean;
+  hasRabbiFloor: boolean;
+  tokenHash: string;
+  connected: boolean;
+  joinedAt: number;
+  lastSeenAt: number;
+}
+
+export interface PersistedRoomRecord {
+  id: string;
+  inviteCode: string;
+  title: string;
+  visibility: RoomVisibility;
+  lang: ChavrutaLang;
+  studyLevel: ChavrutaStudyLevel;
+  hostId: string;
+  settings: RoomSettings;
+  syncedDaf: SyncedDafState;
+  chat: RoomChatMessage[];
+  rabbiState: RoomRabbiState;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  closedAt: number | null;
+}
+
+export interface PersistedRoomWithParticipants {
+  room: PersistedRoomRecord;
+  participants: PersistedParticipantRecord[];
+}
+
+export interface RoomPatch {
+  hostId?: string;
+  settings?: RoomSettings;
+  syncedDaf?: SyncedDafState;
+  chat?: RoomChatMessage[];
+  rabbiState?: RoomRabbiState;
+  updatedAt: number;
+  expiresAt?: number;
+  closedAt?: number | null;
+}
+
+export interface ParticipantPatch {
+  role?: RoomRole;
+  muted?: boolean;
+  videoOn?: boolean;
+  screenSharing?: boolean;
+  handRaisedAt?: number | null;
+  isSpotlight?: boolean;
+  hasRabbiFloor?: boolean;
+  connected?: boolean;
+  lastSeenAt?: number;
+}
+
+export interface ChavrutaRoomStore {
+  readonly kind: 'supabase' | 'memory';
+  createRoom(room: PersistedRoomRecord, host: PersistedParticipantRecord): Promise<void>;
+  getRoomById(roomId: string): Promise<PersistedRoomWithParticipants | null>;
+  getRoomByInviteCode(inviteCode: string): Promise<PersistedRoomWithParticipants | null>;
+  listPublicRooms(now: number): Promise<PersistedRoomWithParticipants[]>;
+  updateRoom(roomId: string, patch: RoomPatch): Promise<void>;
+  addParticipant(participant: PersistedParticipantRecord, roomExpiresAt: number): Promise<void>;
+  updateParticipant(
+    roomId: string,
+    participantId: string,
+    patch: ParticipantPatch
+  ): Promise<void>;
+  removeParticipant(roomId: string, participantId: string): Promise<void>;
+  deleteRoom(roomId: string): Promise<void>;
+}
+
+export class RoomStoreError extends Error {
+  readonly code: RoomErrorCode;
+  readonly status: number;
+
+  constructor(code: RoomErrorCode, message: string, status = 503) {
+    super(message);
+    this.name = 'RoomStoreError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function hashParticipantToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+const RUNTIME_ENV_KEY = '__chavrutaRuntimeEnv__';
+const ALLOWED_RUNTIME_ENV_KEYS = [
+  'SUPABASE_URL',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'CHAVRUTA_ROOM_WS_RELAY_URL',
+  'CHAVRUTA_ROOM_HTTP_RELAY_URL',
+  'LIVEKIT_URL',
+  'LIVEKIT_API_KEY',
+  'LIVEKIT_API_SECRET',
+  'GEMINI_API_KEY',
+] as const;
+
+export type ChavrutaRuntimeEnvKey = (typeof ALLOWED_RUNTIME_ENV_KEYS)[number];
+
+/**
+ * Syncs whitelisted Cloudflare Worker `env` bindings onto a global fallback map
+ * so server API routes and WS upgrade handlers share the exact same runtime configuration.
+ */
+export function registerChavrutaRuntimeEnv(env: unknown): void {
+  if (!env || typeof env !== 'object') return;
+  const g = globalThis as Record<string, unknown>;
+  const existing =
+    g[RUNTIME_ENV_KEY] && typeof g[RUNTIME_ENV_KEY] === 'object'
+      ? (g[RUNTIME_ENV_KEY] as Record<string, string>)
+      : {};
+  const src = env as Record<string, unknown>;
+  for (const key of ALLOWED_RUNTIME_ENV_KEYS) {
+    const val = src[key];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      existing[key] = val.trim();
+    }
+  }
+  g[RUNTIME_ENV_KEY] = existing;
+}
+
+export function readChavrutaEnv(key: ChavrutaRuntimeEnvKey, overrideEnv?: unknown): string {
+  if (overrideEnv && typeof overrideEnv === 'object') {
+    const raw = (overrideEnv as Record<string, unknown>)[key];
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      return raw.trim();
+    }
+  }
+  if (typeof process !== 'undefined' && process.env) {
+    const raw = process.env[key];
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      return raw.trim();
+    }
+  }
+  const g = globalThis as Record<string, unknown>;
+  const runtimeEnv = g[RUNTIME_ENV_KEY] as Record<string, string> | undefined;
+  const fallback = runtimeEnv?.[key];
+  return typeof fallback === 'string' ? fallback.trim() : '';
+}
+
+function cloneRoom(room: PersistedRoomRecord): PersistedRoomRecord {
+  return {
+    ...room,
+    settings: { ...room.settings },
+    syncedDaf: { ...room.syncedDaf },
+    chat: room.chat.map((m) => ({ ...m })),
+    rabbiState: { ...room.rabbiState },
+  };
+}
+
+function cloneParticipant(p: PersistedParticipantRecord): PersistedParticipantRecord {
+  return { ...p };
+}
+
+export class InMemoryRoomStore implements ChavrutaRoomStore {
+  readonly kind = 'memory' as const;
+  private rooms = new Map<string, PersistedRoomRecord>();
+  private inviteIndex = new Map<string, string>();
+  private participantsByRoom = new Map<string, Map<string, PersistedParticipantRecord>>();
+
+  private pruneOldExpired(now: number): void {
+    for (const [roomId, room] of this.rooms.entries()) {
+      const deadSince = room.closedAt ?? room.expiresAt;
+      if (now - deadSince > CHAVRUTA_ROOM_RETENTION_AFTER_EXPIRY_MS) {
+        this.inviteIndex.delete(room.inviteCode);
+        this.participantsByRoom.delete(roomId);
+        this.rooms.delete(roomId);
+      }
+    }
+  }
+
+  async createRoom(room: PersistedRoomRecord, host: PersistedParticipantRecord): Promise<void> {
+    this.pruneOldExpired(room.createdAt);
+    this.rooms.set(room.id, cloneRoom(room));
+    this.inviteIndex.set(room.inviteCode.toUpperCase(), room.id);
+    this.participantsByRoom.set(room.id, new Map([[host.id, cloneParticipant(host)]]));
+  }
+
+  async getRoomById(roomId: string): Promise<PersistedRoomWithParticipants | null> {
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+    const pMap = this.participantsByRoom.get(roomId);
+    const participants = pMap
+      ? Array.from(pMap.values())
+          .map(cloneParticipant)
+          .sort((a, b) => a.joinedAt - b.joinedAt)
+      : [];
+    return { room: cloneRoom(room), participants };
+  }
+
+  async getRoomByInviteCode(inviteCode: string): Promise<PersistedRoomWithParticipants | null> {
+    const normalized = inviteCode.trim().toUpperCase();
+    if (!normalized) return null;
+    const roomId = this.inviteIndex.get(normalized);
+    if (!roomId) return null;
+    return this.getRoomById(roomId);
+  }
+
+  async listPublicRooms(now: number): Promise<PersistedRoomWithParticipants[]> {
+    this.pruneOldExpired(now);
+    const out: PersistedRoomWithParticipants[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.visibility !== 'public') continue;
+      if (room.closedAt !== null || room.expiresAt <= now) continue;
+      const pMap = this.participantsByRoom.get(room.id);
+      const participants = pMap
+        ? Array.from(pMap.values())
+            .map(cloneParticipant)
+            .sort((a, b) => a.joinedAt - b.joinedAt)
+        : [];
+      out.push({ room: cloneRoom(room), participants });
+    }
+    return out;
+  }
+
+  async updateRoom(roomId: string, patch: RoomPatch): Promise<void> {
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    if (patch.hostId !== undefined) room.hostId = patch.hostId;
+    if (patch.settings !== undefined) room.settings = { ...patch.settings };
+    if (patch.syncedDaf !== undefined) room.syncedDaf = { ...patch.syncedDaf };
+    if (patch.chat !== undefined) room.chat = patch.chat.map((m) => ({ ...m }));
+    if (patch.rabbiState !== undefined) room.rabbiState = { ...patch.rabbiState };
+    room.updatedAt = patch.updatedAt;
+    if (patch.expiresAt !== undefined) room.expiresAt = patch.expiresAt;
+    if (patch.closedAt !== undefined) room.closedAt = patch.closedAt;
+  }
+
+  async addParticipant(
+    participant: PersistedParticipantRecord,
+    roomExpiresAt: number
+  ): Promise<void> {
+    const room = this.rooms.get(participant.roomId);
+    if (!room) {
+      throw new RoomStoreError('room_not_found', 'Room not found.', 404);
+    }
+    let pMap = this.participantsByRoom.get(participant.roomId);
+    if (!pMap) {
+      pMap = new Map();
+      this.participantsByRoom.set(participant.roomId, pMap);
+    }
+    pMap.set(participant.id, cloneParticipant(participant));
+    room.updatedAt = participant.joinedAt;
+    room.expiresAt = roomExpiresAt;
+  }
+
+  async updateParticipant(
+    roomId: string,
+    participantId: string,
+    patch: ParticipantPatch
+  ): Promise<void> {
+    const p = this.participantsByRoom.get(roomId)?.get(participantId);
+    if (!p) return;
+    if (patch.role !== undefined) p.role = patch.role;
+    if (patch.muted !== undefined) p.muted = patch.muted;
+    if (patch.videoOn !== undefined) p.videoOn = patch.videoOn;
+    if (patch.screenSharing !== undefined) p.screenSharing = patch.screenSharing;
+    if (patch.handRaisedAt !== undefined) p.handRaisedAt = patch.handRaisedAt;
+    if (patch.isSpotlight !== undefined) p.isSpotlight = patch.isSpotlight;
+    if (patch.hasRabbiFloor !== undefined) p.hasRabbiFloor = patch.hasRabbiFloor;
+    if (patch.connected !== undefined) p.connected = patch.connected;
+    if (patch.lastSeenAt !== undefined) p.lastSeenAt = patch.lastSeenAt;
+  }
+
+  async removeParticipant(roomId: string, participantId: string): Promise<void> {
+    this.participantsByRoom.get(roomId)?.delete(participantId);
+  }
+
+  async deleteRoom(roomId: string): Promise<void> {
+    const room = this.rooms.get(roomId);
+    if (room) {
+      this.inviteIndex.delete(room.inviteCode.toUpperCase());
+    }
+    this.participantsByRoom.delete(roomId);
+    this.rooms.delete(roomId);
+  }
+}
+
+interface DbRoomRow {
+  id: string;
+  invite_code: string;
+  title: string;
+  visibility: RoomVisibility;
+  lang: ChavrutaLang;
+  study_level: ChavrutaStudyLevel;
+  host_id: string;
+  settings: RoomSettings;
+  synced_daf: SyncedDafState;
+  chat: RoomChatMessage[];
+  rabbi_state: RoomRabbiState;
+  created_at: number | string;
+  updated_at: number | string;
+  expires_at: number | string;
+  closed_at: number | string | null;
+}
+
+interface DbParticipantRow {
+  id: string;
+  room_id: string;
+  name: string;
+  role: RoomRole;
+  muted: boolean;
+  video_on: boolean;
+  screen_sharing: boolean;
+  hand_raised_at: number | string | null;
+  is_spotlight: boolean;
+  has_rabbi_floor: boolean;
+  token_hash: string;
+  connected: boolean;
+  joined_at: number | string;
+  last_seen_at: number | string;
+}
+
+function toNum(v: number | string | null | undefined, fallback = 0): number {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') {
+    const parsed = Number(v);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function toNumOrNull(v: number | string | null | undefined): number | null {
+  if (v === null || v === undefined) return null;
+  const parsed = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function rowToRoom(row: DbRoomRow): PersistedRoomRecord {
+  return {
+    id: row.id,
+    inviteCode: row.invite_code,
+    title: row.title,
+    visibility: row.visibility,
+    lang: row.lang,
+    studyLevel: row.study_level,
+    hostId: row.host_id,
+    settings: {
+      allowSelfUnmute: row.settings?.allowSelfUnmute !== false,
+      allowParticipantAskRabbi: row.settings?.allowParticipantAskRabbi !== false,
+      allowParticipantScreenShare: row.settings?.allowParticipantScreenShare !== false,
+      isLocked: Boolean(row.settings?.isLocked),
+    },
+    syncedDaf: row.synced_daf,
+    chat: Array.isArray(row.chat) ? row.chat : [],
+    rabbiState: row.rabbi_state,
+    createdAt: toNum(row.created_at),
+    updatedAt: toNum(row.updated_at),
+    expiresAt: toNum(row.expires_at),
+    closedAt: toNumOrNull(row.closed_at),
+  };
+}
+
+function rowToParticipant(row: DbParticipantRow): PersistedParticipantRecord {
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    name: row.name,
+    role: row.role,
+    muted: Boolean(row.muted),
+    videoOn: Boolean(row.video_on),
+    screenSharing: Boolean(row.screen_sharing),
+    handRaisedAt: toNumOrNull(row.hand_raised_at),
+    isSpotlight: Boolean(row.is_spotlight),
+    hasRabbiFloor: Boolean(row.has_rabbi_floor),
+    tokenHash: row.token_hash,
+    connected: Boolean(row.connected),
+    joinedAt: toNum(row.joined_at),
+    lastSeenAt: toNum(row.last_seen_at),
+  };
+}
+
+function isOpaqueSupabaseKey(key: string): boolean {
+  return key.startsWith('sb_secret_') || key.startsWith('sb_publishable_');
+}
+
+export class SupabaseRoomStore implements ChavrutaRoomStore {
+  readonly kind = 'supabase' as const;
+  private readonly baseUrl: string;
+  private readonly serviceKey: string;
+  private readonly fetchImpl: typeof fetch;
+  private warnedSchemaMissing = false;
+
+  constructor(options: { supabaseUrl: string; serviceRoleKey: string; fetchImpl?: typeof fetch }) {
+    this.baseUrl = options.supabaseUrl.replace(/\/+$/, '');
+    this.serviceKey = options.serviceRoleKey.trim();
+    this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  private async request(
+    pathWithQuery: string,
+    init: RequestInit = {}
+  ): Promise<Response> {
+    const headers = new Headers(init.headers);
+    headers.set('apikey', this.serviceKey);
+    if (!isOpaqueSupabaseKey(this.serviceKey) && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${this.serviceKey}`);
+    }
+    if (!headers.has('Accept')) {
+      headers.set('Accept', 'application/json');
+    }
+    if (init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    const res = await this.fetchImpl(`${this.baseUrl}/rest/v1/${pathWithQuery}`, {
+      ...init,
+      headers,
+    });
+
+    if (!res.ok) {
+      const bodyText = await res.text().catch(() => '');
+      const isMissingTable =
+        res.status === 404 ||
+        /PGRST205|relation\s+"?public\.chavruta_room/i.test(bodyText);
+      if (isMissingTable && !this.warnedSchemaMissing) {
+        this.warnedSchemaMissing = true;
+        console.error(
+          '[chavruta-room-store] Supabase table chavruta_rooms is missing. Apply supabase/migrations/20261221103000_create_chavruta_rooms.sql.'
+        );
+      }
+      throw new RoomStoreError(
+        'room_store_unavailable',
+        isMissingTable
+          ? 'Chavruta room database table is not initialized yet. Apply the Supabase chavruta_rooms migration.'
+          : `Chavruta room storage request failed (HTTP ${res.status}).`,
+        503
+      );
+    }
+
+    return res;
+  }
+
+  async createRoom(room: PersistedRoomRecord, host: PersistedParticipantRecord): Promise<void> {
+    await this.request('chavruta_rooms', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        id: room.id,
+        invite_code: room.inviteCode.toUpperCase(),
+        title: room.title,
+        visibility: room.visibility,
+        lang: room.lang,
+        study_level: room.studyLevel,
+        host_id: room.hostId,
+        settings: room.settings,
+        synced_daf: room.syncedDaf,
+        chat: room.chat,
+        rabbi_state: room.rabbiState,
+        created_at: room.createdAt,
+        updated_at: room.updatedAt,
+        expires_at: room.expiresAt,
+        closed_at: room.closedAt,
+      }),
+    });
+
+    try {
+      await this.insertParticipantRow(host);
+    } catch (err) {
+      await this.deleteRoom(room.id).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  private async insertParticipantRow(p: PersistedParticipantRecord): Promise<void> {
+    await this.request('chavruta_room_participants', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        id: p.id,
+        room_id: p.roomId,
+        name: p.name,
+        role: p.role,
+        muted: p.muted,
+        video_on: p.videoOn,
+        screen_sharing: p.screenSharing,
+        hand_raised_at: p.handRaisedAt,
+        is_spotlight: p.isSpotlight,
+        has_rabbi_floor: p.hasRabbiFloor,
+        token_hash: p.tokenHash,
+        connected: p.connected,
+        joined_at: p.joinedAt,
+        last_seen_at: p.lastSeenAt,
+      }),
+    });
+  }
+
+  private async fetchParticipantsForRooms(
+    roomIds: string[]
+  ): Promise<Map<string, PersistedParticipantRecord[]>> {
+    const out = new Map<string, PersistedParticipantRecord[]>();
+    if (roomIds.length === 0) return out;
+    const encodedList = roomIds.map((id) => `"${id.replace(/"/g, '')}"`).join(',');
+    const res = await this.request(
+      `chavruta_room_participants?room_id=in.(${encodeURIComponent(encodedList)})&order=joined_at.asc&select=*`
+    );
+    const rows = (await res.json()) as DbParticipantRow[];
+    for (const row of rows) {
+      const p = rowToParticipant(row);
+      const list = out.get(p.roomId) ?? [];
+      list.push(p);
+      out.set(p.roomId, list);
+    }
+    return out;
+  }
+
+  async getRoomById(roomId: string): Promise<PersistedRoomWithParticipants | null> {
+    const trimmed = roomId.trim();
+    if (!trimmed) return null;
+    const res = await this.request(
+      `chavruta_rooms?id=eq.${encodeURIComponent(trimmed)}&limit=1&select=*`
+    );
+    const rows = (await res.json()) as DbRoomRow[];
+    const row = rows[0];
+    if (!row) return null;
+    const pMap = await this.fetchParticipantsForRooms([row.id]);
+    return {
+      room: rowToRoom(row),
+      participants: pMap.get(row.id) ?? [],
+    };
+  }
+
+  async getRoomByInviteCode(inviteCode: string): Promise<PersistedRoomWithParticipants | null> {
+    const normalized = inviteCode.trim().toUpperCase();
+    if (!normalized) return null;
+    const res = await this.request(
+      `chavruta_rooms?invite_code=eq.${encodeURIComponent(normalized)}&limit=1&select=*`
+    );
+    const rows = (await res.json()) as DbRoomRow[];
+    const row = rows[0];
+    if (!row) return null;
+    const pMap = await this.fetchParticipantsForRooms([row.id]);
+    return {
+      room: rowToRoom(row),
+      participants: pMap.get(row.id) ?? [],
+    };
+  }
+
+  async listPublicRooms(now: number): Promise<PersistedRoomWithParticipants[]> {
+    const res = await this.request(
+      `chavruta_rooms?visibility=eq.public&closed_at=is.null&expires_at=gt.${encodeURIComponent(
+        String(Math.floor(now))
+      )}&order=created_at.desc&limit=50&select=*`
+    );
+    const rows = (await res.json()) as DbRoomRow[];
+    if (rows.length === 0) return [];
+    const pMap = await this.fetchParticipantsForRooms(rows.map((r) => r.id));
+    return rows.map((row) => ({
+      room: rowToRoom(row),
+      participants: pMap.get(row.id) ?? [],
+    }));
+  }
+
+  async updateRoom(roomId: string, patch: RoomPatch): Promise<void> {
+    const body: Record<string, unknown> = {
+      updated_at: patch.updatedAt,
+    };
+    if (patch.hostId !== undefined) body['host_id'] = patch.hostId;
+    if (patch.settings !== undefined) body['settings'] = patch.settings;
+    if (patch.syncedDaf !== undefined) body['synced_daf'] = patch.syncedDaf;
+    if (patch.chat !== undefined) body['chat'] = patch.chat;
+    if (patch.rabbiState !== undefined) body['rabbi_state'] = patch.rabbiState;
+    if (patch.expiresAt !== undefined) body['expires_at'] = patch.expiresAt;
+    if (patch.closedAt !== undefined) body['closed_at'] = patch.closedAt;
+
+    await this.request(`chavruta_rooms?id=eq.${encodeURIComponent(roomId)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async addParticipant(
+    participant: PersistedParticipantRecord,
+    roomExpiresAt: number
+  ): Promise<void> {
+    await this.insertParticipantRow(participant);
+    await this.updateRoom(participant.roomId, {
+      updatedAt: participant.joinedAt,
+      expiresAt: roomExpiresAt,
+    });
+  }
+
+  async updateParticipant(
+    roomId: string,
+    participantId: string,
+    patch: ParticipantPatch
+  ): Promise<void> {
+    const body: Record<string, unknown> = {};
+    if (patch.role !== undefined) body['role'] = patch.role;
+    if (patch.muted !== undefined) body['muted'] = patch.muted;
+    if (patch.videoOn !== undefined) body['video_on'] = patch.videoOn;
+    if (patch.screenSharing !== undefined) body['screen_sharing'] = patch.screenSharing;
+    if (patch.handRaisedAt !== undefined) body['hand_raised_at'] = patch.handRaisedAt;
+    if (patch.isSpotlight !== undefined) body['is_spotlight'] = patch.isSpotlight;
+    if (patch.hasRabbiFloor !== undefined) body['has_rabbi_floor'] = patch.hasRabbiFloor;
+    if (patch.connected !== undefined) body['connected'] = patch.connected;
+    if (patch.lastSeenAt !== undefined) body['last_seen_at'] = patch.lastSeenAt;
+    if (Object.keys(body).length === 0) return;
+
+    await this.request(
+      `chavruta_room_participants?id=eq.${encodeURIComponent(
+        participantId
+      )}&room_id=eq.${encodeURIComponent(roomId)}`,
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(body),
+      }
+    );
+  }
+
+  async removeParticipant(roomId: string, participantId: string): Promise<void> {
+    await this.request(
+      `chavruta_room_participants?id=eq.${encodeURIComponent(
+        participantId
+      )}&room_id=eq.${encodeURIComponent(roomId)}`,
+      {
+        method: 'DELETE',
+        headers: { Prefer: 'return=minimal' },
+      }
+    );
+  }
+
+  async deleteRoom(roomId: string): Promise<void> {
+    await this.request(`chavruta_rooms?id=eq.${encodeURIComponent(roomId)}`, {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' },
+    });
+  }
+}
+
+const GLOBAL_STORE_KEY = '__chavrutaRoomStoreInstance__';
+const GLOBAL_STORE_SIG_KEY = '__chavrutaRoomStoreSignature__';
+
+export function resolveChavrutaRoomStore(overrideEnv?: unknown): ChavrutaRoomStore {
+  const supabaseUrl = readChavrutaEnv('SUPABASE_URL', overrideEnv);
+  const serviceRoleKey = readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv);
+  const g = globalThis as Record<string, unknown>;
+
+  if (supabaseUrl && serviceRoleKey) {
+    const signature = `supabase:${supabaseUrl}:${serviceRoleKey.slice(-6)}`;
+    if (g[GLOBAL_STORE_KEY] && g[GLOBAL_STORE_SIG_KEY] === signature) {
+      return g[GLOBAL_STORE_KEY] as ChavrutaRoomStore;
+    }
+    const store = new SupabaseRoomStore({ supabaseUrl, serviceRoleKey });
+    g[GLOBAL_STORE_KEY] = store;
+    g[GLOBAL_STORE_SIG_KEY] = signature;
+    return store;
+  }
+
+  if (g[GLOBAL_STORE_KEY] && g[GLOBAL_STORE_SIG_KEY] === 'memory') {
+    return g[GLOBAL_STORE_KEY] as ChavrutaRoomStore;
+  }
+  const mem = new InMemoryRoomStore();
+  g[GLOBAL_STORE_KEY] = mem;
+  g[GLOBAL_STORE_SIG_KEY] = 'memory';
+  return mem;
+}
+
+export function resolveRoomRelayHttpOrigin(overrideEnv?: unknown): string | null {
+  const explicitHttp = readChavrutaEnv('CHAVRUTA_ROOM_HTTP_RELAY_URL', overrideEnv);
+  if (explicitHttp) {
+    try {
+      const parsed = new URL(explicitHttp);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      return null;
+    }
+  }
+  // If Supabase is configured, HTTP room API routes read/write Supabase directly.
+  if (
+    readChavrutaEnv('SUPABASE_URL', overrideEnv) &&
+    readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv)
+  ) {
+    return null;
+  }
+  const wsRelay = readChavrutaEnv('CHAVRUTA_ROOM_WS_RELAY_URL', overrideEnv);
+  if (!wsRelay) return null;
+  try {
+    const parsed = new URL(wsRelay);
+    if (parsed.protocol === 'wss:') return `https://${parsed.host}`;
+    if (parsed.protocol === 'ws:') return `http://${parsed.host}`;
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.origin;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function tryProxyRoomApiToRelay(
+  request: Request,
+  apiPath: '/api/talmud/rooms' | '/api/talmud/rooms-join',
+  overrideEnv?: unknown
+): Promise<Response | null> {
+  if (request.headers.get('x-chavruta-relay-hop') === '1') return null;
+  const relayOrigin = resolveRoomRelayHttpOrigin(overrideEnv);
+  if (!relayOrigin) return null;
+  try {
+    const reqUrl = new URL(request.url);
+    if (reqUrl.origin.toLowerCase() === relayOrigin.toLowerCase()) {
+      return null;
+    }
+    const targetUrl = `${relayOrigin}${apiPath}${reqUrl.search}`;
+    const headers = new Headers();
+    const ct = request.headers.get('content-type');
+    if (ct) headers.set('content-type', ct);
+    headers.set('accept', 'application/json');
+    headers.set('x-chavruta-relay-hop', '1');
+    const origin = request.headers.get('origin');
+    if (origin) headers.set('origin', origin);
+
+    const upstream = await fetch(targetUrl, {
+      method: request.method,
+      headers,
+      ...(request.method !== 'GET' && request.method !== 'HEAD'
+        ? { body: await request.arrayBuffer() }
+        : {}),
+    });
+
+    const respHeaders = new Headers();
+    respHeaders.set(
+      'content-type',
+      upstream.headers.get('content-type') || 'application/json; charset=utf-8'
+    );
+    respHeaders.set('cache-control', 'no-store');
+    return new Response(await upstream.arrayBuffer(), {
+      status: upstream.status,
+      headers: respHeaders,
+    });
+  } catch (err) {
+    console.error('[chavruta-room-store] Relay HTTP proxy error:', err);
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        code: 'room_store_unavailable',
+        message: 'Could not reach the configured Chavruta room relay server.',
+      }),
+      {
+        status: 502,
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      }
+    );
+  }
+}

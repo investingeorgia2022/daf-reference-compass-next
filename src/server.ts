@@ -9,6 +9,7 @@ import {
   logWsOriginRejection,
   type LiveBridgeClientSocket,
 } from "./server/chavrutaLiveBridge";
+import { registerChavrutaRuntimeEnv } from "./server/chavrutaRoomStore";
 
 interface WorkersWebSocket {
   accept: () => void;
@@ -62,11 +63,35 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
     return new Response("Forbidden", { status: 403 });
   }
 
+  const roomRelayBase = isRoomWs
+    ? getEnvString(env, "CHAVRUTA_ROOM_WS_RELAY_URL")
+    : undefined;
+  if (isRoomWs && roomRelayBase) {
+    try {
+      const relayUrl = new URL(roomRelayBase);
+      const isDifferentTarget =
+        relayUrl.host.toLowerCase() !== parsed.host.toLowerCase() ||
+        relayUrl.pathname !== parsed.pathname;
+      if (isDifferentTarget) {
+        relayUrl.search = parsed.search;
+        return new Response(null, {
+          status: 307,
+          headers: {
+            Location: relayUrl.toString(),
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+    } catch {
+      // Fall through if relay URL is malformed
+    }
+  }
+
   const WebSocketPairCtor = (globalThis as { WebSocketPair?: WebSocketPairConstructor })
     .WebSocketPair;
   if (typeof WebSocketPairCtor !== "function") {
     const relayBase = isRoomWs
-      ? getEnvString(env, "CHAVRUTA_ROOM_WS_RELAY_URL")
+      ? roomRelayBase
       : getEnvString(env, "CHAVRUTA_LIVE_WS_RELAY_URL");
     if (relayBase) {
       try {
@@ -135,11 +160,12 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
 
   if (isRoomWs) {
     void import("./server/chavrutaRoomHub").then((mod) => {
-      mod.getChavrutaRoomHub().attachSocket(adapter, {
+      return mod.getChavrutaRoomHub().attachSocketAsync(adapter, {
         roomId: parsed.searchParams.get("roomId"),
         participantId: parsed.searchParams.get("participantId"),
         token: parsed.searchParams.get("token"),
         apiKeyOverride: envKey ?? null,
+        env,
       });
     });
   } else {
@@ -213,6 +239,7 @@ export default {
       return new Response(null, { status: 499 });
     }
     try {
+      registerChavrutaRuntimeEnv(env);
       const wsResponse = tryHandleChavrutaLiveUpgrade(request, env);
       if (wsResponse) return wsResponse;
       const handler = await getServerEntry();

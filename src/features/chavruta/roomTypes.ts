@@ -7,6 +7,14 @@ export const CHAVRUTA_ROOM_QUERY_PARAM = 'chavrutaRoom';
 
 export type RoomVisibility = 'public' | 'private';
 export type RoomRole = 'host' | 'cohost' | 'participant';
+export type RoomErrorCode =
+  | 'room_not_found'
+  | 'room_expired'
+  | 'room_locked'
+  | 'room_full'
+  | 'room_store_unavailable'
+  | 'invalid_request'
+  | 'unauthorized';
 export type RoomRabbiStatus =
   | 'disconnected'
   | 'connecting'
@@ -219,7 +227,18 @@ export function sanitizeChatText(raw: unknown): string {
 
 export function normalizeInviteCode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  return raw.replace(/[^A-Za-z0-9-]/g, '').toUpperCase().slice(0, 16);
+  const cleaned = raw
+    .trim()
+    .replace(/[^A-Za-z0-9-\s]/g, '')
+    .replace(/[\s-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toUpperCase()
+    .slice(0, 16);
+  const compact = cleaned.replace(/-/g, '');
+  if (/^[A-Z0-9]{8}$/.test(compact)) {
+    return `${compact.slice(0, 4)}-${compact.slice(4)}`;
+  }
+  return cleaned;
 }
 
 export function getParticipantInitials(name: string): string {
@@ -241,11 +260,19 @@ export function extractInviteCodeFromInput(raw: unknown): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
 
+  // Preserve direct room IDs (e.g. rm_1a2b3c4d5e6f)
+  if (/^rm_[a-f0-9]{6,32}$/i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+
   // Support full URLs (https://.../?chavrutaRoom=ABCD-1234), relative queries (?chavrutaRoom=...), or hash params.
   const queryMatch = trimmed.match(new RegExp(`[?&#]${CHAVRUTA_ROOM_QUERY_PARAM}=([^&#\\s]+)`, 'i'));
   if (queryMatch?.[1]) {
     try {
-      return normalizeInviteCode(decodeURIComponent(queryMatch[1]));
+      const decoded = decodeURIComponent(queryMatch[1]).trim();
+      return /^rm_[a-f0-9]{6,32}$/i.test(decoded)
+        ? decoded.toLowerCase()
+        : normalizeInviteCode(decoded);
     } catch {
       return normalizeInviteCode(queryMatch[1]);
     }
@@ -253,8 +280,12 @@ export function extractInviteCodeFromInput(raw: unknown): string {
 
   try {
     const parsed = new URL(trimmed);
-    const param = parsed.searchParams.get(CHAVRUTA_ROOM_QUERY_PARAM);
-    if (param) return normalizeInviteCode(param);
+    const param = parsed.searchParams.get(CHAVRUTA_ROOM_QUERY_PARAM)?.trim();
+    if (param) {
+      return /^rm_[a-f0-9]{6,32}$/i.test(param)
+        ? param.toLowerCase()
+        : normalizeInviteCode(param);
+    }
   } catch {
     // Not a full URL; fall through to bare invite code normalization.
   }

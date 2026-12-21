@@ -7,6 +7,7 @@ import {
 import {
   CHAVRUTA_ROOM_MAX_PARTICIPANTS,
   canParticipantShareScreen,
+  extractInviteCodeFromInput,
   normalizeInviteCode,
   sanitizeChatText,
   sanitizeDisplayName,
@@ -16,6 +17,7 @@ import {
   type JoinRoomResponse,
   type RoomChatMessage,
   type RoomClientEvent,
+  type RoomErrorCode,
   type RoomParticipant,
   type RoomPublicSummary,
   type RoomRabbiState,
@@ -37,10 +39,21 @@ import {
   type ChavrutaStudyLevel,
   type RabbiState,
 } from '../features/chavruta/chavrutaTypes';
+import {
+  CHAVRUTA_ROOM_DEFAULT_TTL_MS,
+  CHAVRUTA_ROOM_EMPTY_TTL_MS,
+  RoomStoreError,
+  hashParticipantToken,
+  readChavrutaEnv,
+  resolveChavrutaRoomStore,
+  type ChavrutaRoomStore,
+  type PersistedParticipantRecord,
+  type PersistedRoomRecord,
+  type PersistedRoomWithParticipants,
+} from './chavrutaRoomStore';
 
 const ALLOWED_RABBI_STATES = new Set<string>(RABBI_STATES);
 const MAX_CHAT_HISTORY = 120;
-const EMPTY_ROOM_TTL_MS = 2 * 60 * 1000;
 const MAX_AUDIO_CHUNK_LEN = 1_000_000;
 const MAX_SNAPSHOT_LEN = 1_500_000;
 const MAX_RTC_SDP_LEN = 128_000;
@@ -56,7 +69,7 @@ export interface RoomSocketAdapter {
 }
 
 interface InternalParticipantRecord extends RoomParticipant {
-  token: string;
+  tokenHash: string;
   socket: RoomSocketAdapter | null;
   connected: boolean;
   joinedAt: number;
@@ -90,6 +103,9 @@ interface InternalRoom {
   rabbiState: RoomRabbiState;
   rabbiHandle: InternalRabbiHandle | null;
   createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  closedAt: number | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -112,23 +128,69 @@ function generateToken(): string {
   return randomBytes(24).toString('base64url');
 }
 
-function tokensEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
+function tokensEqual(storedHash: string, candidateToken: string): boolean {
+  const candidateHash = hashParticipantToken(candidateToken);
+  const bufA = Buffer.from(storedHash, 'utf8');
+  const bufB = Buffer.from(candidateHash, 'utf8');
   if (bufA.length !== bufB.length) return false;
   return timingSafeEqual(bufA, bufB);
 }
 
-function readEnv(key: string): string {
-  if (typeof process === 'undefined' || !process.env) return '';
-  return (process.env[key] ?? '').trim();
+function toPersistedRoom(room: InternalRoom): PersistedRoomRecord {
+  return {
+    id: room.id,
+    inviteCode: room.inviteCode,
+    title: room.title,
+    visibility: room.visibility,
+    lang: room.lang,
+    studyLevel: room.studyLevel,
+    hostId: room.hostId,
+    settings: { ...room.settings },
+    syncedDaf: { ...room.syncedDaf },
+    chat: room.chat.slice(-MAX_CHAT_HISTORY).map((m) => ({ ...m })),
+    rabbiState: { ...room.rabbiState },
+    createdAt: room.createdAt,
+    updatedAt: room.updatedAt,
+    expiresAt: room.expiresAt,
+    closedAt: room.closedAt,
+  };
 }
 
-export function isLiveKitConfigured(): boolean {
+function toPersistedParticipant(
+  roomId: string,
+  p: InternalParticipantRecord,
+  lastSeenAt: number
+): PersistedParticipantRecord {
+  return {
+    id: p.id,
+    roomId,
+    name: p.name,
+    role: p.role,
+    muted: p.muted,
+    videoOn: p.videoOn,
+    screenSharing: Boolean(p.screenSharing),
+    handRaisedAt: p.handRaisedAt,
+    isSpotlight: p.isSpotlight,
+    hasRabbiFloor: p.hasRabbiFloor,
+    tokenHash: p.tokenHash,
+    connected: p.connected,
+    joinedAt: p.joinedAt,
+    lastSeenAt,
+  };
+}
+
+function isRoomExpired(
+  room: Pick<PersistedRoomRecord, 'expiresAt' | 'closedAt'>,
+  now: number
+): boolean {
+  return room.closedAt !== null || room.expiresAt <= now;
+}
+
+export function isLiveKitConfigured(overrideEnv?: unknown): boolean {
   return Boolean(
-    readEnv('LIVEKIT_URL') &&
-      readEnv('LIVEKIT_API_KEY') &&
-      readEnv('LIVEKIT_API_SECRET')
+    readChavrutaEnv('LIVEKIT_URL', overrideEnv) &&
+      readChavrutaEnv('LIVEKIT_API_KEY', overrideEnv) &&
+      readChavrutaEnv('LIVEKIT_API_SECRET', overrideEnv)
   );
 }
 
@@ -137,10 +199,11 @@ export async function mintLiveKitToken(params: {
   participantId: string;
   participantName: string;
   role: RoomRole;
+  env?: unknown;
 }): Promise<JoinRoomMediaInfo> {
-  const url = readEnv('LIVEKIT_URL');
-  const apiKey = readEnv('LIVEKIT_API_KEY');
-  const apiSecret = readEnv('LIVEKIT_API_SECRET');
+  const url = readChavrutaEnv('LIVEKIT_URL', params.env);
+  const apiKey = readChavrutaEnv('LIVEKIT_API_KEY', params.env);
+  const apiSecret = readChavrutaEnv('LIVEKIT_API_SECRET', params.env);
   if (!url || !apiKey || !apiSecret) {
     return { configured: false };
   }
@@ -178,6 +241,29 @@ function toPublicParticipant(p: InternalParticipantRecord): RoomParticipant {
     isSpotlight: p.isSpotlight,
     hasRabbiFloor: p.hasRabbiFloor,
     joinedAt: p.joinedAt,
+  };
+}
+
+function toPublicSummaryFromPersisted(
+  room: PersistedRoomRecord,
+  participants: PersistedParticipantRecord[]
+): RoomPublicSummary {
+  const host = participants.find((p) => p.id === room.hostId) ?? participants[0];
+  return {
+    id: room.id,
+    title: room.title,
+    hostName: host?.name ?? 'Host',
+    participantCount: participants.length,
+    maxParticipants: CHAVRUTA_ROOM_MAX_PARTICIPANTS,
+    lang: room.lang,
+    studyLevel: room.studyLevel,
+    visibility: room.visibility,
+    isLocked: room.settings.isLocked,
+    dafLabel: room.syncedDaf.folioLabel,
+    hasRabbiActive:
+      room.rabbiState.status === 'connected' ||
+      room.rabbiState.status === 'connecting',
+    createdAt: room.createdAt,
   };
 }
 
@@ -435,15 +521,187 @@ function parseClientEvent(raw: string): RoomClientEvent | null {
   }
 }
 
+export type RoomHubFailure = {
+  ok: false;
+  status: number;
+  code: RoomErrorCode;
+  message: string;
+};
+
+export interface ChavrutaRoomHubOptions {
+  store?: ChavrutaRoomStore;
+  roomTtlMs?: number;
+  emptyRoomTtlMs?: number;
+  now?: () => number;
+}
+
 class ChavrutaRoomHub {
   private rooms = new Map<string, InternalRoom>();
   private inviteIndex = new Map<string, string>();
+  private readonly explicitStore: ChavrutaRoomStore | undefined;
+  private readonly roomTtlMs: number;
+  private readonly emptyRoomTtlMs: number;
+  private readonly nowFn: () => number;
+
+  constructor(options: ChavrutaRoomHubOptions = {}) {
+    this.explicitStore = options.store;
+    this.roomTtlMs = options.roomTtlMs ?? CHAVRUTA_ROOM_DEFAULT_TTL_MS;
+    this.emptyRoomTtlMs = options.emptyRoomTtlMs ?? CHAVRUTA_ROOM_EMPTY_TTL_MS;
+    this.nowFn = options.now ?? (() => Date.now());
+  }
+
+  private getStore(env?: unknown): ChavrutaRoomStore {
+    return this.explicitStore ?? resolveChavrutaRoomStore(env);
+  }
+
+  private persistInBackground(task: Promise<unknown>, context: string): void {
+    void task.catch((err) => {
+      console.error(`[chavruta-room-hub] Persist failed (${context}):`, err);
+    });
+  }
+
+  private hydrateRoom(bundle: PersistedRoomWithParticipants): InternalRoom {
+    const existing = this.rooms.get(bundle.room.id);
+    if (existing) {
+      // Sync metadata from store while keeping active live sockets untouched
+      existing.hostId = bundle.room.hostId;
+      existing.settings = { ...bundle.room.settings };
+      existing.syncedDaf = { ...bundle.room.syncedDaf };
+      existing.updatedAt = Math.max(existing.updatedAt, bundle.room.updatedAt);
+      existing.expiresAt = Math.max(existing.expiresAt, bundle.room.expiresAt);
+      existing.closedAt = bundle.room.closedAt;
+      for (const p of bundle.participants) {
+        const cur = existing.participants.get(p.id);
+        if (!cur) {
+          existing.participants.set(p.id, {
+            id: p.id,
+            name: p.name,
+            role: p.role,
+            muted: p.muted,
+            videoOn: p.videoOn,
+            screenSharing: p.screenSharing,
+            handRaisedAt: p.handRaisedAt,
+            isSpotlight: p.isSpotlight,
+            hasRabbiFloor: p.hasRabbiFloor,
+            joinedAt: p.joinedAt,
+            tokenHash: p.tokenHash,
+            socket: null,
+            connected: p.connected,
+          });
+        }
+      }
+      this.inviteIndex.set(existing.inviteCode.toUpperCase(), existing.id);
+      return existing;
+    }
+
+    const participants = new Map<string, InternalParticipantRecord>();
+    for (const p of bundle.participants) {
+      participants.set(p.id, {
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        muted: p.muted,
+        videoOn: p.videoOn,
+        screenSharing: p.screenSharing,
+        handRaisedAt: p.handRaisedAt,
+        isSpotlight: p.isSpotlight,
+        hasRabbiFloor: p.hasRabbiFloor,
+        joinedAt: p.joinedAt,
+        tokenHash: p.tokenHash,
+        socket: null,
+        connected: false,
+      });
+    }
+
+    const chat = bundle.room.chat.slice(-MAX_CHAT_HISTORY).map((m) => ({ ...m }));
+    const room: InternalRoom = {
+      id: bundle.room.id,
+      title: bundle.room.title,
+      visibility: bundle.room.visibility,
+      inviteCode: bundle.room.inviteCode.toUpperCase(),
+      lang: bundle.room.lang,
+      studyLevel: bundle.room.studyLevel,
+      hostId: bundle.room.hostId,
+      settings: { ...bundle.room.settings },
+      syncedDaf: { ...bundle.room.syncedDaf },
+      participants,
+      chat,
+      chatIdSet: new Set(chat.map((m) => m.id)),
+      rabbiState: {
+        status: bundle.room.rabbiState?.status ?? 'disconnected',
+        expression: bundle.room.rabbiState?.expression ?? 'listening',
+        errorMessage: bundle.room.rabbiState?.errorMessage ?? null,
+        errorCode: bundle.room.rabbiState?.errorCode ?? null,
+        floorParticipantId: bundle.room.rabbiState?.floorParticipantId ?? null,
+        floorParticipantName: bundle.room.rabbiState?.floorParticipantName ?? null,
+        syncedRefLabel: bundle.room.rabbiState?.syncedRefLabel ?? null,
+      },
+      rabbiHandle: null,
+      createdAt: bundle.room.createdAt,
+      updatedAt: bundle.room.updatedAt,
+      expiresAt: bundle.room.expiresAt,
+      closedAt: bundle.room.closedAt,
+      cleanupTimer: null,
+    };
+
+    this.rooms.set(room.id, room);
+    this.inviteIndex.set(room.inviteCode, room.id);
+    return room;
+  }
+
+  private async lookupPersistedRoom(
+    roomIdOrCode: string,
+    env?: unknown
+  ): Promise<PersistedRoomWithParticipants | null> {
+    const store = this.getStore(env);
+    const trimmed = roomIdOrCode.trim();
+    if (!trimmed) return null;
+
+    if (/^rm_[a-f0-9]{6,32}$/i.test(trimmed)) {
+      const byId = await store.getRoomById(trimmed.toLowerCase());
+      if (byId) return byId;
+    }
+
+    const extracted = extractInviteCodeFromInput(trimmed);
+    if (extracted && /^rm_[a-f0-9]{6,32}$/i.test(extracted)) {
+      const byExtractedId = await store.getRoomById(extracted);
+      if (byExtractedId) return byExtractedId;
+    }
+
+    const canonicalCode = extracted || normalizeInviteCode(trimmed);
+    if (canonicalCode) {
+      const byCode = await store.getRoomByInviteCode(canonicalCode);
+      if (byCode) return byCode;
+    }
+
+    // Last resort exact ID lookup for non-standard IDs
+    return store.getRoomById(trimmed);
+  }
 
   listPublicRooms(): RoomPublicSummary[] {
+    const now = this.nowFn();
     const out: RoomPublicSummary[] = [];
     for (const room of this.rooms.values()) {
-      if (room.visibility === 'public') {
+      if (room.visibility === 'public' && !isRoomExpired(room, now)) {
         out.push(toPublicSummary(room));
+      }
+    }
+    return out.sort((a, b) => b.participantCount - a.participantCount || b.createdAt - a.createdAt);
+  }
+
+  async listPublicRoomsAsync(env?: unknown): Promise<RoomPublicSummary[]> {
+    const now = this.nowFn();
+    const persisted = await this.getStore(env).listPublicRooms(now);
+    const out: RoomPublicSummary[] = [];
+    for (const bundle of persisted) {
+      const local = this.rooms.get(bundle.room.id);
+      if (local && !isRoomExpired(local, now)) {
+        out.push({
+          ...toPublicSummary(local),
+          participantCount: Math.max(local.participants.size, bundle.participants.length),
+        });
+      } else {
+        out.push(toPublicSummaryFromPersisted(bundle.room, bundle.participants));
       }
     }
     return out.sort((a, b) => b.participantCount - a.participantCount || b.createdAt - a.createdAt);
@@ -451,39 +709,72 @@ class ChavrutaRoomHub {
 
   getRoomByIdOrCode(roomIdOrCode: string): InternalRoom | undefined {
     const trimmed = roomIdOrCode.trim();
-    const direct = this.rooms.get(trimmed);
+    const direct = this.rooms.get(trimmed) ?? this.rooms.get(trimmed.toLowerCase());
     if (direct) return direct;
-    const code = normalizeInviteCode(trimmed);
+    const code = extractInviteCodeFromInput(trimmed) || normalizeInviteCode(trimmed);
+    if (code && this.rooms.has(code)) return this.rooms.get(code);
     const mappedId = code ? this.inviteIndex.get(code) : undefined;
     return mappedId ? this.rooms.get(mappedId) : undefined;
   }
 
   async createRoom(
     payload: CreateRoomPayload,
-    _apiKeyOverride?: string | null
-  ): Promise<{ ok: true; data: JoinRoomResponse } | { ok: false; status: number; message: string }> {
+    _apiKeyOverride?: string | null,
+    env?: unknown
+  ): Promise<{ ok: true; data: JoinRoomResponse } | RoomHubFailure> {
     if (this.rooms.size >= MAX_ROOMS) {
-      return { ok: false, status: 429, message: 'Maximum active rooms reached. Try joining an existing room.' };
+      return {
+        ok: false,
+        status: 429,
+        code: 'room_full',
+        message: 'Maximum active rooms reached. Try joining an existing room.',
+      };
     }
 
     const title = sanitizeRoomTitle(payload.title);
     const displayName = sanitizeDisplayName(payload.displayName);
     if (!title) {
-      return { ok: false, status: 400, message: 'Room title is required.' };
+      return { ok: false, status: 400, code: 'invalid_request', message: 'Room title is required.' };
     }
     if (!displayName) {
-      return { ok: false, status: 400, message: 'Your display name is required.' };
+      return {
+        ok: false,
+        status: 400,
+        code: 'invalid_request',
+        message: 'Your display name is required.',
+      };
     }
 
+    const store = this.getStore(env);
     const roomId = generateId('rm');
     let inviteCode = generateInviteCode();
-    while (this.inviteIndex.has(inviteCode)) {
-      inviteCode = generateInviteCode();
+    try {
+      for (let attempts = 0; attempts < 5; attempts++) {
+        if (this.inviteIndex.has(inviteCode)) {
+          inviteCode = generateInviteCode();
+          continue;
+        }
+        const collision = await store.getRoomByInviteCode(inviteCode);
+        if (!collision) break;
+        inviteCode = generateInviteCode();
+      }
+    } catch (err) {
+      if (err instanceof RoomStoreError) {
+        return { ok: false, status: err.status, code: err.code, message: err.message };
+      }
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Room storage is temporarily unavailable.',
+      };
     }
 
     const hostId = generateId('pt');
     const hostToken = generateToken();
-    const now = Date.now();
+    const hostTokenHash = hashParticipantToken(hostToken);
+    const now = this.nowFn();
+    const expiresAt = now + this.roomTtlMs;
     const lang = normalizeChavrutaLang(payload.lang);
     const studyLevel: ChavrutaStudyLevel = normalizeChavrutaStudyLevel(payload.studyLevel);
     const visibility: RoomVisibility = payload.visibility === 'private' ? 'private' : 'public';
@@ -499,7 +790,7 @@ class ChavrutaRoomHub {
       isSpotlight: false,
       hasRabbiFloor: true,
       joinedAt: now,
-      token: hostToken,
+      tokenHash: hostTokenHash,
       socket: null,
       connected: false,
     };
@@ -548,10 +839,32 @@ class ChavrutaRoomHub {
       },
       rabbiHandle: null,
       createdAt: now,
+      updatedAt: now,
+      expiresAt,
+      closedAt: null,
       cleanupTimer: null,
     };
 
     room.chatIdSet.add(room.chat[0]!.id);
+
+    try {
+      await store.createRoom(
+        toPersistedRoom(room),
+        toPersistedParticipant(roomId, hostRecord, now)
+      );
+    } catch (err) {
+      if (err instanceof RoomStoreError) {
+        return { ok: false, status: err.status, code: err.code, message: err.message };
+      }
+      console.error('[chavruta-room-hub] Failed to persist new room:', err);
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Failed to persist new room. Please check database configuration and try again.',
+      };
+    }
+
     this.rooms.set(roomId, room);
     this.inviteIndex.set(inviteCode, roomId);
     this.scheduleCleanupIfEmpty(room);
@@ -561,6 +874,7 @@ class ChavrutaRoomHub {
       participantId: hostId,
       participantName: displayName,
       role: 'host',
+      env,
     });
 
     return {
@@ -580,30 +894,77 @@ class ChavrutaRoomHub {
   async joinRoom(params: {
     roomIdOrCode: string;
     displayName: string;
-  }): Promise<{ ok: true; data: JoinRoomResponse } | { ok: false; status: number; message: string }> {
-    const room = this.getRoomByIdOrCode(params.roomIdOrCode);
-    if (!room) {
-      return { ok: false, status: 404, message: 'Room not found or invite code expired.' };
+    env?: unknown;
+  }): Promise<{ ok: true; data: JoinRoomResponse } | RoomHubFailure> {
+    const displayName = sanitizeDisplayName(params.displayName);
+    if (!displayName) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'invalid_request',
+        message: 'Display name is required.',
+      };
     }
+
+    const store = this.getStore(params.env);
+    let persisted: PersistedRoomWithParticipants | null = null;
+    try {
+      persisted = await this.lookupPersistedRoom(params.roomIdOrCode, params.env);
+    } catch (err) {
+      if (err instanceof RoomStoreError) {
+        return { ok: false, status: err.status, code: err.code, message: err.message };
+      }
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Room storage is temporarily unavailable.',
+      };
+    }
+
+    if (!persisted) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'room_not_found',
+        message:
+          'No active room matches this invite code. Double-check the code or ask the host for the latest invite link.',
+      };
+    }
+
+    const now = this.nowFn();
+    if (isRoomExpired(persisted.room, now)) {
+      return {
+        ok: false,
+        status: 410,
+        code: 'room_expired',
+        message:
+          'This room has expired or been closed due to inactivity. Ask the host to share a new link or create a new room.',
+      };
+    }
+
+    const room = this.hydrateRoom(persisted);
     if (room.settings.isLocked) {
-      return { ok: false, status: 403, message: 'This room is currently locked by the host.' };
+      return {
+        ok: false,
+        status: 403,
+        code: 'room_locked',
+        message: 'This room is currently locked by the host.',
+      };
     }
     if (room.participants.size >= CHAVRUTA_ROOM_MAX_PARTICIPANTS) {
       return {
         ok: false,
         status: 409,
+        code: 'room_full',
         message: `Room is full (${CHAVRUTA_ROOM_MAX_PARTICIPANTS}/${CHAVRUTA_ROOM_MAX_PARTICIPANTS}).`,
       };
     }
 
-    const displayName = sanitizeDisplayName(params.displayName);
-    if (!displayName) {
-      return { ok: false, status: 400, message: 'Display name is required.' };
-    }
-
     const participantId = generateId('pt');
     const participantToken = generateToken();
-    const now = Date.now();
+    const participantTokenHash = hashParticipantToken(participantToken);
+    const nextExpiresAt = now + this.roomTtlMs;
     const record: InternalParticipantRecord = {
       id: participantId,
       name: displayName,
@@ -615,12 +976,33 @@ class ChavrutaRoomHub {
       isSpotlight: false,
       hasRabbiFloor: false,
       joinedAt: now,
-      token: participantToken,
+      tokenHash: participantTokenHash,
       socket: null,
       connected: false,
     };
 
+    try {
+      await store.addParticipant(
+        toPersistedParticipant(room.id, record, now),
+        nextExpiresAt
+      );
+    } catch (err) {
+      if (err instanceof RoomStoreError) {
+        return { ok: false, status: err.status, code: err.code, message: err.message };
+      }
+      console.error('[chavruta-room-hub] Failed to persist joining participant:', err);
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Failed to join room right now. Please try again.',
+      };
+    }
+
     room.participants.set(participantId, record);
+    room.updatedAt = now;
+    room.expiresAt = nextExpiresAt;
+    room.closedAt = null;
     if (room.cleanupTimer) {
       clearTimeout(room.cleanupTimer);
       room.cleanupTimer = null;
@@ -631,6 +1013,7 @@ class ChavrutaRoomHub {
       participantId,
       participantName: displayName,
       role: 'participant',
+      env: params.env,
     });
 
     return {
@@ -657,14 +1040,31 @@ class ChavrutaRoomHub {
       return;
     }
     if (room.cleanupTimer) return;
+    const now = this.nowFn();
+    const emptyExpiry = now + this.emptyRoomTtlMs;
+    room.expiresAt = Math.min(room.expiresAt, emptyExpiry);
     room.cleanupTimer = setTimeout(() => {
       const stillEmpty = !Array.from(room.participants.values()).some((p) => p.connected);
       if (stillEmpty) {
+        const closedAt = this.nowFn();
+        room.closedAt = closedAt;
+        room.expiresAt = closedAt;
         this.stopRabbiSession(room, false);
+        this.persistInBackground(
+          this.getStore().updateRoom(room.id, {
+            updatedAt: closedAt,
+            expiresAt: closedAt,
+            closedAt,
+          }),
+          'expire_empty_room'
+        );
         this.inviteIndex.delete(room.inviteCode);
         this.rooms.delete(room.id);
       }
-    }, EMPTY_ROOM_TTL_MS);
+    }, this.emptyRoomTtlMs);
+    if (typeof room.cleanupTimer === 'object' && 'unref' in room.cleanupTimer) {
+      (room.cleanupTimer as { unref: () => void }).unref();
+    }
   }
 
   private setRabbiFloor(room: InternalRoom, nextTargetId: string | null): void {
@@ -992,6 +1392,79 @@ class ChavrutaRoomHub {
     }
   }
 
+  async attachSocketAsync(
+    socket: RoomSocketAdapter,
+    params: {
+      roomId: string | null;
+      participantId: string | null;
+      token: string | null;
+      apiKeyOverride?: string | null;
+      env?: unknown;
+    }
+  ): Promise<void> {
+    if (!params.roomId || !params.participantId || !params.token) {
+      sendJson(socket, {
+        type: 'error',
+        code: 'unauthorized',
+        message: 'Invalid room or participant credentials.',
+      });
+      socket.close(4401, 'unauthorized');
+      return;
+    }
+
+    const store = this.getStore(params.env);
+    let room = this.rooms.get(params.roomId);
+    let participant = room?.participants.get(params.participantId);
+
+    // Hydrate from shared store if this isolate doesn't have the room or participant yet
+    if (!room || !participant) {
+      try {
+        const persisted = await store.getRoomById(params.roomId);
+        if (!persisted) {
+          sendJson(socket, {
+            type: 'error',
+            code: 'room_not_found',
+            message: 'No active room matches this invite or room ID.',
+          });
+          socket.close(4404, 'room_not_found');
+          return;
+        }
+        if (isRoomExpired(persisted.room, this.nowFn())) {
+          sendJson(socket, {
+            type: 'error',
+            code: 'room_expired',
+            message: 'This room has expired or been closed. Ask the host for a new link.',
+          });
+          socket.close(4410, 'room_expired');
+          return;
+        }
+        room = this.hydrateRoom(persisted);
+        participant = room.participants.get(params.participantId);
+      } catch (err) {
+        console.error('[chavruta-room-hub] Failed to load room for WebSocket:', err);
+        sendJson(socket, {
+          type: 'error',
+          code: 'room_store_unavailable',
+          message: 'Room storage is temporarily unavailable.',
+        });
+        socket.close(1011, 'room_store_unavailable');
+        return;
+      }
+    }
+
+    if (isRoomExpired(room, this.nowFn())) {
+      sendJson(socket, {
+        type: 'error',
+        code: 'room_expired',
+        message: 'This room has expired or been closed. Ask the host for a new link.',
+      });
+      socket.close(4410, 'room_expired');
+      return;
+    }
+
+    this.finalizeSocketAttachment(socket, room, participant, params.token, params.apiKeyOverride ?? null, params.env);
+  }
+
   attachSocket(
     socket: RoomSocketAdapter,
     params: {
@@ -1005,7 +1478,37 @@ class ChavrutaRoomHub {
     const participant =
       room && params.participantId ? room.participants.get(params.participantId) : undefined;
 
-    if (!room || !participant || !params.token || !tokensEqual(participant.token, params.token)) {
+    if (!room) {
+      sendJson(socket, {
+        type: 'error',
+        code: 'room_not_found',
+        message: 'No active room matches this invite or room ID.',
+      });
+      socket.close(4404, 'room_not_found');
+      return;
+    }
+    if (isRoomExpired(room, this.nowFn())) {
+      sendJson(socket, {
+        type: 'error',
+        code: 'room_expired',
+        message: 'This room has expired or been closed. Ask the host for a new link.',
+      });
+      socket.close(4410, 'room_expired');
+      return;
+    }
+
+    this.finalizeSocketAttachment(socket, room, participant, params.token, params.apiKeyOverride ?? null);
+  }
+
+  private finalizeSocketAttachment(
+    socket: RoomSocketAdapter,
+    room: InternalRoom,
+    participant: InternalParticipantRecord | undefined,
+    token: string | null,
+    apiKeyOverride: string | null,
+    env?: unknown
+  ): void {
+    if (!participant || !token || !tokensEqual(participant.tokenHash, token)) {
       sendJson(socket, {
         type: 'error',
         code: 'unauthorized',
@@ -1024,14 +1527,34 @@ class ChavrutaRoomHub {
       }
     }
 
+    const now = this.nowFn();
     const wasAlreadyConnected = participant.connected;
     participant.socket = socket;
     participant.connected = true;
+    room.updatedAt = now;
+    room.expiresAt = now + this.roomTtlMs;
+    room.closedAt = null;
 
     if (room.cleanupTimer) {
       clearTimeout(room.cleanupTimer);
       room.cleanupTimer = null;
     }
+
+    const store = this.getStore(env);
+    this.persistInBackground(
+      Promise.all([
+        store.updateParticipant(room.id, participant.id, {
+          connected: true,
+          lastSeenAt: now,
+        }),
+        store.updateRoom(room.id, {
+          updatedAt: now,
+          expiresAt: room.expiresAt,
+          closedAt: null,
+        }),
+      ]),
+      'socket_connect'
+    );
 
     sendJson(socket, {
       type: 'room:init',
@@ -1052,26 +1575,40 @@ class ChavrutaRoomHub {
           senderName: 'System',
           kind: 'system',
           text: `${participant.name} შემოუერთდა სესიას`,
-          timestamp: Date.now(),
+          timestamp: now,
         });
+        this.persistInBackground(
+          store.updateRoom(room.id, {
+            chat: room.chat.slice(-MAX_CHAT_HISTORY),
+            updatedAt: now,
+          }),
+          'participant_joined_chat'
+        );
       }
     }
 
     socket.onMessage((raw) => {
       const ev = parseClientEvent(raw);
       if (!ev) return;
-      this.handleEvent(room, participant, ev, params.apiKeyOverride ?? null);
+      this.handleEvent(room, participant, ev, apiKeyOverride, env);
     });
 
     socket.onClose(() => {
       if (participant.socket !== socket) return;
       participant.socket = null;
       participant.connected = false;
-      this.handleDisconnect(room, participant);
+      this.handleDisconnect(room, participant, env);
     });
   }
 
-  private handleDisconnect(room: InternalRoom, participant: InternalParticipantRecord): void {
+  private handleDisconnect(
+    room: InternalRoom,
+    participant: InternalParticipantRecord,
+    env?: unknown
+  ): void {
+    const store = this.getStore(env);
+    const now = this.nowFn();
+
     // Release Rabbi floor if this speaker disconnected
     if (room.rabbiState.floorParticipantId === participant.id) {
       const nextHost = room.participants.get(room.hostId);
@@ -1086,6 +1623,10 @@ class ChavrutaRoomHub {
     }
 
     room.participants.delete(participant.id);
+    this.persistInBackground(
+      store.removeParticipant(room.id, participant.id),
+      'participant_disconnect'
+    );
 
     let newHostId: string | undefined;
     if (room.hostId === participant.id) {
@@ -1100,6 +1641,10 @@ class ChavrutaRoomHub {
         room.hostId = nextHost.id;
         newHostId = nextHost.id;
         broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(nextHost) });
+        this.persistInBackground(
+          store.updateParticipant(room.id, nextHost.id, { role: 'host', lastSeenAt: now }),
+          'promote_new_host'
+        );
         if (!room.rabbiState.floorParticipantId) {
           this.setRabbiFloor(room, nextHost.id);
         }
@@ -1119,8 +1664,17 @@ class ChavrutaRoomHub {
         senderName: 'System',
         kind: 'system',
         text: `${participant.name} გავიდა ოთახიდან`,
-        timestamp: Date.now(),
+        timestamp: now,
       });
+      this.persistInBackground(
+        store.updateRoom(room.id, {
+          hostId: room.hostId,
+          chat: room.chat.slice(-MAX_CHAT_HISTORY),
+          rabbiState: { ...room.rabbiState },
+          updatedAt: now,
+        }),
+        'participant_left_room_update'
+      );
     }
 
     this.scheduleCleanupIfEmpty(room);
@@ -1130,8 +1684,13 @@ class ChavrutaRoomHub {
     room: InternalRoom,
     actor: InternalParticipantRecord,
     ev: RoomClientEvent,
-    apiKeyOverride: string | null
+    apiKeyOverride: string | null,
+    env?: unknown
   ): void {
+    const store = this.getStore(env);
+    const now = this.nowFn();
+    room.updatedAt = now;
+
     switch (ev.type) {
       case 'ping':
         sendJson(actor.socket, { type: 'pong' });
@@ -1144,8 +1703,15 @@ class ChavrutaRoomHub {
           senderName: actor.name,
           kind: 'chat',
           text: ev.text,
-          timestamp: Date.now(),
+          timestamp: now,
         });
+        this.persistInBackground(
+          store.updateRoom(room.id, {
+            chat: room.chat.slice(-MAX_CHAT_HISTORY),
+            updatedAt: now,
+          }),
+          'chat_send'
+        );
         break;
 
       case 'hand:toggle':
@@ -1276,10 +1842,18 @@ class ChavrutaRoomHub {
           folioLabel: ev.folioLabel,
           ...(ev.activeSourceRef ? { activeSourceRef: ev.activeSourceRef } : {}),
           ...(ev.highlightWord ? { highlightWord: ev.highlightWord } : {}),
-          updatedAt: Date.now(),
+          updatedAt: now,
           updatedByName: actor.name,
         };
         broadcast(room, { type: 'daf:sync', syncedDaf: { ...room.syncedDaf } });
+        this.persistInBackground(
+          store.updateRoom(room.id, {
+            syncedDaf: { ...room.syncedDaf },
+            updatedAt: now,
+            expiresAt: now + this.roomTtlMs,
+          }),
+          'daf_sync'
+        );
         if (room.rabbiHandle) {
           room.rabbiHandle.sendToBridge({
             type: 'text_realtime',
@@ -1426,6 +2000,13 @@ class ChavrutaRoomHub {
           ...ev.settings,
         };
         broadcast(room, { type: 'room:settings', settings: { ...room.settings } });
+        this.persistInBackground(
+          store.updateRoom(room.id, {
+            settings: { ...room.settings },
+            updatedAt: now,
+          }),
+          'host_set_settings'
+        );
         if (prevAllowScreen && !room.settings.allowParticipantScreenShare) {
           for (const p of room.participants.values()) {
             if (!isModerator(p) && p.screenSharing) {
@@ -1437,6 +2018,10 @@ class ChavrutaRoomHub {
                 code: 'screen_share_restricted',
                 message: 'მასპინძელმა გამორთო ეკრანის გაზიარების უფლება.',
               });
+              this.persistInBackground(
+                store.updateParticipant(room.id, p.id, { screenSharing: false, lastSeenAt: now }),
+                'restrict_screen_share'
+              );
             }
           }
         }
@@ -1461,6 +2046,10 @@ class ChavrutaRoomHub {
         if (!target || target.role === 'host') return;
         target.role = ev.role;
         broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(target) });
+        this.persistInBackground(
+          store.updateParticipant(room.id, target.id, { role: ev.role, lastSeenAt: now }),
+          'host_set_role'
+        );
         break;
       }
 
@@ -1474,11 +2063,15 @@ class ChavrutaRoomHub {
         } catch {
           // ignore
         }
-        this.handleDisconnect(room, target);
+        this.handleDisconnect(room, target, env);
         break;
       }
     }
   }
+}
+
+export function createChavrutaRoomHub(options: ChavrutaRoomHubOptions = {}): ChavrutaRoomHub {
+  return new ChavrutaRoomHub(options);
 }
 
 const GLOBAL_KEY = '__chavrutaRoomHubInstance__';

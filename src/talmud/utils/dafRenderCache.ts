@@ -105,6 +105,24 @@ export async function writeDafRender(rec: Omit<CachedDafRender, 'savedAt'>): Pro
   }
 }
 
+export async function deleteDafRender(key: string): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    /* best-effort */
+  } finally {
+    try { db.close(); } catch { /* closed */ }
+  }
+}
+
 export async function clearDafRenderCache(): Promise<void> {
   const db = await openDb();
   if (!db) return;
