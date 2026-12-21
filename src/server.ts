@@ -65,8 +65,10 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
   const WebSocketPairCtor = (globalThis as { WebSocketPair?: WebSocketPairConstructor })
     .WebSocketPair;
   if (typeof WebSocketPairCtor !== "function") {
-    const relayBase = getEnvString(env, "CHAVRUTA_LIVE_WS_RELAY_URL");
-    if (relayBase && isLiveWs) {
+    const relayBase = isRoomWs
+      ? getEnvString(env, "CHAVRUTA_ROOM_WS_RELAY_URL")
+      : getEnvString(env, "CHAVRUTA_LIVE_WS_RELAY_URL");
+    if (relayBase) {
       try {
         const relayUrl = new URL(relayBase);
         relayUrl.search = parsed.search;
@@ -84,9 +86,9 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
 
     return new Response(
       JSON.stringify({
-        error: "live_ws_runtime_unsupported",
+        error: isRoomWs ? "room_ws_runtime_unsupported" : "live_ws_runtime_unsupported",
         message: isRoomWs
-          ? "Multi-user room WebSockets require a stateful WS runtime (Node.js server or Cloudflare Durable Objects relay)."
+          ? "Multi-user room WebSockets require a stateful WS runtime (Node.js server, Cloudflare Workers, or CHAVRUTA_ROOM_WS_RELAY_URL)."
           : "WebSocketPair is unavailable in this runtime. Configure CHAVRUTA_LIVE_WS_RELAY_URL or run on Cloudflare Workers.",
       }),
       {

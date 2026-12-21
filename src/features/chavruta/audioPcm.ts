@@ -454,3 +454,41 @@ export function capturePdfCanvasSnapshotJpeg(
     height: targetHeight,
   };
 }
+
+/**
+ * Captures a frame from an active HTMLVideoElement (e.g., getDisplayMedia screen share)
+ * as a compressed inline base64 JPEG (maxWidth ~1024px) without the data URL prefix.
+ */
+export function captureVideoFrameJpeg(
+  video: HTMLVideoElement | null,
+  maxWidth = 1024,
+  quality = 0.72
+): { data: string; bytes: number; width: number; height: number } | null {
+  if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+    return null;
+  }
+  const scale = video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
+  const targetWidth = Math.max(1, Math.round(video.videoWidth * scale));
+  const targetHeight = Math.max(1, Math.round(video.videoHeight * scale));
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = targetWidth;
+  offscreen.height = targetHeight;
+  const ctx = offscreen.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
+
+  const dataUrl = offscreen.toDataURL('image/jpeg', quality);
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return null;
+  const base64 = dataUrl.slice(commaIdx + 1);
+  const approxBytes = Math.round((base64.length * 3) / 4);
+  return {
+    data: base64,
+    bytes: approxBytes,
+    width: targetWidth,
+    height: targetHeight,
+  };
+}
+

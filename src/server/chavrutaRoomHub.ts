@@ -6,6 +6,7 @@ import {
 } from './chavrutaLiveBridge';
 import {
   CHAVRUTA_ROOM_MAX_PARTICIPANTS,
+  canParticipantShareScreen,
   normalizeInviteCode,
   sanitizeChatText,
   sanitizeDisplayName,
@@ -42,6 +43,8 @@ const MAX_CHAT_HISTORY = 120;
 const EMPTY_ROOM_TTL_MS = 2 * 60 * 1000;
 const MAX_AUDIO_CHUNK_LEN = 1_000_000;
 const MAX_SNAPSHOT_LEN = 1_500_000;
+const MAX_RTC_SDP_LEN = 128_000;
+const MAX_RTC_CANDIDATE_LEN = 8_000;
 const MAX_CLIENT_MSG_BYTES = 2 * 1024 * 1024;
 const MAX_ROOMS = 100;
 
@@ -170,6 +173,7 @@ function toPublicParticipant(p: InternalParticipantRecord): RoomParticipant {
     role: p.role,
     muted: p.muted,
     videoOn: p.videoOn,
+    screenSharing: Boolean(p.screenSharing),
     handRaisedAt: p.handRaisedAt,
     isSpotlight: p.isSpotlight,
     hasRabbiFloor: p.hasRabbiFloor,
@@ -286,6 +290,45 @@ function parseClientEvent(raw: string): RoomClientEvent | null {
         ...(typeof obj['muted'] === 'boolean' ? { muted: obj['muted'] } : {}),
         ...(typeof obj['videoOn'] === 'boolean' ? { videoOn: obj['videoOn'] } : {}),
       };
+    case 'screen:start':
+      return { type: 'screen:start' };
+    case 'screen:stop':
+      return { type: 'screen:stop' };
+    case 'rtc:offer': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
+      const sdp = typeof obj['sdp'] === 'string' ? obj['sdp'] : '';
+      if (!targetId || !sdp || sdp.length > MAX_RTC_SDP_LEN || obj['kind'] !== 'screen') return null;
+      return { type: 'rtc:offer', targetId, sdp, kind: 'screen' };
+    }
+    case 'rtc:answer': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
+      const sdp = typeof obj['sdp'] === 'string' ? obj['sdp'] : '';
+      if (!targetId || !sdp || sdp.length > MAX_RTC_SDP_LEN || obj['kind'] !== 'screen') return null;
+      return { type: 'rtc:answer', targetId, sdp, kind: 'screen' };
+    }
+    case 'rtc:ice': {
+      const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
+      const candidate = typeof obj['candidate'] === 'string' ? obj['candidate'] : '';
+      if (!targetId || !candidate || candidate.length > MAX_RTC_CANDIDATE_LEN || obj['kind'] !== 'screen') {
+        return null;
+      }
+      const sdpMid =
+        typeof obj['sdpMid'] === 'string' ? obj['sdpMid'].slice(0, 64) : obj['sdpMid'] === null ? null : undefined;
+      const sdpMLineIndex =
+        typeof obj['sdpMLineIndex'] === 'number' && Number.isFinite(obj['sdpMLineIndex'])
+          ? obj['sdpMLineIndex']
+          : obj['sdpMLineIndex'] === null
+            ? null
+            : undefined;
+      return {
+        type: 'rtc:ice',
+        targetId,
+        candidate,
+        ...(sdpMid !== undefined ? { sdpMid } : {}),
+        ...(sdpMLineIndex !== undefined ? { sdpMLineIndex } : {}),
+        kind: 'screen',
+      };
+    }
     case 'daf:sync': {
       const tractateId = typeof obj['tractateId'] === 'string' ? obj['tractateId'].trim().slice(0, 80) : '';
       const dafId = typeof obj['dafId'] === 'string' ? obj['dafId'].trim().slice(0, 40) : '';
@@ -365,6 +408,9 @@ function parseClientEvent(raw: string): RoomClientEvent | null {
       if (typeof rs['allowSelfUnmute'] === 'boolean') settings.allowSelfUnmute = rs['allowSelfUnmute'];
       if (typeof rs['allowParticipantAskRabbi'] === 'boolean') {
         settings.allowParticipantAskRabbi = rs['allowParticipantAskRabbi'];
+      }
+      if (typeof rs['allowParticipantScreenShare'] === 'boolean') {
+        settings.allowParticipantScreenShare = rs['allowParticipantScreenShare'];
       }
       if (typeof rs['isLocked'] === 'boolean') settings.isLocked = rs['isLocked'];
       return { type: 'host:set_settings', settings };
@@ -448,6 +494,7 @@ class ChavrutaRoomHub {
       role: 'host',
       muted: true,
       videoOn: false,
+      screenSharing: false,
       handRaisedAt: null,
       isSpotlight: false,
       hasRabbiFloor: true,
@@ -468,6 +515,7 @@ class ChavrutaRoomHub {
       settings: {
         allowSelfUnmute: payload.allowSelfUnmute !== false,
         allowParticipantAskRabbi: payload.allowParticipantAskRabbi !== false,
+        allowParticipantScreenShare: payload.allowParticipantScreenShare !== false,
         isLocked: false,
       },
       syncedDaf: {
@@ -562,6 +610,7 @@ class ChavrutaRoomHub {
       role: 'participant',
       muted: true,
       videoOn: false,
+      screenSharing: false,
       handRaisedAt: null,
       isSpotlight: false,
       hasRabbiFloor: false,
@@ -1032,6 +1081,10 @@ class ChavrutaRoomHub {
       );
     }
 
+    if (participant.screenSharing) {
+      participant.screenSharing = false;
+    }
+
     room.participants.delete(participant.id);
 
     let newHostId: string | undefined;
@@ -1122,6 +1175,89 @@ class ChavrutaRoomHub {
         if (changed) {
           broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(actor) });
         }
+        break;
+      }
+
+      case 'screen:start': {
+        if (!canParticipantShareScreen(actor, room.settings)) {
+          sendJson(actor.socket, {
+            type: 'error',
+            code: 'screen_share_restricted',
+            message: 'მასპინძელმა დროებით შეზღუდა ეკრანის გაზიარება.',
+          });
+          sendJson(actor.socket, { type: 'force:stop_screen' });
+          return;
+        }
+        // Keep one active presenter at a time for a clear presentation stage.
+        for (const p of room.participants.values()) {
+          if (p.id !== actor.id && p.screenSharing) {
+            p.screenSharing = false;
+            broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(p) });
+            sendJson(p.socket, { type: 'force:stop_screen' });
+          }
+        }
+        if (!actor.screenSharing) {
+          actor.screenSharing = true;
+          broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(actor) });
+          pushChatMessage(room, {
+            id: generateId('sys'),
+            senderId: 'system',
+            senderName: 'System',
+            kind: 'system',
+            text: `${actor.name} აზიარებს ეკრანს`,
+            timestamp: Date.now(),
+          });
+        }
+        break;
+      }
+
+      case 'screen:stop': {
+        if (actor.screenSharing) {
+          actor.screenSharing = false;
+          broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(actor) });
+        }
+        break;
+      }
+
+      case 'rtc:offer': {
+        if (!canParticipantShareScreen(actor, room.settings)) {
+          sendJson(actor.socket, { type: 'force:stop_screen' });
+          return;
+        }
+        const target = room.participants.get(ev.targetId);
+        if (!target || target.id === actor.id || !target.socket) return;
+        sendJson(target.socket, {
+          type: 'rtc:offer',
+          fromId: actor.id,
+          sdp: ev.sdp,
+          kind: 'screen',
+        });
+        break;
+      }
+
+      case 'rtc:answer': {
+        const target = room.participants.get(ev.targetId);
+        if (!target || target.id === actor.id || !target.socket) return;
+        sendJson(target.socket, {
+          type: 'rtc:answer',
+          fromId: actor.id,
+          sdp: ev.sdp,
+          kind: 'screen',
+        });
+        break;
+      }
+
+      case 'rtc:ice': {
+        const target = room.participants.get(ev.targetId);
+        if (!target || target.id === actor.id || !target.socket) return;
+        sendJson(target.socket, {
+          type: 'rtc:ice',
+          fromId: actor.id,
+          candidate: ev.candidate,
+          ...(ev.sdpMid !== undefined ? { sdpMid: ev.sdpMid } : {}),
+          ...(ev.sdpMLineIndex !== undefined ? { sdpMLineIndex: ev.sdpMLineIndex } : {}),
+          kind: 'screen',
+        });
         break;
       }
 
@@ -1282,14 +1418,30 @@ class ChavrutaRoomHub {
         });
         break;
 
-      case 'host:set_settings':
+      case 'host:set_settings': {
         if (!isModerator(actor)) return;
+        const prevAllowScreen = room.settings.allowParticipantScreenShare;
         room.settings = {
           ...room.settings,
           ...ev.settings,
         };
         broadcast(room, { type: 'room:settings', settings: { ...room.settings } });
+        if (prevAllowScreen && !room.settings.allowParticipantScreenShare) {
+          for (const p of room.participants.values()) {
+            if (!isModerator(p) && p.screenSharing) {
+              p.screenSharing = false;
+              broadcast(room, { type: 'participant:updated', participant: toPublicParticipant(p) });
+              sendJson(p.socket, { type: 'force:stop_screen' });
+              sendJson(p.socket, {
+                type: 'error',
+                code: 'screen_share_restricted',
+                message: 'მასპინძელმა გამორთო ეკრანის გაზიარების უფლება.',
+              });
+            }
+          }
+        }
         break;
+      }
 
       case 'host:set_spotlight': {
         if (!isModerator(actor)) return;

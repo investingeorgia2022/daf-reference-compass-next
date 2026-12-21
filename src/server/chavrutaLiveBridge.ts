@@ -497,6 +497,38 @@ const EXPLICIT_ALLOWED_WS_ORIGINS = new Set<string>([
   "https://www.daf.linguavision.net",
 ]);
 
+function readConfiguredAllowedWsOrigins(): Set<string> {
+  const out = new Set<string>(EXPLICIT_ALLOWED_WS_ORIGINS);
+  if (typeof process === "undefined" || !process.env) return out;
+  const raw = [process.env["CHAVRUTA_ALLOWED_ORIGINS"], process.env["ALLOWED_ORIGINS"]]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(",");
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === "*") continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        out.add(parsed.origin.toLowerCase());
+      }
+    } catch {
+      // Ignore malformed configured origins
+    }
+  }
+  return out;
+}
+
+function normalizeHostCandidate(raw: string): string {
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return "";
+  try {
+    const u = new URL(`https://${clean}`);
+    return u.host.toLowerCase();
+  } catch {
+    return clean;
+  }
+}
+
 function isLocalhostOrigin(parsedOrigin: URL): boolean {
   if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
     return false;
@@ -518,9 +550,10 @@ export function isAllowedWsOrigin(
     return false;
   }
   const originHost = parsedOrigin.host.toLowerCase();
+  const originHostname = parsedOrigin.hostname.toLowerCase();
   if (!originHost) return false;
 
-  if (EXPLICIT_ALLOWED_WS_ORIGINS.has(parsedOrigin.origin.toLowerCase())) {
+  if (readConfiguredAllowedWsOrigins().has(parsedOrigin.origin.toLowerCase())) {
     return true;
   }
   if (isLocalhostOrigin(parsedOrigin)) {
@@ -530,11 +563,20 @@ export function isAllowedWsOrigin(
   const candidates = [forwardedHost, host]
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
     .flatMap((v) => v.split(","))
-    .map((v) => v.trim().toLowerCase())
+    .map(normalizeHostCandidate)
     .filter(Boolean);
 
   if (candidates.length === 0) return false;
-  return candidates.includes(originHost);
+  if (candidates.includes(originHost)) return true;
+  // Also tolerate reverse proxies stripping default ports (:443 / :80)
+  const isDefaultPort =
+    parsedOrigin.port === "" ||
+    (parsedOrigin.protocol === "https:" && parsedOrigin.port === "443") ||
+    (parsedOrigin.protocol === "http:" && parsedOrigin.port === "80");
+  if (isDefaultPort && candidates.includes(originHostname)) {
+    return true;
+  }
+  return false;
 }
 
 export type WsCloseCategory =

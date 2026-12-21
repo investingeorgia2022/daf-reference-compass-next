@@ -16,6 +16,8 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MonitorOff,
+  MonitorUp,
   PhoneOff,
   Plus,
   RefreshCw,
@@ -80,6 +82,27 @@ function saveStoredDisplayName(name: string): void {
   }
 }
 
+async function readJsonResponseSafe<T>(
+  res: Response
+): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
+  const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    return {
+      ok: false,
+      message: `სერვერის API პასუხი არასწორია (HTTP ${res.status}). შეამოწმეთ დომეინის /api/talmud/rooms მარშრუტი.`,
+    };
+  }
+  try {
+    const data = (await res.json()) as T;
+    return { ok: true, data };
+  } catch {
+    return {
+      ok: false,
+      message: `სერვერის JSON პასუხის წაკითხვა ვერ მოხერხდა (HTTP ${res.status}).`,
+    };
+  }
+}
+
 export type ChavrutaRoomHookReturn = ReturnType<typeof useChavrutaRoom>;
 
 export interface ChavrutaGroupRoomWorkspaceProps {
@@ -118,6 +141,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [subMode, setSubMode] = useState<LobbySubMode>(initialSubMode ?? 'browse');
   const [publicRooms, setPublicRooms] = useState<RoomPublicSummary[]>([]);
   const [livekitServerReady, setLivekitServerReady] = useState<boolean>(false);
+  const [roomWsSupported, setRoomWsSupported] = useState<boolean>(true);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [busySubmit, setBusySubmit] = useState<boolean>(false);
@@ -290,18 +314,25 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     setLobbyError(null);
     try {
       const res = await fetch('/api/talmud/rooms', { cache: 'no-store' });
-      const json = (await res.json()) as {
+      const parsed = await readJsonResponseSafe<{
         ok?: boolean;
         rooms?: RoomPublicSummary[];
         livekitConfigured?: boolean;
+        roomWsSupported?: boolean;
         message?: string;
-      };
+      }>(res);
+      if (!parsed.ok) {
+        setLobbyError(parsed.message);
+        return;
+      }
+      const json = parsed.data;
       if (!res.ok || !json.ok) {
         setLobbyError(json.message || 'ოთახების ჩატვირთვა ვერ მოხერხდა.');
         return;
       }
       setPublicRooms(Array.isArray(json.rooms) ? json.rooms : []);
       setLivekitServerReady(Boolean(json.livekitConfigured));
+      setRoomWsSupported(json.roomWsSupported !== false);
     } catch {
       setLobbyError('სერვერთან დაკავშირება ვერ მოხერხდა.');
     } finally {
@@ -371,7 +402,12 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           },
         }),
       });
-      const json = (await res.json()) as JoinRoomResponse & { message?: string };
+      const parsed = await readJsonResponseSafe<JoinRoomResponse & { message?: string }>(res);
+      if (!parsed.ok) {
+        setLobbyError(parsed.message);
+        return;
+      }
+      const json = parsed.data;
       if (!res.ok || !json.ok) {
         setLobbyError(json.message || 'ოთახის შექმნა ვერ მოხერხდა.');
         return;
@@ -411,7 +447,12 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           displayName: cleanName,
         }),
       });
-      const json = (await res.json()) as JoinRoomResponse & { message?: string };
+      const parsed = await readJsonResponseSafe<JoinRoomResponse & { message?: string }>(res);
+      if (!parsed.ok) {
+        setLobbyError(parsed.message);
+        return;
+      }
+      const json = parsed.data;
       if (!res.ok || !json.ok) {
         setLobbyError(json.message || 'ოთახში შესვლა ვერ მოხერხდა.');
         return;
@@ -658,28 +699,40 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         {/* Honest SFU media status notice when LiveKit keys are not yet configured */}
         {!room.roomMeta.livekitConfigured && (
           <div className="shrink-0 border-b border-amber-300/20 bg-amber-950/30 px-3 py-1 text-[10.5px] text-amber-100/85">
-            ოთახი, ჩატი, ხელის აწევა, დაფის სინქრონი და საერთო AI რაბის ხმა მუშაობს ლაივში. სხვა მონაწილეების კამერა და ხმა ჩაირთვება LiveKit გასაღებების დამატების შემდეგ (Settings → Secrets).
+            ოთახი, ჩატი, ხელის აწევა, დაფის სინქრონი, ეკრანის გაზიარება (WebRTC) და საერთო AI რაბის ხმა მუშაობს ლაივში. სხვა მონაწილეების კამერა და ხმა ჩაირთვება LiveKit გასაღებების დამატების შემდეგ (Settings → Secrets).
           </div>
         )}
 
         {/* Error / Media notice strip */}
         {(room.errorMessage || room.mediaNotice || room.connectionStatus === 'reconnecting') && (
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/30 bg-rose-950/45 px-3 py-1 text-[11px] text-rose-100">
-            <span className="truncate">
+            <span className="min-w-0 flex-1 break-words">
               {room.connectionStatus === 'reconnecting'
                 ? 'ხელახალი დაკავშირება ოთახთან…'
                 : room.errorMessage || room.mediaNotice}
             </span>
-            {room.mediaNotice && (
-              <button
-                type="button"
-                onClick={room.clearMediaNotice}
-                className="shrink-0 text-rose-200 hover:text-white cursor-pointer"
-                aria-label="Dismiss notice"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {room.connectionStatus === 'error' && (
+                <button
+                  type="button"
+                  onClick={room.retryConnection}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-300/50 bg-rose-500/25 px-2 text-[10.5px] font-semibold text-white hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>ხელახლა ცდა</span>
+                </button>
+              )}
+              {room.mediaNotice && (
+                <button
+                  type="button"
+                  onClick={room.clearMediaNotice}
+                  className="shrink-0 text-rose-200 hover:text-white cursor-pointer"
+                  aria-label="Dismiss notice"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -852,7 +905,64 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 </div>
               </div>
             )}
-            {layoutMode === 'spotlight' && spotlightParticipant ? (
+            {room.activeScreenSharer ? (
+              <div
+                data-testid="chavruta-screen-share-stage"
+                className="flex flex-col gap-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/35 bg-sky-950/35 px-2.5 py-1.5 text-[11px] text-sky-100">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold">
+                    <MonitorUp className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                    <span className="truncate">
+                      {room.activeScreenSharer.id === room.selfId
+                        ? 'თქვენ აზიარებთ ეკრანს'
+                        : `${room.activeScreenSharer.name} აზიარებს ეკრანს`}
+                    </span>
+                    {room.screenShareMode !== 'none' && room.activeScreenSharer.id === room.selfId && (
+                      <span className="rounded bg-sky-400/20 px-1.5 py-0.5 text-[9.5px] uppercase tracking-wide text-sky-200">
+                        {room.screenShareMode === 'livekit' ? 'LiveKit' : 'WebRTC'}
+                      </span>
+                    )}
+                  </span>
+                  {room.activeScreenSharer.id === room.selfId && (
+                    <button
+                      type="button"
+                      onClick={() => void room.stopScreenShare()}
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-400/50 bg-rose-500/25 px-2 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
+                    >
+                      <MonitorOff className="h-3 w-3" />
+                      <span>გაჩერება</span>
+                    </button>
+                  )}
+                </div>
+                <div className="w-full max-w-5xl mx-auto">
+                  <RoomVideoTile
+                    participant={room.activeScreenSharer}
+                    isSelf={room.activeScreenSharer.id === room.selfId}
+                    isActiveSpeaker={room.activeSpeakerIds.has(room.activeScreenSharer.id)}
+                    videoStream={
+                      room.activeScreenSharer.id === room.selfId ? room.localScreenStream : null
+                    }
+                    videoTrack={room.remoteScreenShares.get(room.activeScreenSharer.id)}
+                    isScreenShare
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                  {room.participants.map((p) => (
+                    <RoomVideoTile
+                      key={p.id}
+                      participant={p}
+                      isSelf={p.id === room.selfId}
+                      isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
+                      videoStream={p.id === room.selfId ? room.localVideoStream : null}
+                      videoTrack={room.remoteVideoTracks.get(p.id)}
+                      compact
+                      onClick={room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : layoutMode === 'spotlight' && spotlightParticipant ? (
               <div className="flex h-full flex-col gap-2">
                 <div className="w-full max-w-3xl mx-auto">
                   <RoomVideoTile
@@ -1227,6 +1337,35 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
             <button
               type="button"
+              data-testid="chavruta-room-screen-share-btn"
+              onClick={() => void room.toggleScreenShare()}
+              aria-pressed={room.isScreenSharing}
+              disabled={!room.isScreenSharing && !room.canShareScreen}
+              title={
+                room.isScreenSharing
+                  ? 'ეკრანის გაზიარების გაჩერება'
+                  : !room.canShareScreen
+                    ? 'მასპინძელმა დროებით შეზღუდა ეკრანის გაზიარება'
+                    : 'ეკრანის გაზიარება'
+              }
+              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                room.isScreenSharing
+                  ? 'border-sky-300/70 bg-sky-500/25 text-sky-100'
+                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
+              }`}
+            >
+              {room.isScreenSharing ? (
+                <MonitorOff className="h-4 w-4 text-sky-200" />
+              ) : (
+                <MonitorUp className="h-4 w-4 text-sky-300" />
+              )}
+              <span className="hidden sm:inline">
+                {room.isScreenSharing ? 'გაჩერება' : 'ეკრანი'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={room.toggleHandRaise}
               className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                 room.selfParticipant?.handRaisedAt
@@ -1339,6 +1478,20 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           room.hostUpdateSettings({ allowParticipantAskRabbi: e.target.checked })
                         }
                         className="accent-amber-400"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/5 cursor-pointer">
+                      <span>ეკრანის გაზიარების უფლება</span>
+                      <input
+                        type="checkbox"
+                        data-testid="chavruta-host-screen-share-toggle"
+                        checked={room.settings.allowParticipantScreenShare !== false}
+                        onChange={(e) =>
+                          room.hostUpdateSettings({
+                            allowParticipantScreenShare: e.target.checked,
+                          })
+                        }
+                        className="accent-sky-400"
                       />
                     </label>
                   </div>
@@ -1473,6 +1626,15 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
+        {!roomWsSupported && (
+          <div
+            role="status"
+            data-testid="chavruta-room-ws-warning"
+            className="rounded-lg border border-amber-300/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-100"
+          >
+            ამ დომეინზე რეალურ დროში სასწავლო ოთახის WebSocket სერვერი ჯერ არ არის კონფიგურირებული (საჭიროა Node.js/Cloudflare WS ან <code className="font-mono text-[10.5px]">CHAVRUTA_ROOM_WS_RELAY_URL</code>).
+          </div>
+        )}
         {lobbyError && (
           <div
             role="alert"

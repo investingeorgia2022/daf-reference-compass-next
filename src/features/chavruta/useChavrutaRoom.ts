@@ -10,11 +10,13 @@ import {
 import {
   PcmPlaybackQueue,
   capturePdfCanvasSnapshotJpeg,
+  captureVideoFrameJpeg,
   startMicPcmCapture,
   type MicCaptureController,
 } from './audioPcm';
 import {
   CHAVRUTA_ROOM_WS_PATH,
+  canParticipantShareScreen,
   type JoinRoomMediaInfo,
   type JoinRoomResponse,
   type RoomChatMessage,
@@ -57,14 +59,48 @@ function makeClientId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function buildRoomWsUrl(creds: ActiveRoomCredentials): string {
-  if (typeof window === 'undefined') return '';
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const url = new URL(`${proto}//${window.location.host}${CHAVRUTA_ROOM_WS_PATH}`);
-  url.searchParams.set('roomId', creds.roomId);
-  url.searchParams.set('participantId', creds.participantId);
-  url.searchParams.set('token', creds.participantToken);
-  return url.toString();
+const RTC_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+const ROOM_SCREEN_RABBI_INTERVAL_MS = 1500;
+
+export function buildChavrutaRoomWsUrl(
+  creds: Pick<ActiveRoomCredentials, 'roomId' | 'participantId' | 'participantToken'>,
+  overrides?: {
+    relayUrl?: string | undefined;
+    protocol?: string | undefined;
+    host?: string | undefined;
+  }
+): string {
+  const envRelay = (
+    overrides?.relayUrl !== undefined
+      ? overrides.relayUrl
+      : (import.meta.env?.['VITE_CHAVRUTA_ROOM_WS_RELAY_URL'] as string | undefined) ?? ''
+  ).trim();
+  const winLoc = typeof window !== 'undefined' ? window.location : undefined;
+  const resolvedHost = (overrides?.host ?? winLoc?.host ?? '').trim();
+  const proto = (overrides?.protocol ?? winLoc?.protocol ?? 'https:') === 'http:' ? 'ws:' : 'wss:';
+
+  let base: string;
+  if (envRelay) {
+    base = envRelay;
+  } else if (resolvedHost) {
+    base = `${proto}//${resolvedHost}${CHAVRUTA_ROOM_WS_PATH}`;
+  } else {
+    return '';
+  }
+
+  try {
+    const url = new URL(base);
+    url.searchParams.set('roomId', creds.roomId);
+    url.searchParams.set('participantId', creds.participantId);
+    url.searchParams.set('token', creds.participantToken);
+    return url.toString();
+  } catch {
+    return '';
+  }
 }
 
 export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
@@ -78,6 +114,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [settings, setSettings] = useState<RoomSettings>({
     allowSelfUnmute: true,
     allowParticipantAskRabbi: true,
+    allowParticipantScreenShare: true,
     isLocked: false,
   });
   const [syncedDaf, setSyncedDaf] = useState<SyncedDafState | null>(null);
@@ -96,6 +133,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [followHost, setFollowHost] = useState<boolean>(true);
   const [isMicOn, setIsMicOn] = useState<boolean>(false);
   const [isCameraOn, setIsCameraOn] = useState<boolean>(false);
+  const [isScreenSharing, setIsScreenSharing] = useState<boolean>(false);
+  const [screenShareMode, setScreenShareMode] = useState<'none' | 'livekit' | 'webrtc'>('none');
+  const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
+  const [remoteScreenShares, setRemoteScreenShares] = useState<Map<string, MediaStreamTrack>>(
+    () => new Map()
+  );
   const [isSpeakingToRabbi, setIsSpeakingToRabbi] = useState<boolean>(false);
   const [isRabbiSpeaking, setIsRabbiSpeaking] = useState<boolean>(false);
   const [activeSpeakerIds, setActiveSpeakerIds] = useState<Set<string>>(new Set());
@@ -107,8 +150,21 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const wsEverOpenedRef = useRef<boolean>(false);
   const livekitRef = useRef<LiveKitRoom | null>(null);
+  const livekitConnectedRef = useRef<boolean>(false);
   const localPreviewStreamRef = useRef<MediaStream | null>(null);
+  const localScreenStreamRef = useRef<MediaStream | null>(null);
+  const screenPreviewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const screenRabbiTimerRef = useRef<number | null>(null);
+  const outgoingScreenPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const incomingScreenPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const participantsRef = useRef<RoomParticipant[]>(participants);
+  const selfIdRef = useRef<string | null>(selfId);
+  const settingsRef = useRef<RoomSettings>(settings);
+  const rabbiStatusRef = useRef<RoomRabbiState['status']>(rabbi.status);
+  const syncedDafRef = useRef<SyncedDafState | null>(syncedDaf);
   const playbackRef = useRef<PcmPlaybackQueue | null>(null);
   const rabbiMicRef = useRef<MicCaptureController | null>(null);
   const audioLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
@@ -124,6 +180,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const remoteAudioContainerRef = useRef<HTMLDivElement | null>(null);
 
   followHostRef.current = followHost;
+  livekitConnectedRef.current = livekitConnected;
+  participantsRef.current = participants;
+  selfIdRef.current = selfId;
+  settingsRef.current = settings;
+  rabbiStatusRef.current = rabbi.status;
+  syncedDafRef.current = syncedDaf;
   onRemoteDafSyncRef.current = options.onRemoteDafSync;
   onRemoteNavigateSourceRef.current = options.onRemoteNavigateSource;
   onKickedRef.current = options.onKicked;
@@ -197,6 +259,111 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     setLocalVideoStream(null);
   }, []);
 
+  const stopScreenRabbiPump = useCallback(() => {
+    if (screenRabbiTimerRef.current !== null) {
+      window.clearInterval(screenRabbiTimerRef.current);
+      screenRabbiTimerRef.current = null;
+    }
+    if (screenPreviewVideoRef.current) {
+      screenPreviewVideoRef.current.srcObject = null;
+      screenPreviewVideoRef.current = null;
+    }
+  }, []);
+
+  const closePeerMap = useCallback((map: Map<string, RTCPeerConnection>) => {
+    for (const pc of map.values()) {
+      try {
+        pc.close();
+      } catch {
+        // ignore
+      }
+    }
+    map.clear();
+  }, []);
+
+  const stopWebRtcScreenPeers = useCallback(() => {
+    closePeerMap(outgoingScreenPeersRef.current);
+    closePeerMap(incomingScreenPeersRef.current);
+    pendingIceRef.current.clear();
+  }, [closePeerMap]);
+
+  const stopScreenShareInternal = useCallback(
+    async (notifyServer: boolean) => {
+      stopScreenRabbiPump();
+      const s = localScreenStreamRef.current;
+      localScreenStreamRef.current = null;
+      if (s) {
+        for (const track of s.getTracks()) {
+          track.onended = null;
+          track.stop();
+        }
+      }
+      if (livekitRef.current && livekitConnectedRef.current) {
+        await livekitRef.current.localParticipant.setScreenShareEnabled(false).catch(() => undefined);
+      }
+      closePeerMap(outgoingScreenPeersRef.current);
+      setLocalScreenStream(null);
+      setIsScreenSharing(false);
+      setScreenShareMode('none');
+      if (notifyServer) {
+        sendEvent({ type: 'screen:stop' });
+      }
+    },
+    [closePeerMap, sendEvent, stopScreenRabbiPump]
+  );
+
+  const sendWebRtcOfferForScreen = useCallback(
+    async (targetId: string, stream: MediaStream) => {
+      if (typeof RTCPeerConnection === 'undefined') return;
+      const existing = outgoingScreenPeersRef.current.get(targetId);
+      if (existing) {
+        try {
+          existing.close();
+        } catch {
+          // ignore
+        }
+      }
+      const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+      outgoingScreenPeersRef.current.set(targetId, pc);
+
+      for (const track of stream.getVideoTracks()) {
+        pc.addTrack(track, stream);
+      }
+
+      pc.onicecandidate = (evt) => {
+        if (!evt.candidate) return;
+        sendEvent({
+          type: 'rtc:ice',
+          targetId,
+          candidate: evt.candidate.candidate,
+          sdpMid: evt.candidate.sdpMid,
+          sdpMLineIndex: evt.candidate.sdpMLineIndex,
+          kind: 'screen',
+        });
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed') {
+          setMediaNotice(
+            'პირდაპირი ეკრანის გაზიარება შეფერხდა ამ ქსელზე. სრული მხარდაჭერისთვის დაამატეთ LiveKit.'
+          );
+        }
+      };
+
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (offer.sdp) {
+          sendEvent({ type: 'rtc:offer', targetId, sdp: offer.sdp, kind: 'screen' });
+        }
+      } catch {
+        pc.close();
+        outgoingScreenPeersRef.current.delete(targetId);
+      }
+    },
+    [sendEvent]
+  );
+
   const ensurePlaybackQueue = useCallback(() => {
     if (!playbackRef.current) {
       playbackRef.current = new PcmPlaybackQueue((playing, level) => {
@@ -212,6 +379,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     livekitRef.current = null;
     setLivekitConnected(false);
     setRemoteVideoTracks(new Map());
+    setRemoteScreenShares(new Map());
     setActiveSpeakerIds(new Set());
     if (remoteAudioContainerRef.current) {
       remoteAudioContainerRef.current.innerHTML = '';
@@ -257,15 +425,23 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
       const attachTrack = (
         track: RemoteTrack,
-        _pub: RemoteTrackPublication,
+        pub: RemoteTrackPublication,
         participant: RemoteParticipant
       ) => {
         if (track.kind === Track.Kind.Video && track.mediaStreamTrack) {
-          setRemoteVideoTracks((prev) => {
-            const next = new Map(prev);
-            next.set(participant.identity, track.mediaStreamTrack);
-            return next;
-          });
+          if (pub.source === Track.Source.ScreenShare) {
+            setRemoteScreenShares((prev) => {
+              const next = new Map(prev);
+              next.set(participant.identity, track.mediaStreamTrack);
+              return next;
+            });
+          } else {
+            setRemoteVideoTracks((prev) => {
+              const next = new Map(prev);
+              next.set(participant.identity, track.mediaStreamTrack);
+              return next;
+            });
+          }
         } else if (track.kind === Track.Kind.Audio) {
           const container = ensureAudioContainer();
           if (container) {
@@ -278,16 +454,25 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
       const detachTrack = (
         track: RemoteTrack,
-        _pub: RemoteTrackPublication,
+        pub: RemoteTrackPublication,
         participant: RemoteParticipant
       ) => {
         if (track.kind === Track.Kind.Video) {
-          setRemoteVideoTracks((prev) => {
-            if (!prev.has(participant.identity)) return prev;
-            const next = new Map(prev);
-            next.delete(participant.identity);
-            return next;
-          });
+          if (pub.source === Track.Source.ScreenShare) {
+            setRemoteScreenShares((prev) => {
+              if (!prev.has(participant.identity)) return prev;
+              const next = new Map(prev);
+              next.delete(participant.identity);
+              return next;
+            });
+          } else {
+            setRemoteVideoTracks((prev) => {
+              if (!prev.has(participant.identity)) return prev;
+              const next = new Map(prev);
+              next.delete(participant.identity);
+              return next;
+            });
+          }
         } else if (track.kind === Track.Kind.Audio) {
           track.detach().forEach((el) => el.remove());
         }
@@ -297,6 +482,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       lk.on(RoomEvent.TrackUnsubscribed, detachTrack);
       lk.on(RoomEvent.ParticipantDisconnected, (participant) => {
         setRemoteVideoTracks((prev) => {
+          if (!prev.has(participant.identity)) return prev;
+          const next = new Map(prev);
+          next.delete(participant.identity);
+          return next;
+        });
+        setRemoteScreenShares((prev) => {
           if (!prev.has(participant.identity)) return prev;
           const next = new Map(prev);
           next.delete(participant.identity);
@@ -353,7 +544,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             livekitConfigured: snap.livekitConfigured,
             createdAt: snap.createdAt,
           });
-          setSettings(snap.settings);
+          setSettings({
+            ...snap.settings,
+            allowParticipantScreenShare: snap.settings.allowParticipantScreenShare !== false,
+          });
           setSyncedDaf(snap.syncedDaf);
           setParticipants(snap.participants);
           setChat(snap.chat);
@@ -370,20 +564,73 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               ? prev.map((p) => (p.id === event.participant.id ? event.participant : p))
               : [...prev, event.participant]
           );
+          if (
+            event.participant.id !== selfIdRef.current &&
+            localScreenStreamRef.current &&
+            !livekitConnectedRef.current
+          ) {
+            void sendWebRtcOfferForScreen(event.participant.id, localScreenStreamRef.current);
+          }
           break;
-        case 'participant:left':
+        case 'participant:left': {
           setParticipants((prev) => prev.filter((p) => p.id !== event.participantId));
+          const outPc = outgoingScreenPeersRef.current.get(event.participantId);
+          if (outPc) {
+            try {
+              outPc.close();
+            } catch {
+              // ignore
+            }
+            outgoingScreenPeersRef.current.delete(event.participantId);
+          }
+          const inPc = incomingScreenPeersRef.current.get(event.participantId);
+          if (inPc) {
+            try {
+              inPc.close();
+            } catch {
+              // ignore
+            }
+            incomingScreenPeersRef.current.delete(event.participantId);
+          }
+          pendingIceRef.current.delete(event.participantId);
+          setRemoteScreenShares((prev) => {
+            if (!prev.has(event.participantId)) return prev;
+            const next = new Map(prev);
+            next.delete(event.participantId);
+            return next;
+          });
           if (event.newHostId) {
             setRoomMeta((prev) => (prev ? { ...prev, hostId: event.newHostId! } : prev));
           }
           break;
+        }
         case 'participant:updated':
           setParticipants((prev) =>
             prev.map((p) => (p.id === event.participant.id ? event.participant : p))
           );
+          if (!event.participant.screenSharing && event.participant.id !== selfIdRef.current) {
+            const inPc = incomingScreenPeersRef.current.get(event.participant.id);
+            if (inPc) {
+              try {
+                inPc.close();
+              } catch {
+                // ignore
+              }
+              incomingScreenPeersRef.current.delete(event.participant.id);
+            }
+            setRemoteScreenShares((prev) => {
+              if (!prev.has(event.participant.id)) return prev;
+              const next = new Map(prev);
+              next.delete(event.participant.id);
+              return next;
+            });
+          }
           break;
         case 'room:settings':
-          setSettings(event.settings);
+          setSettings({
+            ...event.settings,
+            allowParticipantScreenShare: event.settings.allowParticipantScreenShare !== false,
+          });
           break;
         case 'daf:sync':
           setSyncedDaf(event.syncedDaf);
@@ -435,12 +682,108 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             onRemoteNavigateSourceRef.current?.(event.ref, event.kind, event.mode);
           }
           break;
+        case 'rtc:offer': {
+          if (typeof RTCPeerConnection === 'undefined') break;
+          void (async () => {
+            const existing = incomingScreenPeersRef.current.get(event.fromId);
+            if (existing) {
+              try {
+                existing.close();
+              } catch {
+                // ignore
+              }
+            }
+            const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+            incomingScreenPeersRef.current.set(event.fromId, pc);
+            pc.ontrack = (trackEvent) => {
+              const incomingTrack = trackEvent.track;
+              if (!incomingTrack) return;
+              setRemoteScreenShares((prev) => {
+                const next = new Map(prev);
+                next.set(event.fromId, incomingTrack);
+                return next;
+              });
+              incomingTrack.onended = () => {
+                setRemoteScreenShares((prev) => {
+                  if (prev.get(event.fromId) !== incomingTrack) return prev;
+                  const next = new Map(prev);
+                  next.delete(event.fromId);
+                  return next;
+                });
+              };
+            };
+            pc.onicecandidate = (iceEvent) => {
+              if (!iceEvent.candidate) return;
+              sendEvent({
+                type: 'rtc:ice',
+                targetId: event.fromId,
+                candidate: iceEvent.candidate.candidate,
+                sdpMid: iceEvent.candidate.sdpMid,
+                sdpMLineIndex: iceEvent.candidate.sdpMLineIndex,
+                kind: 'screen',
+              });
+            };
+            try {
+              await pc.setRemoteDescription({ type: 'offer', sdp: event.sdp });
+              const queued = pendingIceRef.current.get(event.fromId) ?? [];
+              pendingIceRef.current.delete(event.fromId);
+              for (const cand of queued) {
+                await pc.addIceCandidate(cand).catch(() => undefined);
+              }
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              if (answer.sdp) {
+                sendEvent({ type: 'rtc:answer', targetId: event.fromId, sdp: answer.sdp, kind: 'screen' });
+              }
+            } catch {
+              pc.close();
+              incomingScreenPeersRef.current.delete(event.fromId);
+            }
+          })();
+          break;
+        }
+        case 'rtc:answer': {
+          const pc = outgoingScreenPeersRef.current.get(event.fromId);
+          if (!pc) break;
+          void pc
+            .setRemoteDescription({ type: 'answer', sdp: event.sdp })
+            .then(async () => {
+              const queued = pendingIceRef.current.get(event.fromId) ?? [];
+              pendingIceRef.current.delete(event.fromId);
+              for (const cand of queued) {
+                await pc.addIceCandidate(cand).catch(() => undefined);
+              }
+            })
+            .catch(() => undefined);
+          break;
+        }
+        case 'rtc:ice': {
+          const cand: RTCIceCandidateInit = {
+            candidate: event.candidate,
+            ...(event.sdpMid !== undefined ? { sdpMid: event.sdpMid } : {}),
+            ...(event.sdpMLineIndex !== undefined ? { sdpMLineIndex: event.sdpMLineIndex } : {}),
+          };
+          const pc =
+            incomingScreenPeersRef.current.get(event.fromId) ??
+            outgoingScreenPeersRef.current.get(event.fromId);
+          if (pc && pc.remoteDescription) {
+            void pc.addIceCandidate(cand).catch(() => undefined);
+          } else {
+            const list = pendingIceRef.current.get(event.fromId) ?? [];
+            if (list.length < 40) list.push(cand);
+            pendingIceRef.current.set(event.fromId, list);
+          }
+          break;
+        }
         case 'force:mute':
           setIsMicOn(false);
           void stopRabbiMic();
           if (livekitRef.current) {
             void livekitRef.current.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
           }
+          break;
+        case 'force:stop_screen':
+          void stopScreenShareInternal(false);
           break;
         case 'error':
           setErrorMessage(event.message);
@@ -458,7 +801,15 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           break;
       }
     },
-    [emitAudioLevel, emitBargeIn, ensurePlaybackQueue, stopRabbiMic]
+    [
+      emitAudioLevel,
+      emitBargeIn,
+      ensurePlaybackQueue,
+      sendEvent,
+      sendWebRtcOfferForScreen,
+      stopRabbiMic,
+      stopScreenShareInternal,
+    ]
   );
 
   const openSocket = useCallback(
@@ -467,13 +818,19 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
-      const url = buildRoomWsUrl(creds);
-      if (!url) return;
+      const url = buildChavrutaRoomWsUrl(creds);
+      if (!url) {
+        setConnectionStatus('error');
+        setErrorMessage('ოთახის WebSocket მისამართი ვერ ჩამოყალიბდა ამ დომეინზე.');
+        return;
+      }
 
+      wsEverOpenedRef.current = false;
       const socket = new WebSocket(url);
       wsRef.current = socket;
 
       socket.onopen = () => {
+        wsEverOpenedRef.current = true;
         reconnectAttemptRef.current = 0;
         setConnectionStatus('connected');
         sendEvent({
@@ -507,6 +864,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         }
         const attempt = reconnectAttemptRef.current + 1;
         reconnectAttemptRef.current = attempt;
+        // Stop retrying fast if the initial WS handshake never succeeded (e.g. 503/403 on custom domain).
+        if (!wsEverOpenedRef.current && attempt >= 2) {
+          setConnectionStatus('error');
+          setErrorMessage(
+            'ამ დომეინზე ოთახის რეალურ დროში WebSocket კავშირი მიუწვდომელია (შეამოწმეთ სერვერის WS მხარდაჭერა ან CHAVRUTA_ROOM_WS_RELAY_URL).'
+          );
+          return;
+        }
         if (attempt > 6) {
           setConnectionStatus('error');
           setErrorMessage('კავშირი ოთახთან შეწყდა.');
@@ -578,6 +943,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
+    await stopScreenShareInternal(true);
+    stopWebRtcScreenPeers();
     await stopRabbiMic();
     await teardownLiveKit();
     stopLocalPreviewStream();
@@ -600,6 +967,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     setSelfId(null);
     setIsMicOn(false);
     setIsCameraOn(false);
+    setIsScreenSharing(false);
+    setScreenShareMode('none');
+    setLocalScreenStream(null);
+    setRemoteScreenShares(new Map());
     setRabbi({
       status: 'disconnected',
       expression: 'listening',
@@ -611,7 +982,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     });
     setIsRabbiSpeaking(false);
     setConnectionStatus('idle');
-  }, [emitAudioLevel, stopLocalPreviewStream, stopRabbiMic, teardownLiveKit]);
+  }, [
+    emitAudioLevel,
+    stopLocalPreviewStream,
+    stopRabbiMic,
+    stopScreenShareInternal,
+    stopWebRtcScreenPeers,
+    teardownLiveKit,
+  ]);
 
   const toggleMic = useCallback(async () => {
     const next = !isMicOn;
@@ -679,6 +1057,108 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       sendEvent({ type: 'media:state', videoOn: false });
     }
   }, [isCameraOn, sendEvent, stopLocalPreviewStream]);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (localScreenStreamRef.current || isScreenSharing) {
+      await stopScreenShareInternal(true);
+      return;
+    }
+
+    const self = participantsRef.current.find((p) => p.id === selfIdRef.current);
+    if (!canParticipantShareScreen(self, settingsRef.current)) {
+      setMediaNotice('მასპინძელმა დროებით შეზღუდა ეკრანის გაზიარება.');
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      setMediaNotice('ეკრანის გაზიარება მიუწვდომელია ამ ბრაუზერში ან მოწყობილობაზე.');
+      return;
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 15, max: 30 } },
+        audio: false,
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'AbortError') {
+        return;
+      }
+      setMediaNotice('ეკრანის გაზიარების ჩართვა ვერ მოხერხდა.');
+      return;
+    }
+
+    const videoTrack = stream.getVideoTracks()[0];
+    if (!videoTrack) {
+      stream.getTracks().forEach((t) => t.stop());
+      setMediaNotice('ეკრანის ვიდეო ნაკადი ვერ მოიძებნა.');
+      return;
+    }
+
+    localScreenStreamRef.current = stream;
+    setLocalScreenStream(stream);
+    setIsScreenSharing(true);
+    setMediaNotice(null);
+
+    videoTrack.onended = () => {
+      void stopScreenShareInternal(true);
+    };
+
+    // Start optional <=1 FPS frame forwarding to the room's shared AI Rabbi when moderator shares.
+    if (typeof document !== 'undefined') {
+      const hiddenVideo = document.createElement('video');
+      hiddenVideo.muted = true;
+      hiddenVideo.playsInline = true;
+      hiddenVideo.srcObject = stream;
+      void hiddenVideo.play().catch(() => undefined);
+      screenPreviewVideoRef.current = hiddenVideo;
+      screenRabbiTimerRef.current = window.setInterval(() => {
+        const curSelf = participantsRef.current.find((p) => p.id === selfIdRef.current);
+        const isMod = curSelf?.role === 'host' || curSelf?.role === 'cohost';
+        if (!isMod || rabbiStatusRef.current !== 'connected') return;
+        const jpeg = captureVideoFrameJpeg(screenPreviewVideoRef.current, 1024, 0.7);
+        if (!jpeg) return;
+        sendEvent({
+          type: 'rabbi:snapshot',
+          data: jpeg.data,
+          folioLabel: `${syncedDafRef.current?.folioLabel || 'Shared Screen'} (ეკრანი)`,
+        });
+      }, ROOM_SCREEN_RABBI_INTERVAL_MS);
+    }
+
+    // Auto-select transport: LiveKit SFU when connected, otherwise WebRTC P2P over room-ws.
+    if (livekitRef.current && livekitConnectedRef.current) {
+      try {
+        await livekitRef.current.localParticipant.publishTrack(videoTrack, {
+          source: Track.Source.ScreenShare,
+        });
+        setScreenShareMode('livekit');
+        sendEvent({ type: 'screen:start' });
+        return;
+      } catch {
+        // Fallback smoothly to WebRTC P2P if LiveKit track publish fails
+      }
+    }
+
+    setScreenShareMode('webrtc');
+    sendEvent({ type: 'screen:start' });
+    for (const p of participantsRef.current) {
+      if (p.id !== selfIdRef.current) {
+        void sendWebRtcOfferForScreen(p.id, stream);
+      }
+    }
+  }, [isScreenSharing, sendEvent, sendWebRtcOfferForScreen, stopScreenShareInternal]);
+
+  const retryConnection = useCallback(() => {
+    if (!credentials) return;
+    manualLeaveRef.current = false;
+    reconnectAttemptRef.current = 0;
+    setErrorMessage(null);
+    setConnectionStatus('connecting');
+    openSocket(credentials);
+  }, [credentials, openSocket]);
 
   const toggleSpeakToRabbi = useCallback(async () => {
     if (isSpeakingToRabbi) {
@@ -770,6 +1250,35 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       }
       void rabbiMicRef.current?.stop().catch(() => undefined);
       void livekitRef.current?.disconnect().catch(() => undefined);
+      if (screenRabbiTimerRef.current !== null) {
+        window.clearInterval(screenRabbiTimerRef.current);
+        screenRabbiTimerRef.current = null;
+      }
+      if (screenPreviewVideoRef.current) {
+        screenPreviewVideoRef.current.srcObject = null;
+        screenPreviewVideoRef.current = null;
+      }
+      if (localScreenStreamRef.current) {
+        for (const t of localScreenStreamRef.current.getTracks()) t.stop();
+        localScreenStreamRef.current = null;
+      }
+      for (const pc of outgoingScreenPeersRef.current.values()) {
+        try {
+          pc.close();
+        } catch {
+          // ignore
+        }
+      }
+      outgoingScreenPeersRef.current.clear();
+      for (const pc of incomingScreenPeersRef.current.values()) {
+        try {
+          pc.close();
+        } catch {
+          // ignore
+        }
+      }
+      incomingScreenPeersRef.current.clear();
+      pendingIceRef.current.clear();
       if (localPreviewStreamRef.current) {
         for (const t of localPreviewStreamRef.current.getTracks()) t.stop();
       }
@@ -789,6 +1298,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const selfParticipant = participants.find((p) => p.id === selfId) ?? null;
   const isHost = selfParticipant?.role === 'host';
   const isModerator = selfParticipant?.role === 'host' || selfParticipant?.role === 'cohost';
+  const canShareScreen = canParticipantShareScreen(selfParticipant, settings);
+  const activeScreenSharer =
+    (isScreenSharing && selfParticipant ? selfParticipant : null) ??
+    participants.find((p) => p.screenSharing) ??
+    participants.find((p) => remoteScreenShares.has(p.id)) ??
+    null;
 
   return {
     inRoom: Boolean(credentials),
@@ -807,10 +1322,16 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     selfParticipant,
     isHost,
     isModerator,
+    canShareScreen,
+    activeScreenSharer,
     followHost,
     setFollowHost,
     isMicOn,
     isCameraOn,
+    isScreenSharing,
+    screenShareMode,
+    localScreenStream,
+    remoteScreenShares,
     isSpeakingToRabbi,
     isRabbiSpeaking,
     activeSpeakerIds,
@@ -821,11 +1342,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     subscribeRabbiBargeIn,
     enterRoom,
     leaveRoom,
+    retryConnection,
     sendChat,
     askRabbiText,
     toggleHandRaise,
     toggleMic,
     toggleCamera,
+    toggleScreenShare,
+    stopScreenShare: () => stopScreenShareInternal(true),
     toggleSpeakToRabbi,
     claimRabbiFloor: () => sendEvent({ type: 'rabbi:claim_floor' }),
     releaseRabbiFloor: () => sendEvent({ type: 'rabbi:release_floor' }),

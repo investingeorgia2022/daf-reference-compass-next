@@ -17,10 +17,20 @@ export const Route = createFileRoute('/api/talmud/rooms')({
     handlers: {
       GET: async () => {
         const hub = getChavrutaRoomHub();
+        const hasWebSocketPair =
+          typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair === 'function';
+        const relayUrl =
+          typeof process !== 'undefined'
+            ? (process.env['CHAVRUTA_ROOM_WS_RELAY_URL'] ?? '').trim()
+            : '';
+        const isDev =
+          typeof process !== 'undefined' && process.env['NODE_ENV'] !== 'production';
         return json({
           ok: true,
           rooms: hub.listPublicRooms(),
           livekitConfigured: isLiveKitConfigured(),
+          roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
+          roomWsRelayConfigured: Boolean(relayUrl),
         });
       },
       POST: async ({ request }) => {
@@ -49,6 +59,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
             : 'intermediate') as CreateRoomPayload['studyLevel'],
           allowSelfUnmute: body.allowSelfUnmute !== false,
           allowParticipantAskRabbi: body.allowParticipantAskRabbi !== false,
+          allowParticipantScreenShare: body.allowParticipantScreenShare !== false,
           initialDaf: {
             tractateId:
               typeof body.initialDaf?.tractateId === 'string'

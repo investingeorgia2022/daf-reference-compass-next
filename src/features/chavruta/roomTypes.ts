@@ -30,6 +30,7 @@ export interface RoomParticipant {
   role: RoomRole;
   muted: boolean;
   videoOn: boolean;
+  screenSharing?: boolean | undefined;
   handRaisedAt: number | null;
   isSpotlight: boolean;
   hasRabbiFloor: boolean;
@@ -48,6 +49,7 @@ export interface RoomChatMessage {
 export interface RoomSettings {
   allowSelfUnmute: boolean;
   allowParticipantAskRabbi: boolean;
+  allowParticipantScreenShare: boolean;
   isLocked: boolean;
 }
 
@@ -108,6 +110,7 @@ export interface CreateRoomPayload {
   studyLevel: ChavrutaStudyLevel;
   allowSelfUnmute?: boolean;
   allowParticipantAskRabbi?: boolean;
+  allowParticipantScreenShare?: boolean;
   initialDaf: {
     tractateId: string;
     dafId: string;
@@ -129,6 +132,18 @@ export type RoomClientEvent =
   | { type: 'chat:send'; id: string; text: string }
   | { type: 'hand:toggle'; raised: boolean }
   | { type: 'media:state'; muted?: boolean; videoOn?: boolean }
+  | { type: 'screen:start' }
+  | { type: 'screen:stop' }
+  | { type: 'rtc:offer'; targetId: string; sdp: string; kind: 'screen' }
+  | { type: 'rtc:answer'; targetId: string; sdp: string; kind: 'screen' }
+  | {
+      type: 'rtc:ice';
+      targetId: string;
+      candidate: string;
+      sdpMid?: string | null;
+      sdpMLineIndex?: number | null;
+      kind: 'screen';
+    }
   | { type: 'daf:sync'; tractateId: string; dafId: string; folioLabel: string; activeSourceRef?: string; highlightWord?: string }
   | { type: 'rabbi:start'; passageText?: string; userApiKey?: string }
   | { type: 'rabbi:stop' }
@@ -162,7 +177,18 @@ export type RoomServerEvent =
   | { type: 'rabbi:audio'; data: string }
   | { type: 'rabbi:interrupted' }
   | { type: 'rabbi:navigate_source'; ref: string; kind: string; mode: string }
+  | { type: 'rtc:offer'; fromId: string; sdp: string; kind: 'screen' }
+  | { type: 'rtc:answer'; fromId: string; sdp: string; kind: 'screen' }
+  | {
+      type: 'rtc:ice';
+      fromId: string;
+      candidate: string;
+      sdpMid?: string | null;
+      sdpMLineIndex?: number | null;
+      kind: 'screen';
+    }
   | { type: 'force:mute' }
+  | { type: 'force:stop_screen' }
   | { type: 'error'; message: string; code?: string }
   | { type: 'kicked'; reason?: string }
   | { type: 'pong' };
@@ -263,5 +289,14 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function canParticipantShareScreen(
+  participant: Pick<RoomParticipant, 'role'> | null | undefined,
+  settings: Pick<RoomSettings, 'allowParticipantScreenShare'>
+): boolean {
+  if (!participant) return false;
+  if (participant.role === 'host' || participant.role === 'cohost') return true;
+  return settings.allowParticipantScreenShare !== false;
 }
 

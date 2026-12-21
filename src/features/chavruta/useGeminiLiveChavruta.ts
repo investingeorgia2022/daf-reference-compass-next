@@ -200,6 +200,10 @@ export interface UseGeminiLiveChavrutaResult {
     canvas: HTMLCanvasElement | null,
     folioLabel: string
   ) => Promise<ChavrutaSnapshotResult>;
+  sendScreenFrame: (
+    jpeg: { data: string; bytes: number },
+    noteText?: string
+  ) => ChavrutaSnapshotResult;
   syncSourceContext: (
     context: ChavrutaPassageContext,
     getCanvas: () => HTMLCanvasElement | null,
@@ -1133,6 +1137,36 @@ export function useGeminiLiveChavruta(
     [connect, dispatchSnapshotFrames]
   );
 
+  const sendScreenFrame = useCallback(
+    (jpeg: { data: string; bytes: number }, noteText?: string): ChavrutaSnapshotResult => {
+      if (!wsRef.current || !sessionReadyRef.current) {
+        return { ok: false, error: 'Live session is not connected.' };
+      }
+      const now = Date.now();
+      if (now - lastSnapshotAtRef.current < SNAPSHOT_MIN_INTERVAL_MS) {
+        return { ok: false, error: 'rate_limited' };
+      }
+      lastSnapshotAtRef.current = now;
+      touchActivity();
+      const videoSent = sendWsJson({
+        type: 'video',
+        data: jpeg.data,
+        mimeType: 'image/jpeg',
+      });
+      if (!videoSent) {
+        return { ok: false, error: 'Failed to send screen frame.' };
+      }
+      if (noteText) {
+        sendWsJson({
+          type: 'text_realtime',
+          text: noteText,
+        });
+      }
+      return { ok: true, bytes: jpeg.bytes };
+    },
+    [sendWsJson, touchActivity]
+  );
+
   const syncSourceContext = useCallback(
     (
       context: ChavrutaPassageContext,
@@ -1276,6 +1310,7 @@ export function useGeminiLiveChavruta(
     sendTextMessage,
     studyPassage,
     sendPageSnapshot,
+    sendScreenFrame,
     syncSourceContext,
   };
 }

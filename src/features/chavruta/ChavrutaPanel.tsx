@@ -17,6 +17,8 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MonitorOff,
+  MonitorUp,
   Pause,
   Phone,
   PhoneOff,
@@ -90,6 +92,7 @@ import {
   type RoomVisibility,
   type SyncedDafState,
 } from './roomTypes';
+import { captureVideoFrameJpeg } from './audioPcm';
 
 const LazyRabbiAvatar3D = lazy(() => import('./RabbiAvatar3D'));
 
@@ -289,6 +292,11 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   const [openAiError, setOpenAiError] = useState<string | null>(null);
   const [copiedBundle, setCopiedBundle] = useState(false);
   const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null);
+  const [isLiveScreenSharing, setIsLiveScreenSharing] = useState(false);
+  const [liveScreenStream, setLiveScreenStream] = useState<MediaStream | null>(null);
+  const liveScreenStreamRef = useRef<MediaStream | null>(null);
+  const liveScreenVideoRef = useRef<HTMLVideoElement | null>(null);
+  const liveScreenTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const sync = () => setOpenAiEnabled(hasActiveOpenAiByokKey());
@@ -668,6 +676,153 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       live.disconnect();
     }
   }, [groupRoom.inRoom, live.connectionStatus, live.disconnect]);
+
+  const stopLiveScreenShare = useCallback(() => {
+    if (liveScreenTimerRef.current !== null) {
+      window.clearInterval(liveScreenTimerRef.current);
+      liveScreenTimerRef.current = null;
+    }
+    const stream = liveScreenStreamRef.current;
+    liveScreenStreamRef.current = null;
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+    }
+    if (liveScreenVideoRef.current) {
+      liveScreenVideoRef.current.srcObject = null;
+    }
+    setLiveScreenStream(null);
+    setIsLiveScreenSharing(false);
+  }, []);
+
+  useEffect(() => {
+    const el = liveScreenVideoRef.current;
+    if (!el) return;
+    el.srcObject = liveScreenStream;
+    if (liveScreenStream) {
+      void el.play().catch(() => undefined);
+    }
+  }, [liveScreenStream]);
+
+  useEffect(() => {
+    if (groupRoom.inRoom && isLiveScreenSharing) {
+      stopLiveScreenShare();
+    }
+  }, [groupRoom.inRoom, isLiveScreenSharing, stopLiveScreenShare]);
+
+  useEffect(() => {
+    return () => {
+      if (liveScreenTimerRef.current !== null) {
+        window.clearInterval(liveScreenTimerRef.current);
+        liveScreenTimerRef.current = null;
+      }
+      const stream = liveScreenStreamRef.current;
+      liveScreenStreamRef.current = null;
+      if (stream) {
+        for (const track of stream.getTracks()) {
+          track.onended = null;
+          track.stop();
+        }
+      }
+    };
+  }, []);
+
+  const captureLiveScreenNow = useCallback(
+    (noteText?: string) => {
+      const video = liveScreenVideoRef.current;
+      const jpeg = captureVideoFrameJpeg(video, 1024, 0.72);
+      if (!jpeg) return false;
+      const res = live.sendScreenFrame(jpeg, noteText);
+      return res.ok;
+    },
+    [live.sendScreenFrame]
+  );
+
+  const toggleLiveScreenShare = useCallback(async () => {
+    if (liveScreenStreamRef.current || isLiveScreenSharing) {
+      stopLiveScreenShare();
+      setSnapshotNotice(activeLang === 'ka' ? 'ეკრანის გაზიარება გაჩერდა.' : 'Screen sharing stopped.');
+      window.setTimeout(() => setSnapshotNotice(null), 2600);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      setSnapshotNotice(
+        activeLang === 'ka'
+          ? 'ეკრანის გაზიარება მიუწვდომელია ამ ბრაუზერში.'
+          : 'Screen sharing is unavailable in this browser.'
+      );
+      window.setTimeout(() => setSnapshotNotice(null), 3200);
+      return;
+    }
+    if (live.connectionStatus === 'disconnected' || live.connectionStatus === 'idle_timeout') {
+      const ok = await live.connect();
+      if (!ok) {
+        setSnapshotNotice(
+          activeLang === 'ka'
+            ? 'ჯერ ჩართეთ AI რაბის ლაივ სესია.'
+            : 'Start the Live session before sharing your screen.'
+        );
+        window.setTimeout(() => setSnapshotNotice(null), 3200);
+        return;
+      }
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 5, max: 15 } },
+        audio: false,
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'AbortError') return;
+      setSnapshotNotice(
+        activeLang === 'ka'
+          ? 'ეკრანის გაზიარების ჩართვა ვერ მოხერხდა.'
+          : 'Could not start screen sharing.'
+      );
+      window.setTimeout(() => setSnapshotNotice(null), 3200);
+      return;
+    }
+
+    const track = stream.getVideoTracks()[0];
+    if (!track) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+
+    liveScreenStreamRef.current = stream;
+    setLiveScreenStream(stream);
+    setIsLiveScreenSharing(true);
+
+    track.onended = () => {
+      stopLiveScreenShare();
+    };
+
+    let sentIntro = false;
+    const sendTick = () => {
+      if (!liveScreenStreamRef.current) return;
+      const note = !sentIntro
+        ? 'The learner is now sharing their screen live with you. Observe the text/source visible on screen and assist them directly.'
+        : undefined;
+      const ok = captureLiveScreenNow(note);
+      if (ok && !sentIntro) {
+        sentIntro = true;
+      }
+    };
+
+    // Wait briefly for video metadata to decode, then stream at <= 1 FPS (1250ms).
+    window.setTimeout(sendTick, 450);
+    liveScreenTimerRef.current = window.setInterval(sendTick, 1250);
+    setSnapshotNotice(
+      activeLang === 'ka'
+        ? 'ეკრანი გაზიარებულია AI რაბისთან (≤1 FPS).'
+        : 'Sharing screen with Rabbi Avraham (≤1 FPS).'
+    );
+    window.setTimeout(() => setSnapshotNotice(null), 3000);
+  }, [activeLang, captureLiveScreenNow, isLiveScreenSharing, live, stopLiveScreenShare]);
 
   // Reset fullscreen portal state if room view is closed.
   useEffect(() => {
@@ -2558,115 +2713,208 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         </div>
       )}
 
-      {/* Compact single-row adaptive study level quick bar (pedagogy only — zero compromise on verification) */}
+      {/* Compact single-row adaptive study level bar + ALWAYS-VISIBLE quick actions (Screen, Invite, Rooms) */}
       {!stageFullscreen && (
         <div
           data-testid="chavruta-level-quick-bar"
           role="group"
-          aria-label="Chavruta study level"
-          className={`relative z-20 shrink-0 flex items-center gap-0.5 border-b border-amber-300/18 bg-[#0b1326]/92 px-2 min-w-0 max-w-full overflow-x-auto ${
+          aria-label="Chavruta study level and quick actions"
+          className={`relative z-20 shrink-0 flex items-center gap-1 border-b border-amber-300/18 bg-[#0b1326]/92 px-2 min-w-0 max-w-full ${
             compactMobileSplit ? 'py-0.5' : 'py-1'
           }`}
         >
-          {CHAVRUTA_STUDY_LEVELS.map((levelId) => {
-            const meta = getChavrutaStudyLevelMeta(levelId, activeLang);
-            const selected = live.studyLevel === levelId;
-            return (
-              <button
-                key={levelId}
-                type="button"
-                data-testid={`chavruta-level-btn-${levelId}`}
-                aria-pressed={selected}
-                title={`${meta.label} — ${meta.description}`}
-                onClick={() => live.setStudyLevel(levelId)}
-                className={`h-6 flex-1 min-w-0 rounded-md px-1.5 text-[10.5px] font-semibold tracking-tight whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
-                  selected
-                    ? 'bg-[#D4A44A]/25 text-[#ffe8a6] border border-[#f3cb77]/70 shadow-[inset_0_0_8px_rgba(243,203,119,0.2)]'
-                    : 'text-amber-100/65 border border-transparent hover:text-amber-50 hover:bg-white/5'
-                }`}
-              >
-                <span className={compactMobileSplit || isNarrowPane ? 'inline' : 'sm:hidden'}>
-                  {meta.short}
-                </span>
-                <span className={compactMobileSplit || isNarrowPane ? 'hidden' : 'hidden sm:inline'}>
-                  {meta.label}
-                </span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            data-testid="chavruta-invite-by-link-btn"
-            title={
-              groupRoom.inRoom && groupRoom.roomMeta?.inviteCode
-                ? 'მოწვევის ბმულის კოპირება'
-                : 'ახალი ოთახის შექმნა და ლინკით მოწვევა'
-            }
-            onClick={() => {
-              const activeCode = groupRoom.inRoom ? groupRoom.roomMeta?.inviteCode : null;
-              if (activeCode) {
-                void copyTextToClipboard(buildRoomInviteUrl(activeCode));
-                setQuickCopiedInvite(true);
-                window.setTimeout(() => setQuickCopiedInvite(false), 2200);
-                return;
-              }
-              setIsFloating(false);
-              setGroupRoomInviteCode(null);
-              setGroupRoomInitialSubMode('create');
-              setGroupRoomInitialVisibility('private');
-              setShowGroupRooms(true);
-            }}
-            className={`ml-1 h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
-              quickCopiedInvite
-                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60'
-                : 'border border-amber-300/30 bg-[#0f172a]/85 text-amber-100/90 hover:bg-amber-300/15 hover:text-amber-50'
-            }`}
-          >
-            {quickCopiedInvite ? (
-              <Check className="h-3 w-3 shrink-0 text-emerald-300" />
-            ) : (
-              <Link2 className="h-3 w-3 shrink-0 text-amber-300" />
-            )}
-            <span>
-              {quickCopiedInvite
-                ? activeLang === 'ka'
-                  ? 'დაკოპირდა'
-                  : 'Copied'
-                : groupRoom.inRoom
+          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+            {CHAVRUTA_STUDY_LEVELS.map((levelId) => {
+              const meta = getChavrutaStudyLevelMeta(levelId, activeLang);
+              const selected = live.studyLevel === levelId;
+              return (
+                <button
+                  key={levelId}
+                  type="button"
+                  data-testid={`chavruta-level-btn-${levelId}`}
+                  aria-pressed={selected}
+                  title={`${meta.label} — ${meta.description}`}
+                  onClick={() => live.setStudyLevel(levelId)}
+                  className={`h-6 flex-1 min-w-0 rounded-md px-1.5 text-[10.5px] font-semibold tracking-tight whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                    selected
+                      ? 'bg-[#D4A44A]/25 text-[#ffe8a6] border border-[#f3cb77]/70 shadow-[inset_0_0_8px_rgba(243,203,119,0.2)]'
+                      : 'text-amber-100/65 border border-transparent hover:text-amber-50 hover:bg-white/5'
+                  }`}
+                >
+                  <span className={compactMobileSplit || isNarrowPane ? 'inline' : 'sm:hidden'}>
+                    {meta.short}
+                  </span>
+                  <span className={compactMobileSplit || isNarrowPane ? 'hidden' : 'hidden sm:inline'}>
+                    {meta.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              data-testid="chavruta-live-screen-share-btn"
+              aria-pressed={isLiveScreenSharing}
+              title={
+                isLiveScreenSharing
                   ? activeLang === 'ka'
-                    ? 'ლინკი'
-                    : 'Link'
+                    ? 'ეკრანის გაზიარების გაჩერება'
+                    : 'Stop screen sharing'
                   : activeLang === 'ka'
-                    ? 'მოწვევა'
-                    : 'Invite'}
+                    ? 'ეკრანის გაზიარება AI რაბისთან'
+                    : 'Share screen with AI Rabbi'
+              }
+              onClick={() => void toggleLiveScreenShare()}
+              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300 ${
+                isLiveScreenSharing
+                  ? 'bg-sky-500/28 text-sky-100 border border-sky-300/70'
+                  : 'border border-sky-300/30 bg-[#0f172a]/85 text-sky-100/90 hover:bg-sky-400/15 hover:text-sky-50'
+              }`}
+            >
+              {isLiveScreenSharing ? (
+                <MonitorOff className="h-3 w-3 shrink-0 text-sky-200" />
+              ) : (
+                <MonitorUp className="h-3 w-3 shrink-0 text-sky-300" />
+              )}
+              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
+                {isLiveScreenSharing
+                  ? activeLang === 'ka'
+                    ? 'გაჩერება'
+                    : 'Stop'
+                  : activeLang === 'ka'
+                    ? 'ეკრანი'
+                    : 'Screen'}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="chavruta-invite-by-link-btn"
+              title={
+                groupRoom.inRoom && groupRoom.roomMeta?.inviteCode
+                  ? 'მოწვევის ბმულის კოპირება'
+                  : 'ახალი ოთახის შექმნა და ლინკით მოწვევა'
+              }
+              onClick={() => {
+                const activeCode = groupRoom.inRoom ? groupRoom.roomMeta?.inviteCode : null;
+                if (activeCode) {
+                  void copyTextToClipboard(buildRoomInviteUrl(activeCode));
+                  setQuickCopiedInvite(true);
+                  window.setTimeout(() => setQuickCopiedInvite(false), 2200);
+                  return;
+                }
+                setIsFloating(false);
+                setGroupRoomInviteCode(null);
+                setGroupRoomInitialSubMode('create');
+                setGroupRoomInitialVisibility('private');
+                setShowGroupRooms(true);
+              }}
+              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                quickCopiedInvite
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60'
+                  : 'border border-amber-300/30 bg-[#0f172a]/85 text-amber-100/90 hover:bg-amber-300/15 hover:text-amber-50'
+              }`}
+            >
+              {quickCopiedInvite ? (
+                <Check className="h-3 w-3 shrink-0 text-emerald-300" />
+              ) : (
+                <Link2 className="h-3 w-3 shrink-0 text-amber-300" />
+              )}
+              <span>
+                {quickCopiedInvite
+                  ? activeLang === 'ka'
+                    ? 'დაკოპირდა'
+                    : 'Copied'
+                  : groupRoom.inRoom
+                    ? activeLang === 'ka'
+                      ? 'ლინკი'
+                      : 'Link'
+                    : activeLang === 'ka'
+                      ? 'მოწვევა'
+                      : 'Invite'}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="chavruta-open-group-rooms-btn"
+              aria-pressed={showGroupRooms}
+              title="ჯგუფური ხავრუთას ოთახები (Zoom)"
+              onClick={() => {
+                setIsFloating(false);
+                setGroupRoomInitialSubMode(undefined);
+                setGroupRoomInitialVisibility(undefined);
+                setShowGroupRooms((v) => !v);
+              }}
+              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                showGroupRooms || groupRoom.inRoom
+                  ? 'bg-[#D4A44A]/30 text-[#ffe8a6] border border-[#f3cb77]/75'
+                  : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
+              }`}
+            >
+              <Users className="h-3 w-3 shrink-0" />
+              <span>
+                {groupRoom.inRoom
+                  ? `ოთახი (${groupRoom.participants.length})`
+                  : activeLang === 'ka'
+                    ? 'ოთახები'
+                    : 'Rooms'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isLiveScreenSharing && (
+        <div
+          data-testid="chavruta-live-screen-bar"
+          className="relative z-20 shrink-0 flex items-center justify-between gap-2 border-b border-sky-400/35 bg-sky-950/55 px-2.5 py-1 text-[10.5px] text-sky-100"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <video
+              ref={liveScreenVideoRef}
+              muted
+              playsInline
+              autoPlay
+              className="h-8 w-14 shrink-0 rounded border border-sky-300/40 bg-black object-contain"
+            />
+            <span className="truncate font-semibold">
+              {activeLang === 'ka'
+                ? 'ეკრანი გაზიარებულია რაბისთან (≤1 FPS)'
+                : 'Sharing screen with Rabbi (≤1 FPS)'}
             </span>
-          </button>
-          <button
-            type="button"
-            data-testid="chavruta-open-group-rooms-btn"
-            aria-pressed={showGroupRooms}
-            title="ჯგუფური ხავრუთას ოთახები (Zoom)"
-            onClick={() => {
-              setIsFloating(false);
-              setGroupRoomInitialSubMode(undefined);
-              setGroupRoomInitialVisibility(undefined);
-              setShowGroupRooms((v) => !v);
-            }}
-            className={`ml-1 h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
-              showGroupRooms || groupRoom.inRoom
-                ? 'bg-[#D4A44A]/30 text-[#ffe8a6] border border-[#f3cb77]/75'
-                : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
-            }`}
-          >
-            <Users className="h-3 w-3 shrink-0" />
-            <span>
-              {groupRoom.inRoom
-                ? `ოთახი (${groupRoom.participants.length})`
-                : activeLang === 'ka'
-                  ? 'ოთახები'
-                  : 'Rooms'}
-            </span>
-          </button>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const ok = captureLiveScreenNow(
+                  'Here is the current shared screen frame the learner asked you to look at.'
+                );
+                setSnapshotNotice(
+                  ok
+                    ? activeLang === 'ka'
+                      ? 'ეკრანის კადრი გაიგზავნა.'
+                      : 'Screen frame sent.'
+                    : activeLang === 'ka'
+                      ? 'დაელოდეთ 1 წამს შემდეგ კადრამდე.'
+                      : 'Wait 1s before next frame.'
+                );
+                window.setTimeout(() => setSnapshotNotice(null), 2200);
+              }}
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-300/45 bg-sky-400/20 px-2 text-[10px] font-semibold text-sky-50 hover:bg-sky-400/30 cursor-pointer whitespace-nowrap"
+            >
+              <Camera className="h-3 w-3" />
+              <span>{activeLang === 'ka' ? 'კადრი' : 'Send'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={stopLiveScreenShare}
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-400/50 bg-rose-500/25 px-2 text-[10px] font-semibold text-rose-100 hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
+            >
+              <MonitorOff className="h-3 w-3" />
+              <span>{activeLang === 'ka' ? 'გაჩერება' : 'Stop'}</span>
+            </button>
+          </div>
         </div>
       )}
 

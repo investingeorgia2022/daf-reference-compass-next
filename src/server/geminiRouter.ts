@@ -33,6 +33,39 @@ const EXPLICIT_ALLOWED_ORIGINS = new Set<string>([
   'https://www.daf.linguavision.net',
 ]);
 
+function readConfiguredAllowedOrigins(): Set<string> {
+  const out = new Set<string>(EXPLICIT_ALLOWED_ORIGINS);
+  if (typeof process === 'undefined' || typeof process.env !== 'object') {
+    return out;
+  }
+  const raw = [process.env['CHAVRUTA_ALLOWED_ORIGINS'], process.env['ALLOWED_ORIGINS']]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .join(',');
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === '*') continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        out.add(parsed.origin.toLowerCase());
+      }
+    } catch {
+      // Ignore malformed configured origins
+    }
+  }
+  return out;
+}
+
+function normalizeHostCandidate(raw: string): string {
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return '';
+  try {
+    return new URL(`https://${clean}`).host.toLowerCase();
+  } catch {
+    return clean;
+  }
+}
+
 export function isAllowByokEnabled(): boolean {
   if (typeof process === 'undefined' || typeof process.env !== 'object') {
     return true;
@@ -43,8 +76,9 @@ export function isAllowByokEnabled(): boolean {
 
 /**
  * Checks whether an HTTP request's Origin header is permitted (daf.linguavision.net,
- * localhost dev hosts, or same-host). Requests without an Origin header (non-browser /
- * same-origin server calls) are allowed.
+ * env-configured ALLOWED_ORIGINS / CHAVRUTA_ALLOWED_ORIGINS, localhost dev hosts,
+ * or same-host). Requests without an Origin header (non-browser / same-origin server
+ * calls) are allowed.
  */
 export function isAllowedRequestOrigin(request: Request): boolean {
   const origin = request.headers.get('origin');
@@ -55,7 +89,7 @@ export function isAllowedRequestOrigin(request: Request): boolean {
   } catch {
     return false;
   }
-  if (EXPLICIT_ALLOWED_ORIGINS.has(parsed.origin.toLowerCase())) {
+  if (readConfiguredAllowedOrigins().has(parsed.origin.toLowerCase())) {
     return true;
   }
   if (
@@ -65,12 +99,18 @@ export function isAllowedRequestOrigin(request: Request): boolean {
     return true;
   }
   const originHost = parsed.host.toLowerCase();
+  const originHostname = parsed.hostname.toLowerCase();
   const candidates = [request.headers.get('x-forwarded-host'), request.headers.get('host')]
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .flatMap((v) => v.split(','))
-    .map((v) => v.trim().toLowerCase())
+    .map(normalizeHostCandidate)
     .filter(Boolean);
-  return candidates.includes(originHost);
+  if (candidates.includes(originHost)) return true;
+  const isDefaultPort =
+    parsed.port === '' ||
+    (parsed.protocol === 'https:' && parsed.port === '443') ||
+    (parsed.protocol === 'http:' && parsed.port === '80');
+  return isDefaultPort && candidates.includes(originHostname);
 }
 
 /**
