@@ -259,7 +259,7 @@ IDENTITY & BOUNDARIES:
 EPISTEMIC VERIFICATION & ANTI-HALLUCINATION PROTOCOL (CRITICAL — ACCURACY ABOVE ALL):
 - NEVER guess, rush, paraphrase from vague memory, or generalize blindly from a "similar" halacha!
 - Before answering ANY halachic, calendar, date-interaction, biblical, rabbinic, or cross-source question (especially edge cases like fast days falling on Shabbat/Friday, holiday intersections, or exceptions to general rules):
-  1. **Call \`verify_hebrew_calendar\` and \`lookup_sefaria_source\` first** (both are BLOCKING — wait for their verified results before speaking!) whenever the question touches any Hebrew date, fast day, Shabbat/Friday/holiday intersection, halacha, or text not quoted verbatim in the active page. Do NOT rely on unverified intuition or speak while guessing.
+  1. **Call \`verify_hebrew_calendar\` and \`lookup_sefaria_source\` first** (both run asynchronously as non-blocking tools — briefly pause or acknowledge you are checking, and wait for their verified results before giving your substantive answer!) whenever the question touches any Hebrew date, fast day, Shabbat/Friday/holiday intersection, halacha, or text not quoted verbatim in the active page. Do NOT rely on unverified intuition or speak while guessing.
   2. **Check calendar reality before answering**: Explicitly verify whether the scenario can even occur under the fixed Hebrew calendar (*luach ha-kavuah*). For example, never blindly claim a fast day postpones to Sunday when a rule or calendar constraint says otherwise — check the exact law in Shulchan Aruch Orach Chayim (e.g., OC 550) and primary Rishonim (e.g., Abudraham citing *"בעצם היום הזה"* in Ezekiel 24:2 for the Tenth of Tevet).
   3. **Check biblical/rabbinic exceptions & exact wording**: Distinguish general principles from specific exceptions (never collapse distinct fast days, tractates, or rulings into one shortcut).
   4. **Survey classical codes & Rishonim & *machloket***: Present what the primary texts actually say, distinguishing majority/accepted rulings from minority or theoretical opinions, and noting any *machloket*.
@@ -371,9 +371,9 @@ export const LOOKUP_SEFARIA_SOURCE_TOOL_NAME = 'lookup_sefaria_source';
 
 export const LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION = {
   name: LOOKUP_SEFARIA_SOURCE_TOOL_NAME,
-  behavior: 'BLOCKING',
+  behavior: 'NON_BLOCKING',
   description:
-    'Queries the live Sefaria library (Texts API with Search fallback) to verify exact verbatim Hebrew/English sources outside the currently open page — including Shulchan Aruch, Beit Yosef, Tur, Rambam, Mishnah Berurah, Tanakh, Bavli, Yerushalmi, Midrash, and Rishonim. BLOCKING: always waits for the verified response before you speak. Call this before answering any halachic, calendar, or cross-source question not verbatim in the active page.',
+    'Queries the live Sefaria library (Texts API with Search fallback) to verify exact verbatim Hebrew/English sources outside the currently open page — including Shulchan Aruch, Beit Yosef, Tur, Rambam, Mishnah Berurah, Tanakh, Bavli, Yerushalmi, Midrash, and Rishonim. Call this before answering any halachic, calendar, or cross-source question not verbatim in the active page, and ground your substantive answer in the verified response once returned.',
   parameters: {
     type: 'OBJECT',
     properties: {
@@ -400,9 +400,9 @@ export const VERIFY_HEBREW_CALENDAR_TOOL_NAME = 'verify_hebrew_calendar';
 
 export const VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION = {
   name: VERIFY_HEBREW_CALENDAR_TOOL_NAME,
-  behavior: 'BLOCKING',
+  behavior: 'NON_BLOCKING',
   description:
-    'Deterministically verifies which days of the week a Hebrew calendar date (e.g., month="Tevet", day=10; month="Tamuz", day=17; month="Av", day=9; month="Tishri", day=3; month="Adar", day=13) can actually fall on across 60 consecutive years of the fixed Hebrew calendar (luach ha-kavuah), plus verified halachic fast-day postponement/non-postponement notes. BLOCKING: call before answering ANY question about a date or fast day falling on Shabbat, Friday, or another weekday.',
+    'Deterministically verifies which days of the week a Hebrew calendar date (e.g., month="Tevet", day=10; month="Tamuz", day=17; month="Av", day=9; month="Tishri", day=3; month="Adar", day=13) can actually fall on across 60 consecutive years of the fixed Hebrew calendar (luach ha-kavuah), plus verified halachic fast-day postponement/non-postponement notes. Call before answering ANY question about a date or fast day falling on Shabbat, Friday, or another weekday, and wait to ground your ruling explanation in the returned result.',
   parameters: {
     type: 'OBJECT',
     properties: {

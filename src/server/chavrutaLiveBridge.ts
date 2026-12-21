@@ -129,7 +129,7 @@ export const LOOKUP_DAF_SOURCE_DECLARATION: FunctionDeclaration = {
 
 export const LOOKUP_SEFARIA_SOURCE_DECLARATION: FunctionDeclaration = {
   name: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.name,
-  behavior: Behavior.BLOCKING,
+  behavior: Behavior.NON_BLOCKING,
   description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.description,
   parameters: {
     type: Type.OBJECT,
@@ -153,7 +153,7 @@ export const LOOKUP_SEFARIA_SOURCE_DECLARATION: FunctionDeclaration = {
 
 export const VERIFY_HEBREW_CALENDAR_DECLARATION: FunctionDeclaration = {
   name: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.name,
-  behavior: Behavior.BLOCKING,
+  behavior: Behavior.NON_BLOCKING,
   description: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.description,
   parameters: {
     type: Type.OBJECT,

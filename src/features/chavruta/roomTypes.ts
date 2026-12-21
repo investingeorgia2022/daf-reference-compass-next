@@ -209,3 +209,59 @@ export function buildRoomInviteUrl(inviteCode: string): string {
   url.searchParams.set(CHAVRUTA_ROOM_QUERY_PARAM, inviteCode);
   return url.toString();
 }
+
+export function extractInviteCodeFromInput(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  // Support full URLs (https://.../?chavrutaRoom=ABCD-1234), relative queries (?chavrutaRoom=...), or hash params.
+  const queryMatch = trimmed.match(new RegExp(`[?&#]${CHAVRUTA_ROOM_QUERY_PARAM}=([^&#\\s]+)`, 'i'));
+  if (queryMatch?.[1]) {
+    try {
+      return normalizeInviteCode(decodeURIComponent(queryMatch[1]));
+    } catch {
+      return normalizeInviteCode(queryMatch[1]);
+    }
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const param = parsed.searchParams.get(CHAVRUTA_ROOM_QUERY_PARAM);
+    if (param) return normalizeInviteCode(param);
+  } catch {
+    // Not a full URL; fall through to bare invite code normalization.
+  }
+
+  return normalizeInviteCode(trimmed);
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below for sandboxed iframes or restricted mobile contexts.
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-9999px';
+    area.style.left = '-9999px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+

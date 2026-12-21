@@ -52,10 +52,15 @@ import {
   hasStorageHeadroom,
 } from '../features/chavruta/rabbiCache';
 import {
+  CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO,
+  CHAVRUTA_MOBILE_SPLIT_STORAGE_KEY,
   CHAVRUTA_SPLIT_DEFAULT_RATIO,
   CHAVRUTA_SPLIT_STORAGE_KEY,
+  clampChavrutaMobileSplitRatio,
   clampChavrutaSplitRatio,
+  loadChavrutaMobileSplitRatio,
   loadChavrutaSplitRatio,
+  saveChavrutaMobileSplitRatio,
   saveChavrutaSplitRatio,
 } from '../features/chavruta/splitLayout';
 import type { ChavrutaPassageContext } from '../features/chavruta/chavrutaTypes';
@@ -736,6 +741,20 @@ describe('splitLayout helpers', () => {
 
     window.localStorage.setItem(CHAVRUTA_SPLIT_STORAGE_KEY, 'not-a-number');
     expect(loadChavrutaSplitRatio()).toBe(CHAVRUTA_SPLIT_DEFAULT_RATIO);
+  });
+
+  it('clamps, persists, and restores mobile vertical split ratio for Chavruta Live', () => {
+    expect(loadChavrutaMobileSplitRatio()).toBe(CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO);
+    expect(clampChavrutaMobileSplitRatio(0.05)).toBe(0.28);
+    expect(clampChavrutaMobileSplitRatio(0.95)).toBe(0.76);
+    expect(clampChavrutaMobileSplitRatio(0.62)).toBeCloseTo(0.62, 4);
+
+    saveChavrutaMobileSplitRatio(0.41);
+    expect(window.localStorage.getItem(CHAVRUTA_MOBILE_SPLIT_STORAGE_KEY)).toBe('0.4100');
+    expect(loadChavrutaMobileSplitRatio()).toBeCloseTo(0.41, 4);
+
+    window.localStorage.setItem(CHAVRUTA_MOBILE_SPLIT_STORAGE_KEY, 'invalid');
+    expect(loadChavrutaMobileSplitRatio()).toBe(CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO);
   });
 });
 

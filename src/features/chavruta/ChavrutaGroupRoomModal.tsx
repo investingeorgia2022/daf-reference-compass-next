@@ -8,6 +8,7 @@ import {
   Hand,
   KeyRound,
   LayoutGrid,
+  Link2,
   Loader2,
   Lock,
   Maximize2,
@@ -19,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Share2,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -34,7 +36,8 @@ import {
 import {
   CHAVRUTA_ROOM_MAX_PARTICIPANTS,
   buildRoomInviteUrl,
-  normalizeInviteCode,
+  copyTextToClipboard,
+  extractInviteCodeFromInput,
   sanitizeDisplayName,
   sanitizeRoomTitle,
   type JoinRoomResponse,
@@ -87,6 +90,8 @@ export interface ChavrutaGroupRoomWorkspaceProps {
   getPdfCanvas: () => HTMLCanvasElement | null;
   uiLang?: string;
   initialInviteCode?: string | null;
+  initialSubMode?: 'browse' | 'create' | undefined;
+  initialVisibility?: RoomVisibility | undefined;
   onRequestDafJump?: (syncedDaf: SyncedDafState) => void;
   onFullWidthChange?: (fullWidth: boolean) => void;
 }
@@ -102,13 +107,15 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   getPdfCanvas,
   uiLang,
   initialInviteCode,
+  initialSubMode,
+  initialVisibility,
   onRequestDafJump,
   onFullWidthChange,
 }) => {
   const activeLang = normalizeChavrutaLang(uiLang ?? 'ka');
 
   // Lobby state
-  const [subMode, setSubMode] = useState<LobbySubMode>('browse');
+  const [subMode, setSubMode] = useState<LobbySubMode>(initialSubMode ?? 'browse');
   const [publicRooms, setPublicRooms] = useState<RoomPublicSummary[]>([]);
   const [livekitServerReady, setLivekitServerReady] = useState<boolean>(false);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
@@ -118,7 +125,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   // Create form
   const [displayName, setDisplayName] = useState<string>(() => loadStoredDisplayName());
   const [roomTitle, setRoomTitle] = useState<string>('');
-  const [visibility, setVisibility] = useState<RoomVisibility>('public');
+  const [visibility, setVisibility] = useState<RoomVisibility>(initialVisibility ?? 'public');
   const [studyLevel, setStudyLevel] = useState<ChavrutaStudyLevel>('intermediate');
   const [allowSelfUnmute, setAllowSelfUnmute] = useState<boolean>(true);
   const [allowAskRabbi, setAllowAskRabbi] = useState<boolean>(true);
@@ -126,7 +133,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   // Join / Pre-join state
   const [inviteInput, setInviteInput] = useState<string>(initialInviteCode ?? '');
   const [pendingTargetCode, setPendingTargetCode] = useState<string | null>(
-    initialInviteCode ? normalizeInviteCode(initialInviteCode) : null
+    initialInviteCode ? extractInviteCodeFromInput(initialInviteCode) : null
   );
   const [prejoinMicOn, setPrejoinMicOn] = useState<boolean>(false);
   const [prejoinCamOn, setPrejoinCamOn] = useState<boolean>(false);
@@ -141,9 +148,28 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [showGeminiSettings, setShowGeminiSettings] = useState<boolean>(false);
   const [chatDraft, setChatDraft] = useState<string>('');
   const [chatTarget, setChatTarget] = useState<'room' | 'rabbi'>('room');
-  const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
+  const [copiedInvite, setCopiedInvite] = useState<'link' | 'code' | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const hostMenuRef = useRef<HTMLDivElement | null>(null);
   const autoStartPendingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!showHostMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (hostMenuRef.current && !hostMenuRef.current.contains(e.target as Node)) {
+        setShowHostMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowHostMenu(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showHostMenu]);
 
   const isRabbiLive = room.rabbi.status === 'connected';
   const isRabbiActive =
@@ -218,14 +244,21 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       return;
     }
     if (initialInviteCode) {
-      const norm = normalizeInviteCode(initialInviteCode);
+      const norm = extractInviteCodeFromInput(initialInviteCode);
       if (norm) {
         setInviteInput(norm);
         setPendingTargetCode(norm);
         setSubMode('prejoin');
+        return;
       }
     }
-  }, [open, initialInviteCode, stopPrejoinPreview]);
+    if (initialSubMode) {
+      setSubMode(initialSubMode);
+    }
+    if (initialVisibility) {
+      setVisibility(initialVisibility);
+    }
+  }, [open, initialInviteCode, initialSubMode, initialVisibility, stopPrejoinPreview]);
 
   useEffect(() => {
     if (subMode !== 'prejoin' || !prejoinCamOn || !open || room.inRoom) {
@@ -356,10 +389,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
   const handleEnterByCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetCode = normalizeInviteCode(pendingTargetCode || inviteInput);
+    const targetCode = extractInviteCodeFromInput(pendingTargetCode || inviteInput);
     const cleanName = sanitizeDisplayName(displayName);
     if (!targetCode) {
-      setLobbyError('გთხოვთ შეიყვანოთ მოწვევის კოდი.');
+      setLobbyError('გთხოვთ შეიყვანოთ მოწვევის კოდი ან ბმული.');
       return;
     }
     if (!cleanName) {
@@ -392,17 +425,43 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     }
   };
 
-  const handleCopyInvite = async () => {
+  const handleCopyInviteLink = async () => {
     const code = room.roomMeta?.inviteCode;
     if (!code) return;
     const url = buildRoomInviteUrl(code);
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      // ignore fallback
+    await copyTextToClipboard(url);
+    setCopiedInvite('link');
+    window.setTimeout(() => setCopiedInvite((cur) => (cur === 'link' ? null : cur)), 2200);
+  };
+
+  const handleCopyInviteCode = async () => {
+    const code = room.roomMeta?.inviteCode;
+    if (!code) return;
+    await copyTextToClipboard(code);
+    setCopiedInvite('code');
+    window.setTimeout(() => setCopiedInvite((cur) => (cur === 'code' ? null : cur)), 2200);
+  };
+
+  const canNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleShareInviteLink = async () => {
+    const code = room.roomMeta?.inviteCode;
+    if (!code) return;
+    const url = buildRoomInviteUrl(code);
+    if (canNativeShare) {
+      try {
+        await navigator.share({
+          title: room.roomMeta?.title || 'ხავრუთა Live',
+          text: `შემოგვიერთდით ხავრუთა Live სწავლაში (კოდი: ${code})`,
+          url,
+        });
+        return;
+      } catch {
+        // User canceled share or share unavailable; fallback to copy below.
+      }
     }
-    setCopiedInvite(true);
-    window.setTimeout(() => setCopiedInvite(false), 2000);
+    await handleCopyInviteLink();
   };
 
   const handleSendChatOrQuestion = (e: React.FormEvent) => {
@@ -449,7 +508,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         aria-label="ჯგუფური ხავრუთას ოთახი"
         className={`flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#0a0e18] text-[#f5f0e3] ${
           isFullscreen
-            ? 'fixed inset-0 z-[160]'
+            ? 'fixed inset-0 z-[430]'
             : 'rounded-2xl border border-amber-300/35'
         }`}
       >
@@ -477,19 +536,46 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={() => void handleCopyInvite()}
-              title={`მოწვევის კოდი: ${room.roomMeta.inviteCode}`}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300/25 bg-[#141c2e] px-2.5 text-[11px] font-medium text-amber-100 hover:border-amber-300/55 whitespace-nowrap cursor-pointer"
+              data-testid="chavruta-room-copy-invite-link-btn"
+              onClick={() => void handleCopyInviteLink()}
+              title={`მოწვევის ბმულის კოპირება: ${buildRoomInviteUrl(room.roomMeta.inviteCode)}`}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/15 px-2.5 text-[11px] font-semibold text-amber-100 hover:border-amber-300/70 hover:bg-amber-400/25 whitespace-nowrap cursor-pointer"
             >
-              {copiedInvite ? (
+              {copiedInvite === 'link' ? (
                 <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
               ) : (
-                <Copy className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                <Link2 className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
               )}
               <span className="hidden sm:inline">
-                {copiedInvite ? 'დაკოპირდა' : room.roomMeta.inviteCode}
+                {copiedInvite === 'link' ? 'ლინკი დაკოპირდა' : 'ლინკით მოწვევა'}
               </span>
             </button>
+            <button
+              type="button"
+              data-testid="chavruta-room-copy-code-btn"
+              onClick={() => void handleCopyInviteCode()}
+              title={`მოწვევის კოდის კოპირება: ${room.roomMeta.inviteCode}`}
+              className="hidden md:inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300/22 bg-[#141c2e] px-2 text-[10.5px] font-mono font-medium text-amber-100/85 hover:border-amber-300/50 whitespace-nowrap cursor-pointer"
+            >
+              {copiedInvite === 'code' ? (
+                <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3 text-amber-300/80" aria-hidden="true" />
+              )}
+              <span>{copiedInvite === 'code' ? 'კოდი!' : room.roomMeta.inviteCode}</span>
+            </button>
+            {canNativeShare && (
+              <button
+                type="button"
+                data-testid="chavruta-room-share-link-btn"
+                onClick={() => void handleShareInviteLink()}
+                title="მოწვევის ბმულის გაზიარება"
+                aria-label="ბმულის გაზიარება"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/18 bg-[#141c2e] text-amber-100 hover:border-amber-300/50 cursor-pointer"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setLayoutMode((m) => (m === 'spotlight' ? 'gallery' : 'spotlight'))}
@@ -861,6 +947,42 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
               {sideTab === 'participants' ? (
                 <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
+                  <div
+                    data-testid="chavruta-room-invite-card"
+                    className="rounded-lg border border-amber-300/25 bg-[#0a101e] p-2 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-amber-200">
+                      <span className="inline-flex items-center gap-1">
+                        <Link2 className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                        <span>მოწვევის ბმული</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-amber-100/70">
+                        {room.roomMeta.inviteCode}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        readOnly
+                        value={buildRoomInviteUrl(room.roomMeta.inviteCode)}
+                        onFocus={(e) => e.currentTarget.select()}
+                        aria-label="მოწვევის ბმული"
+                        className="h-7 min-w-0 flex-1 rounded-md border border-amber-200/18 bg-[#060911] px-2 font-mono text-[10px] text-amber-50/90 focus:border-amber-300/50 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyInviteLink()}
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-amber-300/40 bg-amber-400/20 px-2 text-[10px] font-semibold text-amber-100 hover:bg-amber-400/30 cursor-pointer whitespace-nowrap"
+                      >
+                        {copiedInvite === 'link' ? (
+                          <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        <span>{copiedInvite === 'link' ? 'მზადაა' : 'კოპირება'}</span>
+                      </button>
+                    </div>
+                  </div>
                   {raisedHands.length > 0 && (
                     <div className="space-y-1 border-b border-amber-200/15 pb-2">
                       <div className="px-1 text-[10.5px] font-semibold text-amber-300">
@@ -1071,8 +1193,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         </div>
 
         {/* Zoom-Style Bottom Control Bar */}
-        <footer className="relative flex shrink-0 items-center justify-between gap-1 border-t border-amber-200/18 bg-[#0c1221] px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <div className="flex items-center gap-1 overflow-x-auto">
+        <footer className="relative z-20 flex shrink-0 items-center justify-between gap-1.5 border-t border-amber-200/18 bg-[#0c1221] px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
             <button
               type="button"
               onClick={() => void room.toggleMic()}
@@ -1141,41 +1263,57 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               <MessageSquareText className="h-4 w-4" />
               <span className="hidden sm:inline">ჩატი</span>
             </button>
+          </div>
 
+          <div className="flex shrink-0 items-center gap-1.5">
             {room.isModerator && (
-              <div className="relative">
+              <div ref={hostMenuRef} className="relative shrink-0">
                 <button
                   type="button"
+                  data-testid="chavruta-host-menu-btn"
+                  aria-haspopup="menu"
+                  aria-expanded={showHostMenu}
                   onClick={() => setShowHostMenu((v) => !v)}
-                  className="inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-300/35 bg-[#151c2f] px-2.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/15 whitespace-nowrap cursor-pointer"
+                  className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                    showHostMenu
+                      ? 'border-amber-300 bg-amber-400/25 text-amber-50'
+                      : 'border-amber-300/35 bg-[#151c2f] text-amber-100 hover:bg-amber-400/15'
+                  }`}
                 >
                   <SlidersHorizontal className="h-4 w-4" />
                   <span className="hidden sm:inline">მართვა</span>
                 </button>
                 {showHostMenu && (
-                  <div className="absolute bottom-full left-0 mb-2 z-50 w-60 rounded-xl border border-amber-300/40 bg-[#0d1323] p-2 shadow-2xl space-y-1.5 text-[11.5px]">
+                  <div
+                    role="menu"
+                    data-testid="chavruta-host-menu"
+                    aria-label="ოთახის მართვა"
+                    className="absolute bottom-full right-0 mb-2 z-[450] w-64 max-w-[calc(100vw-24px)] rounded-xl border border-amber-300/45 bg-[#0d1323] p-2 shadow-[0_14px_38px_rgba(0,0,0,0.8)] space-y-1.5 text-[11.5px]"
+                  >
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         room.hostMuteAll();
                         setShowHostMenu(false);
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-amber-50 hover:bg-white/10 cursor-pointer"
                     >
-                      <VolumeX className="h-4 w-4 text-rose-300" />
+                      <VolumeX className="h-4 w-4 text-rose-300 shrink-0" />
                       <span>ყველას გაჩუმება</span>
                     </button>
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() =>
                         room.hostUpdateSettings({ isLocked: !room.settings.isLocked })
                       }
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-amber-50 hover:bg-white/10 cursor-pointer"
                     >
                       {room.settings.isLocked ? (
-                        <Unlock className="h-4 w-4 text-emerald-300" />
+                        <Unlock className="h-4 w-4 text-emerald-300 shrink-0" />
                       ) : (
-                        <Lock className="h-4 w-4 text-amber-300" />
+                        <Lock className="h-4 w-4 text-amber-300 shrink-0" />
                       )}
                       <span>
                         {room.settings.isLocked ? 'ოთახის გახსნა' : 'ოთახის ჩაკეტვა'}
@@ -1207,20 +1345,20 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 )}
               </div>
             )}
-          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsFullscreen(false);
-              onFullWidthChange?.(false);
-              void room.leaveRoom();
-            }}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-[11px] font-semibold text-white hover:bg-rose-500 whitespace-nowrap cursor-pointer"
-          >
-            <PhoneOff className="h-4 w-4" />
-            <span>გასვლა</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsFullscreen(false);
+                onFullWidthChange?.(false);
+                void room.leaveRoom();
+              }}
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-[11px] font-semibold text-white hover:bg-rose-500 whitespace-nowrap cursor-pointer"
+            >
+              <PhoneOff className="h-4 w-4" />
+              <span>გასვლა</span>
+            </button>
+          </div>
         </footer>
 
         {showGeminiSettings && (
@@ -1228,7 +1366,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             role="dialog"
             aria-modal="true"
             aria-label="Gemini გასაღების პარამეტრები"
-            className="fixed inset-0 z-[180] flex items-center justify-center bg-black/75 p-4"
+            className="fixed inset-0 z-[460] flex items-center justify-center bg-black/75 p-4"
             onClick={() => setShowGeminiSettings(false)}
           >
             <div
@@ -1369,15 +1507,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               </button>
             </div>
 
-            {/* Join by Invite Code */}
+            {/* Join by Invite Code or Full Invite Link */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const norm = normalizeInviteCode(inviteInput);
+                const norm = extractInviteCodeFromInput(inviteInput);
                 if (!norm) {
-                  setLobbyError('შეიყვანეთ მოწვევის კოდი.');
+                  setLobbyError('შეიყვანეთ მოწვევის კოდი ან სრული ბმული.');
                   return;
                 }
+                setInviteInput(norm);
                 setPendingTargetCode(norm);
                 setLobbyError(null);
                 setSubMode('prejoin');
@@ -1386,16 +1525,17 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             >
               <input
                 type="text"
+                data-testid="chavruta-room-invite-input"
                 value={inviteInput}
                 onChange={(e) => setInviteInput(e.target.value)}
-                placeholder="მოწვევის კოდი (მაგ: ABCD-1234)"
-                className="h-10 min-w-0 flex-1 rounded-lg border border-amber-200/20 bg-[#070a12] px-3 font-mono text-xs uppercase tracking-wider text-white placeholder:font-sans placeholder:normal-case placeholder:text-amber-100/40 focus:border-amber-300/60 focus:outline-none"
+                placeholder="მოწვევის კოდი ან ბმული (მაგ: ABCD-1234 ან https://...?chavrutaRoom=...)"
+                className="h-10 min-w-0 flex-1 rounded-lg border border-amber-200/20 bg-[#070a12] px-3 font-mono text-xs tracking-wide text-white placeholder:font-sans placeholder:normal-case placeholder:text-amber-100/40 focus:border-amber-300/60 focus:outline-none"
               />
               <button
                 type="submit"
                 className="h-10 shrink-0 rounded-lg border border-amber-300/40 bg-amber-400/15 px-4 text-xs font-semibold text-amber-100 hover:bg-amber-400/25 whitespace-nowrap cursor-pointer"
               >
-                კოდით შესვლა
+                კოდით / ბმულით შესვლა
               </button>
             </form>
 

@@ -36,14 +36,14 @@ import {
 import { clearByokKey } from "../talmud/utils/geminiSettings";
 
 describe("Chavruta deep verification & gemini-4-live upgrade", () => {
-  it("defaults to gemini-4-live with thinking enabled and declares BLOCKING verification tools", () => {
+  it("defaults to gemini-4-live with thinking enabled and declares NON_BLOCKING verification tools", () => {
     expect(CHAVRUTA_DEFAULT_LIVE_MODEL).toBe("gemini-4-live");
     expect(shouldEnableLiveThinking("gemini-4-live")).toBe(true);
     expect(shouldEnableLiveThinking("gemini-live-1")).toBe(false);
-    expect(LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.behavior).toBe("BLOCKING");
-    expect(LOOKUP_SEFARIA_SOURCE_DECLARATION.behavior).toBe("BLOCKING");
-    expect(VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.behavior).toBe("BLOCKING");
-    expect(VERIFY_HEBREW_CALENDAR_DECLARATION.behavior).toBe("BLOCKING");
+    expect(LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.behavior).toBe("NON_BLOCKING");
+    expect(LOOKUP_SEFARIA_SOURCE_DECLARATION.behavior).toBe("NON_BLOCKING");
+    expect(VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.behavior).toBe("NON_BLOCKING");
+    expect(VERIFY_HEBREW_CALENDAR_DECLARATION.behavior).toBe("NON_BLOCKING");
   });
 
   it("verifies fixed Hebrew calendar fast-day rules accurately including Georgian 10 Tevet queries", () => {

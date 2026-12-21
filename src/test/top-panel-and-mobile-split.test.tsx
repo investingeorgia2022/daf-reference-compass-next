@@ -200,7 +200,8 @@ describe('Top panel launch visibility & mobile 55%/45% vertical Chavruta split',
     expect(splitContainer?.className).toContain('fixed');
     expect(splitContainer?.className).toContain('flex-col');
     expect(realmPane?.getAttribute('style')).toContain('0 0 55%');
-    expect(chavrutaPane?.getAttribute('style')).toContain('0 0 45%');
+    expect(chavrutaPane?.getAttribute('style')).toContain('1 1 0%');
+    expect(document.querySelector('[data-testid="chavruta-mobile-split-resizer"]')).not.toBeNull();
     expect(chavrutaAside.getAttribute('data-mobile-split')).toBe('true');
     expect(screen.getByTestId('chavruta-mobile-split-footer')).toBeTruthy();
     expect(screen.getByTestId('chavruta-level-quick-bar')).toBeTruthy();

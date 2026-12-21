@@ -116,6 +116,7 @@ export interface TalmudBody {
   scope?: unknown;
   query?: unknown;
   word?: unknown;
+  localContext?: unknown;
   sentence?: unknown;
   sourceType?: unknown;
   tractate?: unknown;

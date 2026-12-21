@@ -350,12 +350,21 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
     };
   }, [target.word, target.sentence.id, uiLang]);
 
-  // Live tracked bounding rect of the active word after synchronized Daf scroll/lift
+  // Live tracked bounding rect of the active word + real rendered note height for exact above/below anchoring
   const [liveWordRect, setLiveWordRect] = useState(target.rect);
-  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 1440,
-    h: typeof window !== 'undefined' ? window.innerHeight : 900,
-  }));
+  const [noteMeasuredHeight, setNoteMeasuredHeight] = useState<number>(260);
+  const [chromeBounds, setChromeBounds] = useState<{ topSafe: number; bottomSafe: number }>({
+    topSafe: 66,
+    bottomSafe: 94,
+  });
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => {
+    if (typeof window === 'undefined') return { w: 1440, h: 900 };
+    const vv = window.visualViewport;
+    return {
+      w: Math.round(vv?.width || document.documentElement?.clientWidth || window.innerWidth),
+      h: Math.round(vv?.height || document.documentElement?.clientHeight || window.innerHeight),
+    };
+  });
 
   useEffect(() => {
     setDragOffset({ x: 0, y: 0 });
@@ -363,53 +372,171 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
 
     if (typeof window === 'undefined') return;
 
+    const getViewport = () => {
+      const vv = window.visualViewport;
+      return {
+        w: Math.round(vv?.width || document.documentElement?.clientWidth || window.innerWidth),
+        h: Math.round(vv?.height || document.documentElement?.clientHeight || window.innerHeight),
+      };
+    };
+
+    const rectChanged = (
+      a: { top: number; left: number; bottom: number; right: number; width: number; height: number },
+      b: { top: number; left: number; bottom: number; right: number; width: number; height: number }
+    ) =>
+      Math.abs(a.top - b.top) > 0.5 ||
+      Math.abs(a.left - b.left) > 0.5 ||
+      Math.abs(a.bottom - b.bottom) > 0.5 ||
+      Math.abs(a.right - b.right) > 0.5 ||
+      Math.abs(a.width - b.width) > 0.5 ||
+      Math.abs(a.height - b.height) > 0.5;
+
+    const measureChrome = (vh: number) => {
+      const folioEl = document.getElementById('talmud-daf-folio-anchor');
+      const isFullViewportDaf = folioEl?.getAttribute('data-full-viewport-daf') === 'true';
+
+      let nextTop = isFullViewportDaf ? 10 : 66;
+      const headerEl = document.querySelector('header[data-crystal-bar="true"]') as HTMLElement | null;
+      if (headerEl && !isFullViewportDaf) {
+        const hr = headerEl.getBoundingClientRect();
+        const cs = window.getComputedStyle(headerEl);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden' && hr.height > 0 && hr.bottom > 0 && hr.top < vh * 0.25) {
+          nextTop = Math.max(10, Math.round(hr.bottom + 6));
+        } else {
+          nextTop = 10;
+        }
+      }
+
+      let nextBottom = isFullViewportDaf ? 12 : 94;
+      const dockEl = document.querySelector('[data-modern-dock="true"]') as HTMLElement | null;
+      if (dockEl && !isFullViewportDaf) {
+        const dr = dockEl.getBoundingClientRect();
+        const cs = window.getComputedStyle(dockEl);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden' && dr.height > 0 && dr.top < vh && dr.bottom > vh * 0.65) {
+          nextBottom = Math.max(12, Math.round(vh - dr.top + 8));
+        } else {
+          nextBottom = 12;
+        }
+      }
+
+      setChromeBounds((prev) =>
+        prev.topSafe === nextTop && prev.bottomSafe === nextBottom
+          ? prev
+          : { topSafe: nextTop, bottomSafe: nextBottom }
+      );
+    };
+
+    const resolveActiveWordEl = (): HTMLElement | null => {
+      const pdfNodes = document.querySelectorAll('[data-vilna-pdf-page="true"] [data-active-talmud-word="true"]');
+      if (pdfNodes.length > 0) {
+        return pdfNodes[pdfNodes.length - 1] as HTMLElement;
+      }
+      const activeNodes = document.querySelectorAll('[data-active-talmud-word="true"]');
+      return activeNodes.length > 0 ? (activeNodes[activeNodes.length - 1] as HTMLElement) : null;
+    };
+
     let rafId = 0;
     const startTime = performance.now();
 
     const syncRect = () => {
+      const vp = getViewport();
+      setViewportSize((prev) => (prev.w === vp.w && prev.h === vp.h ? prev : vp));
+      measureChrome(vp.h);
+
       const hasFullscreenReader = Boolean(
         document.querySelector('[data-fullscreen-section-active="true"]')
       );
       setIsSectionReaderOpen(hasFullscreenReader);
 
-      const activeNodes = document.querySelectorAll('[data-active-talmud-word="true"]');
-      const activeEl =
-        activeNodes.length > 0
-          ? (activeNodes[activeNodes.length - 1] as HTMLElement)
-          : null;
+      const activeEl = resolveActiveWordEl();
       if (activeEl) {
         const r = activeEl.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
-          setLiveWordRect({
+          const nextRect = {
             top: r.top,
             left: r.left,
             bottom: r.bottom,
             right: r.right,
             width: r.width,
             height: r.height,
-          });
+          };
+          setLiveWordRect((prev) => (rectChanged(prev, nextRect) ? nextRect : prev));
         }
       }
-      if (performance.now() - startTime < 750) {
-        rafId = requestAnimationFrame(syncRect);
+
+      const popEl = popoverContainerRef.current;
+      if (popEl) {
+        const naturalH = Math.min(430, Math.ceil((popEl.scrollHeight || popEl.offsetHeight || 0) + 4));
+        if (naturalH > 40) {
+          setNoteMeasuredHeight((prev) => (Math.abs(prev - naturalH) > 1 ? naturalH : prev));
+        }
       }
     };
 
-    rafId = requestAnimationFrame(syncRect);
-
-    const handleResizeOrScroll = () => {
-      setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+    const tickInit = () => {
       syncRect();
+      if (performance.now() - startTime < 650) {
+        rafId = requestAnimationFrame(tickInit);
+      }
     };
 
-    window.addEventListener('resize', handleResizeOrScroll);
-    window.addEventListener('scroll', handleResizeOrScroll, true);
+    tickInit();
+
+    let scheduledRaf = 0;
+    const scheduleSync = () => {
+      if (scheduledRaf) return;
+      scheduledRaf = requestAnimationFrame(() => {
+        scheduledRaf = 0;
+        syncRect();
+      });
+    };
+
+    const vv = window.visualViewport;
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    window.addEventListener('scroll', scheduleSync, { capture: true, passive: true });
+    vv?.addEventListener('resize', scheduleSync);
+    vv?.addEventListener('scroll', scheduleSync);
+
+    const pdfPageEl = document.querySelector('[data-vilna-pdf-page="true"]') as HTMLElement | null;
+    const folioEl = document.getElementById('talmud-daf-folio-anchor');
+    pdfPageEl?.addEventListener('transitionend', scheduleSync);
+    folioEl?.addEventListener('transitionend', scheduleSync);
+
+    const ro =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null;
+    if (ro) {
+      if (pdfPageEl) ro.observe(pdfPageEl);
+      if (folioEl) ro.observe(folioEl);
+      if (popoverContainerRef.current) ro.observe(popoverContainerRef.current);
+      const activeEl = resolveActiveWordEl();
+      if (activeEl) ro.observe(activeEl);
+    }
+
+    const mo =
+      folioEl && typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(scheduleSync)
+        : null;
+    if (mo && folioEl) {
+      mo.observe(folioEl, {
+        attributes: true,
+        attributeFilter: ['style', 'class', 'data-full-viewport-daf'],
+        subtree: true,
+      });
+    }
+
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', handleResizeOrScroll);
-      window.removeEventListener('scroll', handleResizeOrScroll, true);
+      if (scheduledRaf) cancelAnimationFrame(scheduledRaf);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('scroll', scheduleSync, { capture: true } as EventListenerOptions);
+      vv?.removeEventListener('resize', scheduleSync);
+      vv?.removeEventListener('scroll', scheduleSync);
+      pdfPageEl?.removeEventListener('transitionend', scheduleSync);
+      folioEl?.removeEventListener('transitionend', scheduleSync);
+      ro?.disconnect();
+      mo?.disconnect();
     };
-  }, [target.word, target.sentence.id, target.rect]);
+  }, [target.word, target.sentence.id, target.rect, stage, analysis, loading]);
 
   // Translate top Sefaria commentaries into Georgian if they are in English
   useEffect(() => {
@@ -664,31 +791,33 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
 
   const srcInfo = sourceBadgeMap[target.sentence.source] || sourceBadgeMap.gemara;
 
-  // STAGE 2: Compact Note-like Popover Window directly below or above the word depending on its vertical position on the Daf
+  // STAGE 2: Compact Note-like Popover Window anchored strictly 8px above or below the selected word
   if (stage === 'note') {
+    const gap = 8;
     const noteW = Math.min(398, viewportW - 20);
     const clampedCenterX = Math.max(16, Math.min(viewportW - 16, liveWordRect.left + liveWordRect.width / 2));
     const noteLeft = Math.max(10, Math.min(viewportW - noteW - 10, Math.round(clampedCenterX - noteW / 2)));
     const safeWordTop = Math.max(0, Math.min(viewportH, liveWordRect.top));
     const effectiveBottom = Math.max(safeWordTop, Math.min(viewportH, liveWordRect.bottom));
-    const topSafe = 66;
-    const bottomSafe = 94;
-    const spaceBelow = viewportH - effectiveBottom - bottomSafe;
-    const spaceAbove = safeWordTop - topSafe;
-    // Dynamically flip between below and above the text selection based on remaining vertical space
-    const placeBelow = spaceBelow >= 228 || (spaceBelow >= spaceAbove && spaceBelow >= 156);
+    const topSafe = chromeBounds.topSafe;
+    const bottomSafe = chromeBounds.bottomSafe;
+    const spaceBelow = viewportH - effectiveBottom - gap - bottomSafe;
+    const spaceAbove = safeWordTop - gap - topSafe;
+    const desiredH = Math.max(180, Math.min(430, noteMeasuredHeight));
+    // Dynamically flip between below and above the word based on available vertical space
+    const placeBelow =
+      spaceBelow >= desiredH ||
+      (spaceBelow >= spaceAbove && spaceBelow >= 156);
     const safeMaxHeight = placeBelow
-      ? Math.max(165, Math.min(viewportH - topSafe - bottomSafe, viewportH - Math.round(effectiveBottom + 10) - bottomSafe))
-      : Math.max(165, Math.min(viewportH - topSafe - bottomSafe, Math.round(safeWordTop - 10) - topSafe, 430));
-    const noteTopPx = Math.max(
-      topSafe,
-      Math.min(viewportH - bottomSafe - Math.min(safeMaxHeight, 240), Math.round(effectiveBottom + 10))
-    );
-    const noteBottomPx = Math.max(
-      bottomSafe,
-      Math.min(viewportH - topSafe - Math.min(safeMaxHeight, 200), Math.round(viewportH - safeWordTop + 10))
-    );
+      ? Math.max(140, Math.min(430, viewportH - topSafe - bottomSafe, Math.round(spaceBelow)))
+      : Math.max(140, Math.min(430, viewportH - topSafe - bottomSafe, Math.round(spaceAbove)));
+    const effectiveH = Math.min(noteMeasuredHeight, safeMaxHeight);
+    // Always position with `top` (never `bottom`) so fixed coordinates match getBoundingClientRect() 1:1
+    const noteTopPx = placeBelow
+      ? Math.max(topSafe, Math.min(viewportH - bottomSafe - effectiveH, Math.round(effectiveBottom + gap)))
+      : Math.max(topSafe, Math.round(safeWordTop - gap - effectiveH));
     const arrowLeftPx = Math.max(20, Math.min(noteW - 24, Math.round(clampedCenterX - noteLeft - 6)));
+    const beakTopPx = placeBelow ? noteTopPx - 7 : Math.round(noteTopPx + effectiveH - 8);
     const pointerBgHex = isDark ? 'rgba(22, 44, 76, 0.98)' : 'rgba(238, 246, 255, 0.98)';
     const pointerBorderHex = isDark ? 'rgba(198,158,75, 0.56)' : 'rgba(217, 158, 58, 0.72)';
 
@@ -700,14 +829,14 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
       sanitizeGeorgianText(analysis?.sentenceTranslationGeorgian || target.sentence.translationKa) ||
       'მიმდინარეობს განმარტების მომზადება...';
 
-    return (
+    const noteContent = (
       <motion.div
         ref={popoverContainerRef}
         data-word-sentence-popover="true"
-        initial={{ opacity: 0, y: placeBelow ? -6 : 6, scale: 0.96 }}
+        initial={{ opacity: 0, y: placeBelow ? -4 : 4, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.96 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+        exit={{ opacity: 0, scale: 0.97 }}
+        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
         style={
           isNoteMaximized
             ? {
@@ -718,17 +847,11 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
               }
             : {
                 position: 'fixed',
-                ...(placeBelow
-                  ? {
-                      top: `${noteTopPx}px`,
-                      maxHeight: `${safeMaxHeight}px`,
-                    }
-                  : {
-                      bottom: `${noteBottomPx}px`,
-                      maxHeight: `${safeMaxHeight}px`,
-                    }),
+                top: `${noteTopPx}px`,
                 left: `${noteLeft}px`,
                 width: `${noteW}px`,
+                maxHeight: `${safeMaxHeight}px`,
+                transformOrigin: placeBelow ? `${arrowLeftPx}px top` : `${arrowLeftPx}px bottom`,
                 zIndex: 325,
                 overscrollBehavior: 'contain',
               }
@@ -744,7 +867,7 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
             style={{
               position: 'fixed',
               left: `${noteLeft + arrowLeftPx - 2}px`,
-              top: `${placeBelow ? noteTopPx - 7 : viewportH - noteBottomPx - 8}px`,
+              top: `${beakTopPx}px`,
               width: '15px',
               height: '15px',
               backgroundColor: pointerBgHex,
@@ -972,6 +1095,8 @@ export const WordSentencePopover: React.FC<WordSentencePopoverProps> = ({
         )}
       </motion.div>
     );
+
+    return typeof document !== 'undefined' ? createPortal(noteContent, document.body) : noteContent;
   }
 
   return (

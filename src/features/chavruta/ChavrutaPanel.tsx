@@ -11,6 +11,7 @@ import {
   GripHorizontal,
   HardDrive,
   Info,
+  Link2,
   Maximize2,
   MessageSquareText,
   Mic,
@@ -83,7 +84,10 @@ import { useChavrutaRoom } from './useChavrutaRoom';
 import { ChavrutaGroupRoomWorkspace } from './ChavrutaGroupRoomModal';
 import {
   CHAVRUTA_ROOM_QUERY_PARAM,
-  normalizeInviteCode,
+  buildRoomInviteUrl,
+  copyTextToClipboard,
+  extractInviteCodeFromInput,
+  type RoomVisibility,
   type SyncedDafState,
 } from './roomTypes';
 
@@ -603,6 +607,13 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   // ---- Multi-user Zoom-style Chavruta Group Rooms ----
   const [showGroupRooms, setShowGroupRooms] = useState(false);
   const [groupRoomInviteCode, setGroupRoomInviteCode] = useState<string | null>(null);
+  const [groupRoomInitialSubMode, setGroupRoomInitialSubMode] = useState<'browse' | 'create' | undefined>(
+    undefined
+  );
+  const [groupRoomInitialVisibility, setGroupRoomInitialVisibility] = useState<RoomVisibility | undefined>(
+    undefined
+  );
+  const [quickCopiedInvite, setQuickCopiedInvite] = useState(false);
   const [groupRoomFullWidth, setGroupRoomFullWidth] = useState(false);
   const onSyncRemoteDafRef = useRef(onSyncRemoteDaf);
   onSyncRemoteDafRef.current = onSyncRemoteDaf;
@@ -641,9 +652,11 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const code = normalizeInviteCode(params.get(CHAVRUTA_ROOM_QUERY_PARAM));
+    const code = extractInviteCodeFromInput(params.get(CHAVRUTA_ROOM_QUERY_PARAM));
     if (code) {
       setGroupRoomInviteCode(code);
+      setGroupRoomInitialSubMode(undefined);
+      setGroupRoomInitialVisibility(undefined);
       setIsFloating(false);
       setShowGroupRooms(true);
     }
@@ -2583,11 +2596,60 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           })}
           <button
             type="button"
+            data-testid="chavruta-invite-by-link-btn"
+            title={
+              groupRoom.inRoom && groupRoom.roomMeta?.inviteCode
+                ? 'მოწვევის ბმულის კოპირება'
+                : 'ახალი ოთახის შექმნა და ლინკით მოწვევა'
+            }
+            onClick={() => {
+              const activeCode = groupRoom.inRoom ? groupRoom.roomMeta?.inviteCode : null;
+              if (activeCode) {
+                void copyTextToClipboard(buildRoomInviteUrl(activeCode));
+                setQuickCopiedInvite(true);
+                window.setTimeout(() => setQuickCopiedInvite(false), 2200);
+                return;
+              }
+              setIsFloating(false);
+              setGroupRoomInviteCode(null);
+              setGroupRoomInitialSubMode('create');
+              setGroupRoomInitialVisibility('private');
+              setShowGroupRooms(true);
+            }}
+            className={`ml-1 h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+              quickCopiedInvite
+                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60'
+                : 'border border-amber-300/30 bg-[#0f172a]/85 text-amber-100/90 hover:bg-amber-300/15 hover:text-amber-50'
+            }`}
+          >
+            {quickCopiedInvite ? (
+              <Check className="h-3 w-3 shrink-0 text-emerald-300" />
+            ) : (
+              <Link2 className="h-3 w-3 shrink-0 text-amber-300" />
+            )}
+            <span>
+              {quickCopiedInvite
+                ? activeLang === 'ka'
+                  ? 'დაკოპირდა'
+                  : 'Copied'
+                : groupRoom.inRoom
+                  ? activeLang === 'ka'
+                    ? 'ლინკი'
+                    : 'Link'
+                  : activeLang === 'ka'
+                    ? 'მოწვევა'
+                    : 'Invite'}
+            </span>
+          </button>
+          <button
+            type="button"
             data-testid="chavruta-open-group-rooms-btn"
             aria-pressed={showGroupRooms}
             title="ჯგუფური ხავრუთას ოთახები (Zoom)"
             onClick={() => {
               setIsFloating(false);
+              setGroupRoomInitialSubMode(undefined);
+              setGroupRoomInitialVisibility(undefined);
               setShowGroupRooms((v) => !v);
             }}
             className={`ml-1 h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
@@ -3000,6 +3062,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             open={showGroupRooms}
             onClose={() => {
               setGroupRoomFullWidth(false);
+              setGroupRoomInitialSubMode(undefined);
+              setGroupRoomInitialVisibility(undefined);
               setShowGroupRooms(false);
             }}
             room={groupRoom}
@@ -3007,6 +3071,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             getPdfCanvas={getPdfCanvas}
             uiLang={activeLang}
             initialInviteCode={groupRoomInviteCode}
+            initialSubMode={groupRoomInitialSubMode}
+            initialVisibility={groupRoomInitialVisibility}
             onRequestDafJump={handleRemoteDafJump}
             onFullWidthChange={setGroupRoomFullWidth}
           />
@@ -3017,11 +3083,13 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         groupRoomFullWidth &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-[120] flex flex-col bg-[#05080f]/98 p-2 sm:p-3">
+          <div className="fixed inset-0 z-[420] flex flex-col bg-[#05080f]/98 p-2 sm:p-3">
             <ChavrutaGroupRoomWorkspace
               open={showGroupRooms}
               onClose={() => {
                 setGroupRoomFullWidth(false);
+                setGroupRoomInitialSubMode(undefined);
+                setGroupRoomInitialVisibility(undefined);
                 setShowGroupRooms(false);
               }}
               room={groupRoom}
@@ -3029,6 +3097,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               getPdfCanvas={getPdfCanvas}
               uiLang={activeLang}
               initialInviteCode={groupRoomInviteCode}
+              initialSubMode={groupRoomInitialSubMode}
+              initialVisibility={groupRoomInitialVisibility}
               onRequestDafJump={handleRemoteDafJump}
               onFullWidthChange={setGroupRoomFullWidth}
             />

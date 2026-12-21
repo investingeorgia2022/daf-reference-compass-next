@@ -138,9 +138,16 @@ import {
 } from './components/DafSefariaSlideUpDrawer';
 import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
 import {
+  CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO,
+  CHAVRUTA_MOBILE_SPLIT_MAX_RATIO,
+  CHAVRUTA_MOBILE_SPLIT_MIN_RATIO,
+  CHAVRUTA_SPLIT_DEFAULT_RATIO,
   CHAVRUTA_SPLIT_WIDE_RATIO,
+  clampChavrutaMobileSplitRatio,
   clampChavrutaSplitRatio,
+  loadChavrutaMobileSplitRatio,
   loadChavrutaSplitRatio,
+  saveChavrutaMobileSplitRatio,
   saveChavrutaSplitRatio,
 } from '../features/chavruta/splitLayout';
 import type { ChavrutaPassageContext } from '../features/chavruta/chavrutaTypes';
@@ -2124,9 +2131,15 @@ export function App() {
   const [isAiChavrutaWide, setIsAiChavrutaWide] = useState<boolean>(false);
   const [aiChavrutaRatio, setAiChavrutaRatio] = useState<number>(() => loadChavrutaSplitRatio());
   const [isDraggingAiSplit, setIsDraggingAiSplit] = useState<boolean>(false);
+  const [mobileChavrutaRatio, setMobileChavrutaRatio] = useState<number>(() =>
+    loadChavrutaMobileSplitRatio()
+  );
+  const [isDraggingMobileSplit, setIsDraggingMobileSplit] = useState<boolean>(false);
   const aiSplitContainerRef = useRef<HTMLDivElement | null>(null);
   const aiSplitRatioRef = useRef<number>(aiChavrutaRatio);
   aiSplitRatioRef.current = aiChavrutaRatio;
+  const mobileChavrutaRatioRef = useRef<number>(mobileChavrutaRatio);
+  mobileChavrutaRatioRef.current = mobileChavrutaRatio;
   const aiPrevCompactRatioRef = useRef<number>(aiChavrutaRatio);
   const [globalChavrutaContext, setGlobalChavrutaContext] = useState<ChavrutaPassageContext | null>(
     () => getLatestChavrutaContext()
@@ -2216,6 +2229,16 @@ export function App() {
     };
     const onViewportResize = () => {
       setIsDesktopSplitViewport(window.innerWidth >= 768);
+      const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+      if (width > 0 && window.innerWidth >= 768) {
+        setAiChavrutaRatio((prev) => {
+          const next = clampChavrutaSplitRatio(prev, width);
+          if (Math.abs(next - prev) > 0.001) {
+            saveChavrutaSplitRatio(next);
+          }
+          return next;
+        });
+      }
     };
     window.addEventListener('talmud-daf-search-state', onDafSearchState);
     window.addEventListener('talmud-gaze-hud-state', onGazeHudState);
@@ -2236,6 +2259,61 @@ export function App() {
       window.removeEventListener('resize', onViewportResize);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isDraggingAiSplit && !isDraggingMobileSplit) return;
+    if (typeof window === 'undefined') return;
+    let rafId: number | null = null;
+    let pendingCoord: number | null = null;
+
+    const flush = () => {
+      rafId = null;
+      if (pendingCoord === null) return;
+      const rect = aiSplitContainerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      if (isDraggingAiSplit && rect.width > 0) {
+        const nextRatio = clampChavrutaSplitRatio((pendingCoord - rect.left) / rect.width, rect.width);
+        aiSplitRatioRef.current = nextRatio;
+        setAiChavrutaRatio(nextRatio);
+      } else if (isDraggingMobileSplit && rect.height > 0) {
+        const nextRatio = clampChavrutaMobileSplitRatio((pendingCoord - rect.top) / rect.height);
+        mobileChavrutaRatioRef.current = nextRatio;
+        setMobileChavrutaRatio(nextRatio);
+      }
+    };
+
+    const onWindowMove = (e: PointerEvent) => {
+      pendingCoord = isDraggingAiSplit ? e.clientX : e.clientY;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flush);
+      }
+    };
+
+    const finishDrag = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (isDraggingAiSplit) {
+        setIsDraggingAiSplit(false);
+        saveChavrutaSplitRatio(aiSplitRatioRef.current);
+      }
+      if (isDraggingMobileSplit) {
+        setIsDraggingMobileSplit(false);
+        saveChavrutaMobileSplitRatio(mobileChavrutaRatioRef.current);
+      }
+    };
+
+    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+  }, [isDraggingAiSplit, isDraggingMobileSplit]);
 
   const handleToggleGlobalAiChavrutaWide = useCallback(() => {
     const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
@@ -2318,9 +2396,38 @@ export function App() {
       setDockSplitStyle(null);
       return;
     }
+    let observedEl: HTMLElement | null = null;
+    const ro =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureDafPane()) : null;
+
+    const resolveSplitPane = (): HTMLElement | null => {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      const dafPane = document.querySelector(
+        '#talmud-daf-folio-anchor [data-daf-split-pane="true"]'
+      ) as HTMLElement | null;
+      if (dafPane) {
+        const dafRect = dafPane.getBoundingClientRect();
+        if (dafRect.width > 200 && dafRect.width < vw * 0.85) {
+          return dafPane;
+        }
+      }
+      const globalPane = document.querySelector('[data-global-realm-pane="true"]') as HTMLElement | null;
+      if (globalPane) {
+        const globalRect = globalPane.getBoundingClientRect();
+        if (globalRect.width > 200 && globalRect.width < vw * 0.85) {
+          return globalPane;
+        }
+      }
+      return null;
+    };
+
     const measureDafPane = () => {
-      const paneEl = (document.querySelector('[data-global-realm-pane="true"]') ||
-        document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]')) as HTMLElement | null;
+      const paneEl = resolveSplitPane();
+      if (ro && paneEl !== observedEl) {
+        if (observedEl) ro.unobserve(observedEl);
+        observedEl = paneEl;
+        if (observedEl) ro.observe(observedEl);
+      }
       if (!paneEl) {
         setDockSplitStyle(null);
         return;
@@ -2328,22 +2435,39 @@ export function App() {
       const rect = paneEl.getBoundingClientRect();
       const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
       if (rect.width > 200 && rect.width < vw * 0.85) {
-        setDockSplitStyle({ left: Math.round(rect.left), width: Math.round(rect.width) });
+        const nextLeft = Math.round(rect.left);
+        const nextWidth = Math.round(rect.width);
+        setDockSplitStyle((prev) =>
+          prev && prev.left === nextLeft && prev.width === nextWidth
+            ? prev
+            : { left: nextLeft, width: nextWidth }
+        );
       } else {
         setDockSplitStyle(null);
       }
     };
     measureDafPane();
     const raf = window.requestAnimationFrame(measureDafPane);
+    const settleTimer = window.setTimeout(measureDafPane, 80);
     window.addEventListener('resize', measureDafPane, { passive: true });
-    const paneEl =
-      document.querySelector('[data-global-realm-pane="true"]') ||
-      document.querySelector('#talmud-daf-folio-anchor [data-daf-split-pane="true"]');
-    const ro = paneEl && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureDafPane) : null;
-    if (ro && paneEl) ro.observe(paneEl);
+    const anchorEl = document.getElementById('talmud-daf-folio-anchor');
+    const mo =
+      anchorEl && typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(measureDafPane)
+        : null;
+    if (mo && anchorEl) {
+      mo.observe(anchorEl, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'data-chavruta-split-view', 'data-daf-split-pane'],
+      });
+    }
     return () => {
       window.cancelAnimationFrame(raf);
+      window.clearTimeout(settleTimer);
       window.removeEventListener('resize', measureDafPane);
+      mo?.disconnect();
       ro?.disconnect();
     };
   }, [isDesktopSplitViewport, isChavrutaSplitActive, isAiChavrutaOpen, isAiChavrutaFloating, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId, aiChavrutaRatio]);
@@ -3857,7 +3981,7 @@ export function App() {
   const latestSelectReqIdRef = useRef(0);
   const selectionOpenedAtRef = useRef(0);
 
-  // Auto-close floating explanation/selection capsule & WordSentencePopover when clicking elsewhere, scrolling away, or pressing Escape
+  // Close floating explanation/selection capsule & WordSentencePopover ONLY via X, Escape, or outside click (never on scroll)
   useEffect(() => {
     if (typeof document === 'undefined' || (!selectedTarget && wordExplainStage === 'none')) return;
 
@@ -3873,23 +3997,12 @@ export function App() {
     };
 
     const onOutsidePointer = (e: Event) => {
+      if (Date.now() - selectionOpenedAtRef.current < 400) return;
       const el = e.target instanceof Element ? e.target : null;
       if (
         el?.closest(
-          '[data-floating-copy-explain="true"], [data-word-sentence-popover="true"], [data-word-note-pointer="true"], [data-pdf-selection-popover="true"], [data-daf-word="true"], [data-interactive-word="true"]'
+          '[data-floating-copy-explain="true"], [data-word-sentence-popover="true"], [data-word-note-pointer="true"], [data-pdf-selection-popover="true"], [data-daf-word="true"], [data-interactive-word="true"], [data-vilna-pdf-page="true"]'
         )
-      ) {
-        return;
-      }
-      dismissExplainPopup();
-    };
-
-    const onOutsideScroll = (e: Event) => {
-      if (Date.now() - selectionOpenedAtRef.current < 260) return;
-      if (wordExplainStage === 'deep') return;
-      const el = e.target instanceof Element ? e.target : null;
-      if (
-        el?.closest('[data-floating-copy-explain="true"], [data-word-sentence-popover="true"]')
       ) {
         return;
       }
@@ -3899,12 +4012,10 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onOutsidePointer);
     document.addEventListener('mousedown', onOutsidePointer);
-    window.addEventListener('scroll', onOutsideScroll, { capture: true, passive: true });
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onOutsidePointer);
       document.removeEventListener('mousedown', onOutsidePointer);
-      window.removeEventListener('scroll', onOutsideScroll, { capture: true } as EventListenerOptions);
     };
   }, [selectedTarget, wordExplainStage]);
 
@@ -3971,7 +4082,20 @@ export function App() {
         setWordExplainStage('marked');
       }
 
-      const heSnippetKey = (sentence.hebrewText || sentence.hebrew || '').slice(0, 32);
+      const safeHeb = (sentence.hebrewText || sentence.hebrew || '').trim();
+      const extractLocalHebrewClause = (fullHe: string, targetWord: string, radiusWords = 6): string => {
+        const tokens = fullHe.split(/\s+/).filter(Boolean);
+        if (tokens.length <= radiusWords * 2 + 2) return fullHe;
+        const cleanTarget = normalizeHebrewWord(targetWord.split(/\s+/)[0] || targetWord);
+        if (!cleanTarget) return tokens.slice(0, radiusWords * 2 + 1).join(' ');
+        const matchIdx = tokens.findIndex((t) => normalizeHebrewWord(t) === cleanTarget);
+        if (matchIdx === -1) return fullHe;
+        const start = Math.max(0, matchIdx - radiusWords);
+        const end = Math.min(tokens.length, matchIdx + radiusWords + 1);
+        return tokens.slice(start, end).join(' ');
+      };
+      const localContextHe = extractLocalHebrewClause(safeHeb, word);
+      const heSnippetKey = localContextHe.slice(0, 48);
       const cacheKey = `${activeRealm}:${currentTractate.id}:${selectedDafId}:${sentence.id}:${heSnippetKey}:${cleanWord}`;
       if (analysisCache[cacheKey]) {
         const cached = analysisCache[cacheKey];
@@ -3984,11 +4108,10 @@ export function App() {
       }
 
       const lex = findLexiconEntry(word);
-      const safeHeb = sentence.hebrewText || sentence.hebrew || '';
       const safeSource = (sentence.source || 'torah').toString();
       const builtinSource: SourceLookupResult | undefined =
         sentence.sourceDetails ||
-        findBuiltinSourceForText(`${word} ${safeHeb}`) ||
+        findBuiltinSourceForText(`${word} ${localContextHe}`) ||
         undefined;
 
       // Ensure sentence Georgian translation is truly Georgian (never raw English)
@@ -3999,7 +4122,7 @@ export function App() {
 
       const instantResult: WordSentenceAnalysisResult = {
         wordTranslationHebrew:
-          lex?.translationHe || `משמעות המילה "${word}" בהקשר הסוגיה: ${sentence.translationHe || safeHeb}`,
+          lex?.translationHe || `משמעות המילה "${word}" בהקשר: ${localContextHe || safeHeb}`,
         wordTranslationGeorgian:
           lex?.translationKa ||
           `სიტყვა „${word}“ (${transliterateHebrewToGeorgian(word)})`,
@@ -4008,11 +4131,11 @@ export function App() {
           lex?.rootAndGrammar || 'ებრაულ-არამეული კანონიკური ლექსიკური ერთეული',
         wordExplanationGeorgian:
           lex?.explanationKa || sentence.explanationKa || initialSentenceKa,
-        wordExplanationHebrew: lex?.explanationHe || sentence.explanationHe || safeHeb,
-        sentenceTranslationHebrew: sentence.translationHe || safeHeb,
+        wordExplanationHebrew: lex?.explanationHe || sentence.explanationHe || localContextHe || safeHeb,
+        sentenceTranslationHebrew: sentence.translationHe || localContextHe || safeHeb,
         sentenceTranslationGeorgian: initialSentenceKa,
         sentenceExplanationGeorgian: sentence.explanationKa || initialSentenceKa,
-        sentenceExplanationHebrew: sentence.explanationHe || safeHeb,
+        sentenceExplanationHebrew: sentence.explanationHe || localContextHe || safeHeb,
         sugyaRole: sentence.sugyaStage
           ? `${sentence.sugyaStage.labelKa} (${sentence.sugyaStage.labelHe})`
           : `წყარო: ${safeSource.toUpperCase()}`,
@@ -4035,8 +4158,7 @@ export function App() {
 
       if (needsWordKa || needsSentKa || needsExplainKa || !builtinSource) {
         setAnalysisLoading(true);
-        try {
-          // 1) Try live Google Translate first for instant reliable Georgian text
+        const buildContextualFallback = async (): Promise<WordSentenceAnalysisResult> => {
           const [liveWordKa, liveWordHe, liveSentKa, liveExplainKa] = await Promise.all([
             needsWordKa ? translateToGeorgianLive(word, 'iw') : Promise.resolve(lex?.translationKa || ''),
             needsWordKa ? translateToModernHebrewLive(word) : Promise.resolve(lex?.translationHe || ''),
@@ -4044,7 +4166,7 @@ export function App() {
               ? translateToGeorgianLive(
                   containsLatinButNoGeorgian(sentence.translationKa)
                     ? sentence.translationKa
-                    : safeHeb,
+                    : localContextHe || safeHeb,
                   containsLatinButNoGeorgian(sentence.translationKa) ? 'en' : 'iw'
                 )
               : Promise.resolve(sentence.translationKa),
@@ -4052,129 +4174,141 @@ export function App() {
               ? translateToGeorgianLive(
                   containsLatinButNoGeorgian(sentence.explanationKa)
                     ? sentence.explanationKa
-                    : safeHeb,
+                    : localContextHe || safeHeb,
                   containsLatinButNoGeorgian(sentence.explanationKa) ? 'en' : 'iw'
                 )
               : Promise.resolve(sentence.explanationKa),
           ]);
-
-          if (reqId !== latestSelectReqIdRef.current) return;
-
-          const updatedWithLive: WordSentenceAnalysisResult = {
+          const normalizedSentKa = normalizeGeorgianJewishTerms(liveSentKa);
+          const normalizedWordKa = normalizeGeorgianJewishTerms(liveWordKa);
+          const normalizedExplainKa = normalizeGeorgianJewishTerms(liveExplainKa);
+          return {
             ...instantResult,
             wordTranslationGeorgian:
-              lex?.translationKa ||
-              normalizeGeorgianJewishTerms(liveWordKa) ||
-              instantResult.wordTranslationGeorgian,
+              lex?.translationKa || normalizedWordKa || instantResult.wordTranslationGeorgian,
             wordTranslationHebrew:
               lex?.translationHe || liveWordHe || instantResult.wordTranslationHebrew,
             wordExplanationGeorgian:
               lex?.explanationKa ||
-              (liveWordKa
-                ? `სიტყვა „${word}“ (${instantResult.wordTransliterationGeorgian}) ნიშნავს: „${normalizeGeorgianJewishTerms(
-                    liveWordKa
-                  )}“. კონტექსტი: ${
-                    normalizeGeorgianJewishTerms(liveSentKa) || instantResult.sentenceTranslationGeorgian
+              (normalizedWordKa
+                ? `სიტყვა „${word}“ (${instantResult.wordTransliterationGeorgian}) კონტექსტის გარეშე (სავარაუდო თარგმანი): „${normalizedWordKa}“. კონტექსტი: ${
+                    normalizedSentKa || instantResult.sentenceTranslationGeorgian
                   }`
-                : normalizeGeorgianJewishTerms(liveExplainKa) || instantResult.wordExplanationGeorgian),
+                : normalizedExplainKa || instantResult.wordExplanationGeorgian),
             sentenceTranslationGeorgian:
-              normalizeGeorgianJewishTerms(liveSentKa) || instantResult.sentenceTranslationGeorgian,
+              normalizedSentKa || instantResult.sentenceTranslationGeorgian,
             sentenceExplanationGeorgian:
-              normalizeGeorgianJewishTerms(liveExplainKa) || instantResult.sentenceExplanationGeorgian,
+              normalizedExplainKa || instantResult.sentenceExplanationGeorgian,
           };
+        };
 
-          setAnalysisResult(updatedWithLive);
+        try {
+          // 1) Query contextual AI analysis FIRST so prefixed words (e.g. שמרוה = ש+מרוה) are disambiguated
+          //    by their immediate localContext rather than flashing a misleading bare-word Google Translate guess.
+          let appliedAi = false;
+          try {
+            const res = await fetch(getBackendUrl('/api/talmud/analyze'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                word,
+                localContext: localContextHe,
+                sentence: safeHeb,
+                sourceType: safeSource,
+                tractate: activeRealm === 'siddur' ? 'სიდური כוונת הלב' : currentTractate.nameKa,
+                daf: selectedDafId,
+              }),
+            });
 
-          // If user chose Google Translate mode, keep Google Translate results without AI overwrite
-          if (getTranslationEngine() === 'google') {
-            return;
+            if (reqId !== latestSelectReqIdRef.current) return;
+
+            if (res.ok) {
+              const aiData = await res.json();
+              const isGenericWordFallback =
+                !aiData.wordTranslationGeorgian ||
+                aiData.wordTranslationGeorgian.includes('თალმუდური ტერმინი მოცემულ სუგიაში');
+              const isGenericExplainFallback =
+                !aiData.wordExplanationGeorgian ||
+                aiData.wordExplanationGeorgian.includes('წარმოადგენს მსჯელობის საკვანძო ელემენტს');
+              const isGenericSentFallback =
+                !aiData.sentenceTranslationGeorgian ||
+                aiData.sentenceTranslationGeorgian.includes('თალმუდის სტრიქონის კონტექსტუალური თარგმანი');
+
+              if (!isGenericWordFallback || !isGenericSentFallback || aiData.sourceDetails) {
+                appliedAi = !isGenericWordFallback || !isGenericSentFallback;
+                const merged: WordSentenceAnalysisResult = {
+                  wordTranslationHebrew:
+                    lex?.translationHe ||
+                    (!isGenericWordFallback ? aiData.wordTranslationHebrew : '') ||
+                    instantResult.wordTranslationHebrew,
+                  wordTranslationGeorgian:
+                    lex?.translationKa ||
+                    (!isGenericWordFallback
+                      ? normalizeGeorgianJewishTerms(aiData.wordTranslationGeorgian)
+                      : '') ||
+                    instantResult.wordTranslationGeorgian,
+                  wordTransliterationGeorgian:
+                    lex?.translitKa ||
+                    (!isGenericWordFallback ? aiData.wordTransliterationGeorgian : '') ||
+                    instantResult.wordTransliterationGeorgian,
+                  wordRootAndGrammar:
+                    lex?.rootAndGrammar ||
+                    (!isGenericWordFallback ? aiData.wordRootAndGrammar : '') ||
+                    instantResult.wordRootAndGrammar,
+                  wordExplanationGeorgian:
+                    lex?.explanationKa ||
+                    (!isGenericExplainFallback
+                      ? normalizeGeorgianJewishTerms(aiData.wordExplanationGeorgian)
+                      : '') ||
+                    instantResult.wordExplanationGeorgian,
+                  wordExplanationHebrew:
+                    lex?.explanationHe ||
+                    (!isGenericExplainFallback ? aiData.wordExplanationHebrew : '') ||
+                    instantResult.wordExplanationHebrew,
+                  sentenceTranslationHebrew:
+                    (!isGenericSentFallback ? aiData.sentenceTranslationHebrew : '') ||
+                    instantResult.sentenceTranslationHebrew,
+                  sentenceTranslationGeorgian:
+                    (!needsSentKa ? sentence.translationKa : '') ||
+                    (!isGenericSentFallback
+                      ? normalizeGeorgianJewishTerms(aiData.sentenceTranslationGeorgian)
+                      : '') ||
+                    instantResult.sentenceTranslationGeorgian,
+                  sentenceExplanationGeorgian:
+                    (!needsExplainKa ? sentence.explanationKa : '') ||
+                    (!isGenericSentFallback
+                      ? normalizeGeorgianJewishTerms(aiData.sentenceExplanationGeorgian)
+                      : '') ||
+                    instantResult.sentenceExplanationGeorgian,
+                  sentenceExplanationHebrew:
+                    aiData.sentenceExplanationHebrew || instantResult.sentenceExplanationHebrew,
+                  sugyaRole: aiData.sugyaRole || instantResult.sugyaRole,
+                  sourceDetails: aiData.sourceDetails || builtinSource,
+                };
+                if (reqId === latestSelectReqIdRef.current) {
+                  setAnalysisResult(merged);
+                }
+                if (appliedAi) {
+                  setAnalysisCache((prev) => ({ ...prev, [cacheKey]: merged }));
+                }
+              }
+            }
+          } catch {
+            // Fall through to phrase-based live translation fallback
           }
-
-          // 2) Also query Gemini backend (works in both Web and Android APK via getBackendUrl)
-          const res = await fetch(getBackendUrl('/api/talmud/analyze'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              word,
-              sentence: safeHeb,
-              sourceType: safeSource,
-              tractate: activeRealm === 'siddur' ? 'სიდური כוונת הלב' : currentTractate.nameKa,
-              daf: selectedDafId,
-            }),
-          });
 
           if (reqId !== latestSelectReqIdRef.current) return;
 
-          if (res.ok) {
-            const aiData = await res.json();
-            const isGenericWordFallback =
-              !aiData.wordTranslationGeorgian ||
-              aiData.wordTranslationGeorgian.includes('თალმუდური ტერმინი მოცემულ სუგიაში');
-            const isGenericExplainFallback =
-              !aiData.wordExplanationGeorgian ||
-              aiData.wordExplanationGeorgian.includes('წარმოადგენს მსჯელობის საკვანძო ელემენტს');
-            const isGenericSentFallback =
-              !aiData.sentenceTranslationGeorgian ||
-              aiData.sentenceTranslationGeorgian.includes('თალმუდის სტრიქონის კონტექსტუალური თარგმანი');
-
-            const merged: WordSentenceAnalysisResult = {
-              wordTranslationHebrew:
-                lex?.translationHe ||
-                (!isGenericWordFallback ? aiData.wordTranslationHebrew : '') ||
-                updatedWithLive.wordTranslationHebrew,
-              wordTranslationGeorgian:
-                lex?.translationKa ||
-                (!isGenericWordFallback
-                  ? normalizeGeorgianJewishTerms(aiData.wordTranslationGeorgian)
-                  : '') ||
-                updatedWithLive.wordTranslationGeorgian,
-              wordTransliterationGeorgian:
-                lex?.translitKa ||
-                (!isGenericWordFallback ? aiData.wordTransliterationGeorgian : '') ||
-                updatedWithLive.wordTransliterationGeorgian,
-              wordRootAndGrammar:
-                lex?.rootAndGrammar ||
-                (!isGenericWordFallback ? aiData.wordRootAndGrammar : '') ||
-                updatedWithLive.wordRootAndGrammar,
-              wordExplanationGeorgian:
-                lex?.explanationKa ||
-                (!isGenericExplainFallback
-                  ? normalizeGeorgianJewishTerms(aiData.wordExplanationGeorgian)
-                  : '') ||
-                updatedWithLive.wordExplanationGeorgian,
-              wordExplanationHebrew:
-                lex?.explanationHe ||
-                (!isGenericExplainFallback ? aiData.wordExplanationHebrew : '') ||
-                updatedWithLive.wordExplanationHebrew,
-              sentenceTranslationHebrew:
-                (!isGenericSentFallback ? aiData.sentenceTranslationHebrew : '') ||
-                updatedWithLive.sentenceTranslationHebrew,
-              sentenceTranslationGeorgian:
-                (!needsSentKa ? sentence.translationKa : '') ||
-                (!isGenericSentFallback
-                  ? normalizeGeorgianJewishTerms(aiData.sentenceTranslationGeorgian)
-                  : '') ||
-                updatedWithLive.sentenceTranslationGeorgian,
-              sentenceExplanationGeorgian:
-                (!needsExplainKa ? sentence.explanationKa : '') ||
-                (!isGenericSentFallback
-                  ? normalizeGeorgianJewishTerms(aiData.sentenceExplanationGeorgian)
-                  : '') ||
-                updatedWithLive.sentenceExplanationGeorgian,
-              sentenceExplanationHebrew:
-                aiData.sentenceExplanationHebrew || updatedWithLive.sentenceExplanationHebrew,
-              sugyaRole: aiData.sugyaRole || updatedWithLive.sugyaRole,
-              sourceDetails: aiData.sourceDetails || builtinSource,
-            };
-            if (reqId === latestSelectReqIdRef.current) {
-              setAnalysisResult(merged);
-            }
-            setAnalysisCache((prev) => ({ ...prev, [cacheKey]: merged }));
-          } else {
-            setAnalysisCache((prev) => ({ ...prev, [cacheKey]: updatedWithLive }));
+          // 2) If contextual AI is unavailable (e.g. missing key, offline, or generic output), fall back to
+          //    live Georgian translation of the tight local clause & word.
+          if (!appliedAi) {
+            const fallbackResult = await buildContextualFallback();
+            if (reqId !== latestSelectReqIdRef.current) return;
+            setAnalysisResult(fallbackResult);
+            setAnalysisCache((prev) => ({ ...prev, [cacheKey]: fallbackResult }));
           }
         } catch {
-          // Keep live Google translation fallback
+          // Keep instantResult
         } finally {
           if (reqId === latestSelectReqIdRef.current) {
             setAnalysisLoading(false);
@@ -4758,7 +4892,7 @@ export function App() {
           '--sacred-folio-h-mobile': isDafMobileFullscreen
             ? '100dvh'
             : isMobileChavrutaSplitActive
-              ? `calc(55dvh - ${Math.round(mobileSplitTopOffset * 0.55)}px)`
+              ? `calc(${Number((mobileChavrutaRatio * 100).toFixed(2))}dvh - ${Math.round(mobileSplitTopOffset * mobileChavrutaRatio)}px)`
               : `calc(100dvh - ${(barsHidden ? 0 : 64) + (isDockCollapsed ? 12 : 124)}px)`,
           '--sacred-folio-h-desktop': isDafMobileFullscreen
             ? '100dvh'
@@ -5511,9 +5645,13 @@ export function App() {
           }
           className={
             isMobileChavrutaSplitActive
-              ? 'fixed inset-x-0 bottom-0 z-[80] flex flex-col w-full min-w-0 overflow-hidden'
+              ? `fixed inset-x-0 bottom-0 z-[80] flex flex-col w-full min-w-0 overflow-hidden ${
+                  isDraggingMobileSplit ? 'select-none cursor-row-resize' : ''
+                }`
               : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
-                ? 'flex flex-row items-start w-full min-w-0 gap-0'
+                ? `flex flex-row items-stretch w-full min-w-0 gap-0 ${
+                    isDraggingAiSplit ? 'select-none cursor-col-resize' : ''
+                  }`
                 : 'w-full min-w-0'
           }
         >
@@ -5521,15 +5659,21 @@ export function App() {
           data-global-realm-pane="true"
           style={
             isMobileChavrutaSplitActive
-              ? { flex: '0 0 55%' }
+              ? { flex: `0 0 ${Number((mobileChavrutaRatio * 100).toFixed(2))}%` }
               : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
                 ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
                 : undefined
           }
           className={
             isMobileChavrutaSplitActive
-              ? 'w-full min-w-0 max-w-full min-h-0 overflow-y-auto overscroll-contain border-b border-amber-300/35 px-1 py-1'
-              : 'w-full min-w-0 max-w-full flex-1'
+              ? `w-full min-w-0 max-w-full min-h-0 overflow-y-auto overscroll-contain px-1 py-1 ${
+                  isDraggingMobileSplit ? 'pointer-events-none' : ''
+                }`
+              : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+                ? `w-full min-w-0 md:min-w-[300px] max-w-full ${
+                    isDraggingAiSplit ? 'pointer-events-none' : ''
+                  }`
+                : 'w-full min-w-0 max-w-full flex-1'
           }
         >
         {activeRealm === 'sefaria-ka' ? (
@@ -5809,19 +5953,113 @@ export function App() {
         {/* GLOBAL PERSISTENT CHAVRUTA AI RABBI HOST (ALL REALMS: SPLIT OR FLOATING) */}
         {isAiChavrutaOpen && (
           <>
+            {!isAiChavrutaFloating && isMobileChavrutaSplitActive && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="დაფისა და ხავრუთას სიმაღლის შეცვლა"
+                aria-valuemin={Math.round(CHAVRUTA_MOBILE_SPLIT_MIN_RATIO * 100)}
+                aria-valuemax={Math.round(CHAVRUTA_MOBILE_SPLIT_MAX_RATIO * 100)}
+                aria-valuenow={Math.round(mobileChavrutaRatio * 100)}
+                tabIndex={0}
+                data-testid="chavruta-mobile-split-resizer"
+                style={{ touchAction: 'none' }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  const rect = aiSplitContainerRef.current?.getBoundingClientRect();
+                  if (rect && rect.height > 0) {
+                    const nextRatio = clampChavrutaMobileSplitRatio(
+                      (e.clientY - rect.top) / rect.height
+                    );
+                    mobileChavrutaRatioRef.current = nextRatio;
+                    setMobileChavrutaRatio(nextRatio);
+                  }
+                  setIsDraggingMobileSplit(true);
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore unsupported pointer capture environments
+                  }
+                }}
+                onPointerMove={(e) => {
+                  if (!isDraggingMobileSplit) return;
+                  const rect = aiSplitContainerRef.current?.getBoundingClientRect();
+                  if (!rect || rect.height <= 0) return;
+                  const nextRatio = clampChavrutaMobileSplitRatio(
+                    (e.clientY - rect.top) / rect.height
+                  );
+                  mobileChavrutaRatioRef.current = nextRatio;
+                  setMobileChavrutaRatio(nextRatio);
+                }}
+                onPointerUp={(e) => {
+                  if (!isDraggingMobileSplit) return;
+                  setIsDraggingMobileSplit(false);
+                  saveChavrutaMobileSplitRatio(mobileChavrutaRatioRef.current);
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                onPointerCancel={() => {
+                  setIsDraggingMobileSplit(false);
+                  saveChavrutaMobileSplitRatio(mobileChavrutaRatioRef.current);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const next = clampChavrutaMobileSplitRatio(mobileChavrutaRatio - 0.04);
+                    mobileChavrutaRatioRef.current = next;
+                    setMobileChavrutaRatio(next);
+                    saveChavrutaMobileSplitRatio(next);
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    const next = clampChavrutaMobileSplitRatio(mobileChavrutaRatio + 0.04);
+                    mobileChavrutaRatioRef.current = next;
+                    setMobileChavrutaRatio(next);
+                    saveChavrutaMobileSplitRatio(next);
+                  }
+                }}
+                onDoubleClick={() => {
+                  mobileChavrutaRatioRef.current = CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO;
+                  setMobileChavrutaRatio(CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO);
+                  saveChavrutaMobileSplitRatio(CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO);
+                }}
+                className="flex md:hidden relative z-30 h-3.5 w-full shrink-0 cursor-row-resize items-center justify-center border-y border-amber-300/35 bg-amber-950/35 group focus:outline-none"
+                title="გადაათრიეთ ზემოთ/ქვემოთ დაფისა და ხავრუთას ზომის შესაცვლელად"
+              >
+                <span
+                  className={`h-1 w-14 rounded-full transition-colors ${
+                    isDraggingMobileSplit
+                      ? 'bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.85)]'
+                      : 'bg-amber-300/55 group-hover:bg-amber-300 group-focus-visible:bg-amber-300'
+                  }`}
+                />
+              </div>
+            )}
+
             {!isAiChavrutaFloating && (
               <div
                 role="separator"
                 aria-orientation="vertical"
-                aria-label="Resize study pane and Chavruta panes"
-                aria-valuemin={25}
-                aria-valuemax={75}
+                aria-label="დაფისა და ხავრუთას ზომის შეცვლა"
+                aria-valuemin={20}
+                aria-valuemax={80}
                 aria-valuenow={Math.round(aiChavrutaRatio * 100)}
                 tabIndex={0}
                 data-testid="chavruta-split-resizer"
                 style={{ touchAction: 'none' }}
                 onPointerDown={(e) => {
                   e.preventDefault();
+                  const rect = aiSplitContainerRef.current?.getBoundingClientRect();
+                  if (rect && rect.width > 0) {
+                    const nextRatio = clampChavrutaSplitRatio(
+                      (e.clientX - rect.left) / rect.width,
+                      rect.width
+                    );
+                    aiSplitRatioRef.current = nextRatio;
+                    setAiChavrutaRatio(nextRatio);
+                  }
                   setIsDraggingAiSplit(true);
                   try {
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -5841,6 +6079,7 @@ export function App() {
                   setAiChavrutaRatio(nextRatio);
                 }}
                 onPointerUp={(e) => {
+                  if (!isDraggingAiSplit) return;
                   setIsDraggingAiSplit(false);
                   saveChavrutaSplitRatio(aiSplitRatioRef.current);
                   try {
@@ -5858,25 +6097,38 @@ export function App() {
                   if (e.key === 'ArrowLeft') {
                     e.preventDefault();
                     const next = clampChavrutaSplitRatio(aiChavrutaRatio - 0.03, width);
+                    aiSplitRatioRef.current = next;
                     setAiChavrutaRatio(next);
                     saveChavrutaSplitRatio(next);
                   } else if (e.key === 'ArrowRight') {
                     e.preventDefault();
                     const next = clampChavrutaSplitRatio(aiChavrutaRatio + 0.03, width);
+                    aiSplitRatioRef.current = next;
                     setAiChavrutaRatio(next);
                     saveChavrutaSplitRatio(next);
                   }
                 }}
-                className="hidden md:flex w-3 shrink-0 cursor-col-resize items-center justify-center group focus:outline-none"
-                title="Drag to resize study text and Rabbi Avraham panes"
+                onDoubleClick={() => {
+                  const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+                  const resetRatio = clampChavrutaSplitRatio(CHAVRUTA_SPLIT_DEFAULT_RATIO, width);
+                  aiSplitRatioRef.current = resetRatio;
+                  setAiChavrutaRatio(resetRatio);
+                  saveChavrutaSplitRatio(resetRatio);
+                }}
+                className="hidden md:flex relative z-30 w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center md:sticky md:top-16 md:h-[calc(100dvh-88px)] group focus:outline-none"
+                title="გადაათრიეთ მარჯვნივ/მარცხნივ დაფისა და ხავრუთას ზომის შესაცვლელად (ორმაგი კლიკი — განულება)"
               >
                 <span
-                  className={`h-16 w-1 rounded-full transition-colors ${
+                  className={`flex h-20 w-1.5 flex-col items-center justify-center gap-1 rounded-full transition-colors ${
                     isDraggingAiSplit
-                      ? 'bg-amber-300'
-                      : 'bg-amber-300/30 group-hover:bg-amber-300/80 group-focus-visible:bg-amber-300'
+                      ? 'bg-amber-300 shadow-[0_0_10px_rgba(252,211,77,0.85)]'
+                      : 'bg-amber-300/45 group-hover:bg-amber-300/90 group-focus-visible:bg-amber-300'
                   }`}
-                />
+                >
+                  <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                  <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                  <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                </span>
               </div>
             )}
 
@@ -5890,7 +6142,7 @@ export function App() {
               }
               style={
                 !isAiChavrutaFloating && isMobileChavrutaSplitActive
-                  ? { flex: '0 0 45%' }
+                  ? { flex: '1 1 0%' }
                   : !isAiChavrutaFloating && isDesktopSplitViewport
                     ? { flex: `${(1 - aiChavrutaRatio).toFixed(4)} 1 0%` }
                     : undefined
@@ -5899,8 +6151,12 @@ export function App() {
                 isAiChavrutaFloating
                   ? 'hidden'
                   : isMobileChavrutaSplitActive
-                    ? 'w-full min-w-0 max-w-full min-h-0 overflow-hidden'
-                    : 'w-full min-w-0 max-w-full flex-1 overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)]'
+                    ? `w-full min-w-0 max-w-full min-h-0 overflow-hidden ${
+                        isDraggingMobileSplit ? 'pointer-events-none' : ''
+                      }`
+                    : `w-full min-w-0 max-w-full overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)] ${
+                        isDraggingAiSplit ? 'pointer-events-none' : ''
+                      }`
               }
             >
               <ChavrutaPanel

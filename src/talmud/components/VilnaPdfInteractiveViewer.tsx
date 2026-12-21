@@ -3765,6 +3765,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       }
     };
     const onOutsideScroll = (e: Event) => {
+      if (document.querySelector('[data-word-sentence-popover="true"]')) {
+        return;
+      }
       const el = e.target instanceof Element ? e.target : null;
       if (el?.closest('[data-perush-chavruta-panel="true"], [data-perush-chavruta-drawer="true"]')) {
         setSelectedRange(null);
@@ -5824,7 +5827,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
 
       const combinedWord = slice.map((h) => h.word).join(' ');
       const primaryHotspot = slice[0];
-      if (!primaryHotspot.isSmallMarker) {
+      if (!forceOpenNote && !primaryHotspot.isSmallMarker) {
         if (primaryHotspot.section === 'rashi' || primaryHotspot.section === 'tosafot') {
           markReadingLineAt(primaryHotspot);
         } else if (!autoTranslateLineMode || !stoppedRowId) {
@@ -5854,18 +5857,58 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
 
       if (!rect) return;
 
+      // Build a tight local clause around the selected hotspot(s) within the same section
+      // so contextual translation & the popup's context line reflect the exact phrase (not the start of a long Mishnah).
+      const contextSection = primaryHotspot.section;
+      const contextRadius = 6;
+      const beforeWords: string[] = [];
+      for (let i = minI - 1; i >= 0 && beforeWords.length < contextRadius; i--) {
+        const h = hotspots[i];
+        if (!h || h.section !== contextSection) break;
+        if (h.isSmallMarker) continue;
+        const w = h.word.trim();
+        if (w) beforeWords.unshift(w);
+      }
+      const afterWords: string[] = [];
+      for (let i = maxI + 1; i < hotspots.length && afterWords.length < contextRadius; i++) {
+        const h = hotspots[i];
+        if (!h || h.section !== contextSection) break;
+        if (h.isSmallMarker) continue;
+        const w = h.word.trim();
+        if (w) afterWords.push(w);
+      }
+      const neighborhoodHe = [...beforeWords, ...slice.map((h) => h.word.trim()).filter(Boolean), ...afterWords]
+        .join(' ')
+        .trim();
+
       const combinedSentenceHe =
         autoTranslateLineMode && activeLineTranslationTarget?.hasExtraSelection
           ? activeLineTranslationTarget.hebrewToTranslate
           : slice.length > 2
             ? stripTalmudicReferenceHintsForTranslation(combinedWord) || combinedWord
-            : primaryHotspot.lineTextHe || primaryHotspot.sentence.hebrewText;
+            : neighborhoodHe || primaryHotspot.lineTextHe || primaryHotspot.sentence.hebrewText;
+
+      const baseFullSentenceHe = (primaryHotspot.sentence.hebrewText || '').trim();
+      const baseFullWordCount = baseFullSentenceHe ? baseFullSentenceHe.split(/\s+/).length : 0;
+      const hasNarrowerLocalClause =
+        Boolean(combinedSentenceHe) &&
+        combinedSentenceHe !== baseFullSentenceHe &&
+        baseFullWordCount > 14;
 
       const combinedSentence: TalmudSentence =
-        slice.length > 1 || (autoTranslateLineMode && activeLineTranslationTarget?.hasExtraSelection)
+        slice.length > 1 ||
+        hasNarrowerLocalClause ||
+        (autoTranslateLineMode && activeLineTranslationTarget?.hasExtraSelection)
           ? {
               ...primaryHotspot.sentence,
               hebrewText: combinedSentenceHe,
+              ...(hasNarrowerLocalClause
+                ? {
+                    // Clear stale start-of-Mishnah translation so the popup translates the actual local clause
+                    translationKa: '',
+                    explanationKa: '',
+                  }
+                : {}),
             }
           : primaryHotspot.sentence;
 

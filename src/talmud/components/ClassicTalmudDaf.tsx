@@ -834,7 +834,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         aiSplitRafRef.current = null;
       }
     };
-  }, [aiChavrutaOpen]);
+  }, [aiChavrutaOpen, perushChavrutaOpen, chavrutaSplitView, chavrutaMinimized]);
 
   const handleToggleAiChavrutaWide = useCallback(() => {
     setAiChavrutaWide((wasWide) => {
@@ -4537,19 +4537,20 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                 : 'false'
             }
             className={
-              aiChavrutaOpen && !aiChavrutaFloating
+              (aiChavrutaOpen && !aiChavrutaFloating) ||
+              (perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)
                 ? `w-full min-w-0 max-w-full flex flex-col md:flex-row items-stretch gap-2.5 md:gap-0 ${
                     isDraggingAiSplit ? 'select-none cursor-col-resize' : ''
                   }`
-                : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
-                  ? 'w-full grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start'
-                  : 'w-full flex flex-col items-center'
+                : 'w-full flex flex-col items-center'
             }
           >
             <div
               data-daf-split-pane="true"
               style={
-                aiChavrutaOpen && !aiChavrutaFloating && isDesktopSplitViewport
+                ((aiChavrutaOpen && !aiChavrutaFloating) ||
+                  (!aiChavrutaOpen && perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized)) &&
+                isDesktopSplitViewport
                   ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
                   : undefined
               }
@@ -4557,7 +4558,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                 aiChavrutaOpen && !aiChavrutaFloating
                   ? 'w-full min-w-0 md:min-w-[300px] flex-1 max-h-[44dvh] md:max-h-[calc(100dvh-88px)] overflow-y-auto rounded-xl'
                   : perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized
-                    ? 'md:col-span-6 lg:col-span-7 w-full min-w-0 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
+                    ? 'w-full min-w-0 md:min-w-[300px] flex-1 max-h-[44dvh] md:max-h-[calc(100dvh-110px)] overflow-y-auto rounded-xl'
                     : 'w-full flex flex-col items-center'
               }
             >
@@ -5022,16 +5023,26 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                       saveChavrutaSplitRatio(next);
                     }
                   }}
-                  className="hidden md:flex w-3 shrink-0 cursor-col-resize items-center justify-center group focus:outline-none"
-                  title="Drag to resize Gemara and Rabbi Avraham panes"
+                  onDoubleClick={() => {
+                    const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+                    const resetRatio = clampChavrutaSplitRatio(CHAVRUTA_SPLIT_DEFAULT_RATIO, width);
+                    setAiChavrutaRatio(resetRatio);
+                    saveChavrutaSplitRatio(resetRatio);
+                  }}
+                  className="hidden md:flex relative z-30 w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center md:sticky md:top-16 md:h-[calc(100dvh-88px)] group focus:outline-none"
+                  title="გადაათრიეთ მარჯვნივ/მარცხნივ დაფისა და ხავრუთას ზომის შესაცვლელად (ორმაგი კლიკი — განულება)"
                 >
                   <span
-                    className={`h-16 w-1 rounded-full transition-colors ${
+                    className={`flex h-20 w-1.5 flex-col items-center justify-center gap-1 rounded-full transition-colors ${
                       isDraggingAiSplit
-                        ? 'bg-amber-300'
-                        : 'bg-amber-300/30 group-hover:bg-amber-300/80 group-focus-visible:bg-amber-300'
+                        ? 'bg-amber-300 shadow-[0_0_10px_rgba(252,211,77,0.85)]'
+                        : 'bg-amber-300/45 group-hover:bg-amber-300/90 group-focus-visible:bg-amber-300'
                     }`}
-                  />
+                  >
+                    <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                    <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                    <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                  </span>
                 </div>
                 )}
 
@@ -5102,23 +5113,102 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
               </>
             )}
 
-            {/* TRUE SIDE-BY-SIDE SPLIT VIEW FOR PERUSH CHAVRUTA INSIDE CHAVRUTA WINDOW */}
+            {/* TRUE SIDE-BY-SIDE RESIZABLE SPLIT VIEW FOR PERUSH CHAVRUTA INSIDE CHAVRUTA WINDOW */}
             {!aiChavrutaOpen && perushChavrutaOpen && chavrutaSplitView && !chavrutaMinimized && (
-              <aside
-                data-perush-chavruta-split-pane="true"
-                aria-label="פירוש חברותא — გვერდიგვერდ რეჟიმი"
-                className={`md:col-span-6 lg:col-span-5 w-full min-w-0 flex flex-col rounded-2xl border shadow-xl overflow-hidden md:sticky md:top-16 ${
-                  sefariaAudioSnapshot.isOpen && !isSefariaDrawerActive
-                    ? sefariaAudioSnapshot.isMinimized
-                      ? 'max-h-[38dvh] md:max-h-[calc(100dvh-150px)]'
-                      : 'max-h-[34dvh] md:max-h-[calc(100dvh-335px)]'
-                    : 'max-h-[44dvh] md:max-h-[calc(100dvh-110px)]'
-                } ${
-                  isDark
-                    ? 'bg-[#17100B] border-[#C49A6C]/35 text-[#F6EFE4]'
-                    : 'bg-[#FBF7F0] border-[#8B5A2B]/35 text-[#22170E]'
-                }`}
-              >
+              <>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize Gemara and Chavruta panes"
+                  aria-valuemin={25}
+                  aria-valuemax={75}
+                  aria-valuenow={Math.round(aiChavrutaRatio * 100)}
+                  tabIndex={0}
+                  data-testid="chavruta-split-resizer"
+                  style={{ touchAction: 'none' }}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    setIsDraggingAiSplit(true);
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore unsupported pointer capture environments
+                    }
+                    handleAiSplitPointerMove(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!isDraggingAiSplit) return;
+                    handleAiSplitPointerMove(e.clientX);
+                  }}
+                  onPointerUp={(e) => {
+                    if (!isDraggingAiSplit) return;
+                    setIsDraggingAiSplit(false);
+                    commitAiSplitDrag();
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    setIsDraggingAiSplit(false);
+                    commitAiSplitDrag();
+                  }}
+                  onKeyDown={(e) => {
+                    const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+                    if (e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      const next = clampChavrutaSplitRatio(aiChavrutaRatio - 0.03, width);
+                      setAiChavrutaRatio(next);
+                      saveChavrutaSplitRatio(next);
+                    } else if (e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      const next = clampChavrutaSplitRatio(aiChavrutaRatio + 0.03, width);
+                      setAiChavrutaRatio(next);
+                      saveChavrutaSplitRatio(next);
+                    }
+                  }}
+                  onDoubleClick={() => {
+                    const width = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 0;
+                    const resetRatio = clampChavrutaSplitRatio(CHAVRUTA_SPLIT_DEFAULT_RATIO, width);
+                    setAiChavrutaRatio(resetRatio);
+                    saveChavrutaSplitRatio(resetRatio);
+                  }}
+                  className="hidden md:flex relative z-30 w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center md:sticky md:top-16 md:h-[calc(100dvh-88px)] group focus:outline-none"
+                  title="დაფისა და ხავრუთას ზომის შეცვლა (ორმაგი კლიკი — განულება)"
+                >
+                  <span
+                    className={`flex h-20 w-1.5 flex-col items-center justify-center gap-1 rounded-full transition-colors ${
+                      isDraggingAiSplit
+                        ? 'bg-amber-300 shadow-[0_0_10px_rgba(252,211,77,0.85)]'
+                        : 'bg-amber-300/45 group-hover:bg-amber-300/90 group-focus-visible:bg-amber-300'
+                    }`}
+                  >
+                    <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                    <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                    <span className="h-1 w-1 rounded-full bg-[#1a1308]/75" />
+                  </span>
+                </div>
+                <aside
+                  data-perush-chavruta-split-pane="true"
+                  aria-label="פירוש חברותא — გვერდიგვერდ რეჟიმი"
+                  style={
+                    isDesktopSplitViewport
+                      ? { flex: `${(1 - aiChavrutaRatio).toFixed(4)} 1 0%` }
+                      : undefined
+                  }
+                  className={`w-full min-w-0 flex-1 md:min-w-[280px] flex flex-col rounded-2xl border shadow-xl overflow-hidden md:sticky md:top-16 ${
+                    sefariaAudioSnapshot.isOpen && !isSefariaDrawerActive
+                      ? sefariaAudioSnapshot.isMinimized
+                        ? 'max-h-[38dvh] md:max-h-[calc(100dvh-150px)]'
+                        : 'max-h-[34dvh] md:max-h-[calc(100dvh-335px)]'
+                      : 'max-h-[44dvh] md:max-h-[calc(100dvh-110px)]'
+                  } ${
+                    isDark
+                      ? 'bg-[#17100B] border-[#C49A6C]/35 text-[#F6EFE4]'
+                      : 'bg-[#FBF7F0] border-[#8B5A2B]/35 text-[#22170E]'
+                  }`}
+                >
                 <PerushChavrutaWindowHeader
                   tractateNameHe={tractateNameHe}
                   tractateNameKa={tractateNameKa}
@@ -5167,6 +5257,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                   />
                 </div>
               </aside>
+              </>
             )}
           </div>
 
