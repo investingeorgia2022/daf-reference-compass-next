@@ -41,6 +41,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
             roomWsRelayConfigured: Boolean(relayUrl),
           });
         } catch (err) {
+          console.error('[Chavruta rooms] Failed to load public rooms:', err);
           if (err instanceof RoomStoreError) {
             return json(
               {
