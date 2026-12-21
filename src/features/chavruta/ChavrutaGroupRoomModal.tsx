@@ -726,38 +726,51 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           </div>
         )}
 
-        {/* Error / Media notice strip */}
-        {(room.errorMessage || room.mediaNotice || room.connectionStatus === 'reconnecting') && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/30 bg-rose-950/45 px-3 py-1 text-[11px] text-rose-100">
-            <span className="min-w-0 flex-1 break-words">
-              {room.connectionStatus === 'reconnecting'
-                ? 'ხელახალი დაკავშირება ოთახთან…'
-                : room.errorMessage || room.mediaNotice}
-            </span>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {room.connectionStatus === 'error' && (
-                <button
-                  type="button"
-                  onClick={room.retryConnection}
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-300/50 bg-rose-500/25 px-2 text-[10.5px] font-semibold text-white hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>ხელახლა ცდა</span>
-                </button>
-              )}
-              {room.mediaNotice && (
-                <button
-                  type="button"
-                  onClick={room.clearMediaNotice}
-                  className="shrink-0 text-rose-200 hover:text-white cursor-pointer"
-                  aria-label="Dismiss notice"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+        {/* Error / Calm media notice strip */}
+        {(room.errorMessage || room.mediaNotice || room.connectionStatus === 'reconnecting') && (() => {
+          const isCalmMediaOnly = !room.errorMessage && room.connectionStatus !== 'reconnecting' && Boolean(room.mediaNotice);
+          return (
+            <div
+              className={
+                isCalmMediaOnly
+                  ? 'flex shrink-0 items-center justify-between gap-2 border-b border-amber-300/20 bg-amber-950/30 px-3 py-1 text-[11px] text-amber-100/90'
+                  : 'flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/30 bg-rose-950/45 px-3 py-1 text-[11px] text-rose-100'
+              }
+            >
+              <span className="min-w-0 flex-1 break-words">
+                {room.connectionStatus === 'reconnecting'
+                  ? 'ხელახალი დაკავშირება ოთახთან…'
+                  : room.errorMessage || room.mediaNotice}
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {room.connectionStatus === 'error' && (
+                  <button
+                    type="button"
+                    onClick={room.retryConnection}
+                    className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-300/50 bg-rose-500/25 px-2 text-[10.5px] font-semibold text-white hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>ხელახლა ცდა</span>
+                  </button>
+                )}
+                {room.mediaNotice && (
+                  <button
+                    type="button"
+                    onClick={room.clearMediaNotice}
+                    className={
+                      isCalmMediaOnly
+                        ? 'shrink-0 text-amber-200/80 hover:text-amber-100 cursor-pointer'
+                        : 'shrink-0 text-rose-200 hover:text-white cursor-pointer'
+                    }
+                    aria-label="Dismiss notice"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Shared AI Rabbi Avraham Compact Stage */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-300/20 bg-[linear-gradient(90deg,rgba(20,26,42,0.95)_0%,rgba(12,16,28,0.98)_100%)] px-3 py-2">

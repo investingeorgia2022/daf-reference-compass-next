@@ -199,6 +199,7 @@ export async function mintLiveKitToken(params: {
   participantId: string;
   participantName: string;
   role: RoomRole;
+  allowParticipantPublish?: boolean;
   env?: unknown;
 }): Promise<JoinRoomMediaInfo> {
   const url = readChavrutaEnv('LIVEKIT_URL', params.env);
@@ -208,18 +209,20 @@ export async function mintLiveKitToken(params: {
     return { configured: false };
   }
   try {
+    const isMod = params.role === 'host' || params.role === 'cohost';
+    const canPublish = isMod || params.allowParticipantPublish !== false;
     const at = new AccessToken(apiKey, apiSecret, {
       identity: params.participantId,
       name: params.participantName,
-      ttl: '2h',
+      ttl: '1h',
     });
     at.addGrant({
       room: `chavruta-${params.roomId}`,
       roomJoin: true,
-      canPublish: true,
+      canPublish,
       canSubscribe: true,
       canPublishData: false,
-      roomAdmin: params.role === 'host' || params.role === 'cohost',
+      roomAdmin: isMod,
     });
     const token = await at.toJwt();
     return { configured: true, url, token };
@@ -882,13 +885,7 @@ class ChavrutaRoomHub {
     this.inviteIndex.set(inviteCode, roomId);
     this.scheduleCleanupIfEmpty(room);
 
-    const media = await mintLiveKitToken({
-      roomId,
-      participantId: hostId,
-      participantName: displayName,
-      role: 'host',
-      env,
-    });
+    const media: JoinRoomMediaInfo = { configured: isLiveKitConfigured(env) };
 
     return {
       ok: true,
@@ -1025,13 +1022,7 @@ class ChavrutaRoomHub {
       room.cleanupTimer = null;
     }
 
-    const media = await mintLiveKitToken({
-      roomId: room.id,
-      participantId,
-      participantName: displayName,
-      role: 'participant',
-      env: params.env,
-    });
+    const media: JoinRoomMediaInfo = { configured: isLiveKitConfigured(params.env) };
 
     return {
       ok: true,
@@ -1043,6 +1034,113 @@ class ChavrutaRoomHub {
         participantToken,
         role: 'participant',
         media,
+      },
+    };
+  }
+
+  async mintLiveKitTokenForParticipant(params: {
+    roomId: string;
+    participantId: string;
+    participantToken: string;
+    env?: unknown;
+  }): Promise<
+    | { ok: true; data: { ok: true; url: string; token: string; room: string; role: RoomRole } }
+    | RoomHubFailure
+  > {
+    const roomId = params.roomId.trim();
+    const participantId = params.participantId.trim();
+    const participantToken = params.participantToken.trim();
+    if (!roomId || !participantId || !participantToken) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'invalid_request',
+        message: 'roomId, participantId, and participantToken are required.',
+      };
+    }
+
+    let persisted: PersistedRoomWithParticipants | null = null;
+    try {
+      const store = this.getStore(params.env);
+      persisted = await store.getRoomById(roomId);
+    } catch (err) {
+      if (err instanceof RoomStoreError) {
+        return { ok: false, status: err.status, code: err.code, message: err.message };
+      }
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Room storage is temporarily unavailable.',
+      };
+    }
+
+    if (!persisted) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'room_not_found',
+        message: 'No active room matches this room ID.',
+      };
+    }
+
+    if (isRoomExpired(persisted.room, this.nowFn())) {
+      return {
+        ok: false,
+        status: 410,
+        code: 'room_expired',
+        message: 'This room has expired or been closed.',
+      };
+    }
+
+    const participant = persisted.participants.find((p) => p.id === participantId);
+    if (!participant || !tokensEqual(participant.tokenHash, participantToken)) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'unauthorized',
+        message: 'Invalid room or participant credentials.',
+      };
+    }
+
+    if (!isLiveKitConfigured(params.env)) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'livekit_not_configured',
+        message: 'LiveKit is not configured on the server.',
+      };
+    }
+
+    const allowParticipantPublish =
+      persisted.room.settings.allowSelfUnmute !== false ||
+      persisted.room.settings.allowParticipantScreenShare !== false;
+    const media = await mintLiveKitToken({
+      roomId: persisted.room.id,
+      participantId: participant.id,
+      participantName: participant.name,
+      role: participant.role,
+      allowParticipantPublish,
+      env: params.env,
+    });
+
+    if (!media.configured || !media.url || !media.token) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'livekit_not_configured',
+        message: 'Could not mint LiveKit access token.',
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        ok: true,
+        url: media.url,
+        token: media.token,
+        room: `chavruta-${persisted.room.id}`,
+        role: participant.role,
       },
     };
   }

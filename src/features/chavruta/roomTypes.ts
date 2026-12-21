@@ -13,6 +13,7 @@ export type RoomErrorCode =
   | 'room_locked'
   | 'room_full'
   | 'room_store_unavailable'
+  | 'livekit_not_configured'
   | 'invalid_request'
   | 'unauthorized';
 export type RoomRabbiStatus =

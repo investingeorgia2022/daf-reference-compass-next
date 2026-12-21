@@ -718,7 +718,7 @@ export function resolveRoomRelayHttpOrigin(overrideEnv?: unknown): string | null
 
 export async function tryProxyRoomApiToRelay(
   request: Request,
-  apiPath: '/api/talmud/rooms' | '/api/talmud/rooms-join',
+  apiPath: '/api/talmud/rooms' | '/api/talmud/rooms-join' | '/api/chavruta/livekit-token',
   overrideEnv?: unknown
 ): Promise<Response | null> {
   if (request.headers.get('x-chavruta-relay-hop') === '1') return null;
@@ -737,6 +737,8 @@ export async function tryProxyRoomApiToRelay(
     headers.set('x-chavruta-relay-hop', '1');
     const origin = request.headers.get('origin');
     if (origin) headers.set('origin', origin);
+    const authHeader = request.headers.get('authorization');
+    if (authHeader) headers.set('authorization', authHeader);
 
     const upstream = await fetch(targetUrl, {
       method: request.method,

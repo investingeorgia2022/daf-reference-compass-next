@@ -103,6 +103,62 @@ export function buildChavrutaRoomWsUrl(
   }
 }
 
+export const CHAVRUTA_LIVEKIT_TOKEN_PATH = '/api/chavruta/livekit-token';
+
+export type LiveKitTokenRequestResult =
+  | { ok: true; url: string; token: string }
+  | { ok: false; unconfigured: true }
+  | { ok: false; unconfigured: false; message: string };
+
+export async function requestLiveKitToken(
+  creds: Pick<ActiveRoomCredentials, 'roomId' | 'participantId' | 'participantToken'>,
+  fetchImpl: typeof fetch = fetch
+): Promise<LiveKitTokenRequestResult> {
+  try {
+    const res = await fetchImpl(CHAVRUTA_LIVEKIT_TOKEN_PATH, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        authorization: `Bearer ${creds.participantToken}`,
+      },
+      body: JSON.stringify({
+        roomId: creds.roomId,
+        participantId: creds.participantId,
+      }),
+    });
+
+    const data = (await res.json().catch(() => null)) as
+      | { ok?: boolean; url?: string; token?: string; code?: string; message?: string }
+      | null;
+
+    if (res.status === 503 && data?.code === 'livekit_not_configured') {
+      return { ok: false, unconfigured: true };
+    }
+
+    if (!res.ok || !data?.ok || !data.url || !data.token) {
+      return {
+        ok: false,
+        unconfigured: false,
+        message: 'ვიდეო/ხმის არხი დროებით მიუწვდომელია — ჩატი, დაფა და AI რაბი ჩვეულებრივ მუშაობს.',
+      };
+    }
+
+    return { ok: true, url: data.url, token: data.token };
+  } catch {
+    return {
+      ok: false,
+      unconfigured: false,
+      message: 'ვიდეო/ხმის სერვერთან დაკავშირება ვერ მოხერხდა — ჩატი, დაფა და AI რაბი მუშაობს.',
+    };
+  }
+}
+
+function isMediaPermissionDenied(err: unknown): boolean {
+  const name = err instanceof Error ? err.name : '';
+  return name === 'NotAllowedError' || name === 'PermissionDeniedError';
+}
+
 export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [credentials, setCredentials] = useState<ActiveRoomCredentials | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<RoomConnectionStatus>('idle');
@@ -171,6 +227,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const bargeInListenersRef = useRef<Set<() => void>>(new Set());
   const audioLevelRef = useRef<number>(0);
   const manualLeaveRef = useRef<boolean>(false);
+  const activeRoomIdRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef<number>(0);
   const followHostRef = useRef<boolean>(followHost);
@@ -395,11 +452,27 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
   const connectLiveKit = useCallback(
     async (creds: ActiveRoomCredentials) => {
-      if (!creds.media.configured || !creds.media.url || !creds.media.token) {
+      if (!creds.media.configured) {
         setLivekitConnected(false);
         return;
       }
+
+      const tokenRes = await requestLiveKitToken(creds);
+      if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
+        return;
+      }
+      if (!tokenRes.ok) {
+        setLivekitConnected(false);
+        if (!tokenRes.unconfigured) {
+          setMediaNotice(tokenRes.message);
+        }
+        return;
+      }
+
       await teardownLiveKit();
+      if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
+        return;
+      }
       const lk = new LiveKitRoom({
         adaptiveStream: true,
         dynacast: true,
@@ -502,28 +575,52 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       });
 
       try {
-        await lk.connect(creds.media.url, creds.media.token);
+        await lk.connect(tokenRes.url, tokenRes.token);
+        if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
+          await lk.disconnect().catch(() => undefined);
+          return;
+        }
         setLivekitConnected(true);
         setMediaNotice(null);
-        await lk.localParticipant.setMicrophoneEnabled(!creds.initialMuted).catch(() => undefined);
-        if (creds.initialVideoOn) {
-          await lk.localParticipant.setCameraEnabled(true).catch(() => undefined);
-          const camPub = lk.localParticipant.getTrackPublication(Track.Source.Camera);
-          const track = camPub?.videoTrack?.mediaStreamTrack;
-          if (track) {
-            setLocalVideoStream(new MediaStream([track]));
+        if (!creds.initialMuted) {
+          try {
+            await lk.localParticipant.setMicrophoneEnabled(true);
+          } catch (micErr) {
+            setIsMicOn(false);
+            sendEvent({ type: 'media:state', muted: true });
+            setMediaNotice(
+              isMediaPermissionDenied(micErr)
+                ? 'მიკროფონის ნებართვა უარყოფილია — ჩართვა შეგიძლიათ ბრაუზერის პარამეტრებიდან.'
+                : 'მიკროფონის ჩართვა ვერ მოხერხდა — სწავლა ჩვეულებრივ გრძელდება.'
+            );
           }
         }
-      } catch (err) {
+        if (creds.initialVideoOn) {
+          try {
+            await lk.localParticipant.setCameraEnabled(true);
+            const camPub = lk.localParticipant.getTrackPublication(Track.Source.Camera);
+            const track = camPub?.videoTrack?.mediaStreamTrack;
+            if (track) {
+              setLocalVideoStream(new MediaStream([track]));
+            }
+          } catch (camErr) {
+            setIsCameraOn(false);
+            sendEvent({ type: 'media:state', videoOn: false });
+            setMediaNotice(
+              isMediaPermissionDenied(camErr)
+                ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
+                : 'კამერის ჩართვა ვერ მოხერხდა — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
+            );
+          }
+        }
+      } catch {
         setLivekitConnected(false);
         setMediaNotice(
-          err instanceof Error
-            ? `ვიდეო/ხმის სერვერთან დაკავშირება ვერ მოხერხდა: ${err.message}`
-            : 'ვიდეო/ხმის სერვერთან დაკავშირება ვერ მოხერხდა.'
+          'ვიდეო/ხმის არხთან დაკავშირება დროებით ვერ მოხერხდა — ჩატი, დაფა და AI რაბი ჩვეულებრივ მუშაობს.'
         );
       }
     },
-    [teardownLiveKit]
+    [sendEvent, teardownLiveKit]
   );
 
   const applyServerEvent = useCallback(
@@ -917,6 +1014,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       initialVideoOn: boolean
     ) => {
       manualLeaveRef.current = false;
+      activeRoomIdRef.current = joinData.room.id;
       reconnectAttemptRef.current = 0;
       const creds: ActiveRoomCredentials = {
         roomId: joinData.room.id,
@@ -939,14 +1037,19 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       openSocket(creds);
 
       if (joinData.media.configured) {
-        await connectLiveKit(creds);
+        void connectLiveKit(creds);
       } else if (initialVideoOn && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           localPreviewStreamRef.current = stream;
           setLocalVideoStream(stream);
-        } catch {
+        } catch (camErr) {
           setIsCameraOn(false);
+          setMediaNotice(
+            isMediaPermissionDenied(camErr)
+              ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
+              : 'კამერის ჩართვა ვერ მოხერხდა.'
+          );
         }
       }
     },
@@ -955,6 +1058,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
   const leaveRoom = useCallback(async () => {
     manualLeaveRef.current = true;
+    activeRoomIdRef.current = null;
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -1022,8 +1126,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     if (livekitRef.current) {
       try {
         await livekitRef.current.localParticipant.setMicrophoneEnabled(next);
-      } catch {
-        setMediaNotice('მიკროფონზე წვდომა ვერ მოხერხდა.');
+      } catch (err) {
+        setMediaNotice(
+          isMediaPermissionDenied(err)
+            ? 'მიკროფონის ნებართვა უარყოფილია — ჩართვა შეგიძლიათ ბრაუზერის პარამეტრებიდან.'
+            : 'მიკროფონზე წვდომა ვერ მოხერხდა.'
+        );
         setIsMicOn(false);
         sendEvent({ type: 'media:state', muted: true });
       }
@@ -1046,8 +1154,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         }
         setIsCameraOn(next);
         sendEvent({ type: 'media:state', videoOn: next });
-      } catch {
-        setMediaNotice('კამერაზე წვდომა ვერ მოხერხდა.');
+      } catch (err) {
+        setMediaNotice(
+          isMediaPermissionDenied(err)
+            ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
+            : 'კამერაზე წვდომა ვერ მოხერხდა.'
+        );
       }
       return;
     }
@@ -1064,8 +1176,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         setLocalVideoStream(stream);
         setIsCameraOn(true);
         sendEvent({ type: 'media:state', videoOn: true });
-      } catch {
-        setMediaNotice('კამერაზე წვდომა უარყოფილია.');
+      } catch (err) {
+        setMediaNotice(
+          isMediaPermissionDenied(err)
+            ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
+            : 'კამერაზე წვდომა ვერ მოხერხდა.'
+        );
       }
     } else {
       stopLocalPreviewStream();
