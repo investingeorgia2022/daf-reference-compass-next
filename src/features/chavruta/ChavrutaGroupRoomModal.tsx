@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   BookOpen,
+  Bot,
   Check,
+  ChevronDown,
+  Clock,
   Copy,
   Crosshair,
   Crown,
@@ -25,8 +28,11 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Settings,
   Share2,
   Shield,
+  ShieldCheck,
+  Signal,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -37,6 +43,7 @@ import {
   VideoOff,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   CHAVRUTA_ROOM_MAX_PARTICIPANTS,
@@ -51,7 +58,7 @@ import {
   type SyncedDafState,
 } from './roomTypes';
 import { RoomVideoTile } from './RoomVideoTile';
-import type { useChavrutaRoom } from './useChavrutaRoom';
+import type { RoomQualityLevel, useChavrutaRoom } from './useChavrutaRoom';
 import {
   CHAVRUTA_STUDY_LEVELS,
   RABBI_STATE_META,
@@ -60,6 +67,11 @@ import {
   type ChavrutaStudyLevel,
 } from './chavrutaTypes';
 import { formatPassageContextText, normalizeChavrutaLang } from './chavrutaPrompt';
+import {
+  formatRoomDuration,
+  getRoomStrings,
+  isRtlLang,
+} from './chavrutaRoomI18n';
 import { RabbiAvatarStage } from './RabbiAvatarStage';
 import { useAvatarSync } from './useAvatarSync';
 import { loadGeminiSettings } from '../../talmud/utils/geminiSettings';
@@ -90,23 +102,19 @@ function saveStoredDisplayName(name: string): void {
 }
 
 async function readJsonResponseSafe<T>(
-  res: Response
+  res: Response,
+  invalidApiMsg: (status: number) => string,
+  invalidJsonMsg: (status: number) => string
 ): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
   const ct = (res.headers.get('content-type') ?? '').toLowerCase();
   if (!ct.includes('application/json')) {
-    return {
-      ok: false,
-      message: `სერვერის API პასუხი არასწორია (HTTP ${res.status}). შეამოწმეთ დომეინის /api/talmud/rooms მარშრუტი.`,
-    };
+    return { ok: false, message: invalidApiMsg(res.status) };
   }
   try {
     const data = (await res.json()) as T;
     return { ok: true, data };
   } catch {
-    return {
-      ok: false,
-      message: `სერვერის JSON პასუხის წაკითხვა ვერ მოხერხდა (HTTP ${res.status}).`,
-    };
+    return { ok: false, message: invalidJsonMsg(res.status) };
   }
 }
 
@@ -129,6 +137,99 @@ export interface ChavrutaGroupRoomWorkspaceProps {
 type LobbySubMode = 'browse' | 'create' | 'prejoin';
 type ActiveSideTab = 'none' | 'participants' | 'chat';
 
+const QUALITY_BARS: Record<RoomQualityLevel, number> = {
+  excellent: 4,
+  good: 3,
+  poor: 2,
+  lost: 0,
+  unknown: 1,
+};
+
+interface DockCircleButtonProps {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  title?: string;
+  ariaLabel?: string;
+  ariaPressed?: boolean;
+  ariaHasPopup?: 'menu' | 'dialog';
+  ariaExpanded?: boolean;
+  badge?: number | string | null;
+  dataTestId?: string;
+  subChevron?: boolean;
+  onChevronClick?: (e: React.MouseEvent) => void;
+  chevronAriaLabel?: string;
+}
+
+const DockCircleButton: React.FC<DockCircleButtonProps> = ({
+  icon,
+  label,
+  onClick,
+  active = false,
+  danger = false,
+  disabled = false,
+  title,
+  ariaLabel,
+  ariaPressed,
+  ariaHasPopup,
+  ariaExpanded,
+  badge,
+  dataTestId,
+  subChevron = false,
+  onChevronClick,
+  chevronAriaLabel,
+}) => {
+  const circleStyle = danger
+    ? 'bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 border-rose-300/65 text-white shadow-[0_0_22px_rgba(244,63,94,0.48),inset_0_1px_0_rgba(255,255,255,0.35)]'
+    : active
+      ? 'bg-gradient-to-b from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 border-sky-200/80 text-white shadow-[0_0_24px_rgba(56,189,248,0.58),inset_0_1px_0_rgba(255,255,255,0.5)]'
+      : 'bg-white/[0.09] hover:bg-white/[0.17] border-sky-200/25 text-sky-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md';
+
+  return (
+    <div className="flex flex-col items-center gap-1 min-w-[50px] sm:min-w-[58px]">
+      <div className="relative">
+        <button
+          type="button"
+          data-testid={dataTestId}
+          disabled={disabled}
+          onClick={onClick}
+          title={title ?? label}
+          aria-label={ariaLabel ?? label}
+          aria-pressed={ariaPressed}
+          aria-haspopup={ariaHasPopup}
+          aria-expanded={ariaExpanded}
+          className={`relative flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full border transition-[transform,background-color,box-shadow,border-color] duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${circleStyle}`}
+        >
+          {icon}
+          {badge !== undefined && badge !== null && badge !== 0 && (
+            <span className="absolute -top-0.5 -right-0.5 flex min-w-[18px] h-[18px] items-center justify-center rounded-full border border-[#071535] bg-sky-400 px-1 text-[9.5px] font-bold text-[#041028] tabular-nums shadow-sm">
+              {badge}
+            </span>
+          )}
+        </button>
+      </div>
+      <div className="flex items-center justify-center gap-0.5 max-w-[70px]">
+        <span className="truncate text-[10px] sm:text-[10.5px] font-medium leading-tight text-sky-50/90">
+          {label}
+        </span>
+        {subChevron && onChevronClick && (
+          <button
+            type="button"
+            onClick={onChevronClick}
+            aria-label={chevronAriaLabel ?? label}
+            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded text-sky-200/75 hover:text-white cursor-pointer"
+          >
+            <ChevronDown className="h-3 w-3" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProps> = ({
   open,
   onClose,
@@ -143,6 +244,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   onFullWidthChange,
 }) => {
   const activeLang = normalizeChavrutaLang(uiLang ?? 'ka');
+  const s = useMemo(() => getRoomStrings(activeLang), [activeLang]);
+  const isRtl = isRtlLang(activeLang);
 
   // Lobby state
   const [subMode, setSubMode] = useState<LobbySubMode>(initialSubMode ?? 'browse');
@@ -176,15 +279,32 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [sideTab, setSideTab] = useState<ActiveSideTab>('chat');
   const [showHostMenu, setShowHostMenu] = useState<boolean>(false);
+  const [showDeviceSettings, setShowDeviceSettings] = useState<boolean>(false);
   const [showGeminiSettings, setShowGeminiSettings] = useState<boolean>(false);
   const [showContextDrawer, setShowContextDrawer] = useState<boolean>(false);
   const [dafSyncEnabled, setDafSyncEnabled] = useState<boolean>(() => loadDafSyncEnabled());
   const [chatDraft, setChatDraft] = useState<string>('');
   const [chatTarget, setChatTarget] = useState<'room' | 'rabbi'>('room');
   const [copiedInvite, setCopiedInvite] = useState<'link' | 'code' | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const hostMenuRef = useRef<HTMLDivElement | null>(null);
   const autoStartPendingRef = useRef<boolean>(false);
+
+  // Real room elapsed duration timer
+  useEffect(() => {
+    if (!room.inRoom || !room.roomConnectedAt) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const update = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - (room.roomConnectedAt ?? Date.now())) / 1000)));
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [room.inRoom, room.roomConnectedAt]);
 
   useEffect(() => {
     if (!showHostMenu) return;
@@ -209,10 +329,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     isRabbiLive || room.rabbi.status === 'connecting' || room.rabbi.status === 'rotating';
 
   const startRabbiWithBestKey = useCallback(() => {
-    const settings = loadGeminiSettings();
+    const gSettings = loadGeminiSettings();
     const userKey =
-      settings.byokEnabled && settings.apiKey.trim().length > 0
-        ? settings.apiKey.trim()
+      gSettings.byokEnabled && gSettings.apiKey.trim().length > 0
+        ? gSettings.apiKey.trim()
         : undefined;
     room.startRabbi(formatPassageContextText(passageContext), userKey);
   }, [room.startRabbi, passageContext]);
@@ -230,6 +350,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     if (!room.inRoom) {
       autoStartPendingRef.current = false;
       setShowGeminiSettings(false);
+      setShowDeviceSettings(false);
       setShowContextDrawer(false);
       return;
     }
@@ -330,25 +451,25 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         livekitConfigured?: boolean;
         roomWsSupported?: boolean;
         message?: string;
-      }>(res);
+      }>(res, s.invalidApiResponse, s.invalidJsonResponse);
       if (!parsed.ok) {
         setLobbyError(parsed.message);
         return;
       }
       const json = parsed.data;
       if (!res.ok || !json.ok) {
-        setLobbyError(json.message || 'ოთახების ჩატვირთვა ვერ მოხერხდა.');
+        setLobbyError(json.message || s.errRoomStorageUnavailable);
         return;
       }
       setPublicRooms(Array.isArray(json.rooms) ? json.rooms : []);
       setLivekitServerReady(Boolean(json.livekitConfigured));
       setRoomWsSupported(json.roomWsSupported !== false);
     } catch {
-      setLobbyError('სერვერთან დაკავშირება ვერ მოხერხდა.');
+      setLobbyError(s.errRoomStorageUnavailable);
     } finally {
       setLoadingRooms(false);
     }
-  }, []);
+  }, [s.errRoomStorageUnavailable, s.invalidApiResponse, s.invalidJsonResponse]);
 
   useEffect(() => {
     if (!open || room.inRoom) return;
@@ -384,29 +505,29 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
   const formatRoomError = (code?: string, status?: number, fallback?: string): string => {
     if (code === 'room_expired' || status === 410) {
-      return 'ეს ოთახი ვადაგასულია ან დახურულია უმოქმედობის გამო. სთხოვეთ მასპინძელს ახალი ბმული ან შექმენით ახალი ოთახი.';
+      return fallback || s.errRoomStorageUnavailable;
     }
     if (code === 'room_not_found' || status === 404) {
-      return 'ამ მოწვევის კოდით აქტიური ოთახი ვერ მოიძებნა. გადაამოწმეთ კოდი ან მოითხოვეთ ახალი ბმული მასპინძლისგან.';
+      return fallback || s.invalidInviteCode;
     }
     if (code === 'room_locked' || status === 403) {
-      return 'ეს ოთახი დროებით ჩაკეტილია მასპინძლის მიერ.';
+      return fallback || s.locked;
     }
     if (code === 'room_full' || status === 409) {
-      return `ოთახი სავსეა (${CHAVRUTA_ROOM_MAX_PARTICIPANTS}/${CHAVRUTA_ROOM_MAX_PARTICIPANTS}).`;
+      return fallback || `${CHAVRUTA_ROOM_MAX_PARTICIPANTS}/${CHAVRUTA_ROOM_MAX_PARTICIPANTS}`;
     }
     if (code === 'room_store_unavailable' || status === 503 || status === 502) {
-      return fallback || 'ოთახების საცავი დროებით მიუწვდომელია — შეამოწმეთ Supabase ან relay სერვერის კონფიგურაცია.';
+      return fallback || s.errRoomStorageUnavailable;
     }
-    return fallback || 'ოთახში შესვლა ვერ მოხერხდა.';
+    return fallback || s.errRoomStorageUnavailable;
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = sanitizeDisplayName(displayName);
-    const cleanTitle = sanitizeRoomTitle(roomTitle) || `${passageContext.folioLabel} — ხავრუთა`;
+    const cleanTitle = sanitizeRoomTitle(roomTitle) || s.roomTitlePlaceholder(passageContext.folioLabel);
     if (!cleanName) {
-      setLobbyError('გთხოვთ შეიყვანოთ თქვენი სახელი.');
+      setLobbyError(s.yourName);
       return;
     }
     saveStoredDisplayName(cleanName);
@@ -433,14 +554,14 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       });
       const parsed = await readJsonResponseSafe<
         JoinRoomResponse & { code?: string; message?: string }
-      >(res);
+      >(res, s.invalidApiResponse, s.invalidJsonResponse);
       if (!parsed.ok) {
         setLobbyError(parsed.message);
         return;
       }
       const json = parsed.data;
       if (!res.ok || !json.ok) {
-        setLobbyError(formatRoomError(json.code, res.status, json.message || 'ოთახის შექმნა ვერ მოხერხდა.'));
+        setLobbyError(formatRoomError(json.code, res.status, json.message));
         return;
       }
       stopPrejoinPreview();
@@ -448,7 +569,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       await room.enterRoom(json, cleanName, !prejoinMicOn, prejoinCamOn);
       setRoomTitle('');
     } catch {
-      setLobbyError('ქსელის შეცდომა ოთახის შექმნისას.');
+      setLobbyError(s.errRoomStorageUnavailable);
     } finally {
       setBusySubmit(false);
     }
@@ -459,11 +580,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     const targetCode = extractInviteCodeFromInput(pendingTargetCode || inviteInput);
     const cleanName = sanitizeDisplayName(displayName);
     if (!targetCode) {
-      setLobbyError('გთხოვთ შეიყვანოთ მოწვევის კოდი ან ბმული.');
+      setLobbyError(s.invalidInviteCode);
       return;
     }
     if (!cleanName) {
-      setLobbyError('გთხოვთ შეიყვანოთ თქვენი სახელი.');
+      setLobbyError(s.yourName);
       return;
     }
     saveStoredDisplayName(cleanName);
@@ -480,7 +601,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       });
       const parsed = await readJsonResponseSafe<
         JoinRoomResponse & { code?: string; message?: string }
-      >(res);
+      >(res, s.invalidApiResponse, s.invalidJsonResponse);
       if (!parsed.ok) {
         setLobbyError(parsed.message);
         return;
@@ -493,7 +614,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       stopPrejoinPreview();
       await room.enterRoom(json, cleanName, !prejoinMicOn, prejoinCamOn);
     } catch {
-      setLobbyError('ქსელის შეცდომა ოთახში შესვლისას.');
+      setLobbyError(s.errRoomStorageUnavailable);
     } finally {
       setBusySubmit(false);
     }
@@ -526,13 +647,13 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     if (canNativeShare) {
       try {
         await navigator.share({
-          title: room.roomMeta?.title || 'ხავრუთა Live',
-          text: `შემოგვიერთდით ხავრუთა Live სწავლაში (კოდი: ${code})`,
+          title: room.roomMeta?.title || s.studyRoomTitle,
+          text: `${s.inviteCodeLabel}: ${code}`,
           url,
         });
         return;
       } catch {
-        // User canceled share or share unavailable; fallback to copy below.
+        // Fallback to copy below.
       }
     }
     await handleCopyInviteLink();
@@ -546,10 +667,18 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     if (ok) setChatDraft('');
   };
 
+  const openDeviceSettingsModal = useCallback(() => {
+    void room.refreshMediaDevices?.();
+    setShowDeviceSettings(true);
+  }, [room]);
+
   if (!open) return null;
 
+  const isSecureContext =
+    typeof window !== 'undefined' ? window.isSecureContext || window.location.protocol === 'https:' : true;
+
   // =========================================================================
-  // VIEW 1: ACTIVE ZOOM-STYLE GROUP ROOM
+  // VIEW 1: ACTIVE PREMIUM GLASSMORPHISM STUDY ROOM
   // =========================================================================
   if (room.inRoom && room.roomMeta) {
     const rabbiMeta = RABBI_STATE_META[room.rabbi.expression];
@@ -557,95 +686,165 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     const isRabbiMissingKey =
       room.rabbi.status === 'error' &&
       (room.rabbi.errorCode === 'missing_api_key' || room.rabbi.errorCode === 'user_key_failed');
+
+    const statusDotColor =
+      room.connectionStatus === 'connected'
+        ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
+        : room.connectionStatus === 'connecting' || room.connectionStatus === 'reconnecting'
+          ? 'bg-amber-400 animate-pulse'
+          : room.connectionStatus === 'error'
+            ? 'bg-rose-400'
+            : 'bg-slate-400';
+
+    const statusLabel =
+      room.connectionStatus === 'connected'
+        ? s.connected
+        : room.connectionStatus === 'connecting'
+          ? s.connecting
+          : room.connectionStatus === 'reconnecting'
+            ? s.reconnecting
+            : room.connectionStatus === 'error'
+              ? s.errorState
+              : s.disconnected;
+
+    const effectiveQuality: RoomQualityLevel = room.livekitConnected
+      ? room.livekitQuality === 'unknown'
+        ? 'good'
+        : room.livekitQuality
+      : room.connectionStatus === 'connected'
+        ? 'good'
+        : room.connectionStatus === 'reconnecting'
+          ? 'poor'
+          : room.connectionStatus === 'error'
+            ? 'lost'
+            : 'unknown';
+
+    const qualityBarsActive = QUALITY_BARS[effectiveQuality];
+    const qualityLabel =
+      effectiveQuality === 'excellent'
+        ? s.qualityExcellent
+        : effectiveQuality === 'good'
+          ? s.qualityGood
+          : effectiveQuality === 'poor'
+            ? s.qualityPoor
+            : effectiveQuality === 'lost'
+              ? s.qualityLost
+              : s.qualityUnknown;
+
+    const qualityColor =
+      effectiveQuality === 'excellent' || effectiveQuality === 'good'
+        ? 'text-emerald-400'
+        : effectiveQuality === 'poor'
+          ? 'text-amber-300'
+          : effectiveQuality === 'lost'
+            ? 'text-rose-400'
+            : 'text-sky-200/70';
+
     const rabbiSubtitle =
       room.rabbi.status === 'connecting'
-        ? 'რაბი აბრაამი უერთდება ოთახს…'
+        ? s.connecting
         : room.rabbi.status === 'rotating'
-          ? 'სესია ახლდება — შეგიძლიათ თავიდან ჩართოთ'
+          ? s.reconnecting
           : room.rabbi.status === 'connected'
             ? room.rabbi.floorParticipantName
-              ? `მიკროფონი რაბისთან: ${room.rabbi.floorParticipantName}`
-              : 'მიკროფონი თავისუფალია'
+              ? s.rabbiFloorTakenBy(room.rabbi.floorParticipantName)
+              : rabbiMeta.labelHe
             : room.rabbi.status === 'error'
-              ? room.rabbi.errorMessage || 'რაბისთან კავშირის შეცდომა.'
-              : room.isModerator
-                ? 'რაბი გამორთულია — ჩასართავად დააჭირეთ „ჩართე რაბი“'
-                : 'რაბი ამჟამად გამორთულია — მასპინძელი ჩართავს';
+              ? room.rabbi.errorMessage || s.errorState
+              : s.rabbiStart;
+
     const dafSyncedWithHost =
       room.syncedDaf &&
       room.syncedDaf.tractateId === passageContext.tractateId &&
       room.syncedDaf.dafId === passageContext.dafId;
 
+    const livekitBadgeState = room.livekitConnected
+      ? 'connected'
+      : room.livekitConnecting
+        ? 'connecting'
+        : 'unavailable';
+
     return (
       <section
+        dir={isRtl ? 'rtl' : 'ltr'}
         data-testid="chavruta-group-room-active"
-        aria-label="ჯგუფური ხავრუთას ოთახი"
-        className={`flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#0a0e18] text-[#f5f0e3] ${
+        aria-label={s.studyRoomTitle}
+        className={`flex h-full min-h-0 w-full flex-col overflow-hidden bg-[radial-gradient(125%_110%_at_50%_0%,#133275_0%,#081739_46%,#040a1a_100%)] text-white ${
           isFullscreen
             ? 'fixed inset-0 z-[430]'
-            : 'rounded-2xl border border-amber-300/35'
+            : 'rounded-3xl border border-sky-400/30 shadow-[0_24px_60px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(147,197,253,0.3)]'
         }`}
       >
-        {/* Top Bar (Clean, single-line controls, unboxed zero-pill metadata) */}
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200/15 bg-[#0d1322] px-3 py-2">
+        {/* Top Glass Bar (Status · Participants · Room Title · Timer · Invite/Layout/Fullscreen) */}
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-300/20 bg-[#0b1f4d]/65 px-3 py-2 backdrop-blur-xl">
           <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="truncate font-semibold text-[#f8e7be]">
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-sky-300/25 bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-sky-50 backdrop-blur-md">
+              <span className={`h-2 w-2 rounded-full ${statusDotColor}`} aria-hidden="true" />
+              <span>{statusLabel}</span>
+            </span>
+            <span className="hidden sm:inline text-sky-200/30" aria-hidden="true">|</span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-sky-100/90 tabular-nums">
+              <Users className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              <span>{s.participantsCount(room.participants.length)}</span>
+            </span>
+            <span className="hidden md:inline text-sky-200/30" aria-hidden="true">·</span>
+            <span className="hidden md:inline truncate max-w-[180px] font-semibold text-white/95">
               {room.roomMeta.title}
             </span>
-            <span className="text-amber-100/35" aria-hidden="true">·</span>
-            <span className="shrink-0 font-mono text-[11px] text-amber-100/75 tabular-nums">
-              {room.participants.length}/{CHAVRUTA_ROOM_MAX_PARTICIPANTS}
-            </span>
             {room.settings.isLocked && (
-              <>
-                <span className="text-amber-100/35" aria-hidden="true">·</span>
-                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-300">
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                  <span>ჩაკეტილი</span>
-                </span>
-              </>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[10.5px] text-amber-200">
+                <Lock className="h-3 w-3" aria-hidden="true" />
+                <span className="hidden sm:inline">{s.locked}</span>
+              </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span
+              aria-label="Room duration"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-sky-300/25 bg-white/[0.08] px-2.5 font-mono text-[11.5px] font-medium text-sky-50 tabular-nums backdrop-blur-md"
+            >
+              <Clock className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              <span>{formatRoomDuration(elapsedSeconds)}</span>
+            </span>
             <button
               type="button"
               data-testid="chavruta-room-copy-invite-link-btn"
               onClick={() => void handleCopyInviteLink()}
-              title={`მოწვევის ბმულის კოპირება: ${buildRoomInviteUrl(room.roomMeta.inviteCode)}`}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/15 px-2.5 text-[11px] font-semibold text-amber-100 hover:border-amber-300/70 hover:bg-amber-400/25 whitespace-nowrap cursor-pointer"
+              title={`${s.copyInviteLink}: ${buildRoomInviteUrl(room.roomMeta.inviteCode)}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-sky-300/35 bg-sky-500/20 px-2.5 text-[11px] font-semibold text-sky-50 hover:bg-sky-400/30 whitespace-nowrap cursor-pointer backdrop-blur-md"
             >
               {copiedInvite === 'link' ? (
                 <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
               ) : (
-                <Link2 className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                <Link2 className="h-3.5 w-3.5 text-sky-200" aria-hidden="true" />
               )}
               <span className="hidden sm:inline">
-                {copiedInvite === 'link' ? 'ლინკი დაკოპირდა' : 'ლინკით მოწვევა'}
+                {copiedInvite === 'link' ? s.linkCopied : s.inviteLink}
               </span>
             </button>
             <button
               type="button"
               data-testid="chavruta-room-copy-code-btn"
               onClick={() => void handleCopyInviteCode()}
-              title={`მოწვევის კოდის კოპირება: ${room.roomMeta.inviteCode}`}
-              className="hidden md:inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300/22 bg-[#141c2e] px-2 text-[10.5px] font-mono font-medium text-amber-100/85 hover:border-amber-300/50 whitespace-nowrap cursor-pointer"
+              title={`${s.copyInviteCode}: ${room.roomMeta.inviteCode}`}
+              className="hidden md:inline-flex h-8 items-center gap-1 rounded-full border border-sky-200/20 bg-white/[0.07] px-2.5 text-[10.5px] font-mono font-medium text-sky-100/90 hover:bg-white/[0.14] whitespace-nowrap cursor-pointer"
             >
               {copiedInvite === 'code' ? (
                 <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" />
               ) : (
-                <Copy className="h-3 w-3 text-amber-300/80" aria-hidden="true" />
+                <Copy className="h-3 w-3 text-sky-300/80" aria-hidden="true" />
               )}
-              <span>{copiedInvite === 'code' ? 'კოდი!' : room.roomMeta.inviteCode}</span>
+              <span>{copiedInvite === 'code' ? s.codeCopied : room.roomMeta.inviteCode}</span>
             </button>
             {canNativeShare && (
               <button
                 type="button"
                 data-testid="chavruta-room-share-link-btn"
                 onClick={() => void handleShareInviteLink()}
-                title="მოწვევის ბმულის გაზიარება"
-                aria-label="ბმულის გაზიარება"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/18 bg-[#141c2e] text-amber-100 hover:border-amber-300/50 cursor-pointer"
+                title={s.shareInvite}
+                aria-label={s.shareInvite}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 bg-white/[0.07] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
               >
                 <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -653,18 +852,18 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             <button
               type="button"
               onClick={() => setLayoutMode((m) => (m === 'spotlight' ? 'gallery' : 'spotlight'))}
-              title={layoutMode === 'spotlight' ? 'გალერეის ხედი' : 'სპოტლაიტის ხედი'}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/18 bg-[#141c2e] text-amber-100 hover:border-amber-300/50 cursor-pointer"
-              aria-label="Toggle video grid layout"
+              title={layoutMode === 'spotlight' ? s.layoutGallery : s.layoutSpotlight}
+              aria-label={layoutMode === 'spotlight' ? s.layoutGallery : s.layoutSpotlight}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 bg-white/[0.07] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
             >
               <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={toggleFullscreen}
-              title={isFullscreen ? 'პანელში დაბრუნება' : 'სრული ეკრანი'}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/18 bg-[#141c2e] text-amber-100 hover:border-amber-300/50 cursor-pointer"
-              aria-label="Toggle room fullscreen"
+              title={isFullscreen ? s.exitFullscreen : s.enterFullscreen}
+              aria-label={isFullscreen ? s.exitFullscreen : s.enterFullscreen}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 bg-white/[0.07] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
             >
               {isFullscreen ? (
                 <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -677,13 +876,13 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
         {/* Synced Daf Strip */}
         {room.syncedDaf && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-200/12 bg-[#101728] px-3 py-1.5 text-[11px]">
-            <div className="flex min-w-0 items-center gap-1.5 text-amber-100/85">
-              <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-300/15 bg-[#091a40]/60 px-3 py-1.5 text-[11px] backdrop-blur-md">
+            <div className="flex min-w-0 items-center gap-1.5 text-sky-100/90">
+              <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
               <span className="truncate">
-                დაფი: <strong className="font-semibold text-white">{room.syncedDaf.folioLabel}</strong>
+                {s.dafLabel}: <strong className="font-semibold text-white">{room.syncedDaf.folioLabel}</strong>
                 {!room.isModerator && (
-                  <span className="text-amber-100/55"> · {room.syncedDaf.updatedByName}</span>
+                  <span className="text-sky-200/65"> · {s.updatedBy(room.syncedDaf.updatedByName)}</span>
                 )}
               </span>
             </div>
@@ -701,9 +900,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                       room.sendRabbiSnapshot(getPdfCanvas(), passageContext.folioLabel);
                     }
                   }}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300/40 bg-amber-400/15 px-2 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-400/25 whitespace-nowrap cursor-pointer"
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-sky-300/40 bg-sky-400/18 px-2.5 text-[10.5px] font-semibold text-sky-50 hover:bg-sky-400/28 whitespace-nowrap cursor-pointer"
                 >
-                  <span>ჩემი დაფის სინქრონი</span>
+                  <span>{s.syncMyDaf}</span>
                 </button>
               ) : !room.followHost || !dafSyncedWithHost ? (
                 <button
@@ -712,67 +911,67 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     room.setFollowHost(true);
                     if (room.syncedDaf) onRequestDafJump?.(room.syncedDaf);
                   }}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300/45 bg-amber-400/20 px-2 text-[10.5px] font-semibold text-amber-100 whitespace-nowrap cursor-pointer"
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-sky-300/45 bg-sky-500/25 px-2.5 text-[10.5px] font-semibold text-white whitespace-nowrap cursor-pointer"
                 >
-                  <span>მასპინძელთან დაბრუნება</span>
+                  <span>{s.returnToHost}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => room.setFollowHost(false)}
-                  className="inline-flex h-7 items-center rounded-md px-2 text-[10.5px] text-amber-100/70 hover:text-amber-50 whitespace-nowrap cursor-pointer"
+                  className="inline-flex h-7 items-center rounded-full px-2.5 text-[10.5px] text-sky-100/75 hover:text-white whitespace-nowrap cursor-pointer"
                 >
-                  მივყვები მასპინძელს · გადახედვა
+                  {s.followingHost}
                 </button>
               )}
             </div>
           </div>
         )}
 
-        {/* Honest SFU media status notice when LiveKit keys are not yet configured */}
+        {/* Notice Strip (unconfigured LiveKit, exact camera/mic/LiveKit failure reasons, reconnecting) */}
         {!room.roomMeta.livekitConfigured && (
-          <div className="shrink-0 border-b border-amber-300/20 bg-amber-950/30 px-3 py-1 text-[10.5px] text-amber-100/85">
-            ოთახი, ჩატი, ხელის აწევა, დაფის სინქრონი, ეკრანის გაზიარება (WebRTC) და საერთო AI რაბის ხმა მუშაობს ლაივში. სხვა მონაწილეების კამერა და ხმა ჩაირთვება LiveKit გასაღებების დამატების შემდეგ (Settings → Secrets).
+          <div className="shrink-0 border-b border-amber-300/20 bg-amber-950/35 px-3 py-1 text-[10.5px] text-amber-100/90 backdrop-blur-sm">
+            {s.livekitSetupHint}
           </div>
         )}
 
-        {/* Error / Calm media notice strip */}
         {(room.errorMessage || room.mediaNotice || room.connectionStatus === 'reconnecting') && (() => {
-          const isCalmMediaOnly = !room.errorMessage && room.connectionStatus !== 'reconnecting' && Boolean(room.mediaNotice);
+          const isCalmMediaOnly =
+            !room.errorMessage &&
+            room.connectionStatus !== 'reconnecting' &&
+            Boolean(room.mediaNotice);
           return (
             <div
+              role="status"
+              data-testid="chavruta-room-notice"
               className={
                 isCalmMediaOnly
-                  ? 'flex shrink-0 items-center justify-between gap-2 border-b border-amber-300/20 bg-amber-950/30 px-3 py-1 text-[11px] text-amber-100/90'
-                  : 'flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/30 bg-rose-950/45 px-3 py-1 text-[11px] text-rose-100'
+                  ? 'flex shrink-0 items-center justify-between gap-2 border-b border-sky-300/25 bg-sky-950/50 px-3 py-1.5 text-[11px] text-sky-100 backdrop-blur-sm'
+                  : 'flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/35 bg-rose-950/55 px-3 py-1.5 text-[11px] text-rose-100 backdrop-blur-sm'
               }
             >
               <span className="min-w-0 flex-1 break-words">
                 {room.connectionStatus === 'reconnecting'
-                  ? 'ხელახალი დაკავშირება ოთახთან…'
+                  ? s.reconnecting
                   : room.errorMessage || room.mediaNotice}
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
-                {room.connectionStatus === 'error' && (
+                {(room.connectionStatus === 'error' || (room.roomMeta.livekitConfigured && !room.livekitConnected && !room.livekitConnecting)) && (
                   <button
                     type="button"
                     onClick={room.retryConnection}
-                    className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-300/50 bg-rose-500/25 px-2 text-[10.5px] font-semibold text-white hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
+                    className="inline-flex h-6 items-center gap-1 rounded-full border border-sky-300/50 bg-sky-500/25 px-2.5 text-[10.5px] font-semibold text-white hover:bg-sky-500/40 cursor-pointer whitespace-nowrap"
                   >
                     <RefreshCw className="h-3 w-3" />
-                    <span>ხელახლა ცდა</span>
+                    <span>{s.retry}</span>
                   </button>
                 )}
                 {room.mediaNotice && (
                   <button
                     type="button"
                     onClick={room.clearMediaNotice}
-                    className={
-                      isCalmMediaOnly
-                        ? 'shrink-0 text-amber-200/80 hover:text-amber-100 cursor-pointer'
-                        : 'shrink-0 text-rose-200 hover:text-white cursor-pointer'
-                    }
-                    aria-label="Dismiss notice"
+                    className="shrink-0 text-sky-200 hover:text-white cursor-pointer"
+                    aria-label={s.dismiss}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -782,53 +981,53 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           );
         })()}
 
-        {/* Shared AI Rabbi Avraham Compact Stage */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-300/20 bg-[linear-gradient(90deg,rgba(20,26,42,0.95)_0%,rgba(12,16,28,0.98)_100%)] px-3 py-2">
+        {/* Shared AI Rabbi Compact Glass Strip */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-300/18 bg-[linear-gradient(90deg,rgba(14,34,82,0.72)_0%,rgba(8,21,54,0.78)_100%)] px-3 py-2 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-2.5">
             <div
-              className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border ${
+              className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
                 room.isRabbiSpeaking
-                  ? 'border-amber-300 bg-amber-400/20'
+                  ? 'border-sky-300 bg-sky-400/25 shadow-[0_0_18px_rgba(56,189,248,0.45)]'
                   : isRabbiLive
-                    ? 'border-amber-300/50 bg-[#151e32]'
-                    : 'border-amber-200/20 bg-[#111726]'
+                    ? 'border-sky-300/55 bg-sky-500/15'
+                    : 'border-sky-200/20 bg-white/[0.06]'
               }`}
             >
               <Sparkles
-                className={`h-5 w-5 ${isRabbiLive ? 'text-amber-300' : 'text-amber-100/45'}`}
+                className={`h-4 w-4 ${isRabbiLive ? 'text-sky-200' : 'text-sky-200/55'}`}
                 aria-hidden="true"
               />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#fae7b5]">
-                <span>რაბი აბრაამი</span>
-                <span className="text-amber-100/35" aria-hidden="true">·</span>
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <span>{s.aiRabbi}</span>
+                <span className="text-sky-200/35" aria-hidden="true">·</span>
                 <span
                   className={`text-[11px] font-normal ${
                     room.rabbi.status === 'error'
                       ? 'text-rose-200'
                       : isRabbiLive
-                        ? 'text-emerald-200'
+                        ? 'text-emerald-300'
                         : room.rabbi.status === 'connecting'
                           ? 'text-amber-200'
-                          : 'text-amber-100/75'
+                          : 'text-sky-200/70'
                   }`}
                 >
                   {room.rabbi.status === 'connected'
-                    ? rabbiMeta.labelHe
+                    ? s.connected
                     : room.rabbi.status === 'connecting'
-                      ? 'იკავშირებს…'
+                      ? s.connecting
                       : room.rabbi.status === 'rotating'
-                        ? 'ახლდება…'
+                        ? s.reconnecting
                         : room.rabbi.status === 'error'
-                          ? 'შეცდომა'
-                          : 'გამორთულია'}
+                          ? s.errorState
+                          : s.disconnected}
                 </span>
               </div>
               <p
                 data-testid="chavruta-room-rabbi-subtitle"
                 className={`truncate text-[10.5px] ${
-                  room.rabbi.status === 'error' ? 'text-rose-200/90' : 'text-amber-100/65'
+                  room.rabbi.status === 'error' ? 'text-rose-200/90' : 'text-sky-100/70'
                 }`}
               >
                 {rabbiSubtitle}
@@ -841,27 +1040,27 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               <button
                 type="button"
                 onClick={() => void room.toggleSpeakToRabbi()}
-                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                   room.isSpeakingToRabbi
-                    ? 'border-amber-300 bg-amber-400/25 text-amber-100'
-                    : 'border-amber-200/25 bg-[#151e32] text-amber-100 hover:border-amber-300/60'
+                    ? 'border-sky-200 bg-sky-500/35 text-white shadow-[0_0_14px_rgba(56,189,248,0.4)]'
+                    : 'border-sky-200/25 bg-white/[0.08] text-sky-50 hover:bg-white/[0.15]'
                 }`}
               >
                 {room.isSpeakingToRabbi ? (
-                  <Mic className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                  <Mic className="h-3.5 w-3.5 text-sky-100" aria-hidden="true" />
                 ) : (
                   <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                <span>{room.isSpeakingToRabbi ? 'ვუსმენ' : 'ჰკითხე რაბის'}</span>
+                <span>{room.isSpeakingToRabbi ? s.rabbiListening : s.rabbiSpeak}</span>
               </button>
             )}
             {room.isRabbiSpeaking && (room.isModerator || hasFloor) && (
               <button
                 type="button"
                 onClick={room.interruptRabbi}
-                title="რაბის შეჩერება"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-300/40 bg-[#182035] text-amber-200 hover:bg-amber-400/20 cursor-pointer"
-                aria-label="Interrupt Rabbi"
+                title={s.rabbiInterrupt}
+                aria-label={s.rabbiInterrupt}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-300/40 bg-white/[0.1] text-sky-100 hover:bg-white/[0.18] cursor-pointer"
               >
                 <Square className="h-3 w-3 fill-current" aria-hidden="true" />
               </button>
@@ -871,15 +1070,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 type="button"
                 data-testid="chavruta-room-gemini-settings-btn"
                 onClick={() => setShowGeminiSettings(true)}
-                title="Gemini გასაღები და პარამეტრები"
-                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                title={s.geminiApiKeySettings}
+                aria-label={s.geminiApiKeySettings}
+                className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
                   isRabbiMissingKey
                     ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
-                    : 'border-amber-200/20 bg-[#151e32] text-amber-100/80 hover:border-amber-300/50'
+                    : 'border-sky-200/20 bg-white/[0.08] text-sky-100/90 hover:bg-white/[0.15]'
                 }`}
               >
                 <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {isRabbiMissingKey && <span>პარამეტრები</span>}
+                {isRabbiMissingKey && <span>{s.settings}</span>}
               </button>
             )}
             {room.isModerator && (
@@ -893,37 +1093,36 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     startRabbiWithBestKey();
                   }
                 }}
-                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                className={`inline-flex h-8 items-center gap-1 rounded-full border px-3 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                   isRabbiActive
-                    ? 'border-rose-400/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
-                    : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    ? 'border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
+                    : 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
                 }`}
               >
                 <span>
                   {isRabbiActive
-                    ? 'გამორთვა'
+                    ? s.rabbiStop
                     : room.rabbi.status === 'error'
-                      ? 'ხელახლა ცდა'
-                      : 'ჩართე რაბი'}
+                      ? s.rabbiRetry
+                      : s.rabbiStart}
                 </span>
               </button>
             )}
           </div>
         </div>
 
+        {/* Visual Explanation Offer Bar */}
         {room.visualOffer && (
           <div
             data-testid="chavruta-room-visual-offer-bar"
             role="region"
-            aria-label={activeLang === 'ka' ? 'ვიზუალური შეთავაზება' : 'Visual suggestion'}
-            className="shrink-0 flex items-center justify-between gap-2 border-b border-amber-300/30 bg-[#141c2e]/95 px-3 py-1.5 text-[11px] text-amber-50"
+            aria-label={s.visualOfferTitle}
+            className="shrink-0 flex items-center justify-between gap-2 border-b border-sky-300/25 bg-[#0e265a]/85 px-3 py-1.5 text-[11px] text-sky-50 backdrop-blur-md"
           >
             <div className="flex min-w-0 items-center gap-1.5">
-              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-sky-300" />
               <span className="truncate font-medium">
-                {activeLang === 'ka'
-                  ? `გსურთ ნახოთ ${getVisualKindLabel(room.visualOffer.kind, activeLang)}: „${room.visualOffer.topic}“?`
-                  : `Show ${getVisualKindLabel(room.visualOffer.kind, activeLang)}: "${room.visualOffer.topic}"?`}
+                {s.visualOfferTitle} · {getVisualKindLabel(room.visualOffer.kind, activeLang)}: &ldquo;{room.visualOffer.topic}&rdquo;
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -931,16 +1130,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 type="button"
                 data-testid="chavruta-room-visual-offer-accept"
                 onClick={() => void room.acceptVisualOffer()}
-                className="inline-flex h-7 items-center rounded-md border border-amber-300/60 bg-[#D4A44A]/25 px-2.5 text-[10.5px] font-semibold text-[#ffe8a6] hover:bg-[#D4A44A]/40 cursor-pointer whitespace-nowrap"
+                className="inline-flex h-7 items-center rounded-full border border-sky-300/60 bg-sky-500/30 px-2.5 text-[10.5px] font-semibold text-white hover:bg-sky-500/45 cursor-pointer whitespace-nowrap"
               >
-                {activeLang === 'ka' ? 'ჩვენება' : 'Show'}
+                {s.visualOfferShow}
               </button>
               <button
                 type="button"
                 data-testid="chavruta-room-visual-offer-dismiss"
                 onClick={room.dismissVisualOffer}
-                aria-label={activeLang === 'ka' ? 'დახურვა' : 'Dismiss'}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 text-amber-100/75 hover:bg-white/10 hover:text-amber-50 cursor-pointer"
+                aria-label={s.visualOfferDismiss}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 text-sky-100/80 hover:bg-white/10 hover:text-white cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -951,14 +1150,14 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         {/* Main Body: Video Grid + Optional Side Panel (Participants / Chat) */}
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden">
           {/* Video Grid */}
-          <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2.5">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2.5">
             {isRabbiActive && (
               <div
                 data-testid="chavruta-room-rabbi-avatar"
-                className={`relative mx-auto w-full overflow-hidden rounded-xl border bg-[#070a12] ${
+                className={`relative mx-auto w-full overflow-hidden rounded-2xl border bg-[#050d24] backdrop-blur-md ${
                   room.isRabbiSpeaking
-                    ? 'border-amber-300 shadow-[0_0_24px_rgba(243,203,119,0.22)]'
-                    : 'border-amber-300/45'
+                    ? 'border-sky-300 shadow-[0_0_28px_rgba(56,189,248,0.28)]'
+                    : 'border-sky-300/35'
                 } ${layoutMode === 'spotlight' ? 'max-w-md h-44 sm:h-56' : 'max-w-xs h-36 sm:h-44'}`}
               >
                 <RabbiAvatarStage
@@ -973,37 +1172,36 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   fillHeight
                   hideExpandButton
                 />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-[#05080f]/92 via-[#05080f]/55 to-transparent px-2.5 py-1.5 text-[11px]">
-                  <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-[#fae7b5]">
-                    <Sparkles className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
-                    <span className="truncate">რაბი აბრაამი</span>
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-[#030918]/92 via-[#030918]/55 to-transparent px-3 py-1.5 text-[11px]">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-white">
+                    <Sparkles className="h-3 w-3 shrink-0 text-sky-300" aria-hidden="true" />
+                    <span className="truncate">{s.aiRabbi}</span>
                   </span>
-                  <span className="shrink-0 text-[10px] text-amber-100/85">
+                  <span className="shrink-0 text-[10px] text-sky-100/85">
                     {room.rabbi.status === 'connecting'
-                      ? 'იკავშირებს…'
+                      ? s.connecting
                       : room.rabbi.floorParticipantName
-                        ? `საუბრობს: ${room.rabbi.floorParticipantName}`
+                        ? s.rabbiFloorTakenBy(room.rabbi.floorParticipantName)
                         : rabbiMeta.labelHe}
                   </span>
                 </div>
               </div>
             )}
+
             {room.activeScreenSharer ? (
               <div
                 data-testid="chavruta-screen-share-stage"
                 className="flex flex-col gap-2"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/35 bg-sky-950/35 px-2.5 py-1.5 text-[11px] text-sky-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/35 bg-sky-950/45 px-3 py-1.5 text-[11px] text-sky-100 backdrop-blur-md">
                   <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold">
                     <MonitorUp className="h-3.5 w-3.5 shrink-0 text-sky-300" />
                     <span className="truncate">
-                      {room.activeScreenSharer.id === room.selfId
-                        ? 'თქვენ აზიარებთ ეკრანს'
-                        : `${room.activeScreenSharer.name} აზიარებს ეკრანს`}
+                      {s.screenShareActive(room.activeScreenSharer.name)}
                     </span>
                     {room.screenShareMode !== 'none' && room.activeScreenSharer.id === room.selfId && (
-                      <span className="rounded bg-sky-400/20 px-1.5 py-0.5 text-[9.5px] uppercase tracking-wide text-sky-200">
-                        {room.screenShareMode === 'livekit' ? 'LiveKit' : 'WebRTC'}
+                      <span className="rounded-full bg-sky-400/20 px-2 py-0.5 text-[9.5px] uppercase tracking-wide text-sky-100">
+                        {room.screenShareMode === 'livekit' ? s.viaLiveKit : s.viaWebRtc}
                       </span>
                     )}
                   </span>
@@ -1011,10 +1209,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     <button
                       type="button"
                       onClick={() => void room.stopScreenShare()}
-                      className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-400/50 bg-rose-500/25 px-2 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
+                      className="inline-flex h-6 items-center gap-1 rounded-full border border-rose-400/50 bg-rose-500/25 px-2.5 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
                     >
                       <MonitorOff className="h-3 w-3" />
-                      <span>გაჩერება</span>
+                      <span>{s.stopScreenShare}</span>
                     </button>
                   )}
                 </div>
@@ -1023,39 +1221,64 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     participant={room.activeScreenSharer}
                     isSelf={room.activeScreenSharer.id === room.selfId}
                     isActiveSpeaker={room.activeSpeakerIds.has(room.activeScreenSharer.id)}
+                    lang={activeLang}
                     videoStream={
                       room.activeScreenSharer.id === room.selfId ? room.localScreenStream : null
                     }
                     videoTrack={room.remoteScreenShares.get(room.activeScreenSharer.id)}
+                    livekitTrack={
+                      room.activeScreenSharer.id === room.selfId
+                        ? null
+                        : room.remoteLiveKitScreenTracks.get(room.activeScreenSharer.id)
+                    }
                     isScreenShare
                   />
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                  {room.participants.map((p) => (
-                    <RoomVideoTile
-                      key={p.id}
-                      participant={p}
-                      isSelf={p.id === room.selfId}
-                      isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
-                      videoStream={p.id === room.selfId ? room.localVideoStream : null}
-                      videoTrack={room.remoteVideoTracks.get(p.id)}
-                      compact
-                      onClick={room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined}
-                    />
-                  ))}
+                  {room.participants.map((p) => {
+                    const selfTile = p.id === room.selfId;
+                    return (
+                      <RoomVideoTile
+                        key={p.id}
+                        participant={p}
+                        isSelf={selfTile}
+                        isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
+                        lang={activeLang}
+                        videoStream={selfTile ? room.localVideoStream : null}
+                        videoTrack={selfTile ? null : room.remoteVideoTracks.get(p.id)}
+                        livekitTrack={
+                          selfTile
+                            ? room.localLiveKitVideoTrack
+                            : room.remoteLiveKitVideoTracks.get(p.id)
+                        }
+                        compact
+                        onClick={room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             ) : layoutMode === 'spotlight' && spotlightParticipant ? (
-              <div className="flex h-full flex-col gap-2">
+              <div className="flex h-full flex-col gap-2.5">
                 <div className="w-full max-w-3xl mx-auto">
                   <RoomVideoTile
                     participant={spotlightParticipant}
                     isSelf={spotlightParticipant.id === room.selfId}
                     isActiveSpeaker={room.activeSpeakerIds.has(spotlightParticipant.id)}
+                    lang={activeLang}
                     videoStream={
                       spotlightParticipant.id === room.selfId ? room.localVideoStream : null
                     }
-                    videoTrack={room.remoteVideoTracks.get(spotlightParticipant.id)}
+                    videoTrack={
+                      spotlightParticipant.id === room.selfId
+                        ? null
+                        : room.remoteVideoTracks.get(spotlightParticipant.id)
+                    }
+                    livekitTrack={
+                      spotlightParticipant.id === room.selfId
+                        ? room.localLiveKitVideoTrack
+                        : room.remoteLiveKitVideoTracks.get(spotlightParticipant.id)
+                    }
                     onClick={
                       room.isModerator
                         ? () => room.hostSetSpotlight(spotlightParticipant.id)
@@ -1067,26 +1290,35 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                     {room.participants
                       .filter((p) => p.id !== spotlightParticipant.id)
-                      .map((p) => (
-                        <RoomVideoTile
-                          key={p.id}
-                          participant={p}
-                          isSelf={p.id === room.selfId}
-                          isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
-                          videoStream={p.id === room.selfId ? room.localVideoStream : null}
-                          videoTrack={room.remoteVideoTracks.get(p.id)}
-                          compact
-                          onClick={
-                            room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined
-                          }
-                        />
-                      ))}
+                      .map((p) => {
+                        const selfTile = p.id === room.selfId;
+                        return (
+                          <RoomVideoTile
+                            key={p.id}
+                            participant={p}
+                            isSelf={selfTile}
+                            isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
+                            lang={activeLang}
+                            videoStream={selfTile ? room.localVideoStream : null}
+                            videoTrack={selfTile ? null : room.remoteVideoTracks.get(p.id)}
+                            livekitTrack={
+                              selfTile
+                                ? room.localLiveKitVideoTrack
+                                : room.remoteLiveKitVideoTracks.get(p.id)
+                            }
+                            compact
+                            onClick={
+                              room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined
+                            }
+                          />
+                        );
+                      })}
                   </div>
                 )}
               </div>
             ) : (
               <div
-                className={`grid gap-2 ${
+                className={`grid gap-2.5 ${
                   room.participants.length <= 2
                     ? 'grid-cols-1 sm:grid-cols-2'
                     : room.participants.length <= 6
@@ -1094,97 +1326,107 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                       : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
                 }`}
               >
-                {room.participants.map((p) => (
-                  <RoomVideoTile
-                    key={p.id}
-                    participant={p}
-                    isSelf={p.id === room.selfId}
-                    isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
-                    videoStream={p.id === room.selfId ? room.localVideoStream : null}
-                    videoTrack={room.remoteVideoTracks.get(p.id)}
-                    compact={room.participants.length > 4}
-                    onClick={room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined}
-                  />
-                ))}
+                {room.participants.map((p) => {
+                  const selfTile = p.id === room.selfId;
+                  return (
+                    <RoomVideoTile
+                      key={p.id}
+                      participant={p}
+                      isSelf={selfTile}
+                      isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
+                      lang={activeLang}
+                      videoStream={selfTile ? room.localVideoStream : null}
+                      videoTrack={selfTile ? null : room.remoteVideoTracks.get(p.id)}
+                      livekitTrack={
+                        selfTile
+                          ? room.localLiveKitVideoTrack
+                          : room.remoteLiveKitVideoTracks.get(p.id)
+                      }
+                      compact={room.participants.length > 4}
+                      onClick={room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined}
+                    />
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Side Drawer: Participants or Chat */}
+          {/* Glass Side Drawer: Participants or Chat */}
           {sideTab !== 'none' && (
-            <aside className="flex h-[240px] lg:h-auto lg:w-[290px] shrink-0 flex-col border-t lg:border-t-0 lg:border-l border-amber-200/15 bg-[#0c111d]">
-              <div className="flex shrink-0 items-center border-b border-amber-200/12 px-2 py-1.5 gap-1">
+            <aside className="flex h-[240px] lg:h-auto lg:w-[292px] shrink-0 flex-col border-t lg:border-t-0 lg:border-s border-sky-300/20 bg-[#08193d]/70 backdrop-blur-xl">
+              <div className="flex shrink-0 items-center border-b border-sky-300/18 px-2 py-1.5 gap-1">
                 <button
                   type="button"
                   onClick={() => setSideTab('chat')}
-                  className={`flex-1 h-8 rounded-md text-[11px] font-semibold cursor-pointer ${
+                  className={`flex-1 h-8 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
                     sideTab === 'chat'
-                      ? 'bg-amber-400/20 text-amber-100'
-                      : 'text-amber-100/65 hover:text-amber-50'
+                      ? 'bg-sky-500/28 border border-sky-300/40 text-white'
+                      : 'text-sky-100/70 hover:text-white'
                   }`}
                 >
-                  ჩატი
+                  {s.chatTab}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSideTab('participants')}
-                  className={`flex-1 h-8 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
+                  className={`flex-1 h-8 rounded-full text-[11px] font-semibold tabular-nums cursor-pointer transition-colors ${
                     sideTab === 'participants'
-                      ? 'bg-amber-400/20 text-amber-100'
-                      : 'text-amber-100/65 hover:text-amber-50'
+                      ? 'bg-sky-500/28 border border-sky-300/40 text-white'
+                      : 'text-sky-100/70 hover:text-white'
                   }`}
                 >
-                  მონაწილეები ({room.participants.length})
+                  {s.participantsTab} ({room.participants.length})
                 </button>
               </div>
 
               {sideTab === 'participants' ? (
-                <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
+                <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2">
                   <div
                     data-testid="chavruta-room-invite-card"
-                    className="rounded-lg border border-amber-300/25 bg-[#0a101e] p-2 space-y-1.5"
+                    className="rounded-xl border border-sky-300/25 bg-[#06122c]/70 p-2.5 space-y-1.5"
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-amber-200">
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-sky-100">
                       <span className="inline-flex items-center gap-1">
-                        <Link2 className="h-3 w-3 text-amber-300" aria-hidden="true" />
-                        <span>მოწვევის ბმული</span>
+                        <Link2 className="h-3 w-3 text-sky-300" aria-hidden="true" />
+                        <span>{s.inviteCardTitle}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-amber-100/70">
+                      <span className="font-mono text-[10px] text-sky-200/75">
                         {room.roomMeta.inviteCode}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       <input
                         type="text"
                         readOnly
                         value={buildRoomInviteUrl(room.roomMeta.inviteCode)}
                         onFocus={(e) => e.currentTarget.select()}
-                        aria-label="მოწვევის ბმული"
-                        className="h-7 min-w-0 flex-1 rounded-md border border-amber-200/18 bg-[#060911] px-2 font-mono text-[10px] text-amber-50/90 focus:border-amber-300/50 focus:outline-none"
+                        aria-label={s.inviteCardTitle}
+                        className="h-7 min-w-0 flex-1 rounded-lg border border-sky-200/20 bg-[#040c1f] px-2 font-mono text-[10px] text-sky-50/90 focus:border-sky-300/60 focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => void handleCopyInviteLink()}
-                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-amber-300/40 bg-amber-400/20 px-2 text-[10px] font-semibold text-amber-100 hover:bg-amber-400/30 cursor-pointer whitespace-nowrap"
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-sky-300/45 bg-sky-500/25 px-2 text-[10px] font-semibold text-white hover:bg-sky-500/35 cursor-pointer whitespace-nowrap"
                       >
                         {copiedInvite === 'link' ? (
                           <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" />
                         ) : (
                           <Copy className="h-3 w-3" aria-hidden="true" />
                         )}
-                        <span>{copiedInvite === 'link' ? 'მზადაა' : 'კოპირება'}</span>
+                        <span>{copiedInvite === 'link' ? s.linkCopied : s.inviteLink}</span>
                       </button>
                     </div>
                   </div>
+
                   {raisedHands.length > 0 && (
-                    <div className="space-y-1 border-b border-amber-200/15 pb-2">
+                    <div className="space-y-1 border-b border-sky-200/15 pb-2">
                       <div className="px-1 text-[10.5px] font-semibold text-amber-300">
-                        აწეული ხელები ({raisedHands.length})
+                        {s.raisedHandsQueue} ({raisedHands.length})
                       </div>
                       {raisedHands.map((p) => (
                         <div
                           key={`hand-${p.id}`}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-amber-400/10 px-2 py-1.5 text-[11px]"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-amber-400/10 px-2 py-1.5 text-[11px]"
                         >
                           <span className="truncate font-medium text-amber-100">{p.name}</span>
                           {room.isModerator && (
@@ -1193,7 +1435,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                               onClick={() => room.hostGrantFloor(p.id)}
                               className="shrink-0 rounded-md bg-amber-400/25 px-2 py-1 text-[10px] font-semibold text-amber-100 hover:bg-amber-400/40 cursor-pointer"
                             >
-                              სიტყვა რაბისთან
+                              {s.grantFloor}
                             </button>
                           )}
                         </div>
@@ -1207,21 +1449,21 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                       return (
                         <li
                           key={p.id}
-                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-white/5 text-[11px]"
+                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.06] text-[11px]"
                         >
                           <div className="flex min-w-0 items-center gap-1.5">
                             {p.role === 'host' && (
-                              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-label={s.hostRole} />
                             )}
                             {p.role === 'cohost' && (
-                              <Shield className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+                              <Shield className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-label={s.cohostRole} />
                             )}
-                            <span className="truncate text-amber-50">
+                            <span className="truncate text-white/95">
                               {p.name}
-                              {isSelf ? ' (თქვენ)' : ''}
+                              {isSelf ? ` (${s.you})` : ''}
                             </span>
                             {p.muted ? (
-                              <MicOff className="h-3 w-3 shrink-0 text-rose-300/80" aria-hidden="true" />
+                              <MicOff className="h-3 w-3 shrink-0 text-rose-300/85" aria-hidden="true" />
                             ) : (
                               <Mic className="h-3 w-3 shrink-0 text-emerald-300" aria-hidden="true" />
                             )}
@@ -1232,22 +1474,22 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                               <button
                                 type="button"
                                 onClick={() => room.hostGrantFloor(p.hasRabbiFloor ? null : p.id)}
-                                title="რაბისთან საუბრის ნებართვა"
+                                title={p.hasRabbiFloor ? s.releaseFloor : s.grantFloor}
+                                aria-label={p.hasRabbiFloor ? s.releaseFloor : s.grantFloor}
                                 className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer ${
                                   p.hasRabbiFloor
-                                    ? 'bg-amber-400/30 text-amber-200'
-                                    : 'text-amber-100/70 hover:bg-white/10'
+                                    ? 'bg-sky-500/30 text-sky-100'
+                                    : 'text-sky-100/70 hover:bg-white/10'
                                 }`}
-                                aria-label="Grant Rabbi floor"
                               >
                                 <Sparkles className="h-3 w-3" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => room.hostMuteParticipant(p.id)}
-                                title="გაჩუმება"
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-amber-100/70 hover:bg-white/10 cursor-pointer"
-                                aria-label="Mute participant"
+                                title={s.muteParticipant}
+                                aria-label={s.muteParticipant}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-sky-100/70 hover:bg-white/10 cursor-pointer"
                               >
                                 <VolumeX className="h-3 w-3" />
                               </button>
@@ -1260,13 +1502,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                                       p.role === 'cohost' ? 'participant' : 'cohost'
                                     )
                                   }
-                                  title={
-                                    p.role === 'cohost'
-                                      ? 'თანამასპინძლობის მოხსნა'
-                                      : 'თანამასპინძლად დანიშვნა'
-                                  }
-                                  className="flex h-7 w-7 items-center justify-center rounded-md text-sky-200/80 hover:bg-white/10 cursor-pointer"
-                                  aria-label="Toggle co-host"
+                                  title={p.role === 'cohost' ? s.demoteCohost : s.promoteCohost}
+                                  aria-label={p.role === 'cohost' ? s.demoteCohost : s.promoteCohost}
+                                  className="flex h-7 w-7 items-center justify-center rounded-md text-sky-200/85 hover:bg-white/10 cursor-pointer"
                                 >
                                   <Shield className="h-3 w-3" />
                                 </button>
@@ -1274,9 +1512,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                               <button
                                 type="button"
                                 onClick={() => room.hostRemoveParticipant(p.id)}
-                                title="ოთახიდან გაძევება"
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-rose-300/80 hover:bg-rose-500/20 cursor-pointer"
-                                aria-label="Remove participant"
+                                title={s.removeParticipant}
+                                aria-label={s.removeParticipant}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-rose-300/85 hover:bg-rose-500/20 cursor-pointer"
                               >
                                 <UserMinus className="h-3 w-3" />
                               </button>
@@ -1290,71 +1528,81 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               ) : (
                 <>
                   <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2 text-[11.5px]">
-                    {room.chat.map((msg) => {
-                      if (msg.kind === 'system') {
+                    {room.chat.length === 0 ? (
+                      <p className="py-8 text-center text-[11px] text-sky-100/50">
+                        {s.emptyChat}
+                      </p>
+                    ) : (
+                      room.chat.map((msg) => {
+                        if (msg.kind === 'system') {
+                          return (
+                            <div
+                              key={msg.id}
+                              className="text-center text-[10px] text-sky-200/55"
+                            >
+                              {msg.text}
+                            </div>
+                          );
+                        }
+                        const isRabbiMsg = msg.kind === 'rabbi_transcript';
+                        const isRabbiQ = msg.kind === 'rabbi_question';
                         return (
                           <div
                             key={msg.id}
-                            className="text-center text-[10px] text-amber-100/50"
+                            className={`rounded-xl px-2.5 py-1.5 backdrop-blur-sm ${
+                              isRabbiMsg
+                                ? 'bg-sky-500/18 border border-sky-300/30'
+                                : isRabbiQ
+                                  ? 'bg-indigo-500/20 border border-indigo-300/30'
+                                  : 'bg-white/[0.07] border border-white/10'
+                            }`}
                           >
-                            {msg.text}
+                            <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-sky-100/70">
+                              <span className="font-semibold text-sky-50">
+                                {msg.senderName}
+                                {isRabbiQ
+                                  ? ` · ${s.rabbiQuestionBadge}`
+                                  : isRabbiMsg
+                                    ? ` · ${s.rabbiReplyBadge}`
+                                    : ''}
+                              </span>
+                            </div>
+                            <p dir="auto" className="whitespace-pre-wrap break-words text-white/95">
+                              {msg.text}
+                            </p>
                           </div>
                         );
-                      }
-                      const isRabbiMsg = msg.kind === 'rabbi_transcript';
-                      const isRabbiQ = msg.kind === 'rabbi_question';
-                      return (
-                        <div
-                          key={msg.id}
-                          className={`rounded-lg px-2.5 py-1.5 ${
-                            isRabbiMsg
-                              ? 'bg-amber-400/12 border border-amber-300/25'
-                              : isRabbiQ
-                                ? 'bg-sky-500/12 border border-sky-300/25'
-                                : 'bg-white/5'
-                          }`}
-                        >
-                          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-amber-100/65">
-                            <span className="font-semibold text-amber-100/90">
-                              {msg.senderName}
-                              {isRabbiQ ? ' · კითხვა რაბის' : ''}
-                            </span>
-                          </div>
-                          <p dir="auto" className="whitespace-pre-wrap break-words text-[#f5f0e3]">
-                            {msg.text}
-                          </p>
-                        </div>
-                      );
-                    })}
+                      })
+                    )}
                     <div ref={chatEndRef} />
                   </div>
 
                   <form
                     onSubmit={handleSendChatOrQuestion}
-                    className="shrink-0 space-y-1.5 border-t border-amber-200/15 p-2"
+                    className="shrink-0 space-y-1.5 border-t border-sky-300/18 p-2"
                   >
                     <div className="flex items-center gap-1 text-[10px]">
                       <button
                         type="button"
                         onClick={() => setChatTarget('room')}
-                        className={`rounded px-2 py-0.5 font-semibold cursor-pointer ${
+                        className={`rounded-full px-2.5 py-0.5 font-semibold cursor-pointer ${
                           chatTarget === 'room'
-                            ? 'bg-amber-400/20 text-amber-100'
-                            : 'text-amber-100/55 hover:text-amber-100'
+                            ? 'bg-sky-500/30 text-white'
+                            : 'text-sky-100/60 hover:text-white'
                         }`}
                       >
-                        ოთახის ჩატი
+                        {s.chatTargetRoom}
                       </button>
                       <button
                         type="button"
                         onClick={() => setChatTarget('rabbi')}
-                        className={`rounded px-2 py-0.5 font-semibold cursor-pointer ${
+                        className={`rounded-full px-2.5 py-0.5 font-semibold cursor-pointer ${
                           chatTarget === 'rabbi'
-                            ? 'bg-amber-400/20 text-amber-100'
-                            : 'text-amber-100/55 hover:text-amber-100'
+                            ? 'bg-sky-500/30 text-white'
+                            : 'text-sky-100/60 hover:text-white'
                         }`}
                       >
-                        ჰკითხე რაბის
+                        {s.chatTargetRabbi}
                       </button>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1363,17 +1611,15 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                         value={chatDraft}
                         onChange={(e) => setChatDraft(e.target.value)}
                         placeholder={
-                          chatTarget === 'rabbi'
-                            ? 'დაუსვით კითხვა რაბის…'
-                            : 'დაწერეთ შეტყობინება…'
+                          chatTarget === 'rabbi' ? s.askRabbiPlaceholder : s.chatPlaceholder
                         }
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-amber-200/20 bg-[#080c15] px-2.5 text-xs text-white placeholder:text-amber-100/40 focus:border-amber-300/60 focus:outline-none"
+                        className="h-9 min-w-0 flex-1 rounded-full border border-sky-200/20 bg-[#040d23]/80 px-3 text-xs text-white placeholder:text-sky-100/40 focus:border-sky-300/65 focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={!chatDraft.trim()}
-                        aria-label="Send message"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-300/40 bg-amber-400/20 text-amber-100 hover:bg-amber-400/35 disabled:opacity-40 cursor-pointer"
+                        aria-label={s.send}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-sky-300/45 bg-sky-500/30 text-white hover:bg-sky-400/45 disabled:opacity-40 cursor-pointer"
                       >
                         <Send className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -1385,166 +1631,85 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           )}
         </div>
 
-        {/* Zoom-Style Bottom Control Bar */}
-        <footer className="relative z-20 flex shrink-0 items-center justify-between gap-1.5 border-t border-amber-200/18 bg-[#0c1221] px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => void room.toggleMic()}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                room.isMicOn
-                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              {room.isMicOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4 text-rose-300" />}
-              <span className="hidden sm:inline">{room.isMicOn ? 'ხმა ჩართ.' : 'ხმა გამორთ.'}</span>
-            </button>
+        {/* Premium Glassmorphism Control Deck + Bottom Connection Status Bar */}
+        <footer className="relative z-20 shrink-0 border-t border-sky-400/30 bg-[linear-gradient(180deg,rgba(15,38,94,0.78)_0%,rgba(6,17,44,0.92)_100%)] backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(147,197,253,0.35),0_-10px_30px_rgba(3,10,30,0.45)] pb-[env(safe-area-inset-bottom)]">
+          {/* Glowing bottom rim highlight matching reference design */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-sky-300/80 to-transparent"
+          />
 
-            <button
-              type="button"
+          {/* Circular Glass Control Deck */}
+          <div className="flex flex-wrap items-start justify-center gap-x-2 gap-y-2.5 px-2.5 pt-3 pb-2.5 sm:gap-x-3 sm:px-4">
+            <DockCircleButton
+              icon={room.isCameraOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5 text-rose-200" />}
+              label={s.camera}
+              active={room.isCameraOn}
               onClick={() => void room.toggleCamera()}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                room.isCameraOn
-                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              {room.isCameraOn ? (
-                <Video className="h-4 w-4" />
-              ) : (
-                <VideoOff className="h-4 w-4 text-rose-300" />
-              )}
-              <span className="hidden sm:inline">კამერა</span>
-            </button>
+              ariaPressed={room.isCameraOn}
+              title={room.isCameraOn ? s.cameraOn : s.cameraOff}
+              subChevron
+              onChevronClick={(e) => {
+                e.stopPropagation();
+                openDeviceSettingsModal();
+              }}
+              chevronAriaLabel={s.cameraDevice}
+            />
 
-            <button
-              type="button"
-              data-testid="chavruta-room-screen-share-btn"
-              onClick={() => void room.toggleScreenShare()}
-              aria-pressed={room.isScreenSharing}
+            <DockCircleButton
+              icon={room.isMicOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5 text-rose-200" />}
+              label={s.mic}
+              active={room.isMicOn}
+              onClick={() => void room.toggleMic()}
+              ariaPressed={room.isMicOn}
+              title={room.isMicOn ? s.micOn : s.micOff}
+              subChevron
+              onChevronClick={(e) => {
+                e.stopPropagation();
+                openDeviceSettingsModal();
+              }}
+              chevronAriaLabel={s.micDevice}
+            />
+
+            <DockCircleButton
+              dataTestId="chavruta-room-screen-share-btn"
+              icon={room.isScreenSharing ? <MonitorOff className="h-5 w-5" /> : <MonitorUp className="h-5 w-5" />}
+              label={room.isScreenSharing ? s.stopScreenShare : s.shareScreen}
+              active={room.isScreenSharing}
               disabled={!room.isScreenSharing && !room.canShareScreen}
+              ariaPressed={room.isScreenSharing}
               title={
                 room.isScreenSharing
-                  ? 'ეკრანის გაზიარების გაჩერება'
+                  ? s.stopScreenShare
                   : !room.canShareScreen
-                    ? 'მასპინძელმა დროებით შეზღუდა ეკრანის გაზიარება'
-                    : 'ეკრანის გაზიარება'
+                    ? s.errHostBlockedScreenShare
+                    : s.shareScreen
               }
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                room.isScreenSharing
-                  ? 'border-sky-300/70 bg-sky-500/25 text-sky-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              {room.isScreenSharing ? (
-                <MonitorOff className="h-4 w-4 text-sky-200" />
-              ) : (
-                <MonitorUp className="h-4 w-4 text-sky-300" />
-              )}
-              <span className="hidden sm:inline">
-                {room.isScreenSharing ? 'გაჩერება' : 'ეკრანი'}
-              </span>
-            </button>
+              onClick={() => void room.toggleScreenShare()}
+            />
 
-            <button
-              type="button"
-              onClick={room.toggleHandRaise}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                room.selfParticipant?.handRaisedAt
-                  ? 'border-amber-300 bg-amber-400/30 text-amber-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <Hand className="h-4 w-4" />
-              <span className="hidden sm:inline">ხელი</span>
-            </button>
-
-            <button
-              type="button"
+            <DockCircleButton
+              icon={<Users className="h-5 w-5" />}
+              label={s.participants}
+              active={sideTab === 'participants'}
+              badge={room.participants.length}
               onClick={() => setSideTab((t) => (t === 'participants' ? 'none' : 'participants'))}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                sideTab === 'participants'
-                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <Users className="h-4 w-4" />
-              <span>{room.participants.length}</span>
-            </button>
+            />
 
-            <button
-              type="button"
+            <DockCircleButton
+              icon={<MessageSquareText className="h-5 w-5" />}
+              label={s.chat}
+              active={sideTab === 'chat'}
               onClick={() => setSideTab((t) => (t === 'chat' ? 'none' : 'chat'))}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                sideTab === 'chat'
-                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <MessageSquareText className="h-4 w-4" />
-              <span className="hidden sm:inline">ჩატი</span>
-            </button>
+            />
 
-            <button
-              type="button"
-              data-testid="chavruta-room-context-btn"
-              aria-pressed={showContextDrawer}
-              title={
-                room.isModerator
-                  ? 'ტექსტის ან ფაილის დამატება ოთახის კონტექსტში'
-                  : 'ოთახის მიმაგრებული წყაროების ნახვა'
-              }
-              onClick={() => setShowContextDrawer(true)}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                showContextDrawer || room.attachedContexts.length > 0
-                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <FileText className="h-4 w-4 text-amber-300" />
-              <span className="hidden sm:inline">წყარო</span>
-              {room.attachedContexts.length > 0 && (
-                <span className="tabular-nums text-[10px] text-amber-200">
-                  · {room.attachedContexts.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="chavruta-room-visual-btn"
-              aria-pressed={room.visualOpen}
-              title={
-                room.isModerator
-                  ? 'რუკა, სქემა ან სურათების გაზიარება ოთახში'
-                  : 'ოთახის ვიზუალური განმარტების ნახვა'
-              }
-              onClick={() => room.openVisualStudio()}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                room.visualOpen || room.visualHistory.length > 0
-                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <ImageIcon className="h-4 w-4 text-amber-300" />
-              <span className="hidden sm:inline">ვიზუალი</span>
-              {room.visualHistory.length > 0 && (
-                <span className="tabular-nums text-[10px] text-amber-200">
-                  · {room.visualHistory.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="chavruta-room-daf-sync-toggle"
-              aria-pressed={dafSyncEnabled}
-              title={
-                dafSyncEnabled
-                  ? 'დაფთან ავტომატური გაყოლა ჩართულია'
-                  : 'დაფთან ავტომატური გაყოლა გამორთულია'
-              }
+            <DockCircleButton
+              dataTestId="chavruta-room-daf-sync-toggle"
+              icon={<Crosshair className="h-5 w-5" />}
+              label={s.whiteboard}
+              active={dafSyncEnabled}
+              ariaPressed={dafSyncEnabled}
+              title={dafSyncEnabled ? s.dafSyncOn : s.dafSyncOff}
               onClick={() => {
                 setDafSyncEnabled((prev) => {
                   const next = !prev;
@@ -1552,41 +1717,97 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   return next;
                 });
               }}
-              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                dafSyncEnabled
-                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
-                  : 'border-white/15 bg-[#151c2f] text-white/65 hover:bg-white/10'
-              }`}
-            >
-              <Crosshair className={`h-4 w-4 ${dafSyncEnabled ? 'text-emerald-300' : 'text-white/55'}`} />
-              <span className="hidden sm:inline">სინქი</span>
-            </button>
-          </div>
+            />
 
-          <div className="flex shrink-0 items-center gap-1.5">
+            <DockCircleButton
+              icon={<Bot className="h-5 w-5" />}
+              label={s.aiRabbi}
+              active={isRabbiActive}
+              ariaPressed={isRabbiActive}
+              title={s.rabbiSharedTitle}
+              onClick={() => {
+                if (room.isModerator) {
+                  if (isRabbiActive) {
+                    room.stopRabbi();
+                  } else {
+                    startRabbiWithBestKey();
+                  }
+                } else {
+                  setSideTab('chat');
+                  setChatTarget('rabbi');
+                }
+              }}
+            />
+
+            <DockCircleButton
+              icon={<Hand className="h-5 w-5" />}
+              label={s.raiseHand}
+              active={Boolean(room.selfParticipant?.handRaisedAt)}
+              ariaPressed={Boolean(room.selfParticipant?.handRaisedAt)}
+              title={room.selfParticipant?.handRaisedAt ? s.lowerHand : s.raiseHand}
+              onClick={room.toggleHandRaise}
+            />
+
+            <DockCircleButton
+              dataTestId="chavruta-room-context-btn"
+              icon={<FileText className="h-5 w-5" />}
+              label={s.sources}
+              active={showContextDrawer || room.attachedContexts.length > 0}
+              ariaPressed={showContextDrawer}
+              badge={room.attachedContexts.length > 0 ? room.attachedContexts.length : null}
+              onClick={() => setShowContextDrawer(true)}
+            />
+
+            <DockCircleButton
+              dataTestId="chavruta-room-visual-btn"
+              icon={<ImageIcon className="h-5 w-5" />}
+              label={s.visualStudio}
+              active={room.visualOpen || room.visualHistory.length > 0}
+              ariaPressed={room.visualOpen}
+              badge={room.visualHistory.length > 0 ? room.visualHistory.length : null}
+              onClick={() => room.openVisualStudio()}
+            />
+
+            <DockCircleButton
+              icon={
+                copiedInvite === 'link' ? (
+                  <Check className="h-5 w-5 text-emerald-200" />
+                ) : (
+                  <Link2 className="h-5 w-5" />
+                )
+              }
+              label={copiedInvite === 'link' ? s.linkCopied : s.inviteLink}
+              active={copiedInvite === 'link'}
+              title={s.copyInviteLink}
+              onClick={() => void handleCopyInviteLink()}
+            />
+
+            <DockCircleButton
+              dataTestId="chavruta-room-settings-btn"
+              icon={<Settings className="h-5 w-5" />}
+              label={s.settings}
+              active={showDeviceSettings}
+              ariaHasPopup="dialog"
+              onClick={openDeviceSettingsModal}
+            />
+
             {room.isModerator && (
-              <div ref={hostMenuRef} className="relative shrink-0">
-                <button
-                  type="button"
-                  data-testid="chavruta-host-menu-btn"
-                  aria-haspopup="menu"
-                  aria-expanded={showHostMenu}
+              <div ref={hostMenuRef} className="relative">
+                <DockCircleButton
+                  dataTestId="chavruta-host-menu-btn"
+                  icon={<SlidersHorizontal className="h-5 w-5" />}
+                  label={s.hostControls}
+                  active={showHostMenu}
+                  ariaHasPopup="menu"
+                  ariaExpanded={showHostMenu}
                   onClick={() => setShowHostMenu((v) => !v)}
-                  className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                    showHostMenu
-                      ? 'border-amber-300 bg-amber-400/25 text-amber-50'
-                      : 'border-amber-300/35 bg-[#151c2f] text-amber-100 hover:bg-amber-400/15'
-                  }`}
-                >
-                  <SlidersHorizontal className="h-4 w-4" />
-                  <span className="hidden sm:inline">მართვა</span>
-                </button>
+                />
                 {showHostMenu && (
                   <div
                     role="menu"
                     data-testid="chavruta-host-menu"
-                    aria-label="ოთახის მართვა"
-                    className="absolute bottom-full right-0 mb-2 z-[450] w-64 max-w-[calc(100vw-24px)] rounded-xl border border-amber-300/45 bg-[#0d1323] p-2 shadow-[0_14px_38px_rgba(0,0,0,0.8)] space-y-1.5 text-[11.5px]"
+                    aria-label={s.hostControls}
+                    className={`absolute bottom-full ${isRtl ? 'left-0' : 'right-0'} mb-2.5 z-[450] w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-sky-300/40 bg-[#081a42]/95 p-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.72)] backdrop-blur-2xl space-y-1.5 text-[11.5px]`}
                   >
                     <button
                       type="button"
@@ -1595,10 +1816,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                         room.hostMuteAll();
                         setShowHostMenu(false);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-amber-50 hover:bg-white/10 cursor-pointer"
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-start text-white hover:bg-white/10 cursor-pointer"
                     >
                       <VolumeX className="h-4 w-4 text-rose-300 shrink-0" />
-                      <span>ყველას გაჩუმება</span>
+                      <span>{s.muteAll}</span>
                     </button>
                     <button
                       type="button"
@@ -1606,41 +1827,39 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                       onClick={() =>
                         room.hostUpdateSettings({ isLocked: !room.settings.isLocked })
                       }
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-amber-50 hover:bg-white/10 cursor-pointer"
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-start text-white hover:bg-white/10 cursor-pointer"
                     >
                       {room.settings.isLocked ? (
                         <Unlock className="h-4 w-4 text-emerald-300 shrink-0" />
                       ) : (
                         <Lock className="h-4 w-4 text-amber-300 shrink-0" />
                       )}
-                      <span>
-                        {room.settings.isLocked ? 'ოთახის გახსნა' : 'ოთახის ჩაკეტვა'}
-                      </span>
+                      <span>{room.settings.isLocked ? s.unlockRoom : s.lockRoom}</span>
                     </button>
-                    <label className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/5 cursor-pointer">
-                      <span>მიკროფონის თავისუფალი ჩართვა</span>
+                    <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.06] cursor-pointer">
+                      <span>{s.allowSelfUnmuteLabel}</span>
                       <input
                         type="checkbox"
                         checked={room.settings.allowSelfUnmute}
                         onChange={(e) =>
                           room.hostUpdateSettings({ allowSelfUnmute: e.target.checked })
                         }
-                        className="accent-amber-400"
+                        className="accent-sky-400"
                       />
                     </label>
-                    <label className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/5 cursor-pointer">
-                      <span>რაბისთვის კითხვის უფლება</span>
+                    <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.06] cursor-pointer">
+                      <span>{s.allowAskRabbiLabel}</span>
                       <input
                         type="checkbox"
                         checked={room.settings.allowParticipantAskRabbi}
                         onChange={(e) =>
                           room.hostUpdateSettings({ allowParticipantAskRabbi: e.target.checked })
                         }
-                        className="accent-amber-400"
+                        className="accent-sky-400"
                       />
                     </label>
-                    <label className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/5 cursor-pointer">
-                      <span>ეკრანის გაზიარების უფლება</span>
+                    <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.06] cursor-pointer">
+                      <span>{s.allowScreenShareLabel}</span>
                       <input
                         type="checkbox"
                         data-testid="chavruta-host-screen-share-toggle"
@@ -1658,60 +1877,206 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               </div>
             )}
 
-            <button
-              type="button"
+            <DockCircleButton
+              dataTestId="chavruta-room-leave-btn"
+              icon={<PhoneOff className="h-5 w-5" />}
+              label={s.leave}
+              danger
               onClick={() => {
                 setIsFullscreen(false);
                 onFullWidthChange?.(false);
                 void room.leaveRoom();
               }}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-[11px] font-semibold text-white hover:bg-rose-500 whitespace-nowrap cursor-pointer"
+            />
+          </div>
+
+          {/* Bottom Quality / Security / LiveKit Status Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/12 bg-[#040e27]/65 px-3.5 py-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className={`inline-flex items-center gap-1.5 font-medium ${qualityColor}`}>
+                <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
+                  {[1, 2, 3, 4].map((bar) => (
+                    <span
+                      key={bar}
+                      style={{ height: `${bar * 25}%` }}
+                      className={`w-[3px] rounded-sm ${
+                        bar <= qualityBarsActive ? 'bg-current' : 'bg-white/20'
+                      }`}
+                    />
+                  ))}
+                </span>
+                <Signal className="sr-only" aria-hidden="true" />
+                <span>{qualityLabel}</span>
+              </span>
+              <span className="hidden sm:inline text-sky-200/25" aria-hidden="true">|</span>
+              <span className="inline-flex items-center gap-1.5 text-sky-100/80">
+                <ShieldCheck
+                  className={`h-3.5 w-3.5 ${isSecureContext ? 'text-sky-300' : 'text-amber-300'}`}
+                  aria-hidden="true"
+                />
+                <span>{isSecureContext ? s.secureConnection : s.insecureConnection}</span>
+              </span>
+            </div>
+
+            <div
+              data-testid="chavruta-room-livekit-badge"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                livekitBadgeState === 'connected'
+                  ? 'border-indigo-400/50 bg-indigo-500/25 text-indigo-100 shadow-[0_0_12px_rgba(99,102,241,0.3)]'
+                  : livekitBadgeState === 'connecting'
+                    ? 'border-amber-300/45 bg-amber-500/20 text-amber-100'
+                    : 'border-sky-200/20 bg-white/[0.06] text-sky-100/65'
+              }`}
             >
-              <PhoneOff className="h-4 w-4" />
-              <span>გასვლა</span>
-            </button>
+              <span
+                className={`flex h-4 w-4 items-center justify-center rounded-full ${
+                  livekitBadgeState === 'connected'
+                    ? 'bg-violet-500 text-white'
+                    : livekitBadgeState === 'connecting'
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-white/15 text-sky-100/80'
+                }`}
+              >
+                <Zap className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+              </span>
+              <span>
+                {livekitBadgeState === 'connected'
+                  ? s.livekitConnected
+                  : livekitBadgeState === 'connecting'
+                    ? s.livekitConnecting
+                    : s.livekitUnavailable}
+              </span>
+            </div>
           </div>
         </footer>
 
+        {/* Audio / Video Device Settings Dialog */}
+        {showDeviceSettings && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={s.deviceSettings}
+            className="fixed inset-0 z-[460] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            onClick={() => setShowDeviceSettings(false)}
+          >
+            <div
+              dir={isRtl ? 'rtl' : 'ltr'}
+              className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-sky-300/35 bg-[#07183c]/95 text-white shadow-2xl backdrop-blur-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-200/15 bg-[#0b204d]/75 px-4 py-3">
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <Settings className="h-4 w-4 text-sky-300" aria-hidden="true" />
+                  <span>{s.deviceSettings}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDeviceSettings(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 text-sky-100 hover:bg-white/10 cursor-pointer"
+                  aria-label={s.close}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </header>
+              <div className="space-y-4 overflow-y-auto p-4 text-xs">
+                <label className="block space-y-1.5">
+                  <span className="font-medium text-sky-100">{s.cameraDevice}</span>
+                  <select
+                    value={room.selectedVideoInputId}
+                    onChange={(e) => void room.selectVideoDevice(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23] px-3 text-xs text-white focus:border-sky-300/70 focus:outline-none"
+                  >
+                    <option value="">{s.defaultDevice}</option>
+                    {room.availableVideoInputs.map((dev, idx) => (
+                      <option key={dev.deviceId || `cam-${idx}`} value={dev.deviceId}>
+                        {dev.label || `${s.camera} ${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="font-medium text-sky-100">{s.micDevice}</span>
+                  <select
+                    value={room.selectedAudioInputId}
+                    onChange={(e) => void room.selectAudioDevice(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23] px-3 text-xs text-white focus:border-sky-300/70 focus:outline-none"
+                  >
+                    <option value="">{s.defaultDevice}</option>
+                    {room.availableAudioInputs.map((dev, idx) => (
+                      <option key={dev.deviceId || `mic-${idx}`} value={dev.deviceId}>
+                        {dev.label || `${s.mic} ${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sky-200/15">
+                  <button
+                    type="button"
+                    onClick={() => void room.refreshMediaDevices()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-sky-200/25 bg-white/[0.07] px-3 text-xs text-sky-50 hover:bg-white/[0.15] cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>{s.refreshDevices}</span>
+                  </button>
+                  {room.isModerator && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowDeviceSettings(false);
+                        setShowGeminiSettings(true);
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-sky-300/45 bg-sky-500/25 px-3 text-xs font-semibold text-white hover:bg-sky-500/35 cursor-pointer"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      <span>{s.aiSettings}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Gemini API Key Settings Dialog */}
         {showGeminiSettings && (
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Gemini გასაღების პარამეტრები"
-            className="fixed inset-0 z-[460] flex items-center justify-center bg-black/75 p-4"
+            aria-label={s.geminiApiKeySettings}
+            className="fixed inset-0 z-[460] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
             onClick={() => setShowGeminiSettings(false)}
           >
             <div
-              className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-amber-300/40 bg-[#0b101d] text-[#f5f0e3] shadow-2xl"
+              dir={isRtl ? 'rtl' : 'ltr'}
+              className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-sky-300/35 bg-[#07183c]/95 text-white shadow-2xl backdrop-blur-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200/15 bg-[#0f1629] px-4 py-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-[#fae7b5]">
-                  <KeyRound className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                  <span>Gemini გასაღები (რაბი აბრაამისთვის)</span>
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-200/15 bg-[#0b204d]/75 px-4 py-3">
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <KeyRound className="h-4 w-4 text-sky-300" aria-hidden="true" />
+                  <span>{s.geminiApiKeySettings}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowGeminiSettings(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/20 text-amber-100/80 hover:bg-white/10 cursor-pointer"
-                  aria-label="Close settings"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 text-sky-100 hover:bg-white/10 cursor-pointer"
+                  aria-label={s.close}
                 >
                   <X className="h-4 w-4" />
                 </button>
               </header>
               <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3">
-                <p className="text-xs leading-relaxed text-amber-100/75">
-                  პირველ რიგში გამოიყენება ამ მოწყობილობაზე შენახული თქვენი Gemini გასაღები (მხოლოდ სესიის მეხსიერებაში), ხოლო მისი არარსებობისას — სერვერის <span className="font-mono text-amber-200">GEMINI_API_KEY</span>.
-                </p>
                 <GeminiSettingsSection isDark />
               </div>
-              <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-amber-200/15 bg-[#0f1629] px-4 py-3">
+              <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-sky-200/15 bg-[#0b204d]/75 px-4 py-3">
                 <button
                   type="button"
                   onClick={() => setShowGeminiSettings(false)}
-                  className="h-9 rounded-lg border border-amber-200/25 px-3 text-xs text-amber-100 hover:bg-white/10 cursor-pointer"
+                  className="h-9 rounded-full border border-sky-200/25 px-4 text-xs text-sky-100 hover:bg-white/10 cursor-pointer"
                 >
-                  დახურვა
+                  {s.close}
                 </button>
                 {room.isModerator && (
                   <button
@@ -1720,9 +2085,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                       setShowGeminiSettings(false);
                       startRabbiWithBestKey();
                     }}
-                    className="h-9 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-3 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 cursor-pointer"
+                    className="h-9 rounded-full border border-emerald-400/50 bg-emerald-500/25 px-4 text-xs font-semibold text-emerald-50 hover:bg-emerald-500/35 cursor-pointer"
                   >
-                    ჩართე რაბი ახლა
+                    {s.rabbiStart}
                   </button>
                 )}
               </footer>
@@ -1764,16 +2129,17 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   }
 
   // =========================================================================
-  // VIEW 2: LOBBY / CREATE / PRE-JOIN
+  // VIEW 2: LOBBY / CREATE / PRE-JOIN (Glassmorphism Theme)
   // =========================================================================
   return (
     <section
+      dir={isRtl ? 'rtl' : 'ltr'}
       data-testid="chavruta-group-room-lobby"
-      aria-label="ჯგუფური ხავრუთას ოთახები"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-2xl border border-amber-300/35 bg-[#0a0e18] text-[#f5f0e3]"
+      aria-label={s.studyRoomTitle}
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-3xl border border-sky-400/30 bg-[radial-gradient(125%_110%_at_50%_0%,#133275_0%,#081739_48%,#040a1a_100%)] text-white shadow-[0_24px_60px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(147,197,253,0.3)]"
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200/15 bg-[#0d1322] px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-300/20 bg-[#0b1f4d]/65 px-4 py-3 backdrop-blur-xl">
+        <div className="flex min-w-0 items-center gap-2.5">
           {subMode !== 'browse' && (
             <button
               type="button"
@@ -1782,22 +2148,22 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 setPendingTargetCode(null);
                 setSubMode('browse');
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/20 hover:bg-white/10 cursor-pointer"
-              aria-label="Back to rooms list"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/25 bg-white/[0.08] text-white hover:bg-white/[0.15] cursor-pointer"
+              aria-label={s.back}
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className={`h-4 w-4 ${isRtl ? 'rotate-180' : ''}`} />
             </button>
           )}
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-[#fae7b5]">
+            <h2 className="truncate text-sm font-semibold text-white">
               {subMode === 'create'
-                ? 'ახალი ხავრუთას ოთახი'
+                ? s.createRoom
                 : subMode === 'prejoin'
-                  ? 'შესვლა ოთახში'
-                  : 'ჯგუფური ხავრუთა (Live Rooms)'}
+                  ? s.joinRoom
+                  : s.studyRoomTitle}
             </h2>
-            <p className="truncate text-[11px] text-amber-100/60">
-              კამერა · ხმა · საერთო AI რაბი · სინქრონული დაფი · 20 მონაწილემდე
+            <p className="truncate text-[11px] text-sky-100/70">
+              {s.studyRoomsSubtitle}
             </p>
           </div>
         </div>
@@ -1807,8 +2173,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             stopPrejoinPreview();
             onClose();
           }}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-200/20 text-amber-100/80 hover:bg-white/10 cursor-pointer"
-          aria-label="Close group rooms"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-200/25 bg-white/[0.08] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
+          aria-label={s.close}
         >
           <X className="h-4 w-4" />
         </button>
@@ -1819,15 +2185,15 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           <div
             role="status"
             data-testid="chavruta-room-ws-warning"
-            className="rounded-lg border border-amber-300/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-100"
+            className="rounded-xl border border-amber-300/40 bg-amber-950/45 px-3 py-2 text-xs text-amber-100"
           >
-            ამ დომეინზე რეალურ დროში სასწავლო ოთახის WebSocket სერვერი ჯერ არ არის კონფიგურირებული (საჭიროა Node.js/Cloudflare WS ან <code className="font-mono text-[10.5px]">CHAVRUTA_ROOM_WS_RELAY_URL</code>).
+            {s.wsNotConfiguredWarning}
           </div>
         )}
         {lobbyError && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-400/40 bg-rose-950/45 px-3 py-2 text-xs text-rose-100"
+            className="rounded-xl border border-rose-400/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-100"
           >
             {lobbyError}
           </div>
@@ -1842,19 +2208,19 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   setLobbyError(null);
                   setSubMode('create');
                 }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-400 px-4 text-xs font-semibold text-stone-950 hover:bg-amber-300 whitespace-nowrap cursor-pointer"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 px-5 text-xs font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:from-sky-300 hover:to-blue-500 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                <span>ახალი ოთახის შექმნა</span>
+                <span>{s.createNewRoom}</span>
               </button>
               <button
                 type="button"
                 onClick={() => void fetchPublicRooms()}
                 disabled={loadingRooms}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-amber-200/25 px-3 text-xs font-medium text-amber-100 hover:bg-white/5 whitespace-nowrap cursor-pointer"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-sky-200/25 bg-white/[0.08] px-4 text-xs font-medium text-sky-50 hover:bg-white/[0.15] whitespace-nowrap cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingRooms ? 'animate-spin' : ''}`} />
-                <span>განახლება</span>
+                <span>{s.refresh}</span>
               </button>
             </div>
 
@@ -1864,7 +2230,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 e.preventDefault();
                 const norm = extractInviteCodeFromInput(inviteInput);
                 if (!norm) {
-                  setLobbyError('შეიყვანეთ მოწვევის კოდი ან სრული ბმული.');
+                  setLobbyError(s.invalidInviteCode);
                   return;
                 }
                 setInviteInput(norm);
@@ -1872,62 +2238,58 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 setLobbyError(null);
                 setSubMode('prejoin');
               }}
-              className="flex flex-col sm:flex-row gap-2 border-y border-amber-200/12 py-3"
+              className="flex flex-col sm:flex-row gap-2 border-y border-sky-300/15 py-3"
             >
               <input
                 type="text"
                 data-testid="chavruta-room-invite-input"
                 value={inviteInput}
                 onChange={(e) => setInviteInput(e.target.value)}
-                placeholder="მოწვევის კოდი ან ბმული (მაგ: ABCD-1234 ან https://...?chavrutaRoom=...)"
-                className="h-10 min-w-0 flex-1 rounded-lg border border-amber-200/20 bg-[#070a12] px-3 font-mono text-xs tracking-wide text-white placeholder:font-sans placeholder:normal-case placeholder:text-amber-100/40 focus:border-amber-300/60 focus:outline-none"
+                placeholder={s.inviteInputPlaceholder}
+                className="h-10 min-w-0 flex-1 rounded-full border border-sky-200/25 bg-[#040d23]/80 px-4 font-mono text-xs tracking-wide text-white placeholder:font-sans placeholder:normal-case placeholder:text-sky-100/40 focus:border-sky-300/70 focus:outline-none"
               />
               <button
                 type="submit"
-                className="h-10 shrink-0 rounded-lg border border-amber-300/40 bg-amber-400/15 px-4 text-xs font-semibold text-amber-100 hover:bg-amber-400/25 whitespace-nowrap cursor-pointer"
+                className="h-10 shrink-0 rounded-full border border-sky-300/45 bg-sky-500/25 px-5 text-xs font-semibold text-white hover:bg-sky-400/35 whitespace-nowrap cursor-pointer"
               >
-                კოდით / ბმულით შესვლა
+                {s.joinByCode}
               </button>
             </form>
 
             {/* Public Rooms List */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold text-amber-100/80">
-                <span>საჯარო ოთახები</span>
-                <span className="font-mono text-[11px] font-normal text-amber-100/55 tabular-nums">
+              <div className="flex items-center justify-between text-xs font-semibold text-sky-100/90">
+                <span>{s.publicRooms}</span>
+                <span className="font-mono text-[11px] font-normal text-sky-200/65 tabular-nums">
                   {publicRooms.length}
                 </span>
               </div>
 
               {loadingRooms && publicRooms.length === 0 ? (
-                <div className="flex items-center justify-center py-8 text-xs text-amber-100/60 gap-2">
+                <div className="flex items-center justify-center py-8 text-xs text-sky-100/65 gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>იტვირთება…</span>
+                  <span>{s.loading}</span>
                 </div>
               ) : publicRooms.length === 0 ? (
-                <div className="rounded-xl border border-amber-200/12 bg-[#0d1322]/70 p-6 text-center space-y-2">
-                  <p className="text-xs text-amber-100/75">
-                    ამჟამად ღია საჯარო ოთახები არ არის.
-                  </p>
-                  <p className="text-[11px] text-amber-100/50">
-                    შექმენით პირველი ოთახი და გაუზიარეთ ბმული სხვებს.
-                  </p>
+                <div className="rounded-2xl border border-sky-300/20 bg-white/[0.05] p-6 text-center space-y-2 backdrop-blur-md">
+                  <p className="text-xs text-sky-50/90">{s.noPublicRooms}</p>
+                  <p className="text-[11px] text-sky-100/55">{s.noPublicRoomsHint}</p>
                 </div>
               ) : (
-                <div className="divide-y divide-amber-200/10 rounded-xl border border-amber-200/15 bg-[#0d1322]/75">
+                <div className="divide-y divide-sky-200/12 rounded-2xl border border-sky-300/20 bg-white/[0.05] backdrop-blur-md">
                   {publicRooms.map((item) => (
                     <div
                       key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3"
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-1.5 text-sm font-medium text-white">
                           <span className="truncate">{item.title}</span>
                           {item.isLocked && (
-                            <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-label="Locked" />
+                            <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-label={s.locked} />
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-100/60">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-sky-100/65">
                           <span>{item.hostName}</span>
                           <span aria-hidden="true">·</span>
                           <span>{item.dafLabel}</span>
@@ -1947,9 +2309,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           setLobbyError(null);
                           setSubMode('prejoin');
                         }}
-                        className="h-9 shrink-0 rounded-lg border border-amber-300/45 bg-amber-400/18 px-3.5 text-xs font-semibold text-amber-100 hover:bg-amber-400/30 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+                        className="h-9 shrink-0 rounded-full border border-sky-300/50 bg-sky-500/25 px-4 text-xs font-semibold text-white hover:bg-sky-400/35 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                       >
-                        შესვლა
+                        {s.join}
                       </button>
                     </div>
                   ))}
@@ -1957,8 +2319,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               )}
 
               {!livekitServerReady && (
-                <p className="text-[11px] text-amber-100/55 leading-relaxed">
-                  შენიშვნა: ოთახები, ჩატი, ხელის აწევა, დაფის სინქრონი და საერთო AI რაბის ხმა მუშაობს დაუყოვნებლივ. მრავალმომხმარებლიანი კამერისა და ხმის ნაკადებისთვის საჭიროა LiveKit სერვერის გასაღებები (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) Settings → Secrets-ში.
+                <p className="text-[11px] text-sky-100/60 leading-relaxed">
+                  {s.livekitSetupHint}
                 </p>
               )}
             </div>
@@ -1968,63 +2330,63 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         {subMode === 'create' && (
           <form onSubmit={(e) => void handleCreateRoom(e)} className="space-y-3.5">
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-amber-100/85">თქვენი სახელი</span>
+              <span className="font-medium text-sky-100">{s.yourName}</span>
               <input
                 type="text"
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="მაგ: დავითი"
-                className="h-10 w-full rounded-lg border border-amber-200/20 bg-[#070a12] px-3 text-sm text-white focus:border-amber-300/60 focus:outline-none"
+                placeholder={s.namePlaceholder}
+                className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-sm text-white focus:border-sky-300/70 focus:outline-none"
               />
             </label>
 
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-amber-100/85">ოთახის სათაური</span>
+              <span className="font-medium text-sky-100">{s.roomTitleLabel}</span>
               <input
                 type="text"
                 value={roomTitle}
                 onChange={(e) => setRoomTitle(e.target.value)}
-                placeholder={`${passageContext.folioLabel} — საერთო სწავლა`}
-                className="h-10 w-full rounded-lg border border-amber-200/20 bg-[#070a12] px-3 text-sm text-white focus:border-amber-300/60 focus:outline-none"
+                placeholder={s.roomTitlePlaceholder(passageContext.folioLabel)}
+                className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-sm text-white focus:border-sky-300/70 focus:outline-none"
               />
             </label>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1 text-xs">
-                <span className="font-medium text-amber-100/85">ხილვადობა</span>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#070a12] p-1 border border-amber-200/15">
+                <span className="font-medium text-sky-100">{s.visibility}</span>
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#040d23]/80 p-1 border border-sky-200/20">
                   <button
                     type="button"
                     onClick={() => setVisibility('public')}
-                    className={`h-8 rounded-md text-xs font-medium cursor-pointer ${
+                    className={`h-8 rounded-lg text-xs font-medium cursor-pointer ${
                       visibility === 'public'
-                        ? 'bg-amber-400/25 text-amber-100'
-                        : 'text-amber-100/65'
+                        ? 'bg-sky-500/35 text-white'
+                        : 'text-sky-100/65 hover:text-white'
                     }`}
                   >
-                    საჯარო
+                    {s.visibilityPublic}
                   </button>
                   <button
                     type="button"
                     onClick={() => setVisibility('private')}
-                    className={`h-8 rounded-md text-xs font-medium cursor-pointer ${
+                    className={`h-8 rounded-lg text-xs font-medium cursor-pointer ${
                       visibility === 'private'
-                        ? 'bg-amber-400/25 text-amber-100'
-                        : 'text-amber-100/65'
+                        ? 'bg-sky-500/35 text-white'
+                        : 'text-sky-100/65 hover:text-white'
                     }`}
                   >
-                    ბმულით
+                    {s.visibilityPrivate}
                   </button>
                 </div>
               </div>
 
               <label className="block space-y-1 text-xs">
-                <span className="font-medium text-amber-100/85">სწავლის დონე</span>
+                <span className="font-medium text-sky-100">{s.studyLevel}</span>
                 <select
                   value={studyLevel}
                   onChange={(e) => setStudyLevel(e.target.value as ChavrutaStudyLevel)}
-                  className="h-10 w-full rounded-lg border border-amber-200/20 bg-[#070a12] px-3 text-xs text-white focus:border-amber-300/60 focus:outline-none"
+                  className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-xs text-white focus:border-sky-300/70 focus:outline-none"
                 >
                   {CHAVRUTA_STUDY_LEVELS.map((lvl) => (
                     <option key={lvl} value={lvl}>
@@ -2035,23 +2397,23 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               </label>
             </div>
 
-            <div className="space-y-2 border-t border-amber-200/12 pt-3 text-xs">
+            <div className="space-y-2 border-t border-sky-200/15 pt-3 text-xs">
               <label className="flex items-center justify-between gap-2 cursor-pointer">
-                <span>მონაწილეებს შეუძლიათ მიკროფონის თავისუფლად ჩართვა</span>
+                <span>{s.createAllowSelfUnmute}</span>
                 <input
                   type="checkbox"
                   checked={allowSelfUnmute}
                   onChange={(e) => setAllowSelfUnmute(e.target.checked)}
-                  className="h-4 w-4 accent-amber-400"
+                  className="h-4 w-4 accent-sky-400"
                 />
               </label>
               <label className="flex items-center justify-between gap-2 cursor-pointer">
-                <span>მონაწილეებს შეუძლიათ კითხვის დასმა AI რაბისთვის</span>
+                <span>{s.createAllowAskRabbi}</span>
                 <input
                   type="checkbox"
                   checked={allowAskRabbi}
                   onChange={(e) => setAllowAskRabbi(e.target.checked)}
-                  className="h-4 w-4 accent-amber-400"
+                  className="h-4 w-4 accent-sky-400"
                 />
               </label>
             </div>
@@ -2060,10 +2422,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               <button
                 type="submit"
                 disabled={busySubmit}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 text-xs font-semibold text-stone-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 px-5 text-xs font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:from-sky-300 hover:to-blue-500 disabled:opacity-50 cursor-pointer"
               >
                 {busySubmit && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>ოთახის შექმნა და შესვლა</span>
+                <span>{s.createAndEnter}</span>
               </button>
             </div>
           </form>
@@ -2071,7 +2433,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
         {subMode === 'prejoin' && (
           <form onSubmit={(e) => void handleEnterByCode(e)} className="space-y-4">
-            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-amber-200/20 bg-[#0d1322]">
+            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-sky-300/25 bg-[#05102b]">
               {prejoinCamOn && prejoinStream ? (
                 <video
                   ref={prejoinVideoRef}
@@ -2081,33 +2443,33 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   className="h-full w-full object-cover -scale-x-100"
                 />
               ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-amber-100/60">
-                  <VideoOff className="h-7 w-7 opacity-60" />
-                  <span>კამერა გამორთულია</span>
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-sky-100/65">
+                  <VideoOff className="h-7 w-7 opacity-65" />
+                  <span>{s.cameraOffLabel}</span>
                 </div>
               )}
-              <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2">
+              <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setPrejoinMicOn((v) => !v)}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full border cursor-pointer ${
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md cursor-pointer ${
                     prejoinMicOn
-                      ? 'border-amber-300 bg-amber-400/25 text-white'
-                      : 'border-white/25 bg-black/70 text-rose-300'
+                      ? 'border-sky-200 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow-[0_0_20px_rgba(56,189,248,0.5)]'
+                      : 'border-white/25 bg-black/65 text-rose-300'
                   }`}
-                  aria-label="Toggle microphone before joining"
+                  aria-label={prejoinMicOn ? s.micOn : s.micOff}
                 >
                   {prejoinMicOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPrejoinCamOn((v) => !v)}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full border cursor-pointer ${
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md cursor-pointer ${
                     prejoinCamOn
-                      ? 'border-amber-300 bg-amber-400/25 text-white'
-                      : 'border-white/25 bg-black/70 text-rose-300'
+                      ? 'border-sky-200 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow-[0_0_20px_rgba(56,189,248,0.5)]'
+                      : 'border-white/25 bg-black/65 text-rose-300'
                   }`}
-                  aria-label="Toggle camera before joining"
+                  aria-label={prejoinCamOn ? s.cameraOn : s.cameraOff}
                 >
                   {prejoinCamOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
                 </button>
@@ -2115,24 +2477,24 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             </div>
 
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-amber-100/85">თქვენი სახელი</span>
+              <span className="font-medium text-sky-100">{s.yourName}</span>
               <input
                 type="text"
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="მაგ: იოსები"
-                className="h-10 w-full rounded-lg border border-amber-200/20 bg-[#070a12] px-3 text-sm text-white focus:border-amber-300/60 focus:outline-none"
+                placeholder={s.namePlaceholder}
+                className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-sm text-white focus:border-sky-300/70 focus:outline-none"
               />
             </label>
 
             <button
               type="submit"
               disabled={busySubmit}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 text-sm font-semibold text-stone-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 px-5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:from-sky-300 hover:to-blue-500 disabled:opacity-50 cursor-pointer"
             >
               {busySubmit && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>შესვლა ოთახში</span>
+              <span>{s.enterRoom}</span>
             </button>
           </form>
         )}

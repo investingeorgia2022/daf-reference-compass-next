@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ConnectionQuality,
+  ConnectionState,
   Room as LiveKitRoom,
   RoomEvent,
   Track,
+  type LocalVideoTrack,
   type RemoteParticipant,
   type RemoteTrack,
   type RemoteTrackPublication,
+  type RemoteVideoTrack,
 } from 'livekit-client';
 import {
   PcmPlaybackQueue,
@@ -41,6 +45,11 @@ import {
   type VisualRequest,
 } from './visualTypes';
 import { makeVisualId, useVisualStudio } from './useVisualStudio';
+import {
+  classifyLiveKitConnectError,
+  classifyMediaError,
+  getRoomStrings,
+} from './chavrutaRoomI18n';
 
 export type RoomConnectionStatus =
   | 'idle'
@@ -49,6 +58,8 @@ export type RoomConnectionStatus =
   | 'reconnecting'
   | 'error'
   | 'kicked';
+
+export type RoomQualityLevel = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown';
 
 export interface ActiveRoomCredentials {
   roomId: string;
@@ -62,6 +73,7 @@ export interface ActiveRoomCredentials {
 }
 
 export interface UseChavrutaRoomOptions {
+  uiLang?: string;
   onRemoteDafSync?: (syncedDaf: SyncedDafState) => void;
   onRemoteNavigateSource?: (ref: string, kind: string, mode: string) => void;
   onKicked?: (reason?: string) => void;
@@ -124,8 +136,10 @@ export type LiveKitTokenRequestResult =
 
 export async function requestLiveKitToken(
   creds: Pick<ActiveRoomCredentials, 'roomId' | 'participantId' | 'participantToken'>,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  lang?: string
 ): Promise<LiveKitTokenRequestResult> {
+  const s = getRoomStrings(lang);
   try {
     const res = await fetchImpl(CHAVRUTA_LIVEKIT_TOKEN_PATH, {
       method: 'POST',
@@ -149,10 +163,11 @@ export async function requestLiveKitToken(
     }
 
     if (!res.ok || !data?.ok || !data.url || !data.token) {
+      const detail = data?.code || `HTTP ${res.status}`;
       return {
         ok: false,
         unconfigured: false,
-        message: 'ვიდეო/ხმის არხი დროებით მიუწვდომელია — ჩატი, დაფა და AI რაბი ჩვეულებრივ მუშაობს.',
+        message: s.errLiveKitTokenUnavailable(detail),
       };
     }
 
@@ -161,14 +176,33 @@ export async function requestLiveKitToken(
     return {
       ok: false,
       unconfigured: false,
-      message: 'ვიდეო/ხმის სერვერთან დაკავშირება ვერ მოხერხდა — ჩატი, დაფა და AI რაბი მუშაობს.',
+      message: s.errLiveKitTokenUnreachable,
     };
   }
 }
 
-function isMediaPermissionDenied(err: unknown): boolean {
-  const name = err instanceof Error ? err.name : '';
-  return name === 'NotAllowedError' || name === 'PermissionDeniedError';
+function mapConnectionQuality(quality: ConnectionQuality): RoomQualityLevel {
+  switch (quality) {
+    case ConnectionQuality.Excellent:
+      return 'excellent';
+    case ConnectionQuality.Good:
+      return 'good';
+    case ConnectionQuality.Poor:
+      return 'poor';
+    case ConnectionQuality.Lost:
+      return 'lost';
+    default:
+      return 'unknown';
+  }
+}
+
+function logLk(level: 'info' | 'warn', event: string, details?: Record<string, unknown>): void {
+  const logger = level === 'warn' ? console.warn : console.info;
+  if (details) {
+    logger(`[chavruta-lk] ${event} ${JSON.stringify(details)}`);
+  } else {
+    logger(`[chavruta-lk] ${event}`);
+  }
 }
 
 export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
@@ -211,10 +245,24 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [isRabbiSpeaking, setIsRabbiSpeaking] = useState<boolean>(false);
   const [activeSpeakerIds, setActiveSpeakerIds] = useState<Set<string>>(new Set());
   const [livekitConnected, setLivekitConnected] = useState<boolean>(false);
+  const [livekitConnecting, setLivekitConnecting] = useState<boolean>(false);
+  const [livekitQuality, setLivekitQuality] = useState<RoomQualityLevel>('unknown');
+  const [roomConnectedAt, setRoomConnectedAt] = useState<number | null>(null);
   const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
+  const [localLiveKitVideoTrack, setLocalLiveKitVideoTrack] = useState<LocalVideoTrack | null>(null);
   const [remoteVideoTracks, setRemoteVideoTracks] = useState<Map<string, MediaStreamTrack>>(
     () => new Map()
   );
+  const [remoteLiveKitVideoTracks, setRemoteLiveKitVideoTracks] = useState<
+    Map<string, RemoteVideoTrack>
+  >(() => new Map());
+  const [remoteLiveKitScreenTracks, setRemoteLiveKitScreenTracks] = useState<
+    Map<string, RemoteVideoTrack>
+  >(() => new Map());
+  const [availableAudioInputs, setAvailableAudioInputs] = useState<MediaDeviceInfo[]>([]);
+  const [availableVideoInputs, setAvailableVideoInputs] = useState<MediaDeviceInfo[]>([]);
+  const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>('');
+  const [selectedVideoInputId, setSelectedVideoInputId] = useState<string>('');
   const [attachedContexts, setAttachedContexts] = useState<AttachedContextSource[]>([]);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
@@ -222,6 +270,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const wsEverOpenedRef = useRef<boolean>(false);
   const livekitRef = useRef<LiveKitRoom | null>(null);
   const livekitConnectedRef = useRef<boolean>(false);
+  const livekitConnectingPromiseRef = useRef<Promise<void> | null>(null);
+  const uiLangRef = useRef<string | undefined>(options.uiLang);
   const localPreviewStreamRef = useRef<MediaStream | null>(null);
   const localScreenStreamRef = useRef<MediaStream | null>(null);
   const screenPreviewVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -251,6 +301,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
   followHostRef.current = followHost;
   livekitConnectedRef.current = livekitConnected;
+  uiLangRef.current = options.uiLang;
   participantsRef.current = participants;
   selfIdRef.current = selfId;
   settingsRef.current = settings;
@@ -469,12 +520,32 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     return playbackRef.current;
   }, [emitAudioLevel]);
 
+  const refreshMediaDevices = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const audios = devices.filter((d) => d.kind === 'audioinput');
+      const videos = devices.filter((d) => d.kind === 'videoinput');
+      setAvailableAudioInputs(audios);
+      setAvailableVideoInputs(videos);
+    } catch {
+      // ignore enumeration errors on restricted browsers
+    }
+  }, []);
+
   const teardownLiveKit = useCallback(async () => {
     const lk = livekitRef.current;
     livekitRef.current = null;
+    livekitConnectedRef.current = false;
+    livekitConnectingPromiseRef.current = null;
     setLivekitConnected(false);
+    setLivekitConnecting(false);
+    setLivekitQuality('unknown');
+    setLocalLiveKitVideoTrack(null);
     setRemoteVideoTracks(new Map());
+    setRemoteLiveKitVideoTracks(new Map());
     setRemoteScreenShares(new Map());
+    setRemoteLiveKitScreenTracks(new Map());
     setActiveSpeakerIds(new Set());
     if (remoteAudioContainerRef.current) {
       remoteAudioContainerRef.current.innerHTML = '';
@@ -491,174 +562,439 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const connectLiveKit = useCallback(
     async (creds: ActiveRoomCredentials) => {
       if (!creds.media.configured) {
+        logLk('info', 'skip_unconfigured', { roomId: creds.roomId });
         setLivekitConnected(false);
+        setLivekitConnecting(false);
         return;
       }
 
-      const tokenRes = await requestLiveKitToken(creds);
-      if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
-        return;
-      }
-      if (!tokenRes.ok) {
-        setLivekitConnected(false);
-        if (!tokenRes.unconfigured) {
-          setMediaNotice(tokenRes.message);
-        }
-        return;
-      }
-
-      await teardownLiveKit();
-      if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
-        return;
-      }
-      const lk = new LiveKitRoom({
-        adaptiveStream: true,
-        dynacast: true,
-        audioCaptureDefaults: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-      livekitRef.current = lk;
-
-      const ensureAudioContainer = () => {
-        if (typeof document === 'undefined') return null;
-        if (!remoteAudioContainerRef.current) {
-          const el = document.createElement('div');
-          el.setAttribute('data-chavruta-lk-audio', 'true');
-          el.style.display = 'none';
-          document.body.appendChild(el);
-          remoteAudioContainerRef.current = el;
-        }
-        return remoteAudioContainerRef.current;
-      };
-
-      const attachTrack = (
-        track: RemoteTrack,
-        pub: RemoteTrackPublication,
-        participant: RemoteParticipant
-      ) => {
-        if (track.kind === Track.Kind.Video && track.mediaStreamTrack) {
-          if (pub.source === Track.Source.ScreenShare) {
-            setRemoteScreenShares((prev) => {
-              const next = new Map(prev);
-              next.set(participant.identity, track.mediaStreamTrack);
-              return next;
-            });
-          } else {
-            setRemoteVideoTracks((prev) => {
-              const next = new Map(prev);
-              next.set(participant.identity, track.mediaStreamTrack);
-              return next;
-            });
-          }
-        } else if (track.kind === Track.Kind.Audio) {
-          const container = ensureAudioContainer();
-          if (container) {
-            const audioEl = track.attach();
-            audioEl.setAttribute('data-lk-participant', participant.identity);
-            container.appendChild(audioEl);
-          }
-        }
-      };
-
-      const detachTrack = (
-        track: RemoteTrack,
-        pub: RemoteTrackPublication,
-        participant: RemoteParticipant
-      ) => {
-        if (track.kind === Track.Kind.Video) {
-          if (pub.source === Track.Source.ScreenShare) {
-            setRemoteScreenShares((prev) => {
-              if (!prev.has(participant.identity)) return prev;
-              const next = new Map(prev);
-              next.delete(participant.identity);
-              return next;
-            });
-          } else {
-            setRemoteVideoTracks((prev) => {
-              if (!prev.has(participant.identity)) return prev;
-              const next = new Map(prev);
-              next.delete(participant.identity);
-              return next;
-            });
-          }
-        } else if (track.kind === Track.Kind.Audio) {
-          track.detach().forEach((el) => el.remove());
-        }
-      };
-
-      lk.on(RoomEvent.TrackSubscribed, attachTrack);
-      lk.on(RoomEvent.TrackUnsubscribed, detachTrack);
-      lk.on(RoomEvent.ParticipantDisconnected, (participant) => {
-        setRemoteVideoTracks((prev) => {
-          if (!prev.has(participant.identity)) return prev;
-          const next = new Map(prev);
-          next.delete(participant.identity);
-          return next;
+      const run = async () => {
+        const s = getRoomStrings(uiLangRef.current);
+        setLivekitConnecting(true);
+        logLk('info', 'token_request', {
+          roomId: creds.roomId,
+          participantId: creds.participantId,
         });
-        setRemoteScreenShares((prev) => {
-          if (!prev.has(participant.identity)) return prev;
-          const next = new Map(prev);
-          next.delete(participant.identity);
-          return next;
-        });
-      });
-      lk.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
-        setActiveSpeakerIds(new Set(speakers.map((s) => s.identity)));
-      });
-      lk.on(RoomEvent.Disconnected, () => {
-        setLivekitConnected(false);
-      });
-
-      try {
-        await lk.connect(tokenRes.url, tokenRes.token);
+        const tokenRes = await requestLiveKitToken(creds, fetch, uiLangRef.current);
         if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
-          await lk.disconnect().catch(() => undefined);
+          setLivekitConnecting(false);
           return;
         }
-        setLivekitConnected(true);
-        setMediaNotice(null);
-        if (!creds.initialMuted) {
-          try {
-            await lk.localParticipant.setMicrophoneEnabled(true);
-          } catch (micErr) {
-            setIsMicOn(false);
-            sendEvent({ type: 'media:state', muted: true });
-            setMediaNotice(
-              isMediaPermissionDenied(micErr)
-                ? 'მიკროფონის ნებართვა უარყოფილია — ჩართვა შეგიძლიათ ბრაუზერის პარამეტრებიდან.'
-                : 'მიკროფონის ჩართვა ვერ მოხერხდა — სწავლა ჩვეულებრივ გრძელდება.'
-            );
+        if (!tokenRes.ok) {
+          setLivekitConnected(false);
+          setLivekitConnecting(false);
+          logLk('warn', 'token_failed', {
+            roomId: creds.roomId,
+            unconfigured: tokenRes.unconfigured,
+          });
+          if (!tokenRes.unconfigured) {
+            setMediaNotice(tokenRes.message);
           }
+          return;
         }
-        if (creds.initialVideoOn) {
-          try {
-            await lk.localParticipant.setCameraEnabled(true);
-            const camPub = lk.localParticipant.getTrackPublication(Track.Source.Camera);
-            const track = camPub?.videoTrack?.mediaStreamTrack;
-            if (track) {
-              setLocalVideoStream(new MediaStream([track]));
+
+        await teardownLiveKit();
+        if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
+          return;
+        }
+        setLivekitConnecting(true);
+
+        const lk = new LiveKitRoom({
+          adaptiveStream: true,
+          dynacast: true,
+          audioCaptureDefaults: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          videoCaptureDefaults: {
+            facingMode: 'user',
+          },
+        });
+        livekitRef.current = lk;
+
+        const ensureAudioContainer = () => {
+          if (typeof document === 'undefined') return null;
+          if (!remoteAudioContainerRef.current) {
+            const el = document.createElement('div');
+            el.setAttribute('data-chavruta-lk-audio', 'true');
+            el.style.display = 'none';
+            document.body.appendChild(el);
+            remoteAudioContainerRef.current = el;
+          }
+          return remoteAudioContainerRef.current;
+        };
+
+        const attachTrack = (
+          track: RemoteTrack,
+          pub: RemoteTrackPublication,
+          participant: RemoteParticipant
+        ) => {
+          if (track.kind === Track.Kind.Video) {
+            const videoTrack = track as RemoteVideoTrack;
+            const mediaTrack = track.mediaStreamTrack;
+            logLk('info', 'remote_track_subscribed', {
+              participantId: participant.identity,
+              source: pub.source,
+              trackSid: pub.trackSid,
+              muted: pub.isMuted,
+              readyState: mediaTrack?.readyState ?? 'missing',
+            });
+            if (pub.source === Track.Source.ScreenShare) {
+              setRemoteLiveKitScreenTracks((prev) => {
+                const next = new Map(prev);
+                next.set(participant.identity, videoTrack);
+                return next;
+              });
+              if (mediaTrack) {
+                setRemoteScreenShares((prev) => {
+                  const next = new Map(prev);
+                  next.set(participant.identity, mediaTrack);
+                  return next;
+                });
+              }
+            } else {
+              setRemoteLiveKitVideoTracks((prev) => {
+                const next = new Map(prev);
+                next.set(participant.identity, videoTrack);
+                return next;
+              });
+              if (mediaTrack) {
+                setRemoteVideoTracks((prev) => {
+                  const next = new Map(prev);
+                  next.set(participant.identity, mediaTrack);
+                  return next;
+                });
+              }
             }
-          } catch (camErr) {
-            setIsCameraOn(false);
-            sendEvent({ type: 'media:state', videoOn: false });
-            setMediaNotice(
-              isMediaPermissionDenied(camErr)
-                ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
-                : 'კამერის ჩართვა ვერ მოხერხდა — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
-            );
+          } else if (track.kind === Track.Kind.Audio) {
+            const container = ensureAudioContainer();
+            if (container) {
+              // Avoid duplicate audio elements for the same trackSid
+              if (pub.trackSid) {
+                container
+                  .querySelectorAll(`[data-lk-track-sid="${pub.trackSid}"]`)
+                  .forEach((existing) => existing.remove());
+              }
+              const audioEl = track.attach();
+              audioEl.setAttribute('data-lk-participant', participant.identity);
+              if (pub.trackSid) {
+                audioEl.setAttribute('data-lk-track-sid', pub.trackSid);
+              }
+              container.appendChild(audioEl);
+              void lk.startAudio().catch(() => undefined);
+            }
+            logLk('info', 'remote_audio_attached', {
+              participantId: participant.identity,
+              trackSid: pub.trackSid,
+            });
           }
+        };
+
+        const detachTrack = (
+          track: RemoteTrack,
+          pub: RemoteTrackPublication,
+          participant: RemoteParticipant
+        ) => {
+          logLk('info', 'remote_track_unsubscribed', {
+            participantId: participant.identity,
+            kind: track.kind,
+            source: pub.source,
+            trackSid: pub.trackSid,
+          });
+          if (track.kind === Track.Kind.Video) {
+            if (pub.source === Track.Source.ScreenShare) {
+              setRemoteLiveKitScreenTracks((prev) => {
+                if (!prev.has(participant.identity)) return prev;
+                const next = new Map(prev);
+                next.delete(participant.identity);
+                return next;
+              });
+              setRemoteScreenShares((prev) => {
+                if (!prev.has(participant.identity)) return prev;
+                const next = new Map(prev);
+                next.delete(participant.identity);
+                return next;
+              });
+            } else {
+              setRemoteLiveKitVideoTracks((prev) => {
+                if (!prev.has(participant.identity)) return prev;
+                const next = new Map(prev);
+                next.delete(participant.identity);
+                return next;
+              });
+              setRemoteVideoTracks((prev) => {
+                if (!prev.has(participant.identity)) return prev;
+                const next = new Map(prev);
+                next.delete(participant.identity);
+                return next;
+              });
+            }
+          } else if (track.kind === Track.Kind.Audio) {
+            track.detach().forEach((el) => el.remove());
+          }
+        };
+
+        const removeParticipantMedia = (participantId: string) => {
+          setRemoteLiveKitVideoTracks((prev) => {
+            if (!prev.has(participantId)) return prev;
+            const next = new Map(prev);
+            next.delete(participantId);
+            return next;
+          });
+          setRemoteVideoTracks((prev) => {
+            if (!prev.has(participantId)) return prev;
+            const next = new Map(prev);
+            next.delete(participantId);
+            return next;
+          });
+          setRemoteLiveKitScreenTracks((prev) => {
+            if (!prev.has(participantId)) return prev;
+            const next = new Map(prev);
+            next.delete(participantId);
+            return next;
+          });
+          setRemoteScreenShares((prev) => {
+            if (!prev.has(participantId)) return prev;
+            const next = new Map(prev);
+            next.delete(participantId);
+            return next;
+          });
+        };
+
+        lk.on(RoomEvent.TrackPublished, (pub, participant) => {
+          logLk('info', 'remote_track_published', {
+            participantId: participant.identity,
+            kind: pub.kind,
+            source: pub.source,
+            trackSid: pub.trackSid,
+            subscribed: pub.isSubscribed,
+          });
+          if (!pub.isSubscribed) {
+            try {
+              pub.setSubscribed(true);
+            } catch (err) {
+              logLk('warn', 'set_subscribed_failed', {
+                participantId: participant.identity,
+                trackSid: pub.trackSid,
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
+          }
+          if (pub.track && pub.isSubscribed) {
+            attachTrack(pub.track, pub, participant);
+          }
+        });
+        lk.on(RoomEvent.TrackSubscribed, attachTrack);
+        lk.on(RoomEvent.TrackUnsubscribed, detachTrack);
+        lk.on(RoomEvent.TrackMuted, (pub, participant) => {
+          logLk('info', 'track_muted', {
+            participantId: participant.identity,
+            kind: pub.kind,
+            source: pub.source,
+          });
+        });
+        lk.on(RoomEvent.TrackUnmuted, (pub, participant) => {
+          logLk('info', 'track_unmuted', {
+            participantId: participant.identity,
+            kind: pub.kind,
+            source: pub.source,
+          });
+          if (participant.identity !== lk.localParticipant.identity && pub.track) {
+            attachTrack(pub.track as RemoteTrack, pub as RemoteTrackPublication, participant as RemoteParticipant);
+          }
+        });
+        lk.on(RoomEvent.LocalTrackPublished, (pub) => {
+          logLk('info', 'local_track_published', {
+            kind: pub.kind,
+            source: pub.source,
+            trackSid: pub.trackSid,
+            muted: pub.isMuted,
+          });
+          if (pub.source === Track.Source.Camera && pub.videoTrack) {
+            const localVid = pub.videoTrack as LocalVideoTrack;
+            setLocalLiveKitVideoTrack(localVid);
+            if (localVid.mediaStreamTrack) {
+              setLocalVideoStream(new MediaStream([localVid.mediaStreamTrack]));
+            }
+          }
+        });
+        lk.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+          logLk('info', 'local_track_unpublished', {
+            kind: pub.kind,
+            source: pub.source,
+            trackSid: pub.trackSid,
+          });
+          if (pub.source === Track.Source.Camera) {
+            setLocalLiveKitVideoTrack(null);
+            setLocalVideoStream(null);
+          }
+        });
+        lk.on(RoomEvent.ParticipantConnected, (participant) => {
+          logLk('info', 'participant_connected', { participantId: participant.identity });
+        });
+        lk.on(RoomEvent.ParticipantDisconnected, (participant) => {
+          logLk('info', 'participant_disconnected', { participantId: participant.identity });
+          removeParticipantMedia(participant.identity);
+        });
+        lk.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+          setActiveSpeakerIds(new Set(speakers.map((sp) => sp.identity)));
+        });
+        lk.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+          if (participant.identity === lk.localParticipant.identity) {
+            setLivekitQuality(mapConnectionQuality(quality));
+          }
+        });
+        lk.on(RoomEvent.ConnectionStateChanged, (state) => {
+          logLk('info', 'connection_state', { state });
+          if (state === ConnectionState.Connected) {
+            livekitConnectedRef.current = true;
+            setLivekitConnected(true);
+            setLivekitConnecting(false);
+          } else if (state === ConnectionState.Reconnecting || state === ConnectionState.Connecting) {
+            setLivekitConnecting(true);
+          } else if (state === ConnectionState.Disconnected) {
+            livekitConnectedRef.current = false;
+            setLivekitConnected(false);
+            setLivekitConnecting(false);
+          }
+        });
+        lk.on(RoomEvent.Disconnected, (reason) => {
+          logLk('warn', 'disconnected', { reason: reason ?? 'unknown' });
+          livekitConnectedRef.current = false;
+          setLivekitConnected(false);
+          setLivekitConnecting(false);
+          setLivekitQuality('lost');
+        });
+
+        try {
+          await lk.connect(tokenRes.url, tokenRes.token, { autoSubscribe: true });
+          if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
+            await lk.disconnect().catch(() => undefined);
+            return;
+          }
+          livekitConnectedRef.current = true;
+          setLivekitConnected(true);
+          setLivekitConnecting(false);
+          setLivekitQuality(mapConnectionQuality(lk.localParticipant.connectionQuality));
+          setMediaNotice(null);
+          void lk.startAudio().catch(() => undefined);
+          void refreshMediaDevices();
+
+          logLk('info', 'connected', {
+            lkRoom: lk.name,
+            participantId: lk.localParticipant.identity,
+            canPublish: lk.localParticipant.permissions?.canPublish ?? null,
+            canSubscribe: lk.localParticipant.permissions?.canSubscribe ?? null,
+            remoteCount: lk.remoteParticipants.size,
+          });
+
+          // Sync any already-published/subscribed remote tracks present when joining late
+          for (const remoteParticipant of lk.remoteParticipants.values()) {
+            for (const pub of remoteParticipant.trackPublications.values()) {
+              if (!pub.isSubscribed) {
+                try {
+                  pub.setSubscribed(true);
+                } catch {
+                  // ignore
+                }
+              }
+              if (pub.track && pub.isSubscribed) {
+                attachTrack(pub.track, pub, remoteParticipant);
+              }
+            }
+          }
+
+          const canPublish = lk.localParticipant.permissions?.canPublish;
+
+          if (!creds.initialMuted) {
+            if (canPublish === false) {
+              setIsMicOn(false);
+              sendEvent({ type: 'media:state', muted: true });
+              setMediaNotice(s.errPublishDenied);
+              logLk('warn', 'initial_mic_blocked_no_publish');
+            } else {
+              try {
+                logLk('info', 'initial_mic_enable_start');
+                await lk.localParticipant.setMicrophoneEnabled(true);
+                logLk('info', 'initial_mic_enable_ok');
+              } catch (micErr) {
+                const msg = classifyMediaError(micErr, 'microphone', uiLangRef.current);
+                logLk('warn', 'initial_mic_enable_failed', {
+                  name: micErr instanceof Error ? micErr.name : 'unknown',
+                });
+                setIsMicOn(false);
+                sendEvent({ type: 'media:state', muted: true });
+                setMediaNotice(msg);
+              }
+            }
+          }
+
+          if (creds.initialVideoOn) {
+            if (canPublish === false) {
+              setIsCameraOn(false);
+              sendEvent({ type: 'media:state', videoOn: false });
+              setMediaNotice(s.errPublishDenied);
+              logLk('warn', 'initial_cam_blocked_no_publish');
+            } else {
+              try {
+                logLk('info', 'initial_cam_enable_start');
+                const camPub = await lk.localParticipant.setCameraEnabled(true);
+                const localVid =
+                  (camPub?.videoTrack as LocalVideoTrack | undefined) ??
+                  (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
+                    | LocalVideoTrack
+                    | undefined) ??
+                  null;
+                const mediaTrack = localVid?.mediaStreamTrack ?? null;
+                logLk('info', 'initial_cam_enable_ok', {
+                  hasTrack: Boolean(localVid),
+                  trackSid: camPub?.trackSid ?? null,
+                  readyState: mediaTrack?.readyState ?? 'missing',
+                });
+                setLocalLiveKitVideoTrack(localVid);
+                if (mediaTrack) {
+                  setLocalVideoStream(new MediaStream([mediaTrack]));
+                }
+                void refreshMediaDevices();
+              } catch (camErr) {
+                const msg = classifyMediaError(camErr, 'camera', uiLangRef.current);
+                logLk('warn', 'initial_cam_enable_failed', {
+                  name: camErr instanceof Error ? camErr.name : 'unknown',
+                });
+                setIsCameraOn(false);
+                sendEvent({ type: 'media:state', videoOn: false });
+                setMediaNotice(msg);
+              }
+            }
+          }
+        } catch (connErr) {
+          logLk('warn', 'connect_failed', {
+            name: connErr instanceof Error ? connErr.name : 'unknown',
+            message: connErr instanceof Error ? connErr.message.slice(0, 120) : String(connErr).slice(0, 120),
+          });
+          // Clear stale disconnected instance so subsequent toggles don't fail silently
+          if (livekitRef.current === lk) {
+            livekitRef.current = null;
+          }
+          livekitConnectedRef.current = false;
+          setLivekitConnected(false);
+          setLivekitConnecting(false);
+          setLivekitQuality('lost');
+          await lk.disconnect().catch(() => undefined);
+          setMediaNotice(classifyLiveKitConnectError(connErr, uiLangRef.current));
         }
-      } catch {
-        setLivekitConnected(false);
-        setMediaNotice(
-          'ვიდეო/ხმის არხთან დაკავშირება დროებით ვერ მოხერხდა — ჩატი, დაფა და AI რაბი ჩვეულებრივ მუშაობს.'
-        );
-      }
+      };
+
+      const promise = run().finally(() => {
+        if (livekitConnectingPromiseRef.current === promise) {
+          livekitConnectingPromiseRef.current = null;
+        }
+      });
+      livekitConnectingPromiseRef.current = promise;
+      return promise;
     },
-    [sendEvent, teardownLiveKit]
+    [refreshMediaDevices, sendEvent, teardownLiveKit]
   );
 
   const applyServerEvent = useCallback(
@@ -1119,6 +1455,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         media: joinData.media,
       };
       setCredentials(creds);
+      setRoomConnectedAt(Date.now());
       setIsMicOn(!initialMuted);
       setIsCameraOn(initialVideoOn);
       setFollowHost(true);
@@ -1127,6 +1464,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       setConnectionStatus('connecting');
       ensurePlaybackQueue();
       openSocket(creds);
+      void refreshMediaDevices();
 
       if (joinData.media.configured) {
         void connectLiveKit(creds);
@@ -1137,15 +1475,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setLocalVideoStream(stream);
         } catch (camErr) {
           setIsCameraOn(false);
-          setMediaNotice(
-            isMediaPermissionDenied(camErr)
-              ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
-              : 'კამერის ჩართვა ვერ მოხერხდა.'
-          );
+          setMediaNotice(classifyMediaError(camErr, 'camera', uiLangRef.current));
         }
       }
     },
-    [connectLiveKit, ensurePlaybackQueue, openSocket]
+    [connectLiveKit, ensurePlaybackQueue, openSocket, refreshMediaDevices]
   );
 
   const leaveRoom = useCallback(async () => {
@@ -1172,6 +1506,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       }
     }
     setCredentials(null);
+    setRoomConnectedAt(null);
     setRoomMeta(null);
     setParticipants([]);
     setChat([]);
@@ -1183,6 +1518,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     setScreenShareMode('none');
     setLocalScreenStream(null);
     setRemoteScreenShares(new Map());
+    setRemoteLiveKitScreenTracks(new Map());
+    setRemoteLiveKitVideoTracks(new Map());
+    setLocalLiveKitVideoTrack(null);
     setRabbi({
       status: 'disconnected',
       expression: 'listening',
@@ -1205,85 +1543,172 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   ]);
 
   const toggleMic = useCallback(async () => {
+    const s = getRoomStrings(uiLangRef.current);
     const next = !isMicOn;
     if (next) {
       const self = participants.find((p) => p.id === selfId);
       const isMod = self?.role === 'host' || self?.role === 'cohost';
       if (!settings.allowSelfUnmute && !isMod) {
-        setErrorMessage('მასპინძელმა დროებით შეზღუდა მიკროფონის ჩართვა.');
+        setErrorMessage(s.errHostMutedMic);
         return;
       }
     }
-    setIsMicOn(next);
-    sendEvent({ type: 'media:state', muted: !next });
-    if (livekitRef.current) {
+    if (livekitConnectingPromiseRef.current && !livekitConnectedRef.current) {
+      await livekitConnectingPromiseRef.current;
+    }
+    const lk = livekitRef.current;
+    if (lk && livekitConnectedRef.current) {
+      if (next && lk.localParticipant.permissions?.canPublish === false) {
+        setMediaNotice(s.errPublishDenied);
+        setIsMicOn(false);
+        sendEvent({ type: 'media:state', muted: true });
+        return;
+      }
       try {
-        await livekitRef.current.localParticipant.setMicrophoneEnabled(next);
+        void lk.startAudio().catch(() => undefined);
+        await lk.localParticipant.setMicrophoneEnabled(next);
+        setIsMicOn(next);
+        sendEvent({ type: 'media:state', muted: !next });
+        if (next) void refreshMediaDevices();
+        logLk('info', 'toggle_mic_ok', { enabled: next });
       } catch (err) {
-        setMediaNotice(
-          isMediaPermissionDenied(err)
-            ? 'მიკროფონის ნებართვა უარყოფილია — ჩართვა შეგიძლიათ ბრაუზერის პარამეტრებიდან.'
-            : 'მიკროფონზე წვდომა ვერ მოხერხდა.'
-        );
+        logLk('warn', 'toggle_mic_failed', {
+          enabled: next,
+          name: err instanceof Error ? err.name : 'unknown',
+        });
+        setMediaNotice(classifyMediaError(err, 'microphone', uiLangRef.current));
         setIsMicOn(false);
         sendEvent({ type: 'media:state', muted: true });
       }
+      return;
     }
-  }, [isMicOn, participants, selfId, sendEvent, settings.allowSelfUnmute]);
+    setIsMicOn(next);
+    sendEvent({ type: 'media:state', muted: !next });
+  }, [isMicOn, participants, refreshMediaDevices, selfId, sendEvent, settings.allowSelfUnmute]);
 
   const toggleCamera = useCallback(async () => {
+    const s = getRoomStrings(uiLangRef.current);
     const next = !isCameraOn;
-    if (livekitRef.current) {
+    if (livekitConnectingPromiseRef.current && !livekitConnectedRef.current) {
+      await livekitConnectingPromiseRef.current;
+    }
+    const lk = livekitRef.current;
+    if (lk && livekitConnectedRef.current) {
+      if (next && lk.localParticipant.permissions?.canPublish === false) {
+        setMediaNotice(s.errPublishDenied);
+        setIsCameraOn(false);
+        sendEvent({ type: 'media:state', videoOn: false });
+        return;
+      }
       try {
-        await livekitRef.current.localParticipant.setCameraEnabled(next);
+        logLk('info', 'toggle_camera_start', { enabled: next });
+        const camPub = await lk.localParticipant.setCameraEnabled(next);
         if (next) {
-          const camPub = livekitRef.current.localParticipant.getTrackPublication(
-            Track.Source.Camera
-          );
-          const track = camPub?.videoTrack?.mediaStreamTrack;
-          setLocalVideoStream(track ? new MediaStream([track]) : null);
+          const localVid =
+            (camPub?.videoTrack as LocalVideoTrack | undefined) ??
+            (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
+              | LocalVideoTrack
+              | undefined) ??
+            null;
+          const mediaTrack = localVid?.mediaStreamTrack ?? null;
+          setLocalLiveKitVideoTrack(localVid);
+          setLocalVideoStream(mediaTrack ? new MediaStream([mediaTrack]) : null);
+          void refreshMediaDevices();
+          logLk('info', 'toggle_camera_published', {
+            hasTrack: Boolean(localVid),
+            trackSid: camPub?.trackSid ?? null,
+            readyState: mediaTrack?.readyState ?? 'missing',
+          });
         } else {
+          setLocalLiveKitVideoTrack(null);
           setLocalVideoStream(null);
         }
         setIsCameraOn(next);
         sendEvent({ type: 'media:state', videoOn: next });
       } catch (err) {
-        setMediaNotice(
-          isMediaPermissionDenied(err)
-            ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
-            : 'კამერაზე წვდომა ვერ მოხერხდა.'
-        );
+        logLk('warn', 'toggle_camera_failed', {
+          enabled: next,
+          name: err instanceof Error ? err.name : 'unknown',
+        });
+        setMediaNotice(classifyMediaError(err, 'camera', uiLangRef.current));
+        if (next) {
+          setIsCameraOn(false);
+          sendEvent({ type: 'media:state', videoOn: false });
+        }
       }
       return;
     }
 
-    // Fallback: local self camera preview until LiveKit credentials are configured
+    // Fallback: local self camera preview when LiveKit is not connected
     if (next) {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        setMediaNotice('კამერა მიუწვდომელია ამ ბრაუზერში.');
+        setMediaNotice(s.errDeviceUnsupported);
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: selectedVideoInputId ? { deviceId: { exact: selectedVideoInputId } } : true,
+          audio: false,
+        });
         localPreviewStreamRef.current = stream;
         setLocalVideoStream(stream);
         setIsCameraOn(true);
         sendEvent({ type: 'media:state', videoOn: true });
+        void refreshMediaDevices();
       } catch (err) {
-        setMediaNotice(
-          isMediaPermissionDenied(err)
-            ? 'კამერის ნებართვა უარყოფილია — შეგიძლიათ გააგრძელოთ ვიდეოს გარეშე.'
-            : 'კამერაზე წვდომა ვერ მოხერხდა.'
-        );
+        setMediaNotice(classifyMediaError(err, 'camera', uiLangRef.current));
       }
     } else {
       stopLocalPreviewStream();
       setIsCameraOn(false);
       sendEvent({ type: 'media:state', videoOn: false });
     }
-  }, [isCameraOn, sendEvent, stopLocalPreviewStream]);
+  }, [isCameraOn, refreshMediaDevices, selectedVideoInputId, sendEvent, stopLocalPreviewStream]);
+
+  const selectAudioDevice = useCallback(async (deviceId: string) => {
+    setSelectedAudioInputId(deviceId);
+    const lk = livekitRef.current;
+    if (lk && livekitConnectedRef.current) {
+      try {
+        await lk.switchActiveDevice('audioinput', deviceId);
+        logLk('info', 'switch_audio_device_ok');
+      } catch (err) {
+        logLk('warn', 'switch_audio_device_failed', {
+          name: err instanceof Error ? err.name : 'unknown',
+        });
+        setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+      }
+    }
+  }, []);
+
+  const selectVideoDevice = useCallback(async (deviceId: string) => {
+    setSelectedVideoInputId(deviceId);
+    const lk = livekitRef.current;
+    if (lk && livekitConnectedRef.current) {
+      try {
+        await lk.switchActiveDevice('videoinput', deviceId);
+        const localVid =
+          (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
+            | LocalVideoTrack
+            | undefined) ?? null;
+        if (localVid) {
+          setLocalLiveKitVideoTrack(localVid);
+          if (localVid.mediaStreamTrack) {
+            setLocalVideoStream(new MediaStream([localVid.mediaStreamTrack]));
+          }
+        }
+        logLk('info', 'switch_video_device_ok');
+      } catch (err) {
+        logLk('warn', 'switch_video_device_failed', {
+          name: err instanceof Error ? err.name : 'unknown',
+        });
+        setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+      }
+    }
+  }, []);
 
   const toggleScreenShare = useCallback(async () => {
+    const s = getRoomStrings(uiLangRef.current);
     if (localScreenStreamRef.current || isScreenSharing) {
       await stopScreenShareInternal(true);
       return;
@@ -1291,12 +1716,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
     const self = participantsRef.current.find((p) => p.id === selfIdRef.current);
     if (!canParticipantShareScreen(self, settingsRef.current)) {
-      setMediaNotice('მასპინძელმა დროებით შეზღუდა ეკრანის გაზიარება.');
+      setMediaNotice(s.errHostBlockedScreenShare);
       return;
     }
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
-      setMediaNotice('ეკრანის გაზიარება მიუწვდომელია ამ ბრაუზერში ან მოწყობილობაზე.');
+      setMediaNotice(s.errScreenShareUnsupported);
       return;
     }
 
@@ -1311,14 +1736,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       if (name === 'NotAllowedError' || name === 'AbortError') {
         return;
       }
-      setMediaNotice('ეკრანის გაზიარების ჩართვა ვერ მოხერხდა.');
+      setMediaNotice(s.errScreenShareFailed(name));
       return;
     }
 
     const videoTrack = stream.getVideoTracks()[0];
     if (!videoTrack) {
       stream.getTracks().forEach((t) => t.stop());
-      setMediaNotice('ეკრანის ვიდეო ნაკადი ვერ მოიძებნა.');
+      setMediaNotice(s.errScreenNoVideoTrack);
       return;
     }
 
@@ -1381,17 +1806,22 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     manualLeaveRef.current = false;
     reconnectAttemptRef.current = 0;
     setErrorMessage(null);
+    setMediaNotice(null);
     setConnectionStatus('connecting');
     openSocket(credentials);
-  }, [credentials, openSocket]);
+    if (credentials.media.configured && !livekitConnectedRef.current) {
+      void connectLiveKit(credentials);
+    }
+  }, [connectLiveKit, credentials, openSocket]);
 
   const toggleSpeakToRabbi = useCallback(async () => {
+    const s = getRoomStrings(uiLangRef.current);
     if (isSpeakingToRabbi) {
       await stopRabbiMic();
       return;
     }
     if (rabbi.status !== 'connected') {
-      setErrorMessage('ჯერ ჩართეთ საერთო AI რაბი.');
+      setErrorMessage(s.errStartRabbiFirst);
       return;
     }
     if (rabbi.floorParticipantId !== selfId) {
@@ -1409,7 +1839,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       rabbiMicRef.current = controller;
       setIsSpeakingToRabbi(true);
     } catch {
-      setMediaNotice('მიკროფონზე წვდომა ვერ მოხერხდა რაბისთან სასაუბროდ.');
+      setMediaNotice(s.errRabbiMicFailed);
     }
   }, [isSpeakingToRabbi, rabbi.floorParticipantId, rabbi.status, selfId, sendEvent, stopRabbiMic]);
 
@@ -1557,12 +1987,25 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     screenShareMode,
     localScreenStream,
     remoteScreenShares,
+    remoteLiveKitScreenTracks,
     isSpeakingToRabbi,
     isRabbiSpeaking,
     activeSpeakerIds,
     livekitConnected,
+    livekitConnecting,
+    livekitQuality,
+    roomConnectedAt,
     localVideoStream,
+    localLiveKitVideoTrack,
     remoteVideoTracks,
+    remoteLiveKitVideoTracks,
+    availableAudioInputs,
+    availableVideoInputs,
+    selectedAudioInputId,
+    selectedVideoInputId,
+    refreshMediaDevices,
+    selectAudioDevice,
+    selectVideoDevice,
     subscribeRabbiAudioLevel,
     subscribeRabbiBargeIn,
     enterRoom,

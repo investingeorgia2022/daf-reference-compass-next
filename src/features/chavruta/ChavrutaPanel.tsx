@@ -679,6 +679,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   );
 
   const groupRoom = useChavrutaRoom({
+    uiLang: activeLang,
     onRemoteDafSync: handleRemoteDafJump,
     onRemoteNavigateSource: handleRemoteRoomNavigateSource,
   });
