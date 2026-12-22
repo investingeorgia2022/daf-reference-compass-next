@@ -4,9 +4,11 @@ import {
   GeminiBusyError,
   GeminiKeyError,
   geminiGenerateJson,
+  isAllowByokEnabled,
   isAllowedRequestOrigin,
   readUserGemini,
 } from '@/server/geminiRouter';
+import { ensureChavrutaRuntimeEnv, readChavrutaEnv } from '@/server/chavrutaRoomStore';
 import {
   CHAVRUTA_MAX_RAW_TEXT_CHARS,
   countWords,
@@ -233,8 +235,9 @@ export const Route = createFileRoute('/api/chavruta/analyze-context')({
         const langCode = typeof body['lang'] === 'string' ? body['lang'].trim().toLowerCase() : 'ka';
         const outputLang = LANG_NAMES[langCode] ?? 'Georgian (ქართული)';
 
-        const userGemini = readUserGemini(request);
-        const serverApiKey = (process.env['GEMINI_API_KEY'] ?? '').trim();
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        const userGemini = readUserGemini(request, isAllowByokEnabled(requestEnv));
+        const serverApiKey = readChavrutaEnv('GEMINI_API_KEY', requestEnv);
         if (!userGemini && !serverApiKey) {
           return json(
             {

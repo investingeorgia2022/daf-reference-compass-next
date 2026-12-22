@@ -115,6 +115,10 @@ const RUNTIME_ENV_KEY = '__chavrutaRuntimeEnv__';
 const ALLOWED_RUNTIME_ENV_KEYS = [
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
+  'ALLOW_BYOK',
+  'CHAVRUTA_ALLOWED_ORIGINS',
+  'ALLOWED_ORIGINS',
+  'CHAVRUTA_LIVE_WS_RELAY_URL',
   'CHAVRUTA_ROOM_WS_RELAY_URL',
   'CHAVRUTA_ROOM_HTTP_RELAY_URL',
   'LIVEKIT_URL',
@@ -124,6 +128,8 @@ const ALLOWED_RUNTIME_ENV_KEYS = [
 ] as const;
 
 export type ChavrutaRuntimeEnvKey = (typeof ALLOWED_RUNTIME_ENV_KEYS)[number];
+
+const GLOBAL_CF_ENV_KEY = '__env__';
 
 /**
  * Syncs whitelisted Cloudflare Worker `env` bindings onto a global fallback map
@@ -146,23 +152,114 @@ export function registerChavrutaRuntimeEnv(env: unknown): void {
   g[RUNTIME_ENV_KEY] = existing;
 }
 
-export function readChavrutaEnv(key: ChavrutaRuntimeEnvKey, overrideEnv?: unknown): string {
-  if (overrideEnv && typeof overrideEnv === 'object') {
-    const raw = (overrideEnv as Record<string, unknown>)[key];
-    if (typeof raw === 'string' && raw.trim().length > 0) {
-      return raw.trim();
+/**
+ * Extracts Cloudflare Worker bindings attached by Nitro (`request.runtime.cloudflare.env`
+ * or `globalThis.__env__`) so route handlers always pass live per-request env bindings.
+ */
+export function readCloudflareRequestEnv(request?: Request | null): Record<string, unknown> | undefined {
+  const merged: Record<string, unknown> = {};
+  const copyAllowed = (candidate: unknown) => {
+    if (!candidate || typeof candidate !== 'object') return;
+    const src = candidate as Record<string, unknown>;
+    for (const key of ALLOWED_RUNTIME_ENV_KEYS) {
+      const val = src[key];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        merged[key] = val.trim();
+      }
+    }
+  };
+
+  const g = globalThis as Record<string, unknown>;
+  // Copy Nitro's global fallback first, then overlay live per-request bindings.
+  copyAllowed(g[GLOBAL_CF_ENV_KEY]);
+
+  if (request && typeof request === 'object') {
+    const reqAny = request as unknown as {
+      runtime?: { cloudflare?: { env?: unknown } };
+      context?: { cloudflare?: { env?: unknown }; env?: unknown };
+      cloudflare?: { env?: unknown };
+    };
+    copyAllowed(reqAny.context?.env);
+    copyAllowed(reqAny.context?.cloudflare?.env);
+    copyAllowed(reqAny.cloudflare?.env);
+    copyAllowed(reqAny.runtime?.cloudflare?.env);
+  }
+
+  if (Object.keys(merged).length > 0) {
+    registerChavrutaRuntimeEnv(merged);
+    return merged;
+  }
+  return undefined;
+}
+
+let cfWorkersEnvPromise: Promise<unknown> | null = null;
+
+async function readCloudflareWorkersModuleEnv(): Promise<unknown> {
+  const hasNodeOnly =
+    typeof process !== 'undefined' &&
+    Boolean(process.versions?.node) &&
+    typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair !== 'function';
+  if (hasNodeOnly) return undefined;
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') return undefined;
+
+  if (!cfWorkersEnvPromise) {
+    const specifier = `${'cloudflare'}:workers`;
+    cfWorkersEnvPromise = import(/* @vite-ignore */ specifier)
+      .then((mod) => (mod as { env?: unknown } | undefined)?.env)
+      .catch(() => undefined);
+  }
+  return cfWorkersEnvPromise;
+}
+
+/**
+ * Lazily hydrates Cloudflare Worker bindings for a server request (per-request env,
+ * Nitro's `globalThis.__env__`, and dynamic `cloudflare:workers` fallback).
+ */
+export async function ensureChavrutaRuntimeEnv(
+  request?: Request | null
+): Promise<Record<string, unknown> | undefined> {
+  assertServerOnlyRoomStore();
+  const reqEnv = readCloudflareRequestEnv(request);
+  if (reqEnv?.['SUPABASE_URL'] && reqEnv?.['SUPABASE_SERVICE_ROLE_KEY']) {
+    return reqEnv;
+  }
+  const hasUrl = Boolean(readChavrutaEnv('SUPABASE_URL', reqEnv));
+  const hasKey = Boolean(readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', reqEnv));
+  if (!hasUrl || !hasKey) {
+    const workerEnv = await readCloudflareWorkersModuleEnv();
+    if (workerEnv && typeof workerEnv === 'object') {
+      registerChavrutaRuntimeEnv(workerEnv);
+      return readCloudflareRequestEnv(request) ?? (workerEnv as Record<string, unknown>);
     }
   }
+  return reqEnv;
+}
+
+export function readChavrutaEnv(key: ChavrutaRuntimeEnvKey, overrideEnv?: unknown): string {
+  const readFrom = (source: unknown): string => {
+    if (!source || typeof source !== 'object') return '';
+    const raw = (source as Record<string, unknown>)[key];
+    return typeof raw === 'string' ? raw.trim() : '';
+  };
+
+  const fromOverride = readFrom(overrideEnv);
+  if (fromOverride) return fromOverride;
+
+  const g = globalThis as Record<string, unknown>;
+  // Nitro's cloudflare-module runtime assigns live Worker bindings to globalThis.__env__.
+  const fromCfGlobal = readFrom(g[GLOBAL_CF_ENV_KEY]);
+  if (fromCfGlobal) return fromCfGlobal;
+
+  const fromRegistered = readFrom(g[RUNTIME_ENV_KEY]);
+  if (fromRegistered) return fromRegistered;
+
   if (typeof process !== 'undefined' && process.env) {
     const raw = process.env[key];
     if (typeof raw === 'string' && raw.trim().length > 0) {
       return raw.trim();
     }
   }
-  const g = globalThis as Record<string, unknown>;
-  const runtimeEnv = g[RUNTIME_ENV_KEY] as Record<string, string> | undefined;
-  const fallback = runtimeEnv?.[key];
-  return typeof fallback === 'string' ? fallback.trim() : '';
+  return '';
 }
 
 function cloneRoom(room: PersistedRoomRecord): PersistedRoomRecord {
@@ -450,6 +547,25 @@ function redactSupabaseErrorDetail(
   return { code, message: redacted || '(empty response body)' };
 }
 
+function stripSurroundingQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function normalizeSupabaseUrl(raw: string): string {
+  return stripSurroundingQuotes(raw)
+    .replace(/\/+$/, '')
+    .replace(/\/rest\/v1$/i, '')
+    .replace(/\/+$/, '');
+}
+
 export class SupabaseRoomStore implements ChavrutaRoomStore {
   readonly kind = 'supabase' as const;
   private readonly baseUrl: string;
@@ -459,8 +575,8 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
 
   constructor(options: { supabaseUrl: string; serviceRoleKey: string; fetchImpl?: typeof fetch }) {
     assertServerOnlyRoomStore();
-    this.baseUrl = options.supabaseUrl.trim().replace(/\/+$/, '');
-    this.serviceKey = options.serviceRoleKey.trim();
+    this.baseUrl = normalizeSupabaseUrl(options.supabaseUrl);
+    this.serviceKey = stripSurroundingQuotes(options.serviceRoleKey);
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -501,11 +617,13 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
           '[chavruta-room-store] Supabase table chavruta_rooms is missing. Apply supabase/migrations/20261221103000_create_chavruta_rooms.sql.'
         );
       } else {
-        console.error('[chavruta-room-store] Supabase request failed:', {
-          status: res.status,
-          code: detail.code,
-          message: detail.message,
-        });
+        console.error(
+          `[chavruta-room-store] Supabase request failed: ${JSON.stringify({
+            status: res.status,
+            code: detail.code,
+            message: detail.message,
+          })}`
+        );
       }
       throw new RoomStoreError(
         'room_store_unavailable',
@@ -723,8 +841,10 @@ const GLOBAL_STORE_SIG_KEY = '__chavrutaRoomStoreSignature__';
 
 export function resolveChavrutaRoomStore(overrideEnv?: unknown): ChavrutaRoomStore {
   assertServerOnlyRoomStore();
-  const supabaseUrl = readChavrutaEnv('SUPABASE_URL', overrideEnv).trim().replace(/\/+$/, '');
-  const serviceRoleKey = readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv).trim();
+  const supabaseUrl = normalizeSupabaseUrl(readChavrutaEnv('SUPABASE_URL', overrideEnv));
+  const serviceRoleKey = stripSurroundingQuotes(
+    readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv)
+  );
   const g = globalThis as Record<string, unknown>;
 
   if (!supabaseUrl || !serviceRoleKey) {

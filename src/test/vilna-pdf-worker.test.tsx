@@ -94,10 +94,8 @@ describe("VilnaPdfInteractiveViewer PDF.js worker configuration & fallback", () 
     mockedState.getDocument.mockClear();
   });
 
-  it("configures GlobalWorkerOptions.workerSrc to Vite-resolved legacy worker (not raw /public/pdf.worker.min.mjs)", () => {
-    expect(pdfjsLib.GlobalWorkerOptions.workerSrc).toBeTruthy();
-    expect(pdfjsLib.GlobalWorkerOptions.workerSrc).not.toBe("/pdf.worker.min.mjs");
-    expect(pdfjsLib.GlobalWorkerOptions.workerSrc).toContain("pdf.worker.min.mjs");
+  it("configures GlobalWorkerOptions.workerSrc to the static /pdf.worker.min.mjs public URL (never imported via Vite)", () => {
+    expect(pdfjsLib.GlobalWorkerOptions.workerSrc).toBe("/pdf.worker.min.mjs");
   });
 
   it("un-poisons shadowed PDFWorker._setupFakeWorkerGlobal on main-thread retry after worker open failure", async () => {

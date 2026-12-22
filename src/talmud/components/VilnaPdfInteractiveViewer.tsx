@@ -4,7 +4,6 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { needsPdfPolyfills } from '../utils/pdfPolyfills';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { Loader2, ChevronUp, ChevronDown, GripHorizontal, X, Copy, BookOpen, Check, Trash2 } from 'lucide-react';
 import {
   DafPageData,
@@ -83,10 +82,11 @@ import {
   patchLastDafState,
 } from '../utils/lastDafPersistence';
 
-// Configure PDF.js legacy worker: use Vite-managed worker URL so both Web Worker and
-// PDF.js's fake-worker dynamic import() work cleanly (files in /public/ fail Vite ?import).
+// Configure PDF.js legacy worker with the static /public asset URL (never imported through
+// Vite, so dev/preview avoids /@vite/client worker transforms and ?import errors).
+const STATIC_PDF_WORKER_URL = needsPdfPolyfills ? '/pdf.worker.polyfilled.mjs' : '/pdf.worker.min.mjs';
 if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = needsPdfPolyfills ? '/pdf.worker.polyfilled.mjs' : pdfWorkerUrl;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = STATIC_PDF_WORKER_URL;
 }
 
 export type MarginCommentaryType =
@@ -4276,7 +4276,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           }
           // PDFWorker shadows _setupFakeWorkerGlobal on first failure; clear/replace it before retrying.
           if (typeof window !== 'undefined') {
-            pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+            pdfjsLib.GlobalWorkerOptions.workerSrc = STATIC_PDF_WORKER_URL;
           }
           const workerCls = (pdfjsLib as { PDFWorker?: Record<string, unknown> }).PDFWorker;
           if (globalThis.pdfjsWorker?.WorkerMessageHandler && workerCls) {

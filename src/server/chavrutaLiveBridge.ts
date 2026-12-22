@@ -48,6 +48,7 @@ import {
   type ChavrutaVoiceName,
   type RabbiState,
 } from "../features/chavruta/chavrutaTypes";
+import { readChavrutaEnv } from "./chavrutaRoomStore";
 
 export const CHAVRUTA_LIVE_WS_PATH = "/api/chavruta/live-ws";
 
@@ -565,11 +566,13 @@ const EXPLICIT_ALLOWED_WS_ORIGINS = new Set<string>([
   "https://www.daf.linguavision.net",
 ]);
 
-function readConfiguredAllowedWsOrigins(): Set<string> {
+function readConfiguredAllowedWsOrigins(overrideEnv?: unknown): Set<string> {
   const out = new Set<string>(EXPLICIT_ALLOWED_WS_ORIGINS);
-  if (typeof process === "undefined" || !process.env) return out;
-  const raw = [process.env["CHAVRUTA_ALLOWED_ORIGINS"], process.env["ALLOWED_ORIGINS"]]
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+  const raw = [
+    readChavrutaEnv("CHAVRUTA_ALLOWED_ORIGINS", overrideEnv),
+    readChavrutaEnv("ALLOWED_ORIGINS", overrideEnv),
+  ]
+    .filter((v) => v.length > 0)
     .join(",");
   for (const part of raw.split(",")) {
     const trimmed = part.trim();
@@ -609,6 +612,7 @@ export function isAllowedWsOrigin(
   origin: string | null | undefined,
   host: string | null | undefined,
   forwardedHost?: string | null | undefined,
+  overrideEnv?: unknown,
 ): boolean {
   if (!origin) return true;
   let parsedOrigin: URL;
@@ -621,7 +625,7 @@ export function isAllowedWsOrigin(
   const originHostname = parsedOrigin.hostname.toLowerCase();
   if (!originHost) return false;
 
-  if (readConfiguredAllowedWsOrigins().has(parsedOrigin.origin.toLowerCase())) {
+  if (readConfiguredAllowedWsOrigins(overrideEnv).has(parsedOrigin.origin.toLowerCase())) {
     return true;
   }
   if (isLocalhostOrigin(parsedOrigin)) {

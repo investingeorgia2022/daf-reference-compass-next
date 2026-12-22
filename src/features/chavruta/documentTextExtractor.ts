@@ -85,11 +85,34 @@ async function extractTxtText(file: File): Promise<string> {
 async function extractPdfText(file: File): Promise<{ text: string; pageCount: number }> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   if (typeof window !== 'undefined' && pdfjs.GlobalWorkerOptions) {
-    const workerUrl = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
-    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
   }
   const data = new Uint8Array(await readFileBytes(file));
-  const doc = await pdfjs.getDocument({ data, useSystemFonts: true }).promise;
+  let doc;
+  try {
+    doc = await pdfjs.getDocument({ data: data.slice(0), useSystemFonts: true }).promise;
+  } catch {
+    const g = globalThis as { pdfjsWorker?: { WorkerMessageHandler?: unknown } };
+    if (!g.pdfjsWorker?.WorkerMessageHandler) {
+      // @ts-expect-error pdfjs-dist ships legacy/build/pdf.worker.mjs without type declarations
+      g.pdfjsWorker = (await import('pdfjs-dist/legacy/build/pdf.worker.mjs')) as {
+        WorkerMessageHandler?: unknown;
+      };
+    }
+    const workerCls = (pdfjs as unknown as { PDFWorker?: Record<string, unknown> }).PDFWorker;
+    if (g.pdfjsWorker?.WorkerMessageHandler && workerCls) {
+      try {
+        Object.defineProperty(workerCls, '_setupFakeWorkerGlobal', {
+          value: Promise.resolve(g.pdfjsWorker.WorkerMessageHandler),
+          configurable: true,
+          writable: false,
+        });
+      } catch {
+        // Ignore non-configurable property errors
+      }
+    }
+    doc = await pdfjs.getDocument({ data: data.slice(0), useSystemFonts: true }).promise;
+  }
   const maxPages = Math.min(doc.numPages, 120);
   const pages: string[] = [];
   for (let p = 1; p <= maxPages; p += 1) {

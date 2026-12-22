@@ -1,6 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { getChavrutaRoomHub } from '@/server/chavrutaRoomHub';
-import { tryProxyRoomApiToRelay } from '@/server/chavrutaRoomStore';
+import {
+  ensureChavrutaRuntimeEnv,
+  tryProxyRoomApiToRelay,
+} from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
 
 function json(body: unknown, status = 200): Response {
@@ -30,7 +33,8 @@ export const Route = createFileRoute('/api/chavruta/livekit-token')({
           );
         }
 
-        const proxied = await tryProxyRoomApiToRelay(request, '/api/chavruta/livekit-token');
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/chavruta/livekit-token', requestEnv);
         if (proxied) return proxied;
 
         let body: { roomId?: unknown; participantId?: unknown; participantToken?: unknown };
@@ -56,6 +60,7 @@ export const Route = createFileRoute('/api/chavruta/livekit-token')({
           roomId,
           participantId,
           participantToken,
+          env: requestEnv,
         });
         if (!res.ok) {
           return json({ ok: false, code: res.code, message: res.message }, res.status);

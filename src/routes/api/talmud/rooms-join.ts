@@ -1,6 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { getChavrutaRoomHub } from '@/server/chavrutaRoomHub';
-import { tryProxyRoomApiToRelay } from '@/server/chavrutaRoomStore';
+import {
+  ensureChavrutaRuntimeEnv,
+  tryProxyRoomApiToRelay,
+} from '@/server/chavrutaRoomStore';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -16,7 +19,8 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms-join');
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms-join', requestEnv);
         if (proxied) return proxied;
 
         let body: { roomIdOrCode?: unknown; displayName?: unknown };
@@ -45,7 +49,7 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
         }
 
         const hub = getChavrutaRoomHub();
-        const res = await hub.joinRoom({ roomIdOrCode, displayName });
+        const res = await hub.joinRoom({ roomIdOrCode, displayName, env: requestEnv });
         if (!res.ok) {
           return json({ ok: false, code: res.code, message: res.message }, res.status);
         }

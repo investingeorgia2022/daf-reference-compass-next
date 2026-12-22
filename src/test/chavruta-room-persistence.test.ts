@@ -12,10 +12,14 @@ import {
   InMemoryRoomStore,
   RoomStoreError,
   SupabaseRoomStore,
+  readChavrutaEnv,
+  readCloudflareRequestEnv,
   resolveChavrutaRoomStore,
   resolveRoomRelayHttpOrigin,
   tryProxyRoomApiToRelay,
 } from '../server/chavrutaRoomStore';
+import { isAllowByokEnabled } from '../server/geminiRouter';
+import { isAllowedWsOrigin } from '../server/chavrutaLiveBridge';
 
 function createMockSocket() {
   const sent: RoomServerEvent[] = [];
@@ -231,8 +235,8 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
 
     try {
       const store = new SupabaseRoomStore({
-        supabaseUrl: '  https://proj.supabase.co/  ',
-        serviceRoleKey: `  ${secret}  `,
+        supabaseUrl: '  "https://proj.supabase.co/rest/v1/"  ',
+        serviceRoleKey: `  '${secret}'  `,
         fetchImpl: fetchMock as unknown as typeof fetch,
       });
 
@@ -243,12 +247,15 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
         message: 'Chavruta room storage is temporarily unavailable.',
       });
 
-      const logged = JSON.stringify(errSpy.mock.calls);
-      expect(logged).toContain('401');
-      expect(logged).toContain('PGRST301');
-      expect(logged).not.toContain(secret);
-      expect(logged).not.toContain('eyJhbGciOiJIUzI1NiJ9');
-      expect(logged).toContain('[redacted_key]');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      const logLine = String(errSpy.mock.calls[0]?.[0] ?? '');
+      expect(logLine).not.toContain('\n');
+      expect(logLine).toContain('[chavruta-room-store] Supabase request failed: {');
+      expect(logLine).toContain('"status":401');
+      expect(logLine).toContain('"code":"PGRST301"');
+      expect(logLine).not.toContain(secret);
+      expect(logLine).not.toContain('eyJhbGciOiJIUzI1NiJ9');
+      expect(logLine).toContain('[redacted_key]');
     } finally {
       errSpy.mockRestore();
     }
@@ -301,6 +308,51 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
     }
   });
 
+  it('reads Cloudflare Worker env bindings lazily from globalThis.__env__ and request.runtime.cloudflare.env', () => {
+    const prevUrl = process.env['SUPABASE_URL'];
+    const prevKey = process.env['SUPABASE_SERVICE_ROLE_KEY'];
+    const g = globalThis as Record<string, unknown>;
+    const prevRuntime = g['__chavrutaRuntimeEnv__'];
+    const prevCfEnv = g['__env__'];
+    try {
+      delete process.env['SUPABASE_URL'];
+      delete process.env['SUPABASE_SERVICE_ROLE_KEY'];
+      delete g['__chavrutaRuntimeEnv__'];
+      delete g['__env__'];
+
+      g['__env__'] = {
+        SUPABASE_URL: '  https://cf-global.supabase.co/  ',
+        SUPABASE_SERVICE_ROLE_KEY: '  sb_secret_from_global  ',
+      };
+      expect(readChavrutaEnv('SUPABASE_URL')).toBe('https://cf-global.supabase.co/');
+      expect(readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY')).toBe('sb_secret_from_global');
+      expect(resolveChavrutaRoomStore().kind).toBe('supabase');
+
+      const fakeReq = new Request('https://daf.linguavision.net/api/talmud/rooms');
+      (fakeReq as unknown as { runtime: { cloudflare: { env: Record<string, string> } } }).runtime = {
+        cloudflare: {
+          env: {
+            SUPABASE_URL: 'https://cf-req.supabase.co',
+            SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_from_req',
+          },
+        },
+      };
+      const reqEnv = readCloudflareRequestEnv(fakeReq);
+      expect(reqEnv?.['SUPABASE_URL']).toBe('https://cf-req.supabase.co');
+      expect(readChavrutaEnv('SUPABASE_URL', reqEnv)).toBe('https://cf-req.supabase.co');
+      expect(resolveChavrutaRoomStore(reqEnv).kind).toBe('supabase');
+    } finally {
+      if (prevUrl !== undefined) process.env['SUPABASE_URL'] = prevUrl;
+      else delete process.env['SUPABASE_URL'];
+      if (prevKey !== undefined) process.env['SUPABASE_SERVICE_ROLE_KEY'] = prevKey;
+      else delete process.env['SUPABASE_SERVICE_ROLE_KEY'];
+      if (prevRuntime !== undefined) g['__chavrutaRuntimeEnv__'] = prevRuntime;
+      else delete g['__chavrutaRuntimeEnv__'];
+      if (prevCfEnv !== undefined) g['__env__'] = prevCfEnv;
+      else delete g['__env__'];
+    }
+  });
+
   it('rejects WS attach when room is closed or participant is removed in the shared store', async () => {
     const fakeNow = 1_700_000_000_000;
     const sharedStore = new InMemoryRoomStore();
@@ -347,5 +399,22 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
       token: created.data.participantToken,
     });
     expect(closedSock.closed[0]?.code).toBe(4410);
+  });
+
+  it('reads ALLOW_BYOK and CHAVRUTA_ALLOWED_ORIGINS from runtime override env bindings', () => {
+    expect(isAllowByokEnabled({ ALLOW_BYOK: 'false' })).toBe(false);
+    expect(isAllowByokEnabled({ ALLOW_BYOK: '0' })).toBe(false);
+    expect(isAllowByokEnabled({ ALLOW_BYOK: 'true' })).toBe(true);
+
+    expect(
+      isAllowedWsOrigin('https://preview.example.com', 'worker.example.com', undefined, {
+        CHAVRUTA_ALLOWED_ORIGINS: 'https://preview.example.com',
+      })
+    ).toBe(true);
+    expect(
+      isAllowedWsOrigin('https://blocked.example.com', 'worker.example.com', undefined, {
+        CHAVRUTA_ALLOWED_ORIGINS: 'https://preview.example.com',
+      })
+    ).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { getChavrutaRoomHub, isLiveKitConfigured } from '@/server/chavrutaRoomHub';
 import {
   RoomStoreError,
+  ensureChavrutaRuntimeEnv,
   readChavrutaEnv,
   tryProxyRoomApiToRelay,
 } from '@/server/chavrutaRoomStore';
@@ -21,22 +22,23 @@ export const Route = createFileRoute('/api/talmud/rooms')({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms');
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms', requestEnv);
         if (proxied) return proxied;
 
         const hub = getChavrutaRoomHub();
         const hasWebSocketPair =
           typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair === 'function';
-        const relayUrl = readChavrutaEnv('CHAVRUTA_ROOM_WS_RELAY_URL');
+        const relayUrl = readChavrutaEnv('CHAVRUTA_ROOM_WS_RELAY_URL', requestEnv);
         const isDev =
           typeof process !== 'undefined' && process.env['NODE_ENV'] !== 'production';
 
         try {
-          const rooms = await hub.listPublicRoomsAsync();
+          const rooms = await hub.listPublicRoomsAsync(requestEnv);
           return json({
             ok: true,
             rooms,
-            livekitConfigured: isLiveKitConfigured(),
+            livekitConfigured: isLiveKitConfigured(requestEnv),
             roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
             roomWsRelayConfigured: Boolean(relayUrl),
           });
@@ -49,7 +51,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
                 code: err.code,
                 message: err.message,
                 rooms: [],
-                livekitConfigured: isLiveKitConfigured(),
+                livekitConfigured: isLiveKitConfigured(requestEnv),
                 roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
                 roomWsRelayConfigured: Boolean(relayUrl),
               },
@@ -67,7 +69,8 @@ export const Route = createFileRoute('/api/talmud/rooms')({
         }
       },
       POST: async ({ request }) => {
-        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms');
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms', requestEnv);
         if (proxied) return proxied;
 
         let body: Partial<CreateRoomPayload>;
@@ -88,7 +91,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
         }
 
         const hub = getChavrutaRoomHub();
-        const apiKeyOverride = readChavrutaEnv('GEMINI_API_KEY') || null;
+        const apiKeyOverride = readChavrutaEnv('GEMINI_API_KEY', requestEnv) || null;
 
         const payload: CreateRoomPayload = {
           title: typeof body.title === 'string' ? body.title : '',
@@ -114,7 +117,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
           },
         };
 
-        const res = await hub.createRoom(payload, apiKeyOverride);
+        const res = await hub.createRoom(payload, apiKeyOverride, requestEnv);
         if (!res.ok) {
           return json({ ok: false, code: res.code, message: res.message }, res.status);
         }

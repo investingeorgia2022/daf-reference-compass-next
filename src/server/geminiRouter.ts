@@ -1,4 +1,6 @@
 // Routes a task to the user's own Gemini model by tier, falling back to the Flash alias on any failure.
+import { readChavrutaEnv } from './chavrutaRoomStore';
+
 export type AiTier = 'lite' | 'balanced' | 'deep' | 'complex';
 
 export type GeminiKeySource = 'byok' | 'system' | 'none';
@@ -66,11 +68,8 @@ function normalizeHostCandidate(raw: string): string {
   }
 }
 
-export function isAllowByokEnabled(): boolean {
-  if (typeof process === 'undefined' || typeof process.env !== 'object') {
-    return true;
-  }
-  const raw = String(process.env['ALLOW_BYOK'] ?? '').trim().toLowerCase();
+export function isAllowByokEnabled(overrideEnv?: unknown): boolean {
+  const raw = readChavrutaEnv('ALLOW_BYOK', overrideEnv).toLowerCase();
   return raw !== 'false' && raw !== '0' && raw !== 'off';
 }
 
