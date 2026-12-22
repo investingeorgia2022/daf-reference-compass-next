@@ -7,6 +7,9 @@
   "assets": {
     "binding": "ASSETS",
     "directory": ".output/public"
+  },
+  "vars": {
+    "SUPABASE_URL": "https://sefkyueigdnjgiirshll.supabase.co"
   }
   // Configure daf.linguavision.net as a Custom Domain in Cloudflare Dashboard
   // (Settings -> Domains & Routes -> Custom Domains), or uncomment below:
