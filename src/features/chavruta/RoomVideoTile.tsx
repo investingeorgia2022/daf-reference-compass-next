@@ -68,7 +68,7 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
     if (!el) return;
 
     const markFrameIfReady = (source: string) => {
-      if (el.videoWidth > 0 && el.videoHeight > 0) {
+      if ((el.videoWidth > 0 && el.videoHeight > 0) || el.readyState >= 2) {
         setHasDecodedFrame(true);
         setPlayBlocked(false);
         if (!firstFrameLoggedRef.current) {
@@ -90,6 +90,8 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
 
     const handleLoadedMetadata = () => markFrameIfReady('loadedmetadata');
     const handleLoadedData = () => markFrameIfReady('loadeddata');
+    const handleCanPlay = () => markFrameIfReady('canplay');
+    const handleTimeUpdate = () => markFrameIfReady('timeupdate');
     const handlePlaying = () => {
       setPlayBlocked(false);
       markFrameIfReady('playing');
@@ -108,22 +110,30 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
 
     el.addEventListener('loadedmetadata', handleLoadedMetadata);
     el.addEventListener('loadeddata', handleLoadedData);
+    el.addEventListener('canplay', handleCanPlay);
+    el.addEventListener('canplaythrough', handleCanPlay);
+    el.addEventListener('timeupdate', handleTimeUpdate);
     el.addEventListener('playing', handlePlaying);
     el.addEventListener('resize', handleResize);
     el.addEventListener('error', handleError);
+
+    const removeAllListeners = () => {
+      el.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      el.removeEventListener('loadeddata', handleLoadedData);
+      el.removeEventListener('canplay', handleCanPlay);
+      el.removeEventListener('canplaythrough', handleCanPlay);
+      el.removeEventListener('timeupdate', handleTimeUpdate);
+      el.removeEventListener('playing', handlePlaying);
+      el.removeEventListener('resize', handleResize);
+      el.removeEventListener('error', handleError);
+    };
 
     if (!hasVideo) {
       firstFrameLoggedRef.current = false;
       setHasDecodedFrame(false);
       setPlayBlocked(false);
       el.srcObject = null;
-      return () => {
-        el.removeEventListener('loadedmetadata', handleLoadedMetadata);
-        el.removeEventListener('loadeddata', handleLoadedData);
-        el.removeEventListener('playing', handlePlaying);
-        el.removeEventListener('resize', handleResize);
-        el.removeEventListener('error', handleError);
-      };
+      return removeAllListeners;
     }
 
     firstFrameLoggedRef.current = false;
@@ -153,6 +163,23 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
             );
           });
       }
+    };
+
+    const rafId =
+      typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(() => markFrameIfReady('raf'))
+        : null;
+    const t1 = window.setTimeout(() => markFrameIfReady('timer_250'), 250);
+    const t2 = window.setTimeout(() => {
+      markFrameIfReady('timer_1000');
+      if (el.paused) tryPlay();
+    }, 1000);
+    const clearChecks = () => {
+      if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
     };
 
     if (livekitTrack) {
@@ -185,11 +212,8 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
         );
       }
       return () => {
-        el.removeEventListener('loadedmetadata', handleLoadedMetadata);
-        el.removeEventListener('loadeddata', handleLoadedData);
-        el.removeEventListener('playing', handlePlaying);
-        el.removeEventListener('resize', handleResize);
-        el.removeEventListener('error', handleError);
+        clearChecks();
+        removeAllListeners();
         try {
           livekitTrack.detach(el);
         } catch {
@@ -206,11 +230,8 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
     tryPlay();
     markFrameIfReady('srcObject');
     return () => {
-      el.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      el.removeEventListener('loadeddata', handleLoadedData);
-      el.removeEventListener('playing', handlePlaying);
-      el.removeEventListener('resize', handleResize);
-      el.removeEventListener('error', handleError);
+      clearChecks();
+      removeAllListeners();
       el.srcObject = null;
     };
   }, [

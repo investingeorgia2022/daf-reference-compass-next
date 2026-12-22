@@ -126,7 +126,6 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
     const W = Math.max(300, dockWidth);
     const isNarrow = W < 440;
     const isWide = W >= 620;
-    const H = isNarrow ? 84 : isWide ? 90 : 86;
     const topY = isNarrow ? 18 : 20;
 
     // Symmetrical upper-left (Raise Hand) & upper-right (Leave) circular pockets
@@ -151,7 +150,7 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
     const tRx = W - tLx;
     const tRy = tLy;
 
-    const rBot = Math.min(isWide ? 18 : 14, (H - orbCy) * 0.36);
+    const rBot = Math.min(isWide ? 18 : 14, 18);
 
     // Central raised AI Rabbi sphere cradled in golden crescent
     const centerD = isNarrow ? 50 : isWide ? 58 : 54;
@@ -164,6 +163,11 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
     const sJ1x = cxM - sW * 0.62;
     const sJ2x = cxM + sW * 0.62;
     const sJy = topY + pD * 0.54;
+
+    const grooveHeight = 38;
+    const grooveTop = Math.ceil(Math.max(orbCy + pR, topY + pD) + (isWide ? 16 : 12));
+    const H = grooveTop + grooveHeight + (isNarrow ? 7 : 8);
+    const grooveInset = isNarrow ? 12 : 20;
 
     const path = [
       `M ${xFL.toFixed(2)} ${topY.toFixed(2)}`,
@@ -186,9 +190,6 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
       'Z',
     ].join(' ');
 
-    const grooveTop = Math.ceil(Math.max(topY + pD + 2, orbCy + orbR - 2));
-    const grooveInset = isNarrow ? 10 : 18;
-
     return {
       W,
       H,
@@ -200,6 +201,7 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
       centerD,
       centerTop,
       grooveTop,
+      grooveHeight,
       grooveInset,
       path,
     };

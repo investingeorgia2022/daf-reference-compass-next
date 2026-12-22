@@ -88,6 +88,7 @@ const OWNED_ROOM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 interface OwnedRoomCredential {
   participantId: string;
   participantToken: string;
+  inviteCode?: string;
   createdAt: number;
 }
 
@@ -106,9 +107,18 @@ function loadOwnedRooms(): Record<string, OwnedRoomCredential> {
       const participantId = typeof rec['participantId'] === 'string' ? rec['participantId'] : '';
       const participantToken =
         typeof rec['participantToken'] === 'string' ? rec['participantToken'] : '';
+      const inviteCode =
+        typeof rec['inviteCode'] === 'string' && rec['inviteCode'].trim()
+          ? rec['inviteCode'].trim().toUpperCase()
+          : undefined;
       const createdAt = typeof rec['createdAt'] === 'number' ? rec['createdAt'] : 0;
       if (participantId && participantToken && now - createdAt < OWNED_ROOM_MAX_AGE_MS) {
-        cleaned[id] = { participantId, participantToken, createdAt };
+        cleaned[id] = {
+          participantId,
+          participantToken,
+          ...(inviteCode ? { inviteCode } : {}),
+          createdAt,
+        };
       }
     }
     return cleaned;
@@ -231,7 +241,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const prejoinVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // Active room UI state
-  const [layoutMode, setLayoutMode] = useState<'spotlight' | 'gallery'>('spotlight');
+  const [layoutMode, setLayoutMode] = useState<'spotlight' | 'gallery'>('gallery');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [sideTab, setSideTab] = useState<ActiveSideTab>('chat');
   const [showTopDetails, setShowTopDetails] = useState<boolean>(true);
@@ -546,6 +556,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             [json.room.id]: {
               participantId: json.participantId,
               participantToken: json.participantToken,
+              inviteCode: (json.inviteCode || '').trim().toUpperCase(),
               createdAt: Date.now(),
             },
           };
@@ -648,12 +659,19 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     setBusySubmit(true);
     setLobbyError(null);
     try {
+      const normalizedTarget = targetCode.trim().toUpperCase();
+      const matchedOwned =
+        ownedRooms[targetCode] ??
+        Object.values(ownedRooms).find(
+          (entry) => entry.inviteCode && entry.inviteCode.toUpperCase() === normalizedTarget
+        );
       const res = await fetch('/api/talmud/rooms-join', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           roomIdOrCode: targetCode,
           displayName: cleanName,
+          ...(matchedOwned?.participantToken ? { reclaimToken: matchedOwned.participantToken } : {}),
         }),
       });
       const parsed = await readJsonResponseSafe<

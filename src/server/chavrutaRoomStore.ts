@@ -44,6 +44,7 @@ export interface PersistedRoomRecord {
   syncedDaf: SyncedDafState;
   chat: RoomChatMessage[];
   rabbiState: RoomRabbiState;
+  creatorTokenHash?: string | undefined;
   createdAt: number;
   updatedAt: number;
   expiresAt: number;
@@ -61,6 +62,7 @@ export interface RoomPatch {
   syncedDaf?: SyncedDafState;
   chat?: RoomChatMessage[];
   rabbiState?: RoomRabbiState;
+  creatorTokenHash?: string | undefined;
   updatedAt: number;
   expiresAt?: number;
   closedAt?: number | null;
@@ -271,6 +273,7 @@ function cloneRoom(room: PersistedRoomRecord): PersistedRoomRecord {
     syncedDaf: { ...room.syncedDaf },
     chat: room.chat.map((m) => ({ ...m })),
     rabbiState: { ...room.rabbiState },
+    ...(room.creatorTokenHash ? { creatorTokenHash: room.creatorTokenHash } : {}),
   };
 }
 
@@ -347,6 +350,7 @@ export class InMemoryRoomStore implements ChavrutaRoomStore {
     if (patch.syncedDaf !== undefined) room.syncedDaf = { ...patch.syncedDaf };
     if (patch.chat !== undefined) room.chat = patch.chat.map((m) => ({ ...m }));
     if (patch.rabbiState !== undefined) room.rabbiState = { ...patch.rabbiState };
+    if (patch.creatorTokenHash !== undefined) room.creatorTokenHash = patch.creatorTokenHash;
     room.updatedAt = patch.updatedAt;
     if (patch.expiresAt !== undefined) room.expiresAt = patch.expiresAt;
     if (patch.closedAt !== undefined) room.closedAt = patch.closedAt;
@@ -453,6 +457,18 @@ function toNumOrNull(v: number | string | null | undefined): number | null {
 }
 
 function rowToRoom(row: DbRoomRow): PersistedRoomRecord {
+  const rawRabbi =
+    row.rabbi_state && typeof row.rabbi_state === 'object'
+      ? (row.rabbi_state as unknown as Record<string, unknown>)
+      : {};
+  const rawCreatorHash = rawRabbi['_creatorTokenHash'];
+  const creatorTokenHash =
+    typeof rawCreatorHash === 'string' && rawCreatorHash.trim().length > 0
+      ? rawCreatorHash.trim()
+      : undefined;
+  const cleanRabbiEntries = Object.entries(rawRabbi).filter(([k]) => k !== '_creatorTokenHash');
+  const cleanRabbiState = Object.fromEntries(cleanRabbiEntries) as unknown as RoomRabbiState;
+
   return {
     id: row.id,
     inviteCode: row.invite_code,
@@ -469,7 +485,8 @@ function rowToRoom(row: DbRoomRow): PersistedRoomRecord {
     },
     syncedDaf: row.synced_daf,
     chat: Array.isArray(row.chat) ? row.chat : [],
-    rabbiState: row.rabbi_state,
+    rabbiState: cleanRabbiState,
+    ...(creatorTokenHash ? { creatorTokenHash } : {}),
     createdAt: toNum(row.created_at),
     updatedAt: toNum(row.updated_at),
     expiresAt: toNum(row.expires_at),
@@ -574,6 +591,7 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
   private readonly serviceKey: string;
   private readonly fetchImpl: typeof fetch | undefined;
   private warnedSchemaMissing = false;
+  private readonly creatorTokenHashes = new Map<string, string>();
 
   constructor(options: { supabaseUrl: string; serviceRoleKey: string; fetchImpl?: typeof fetch }) {
     assertServerOnlyRoomStore();
@@ -646,6 +664,12 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
   }
 
   async createRoom(room: PersistedRoomRecord, host: PersistedParticipantRecord): Promise<void> {
+    if (room.creatorTokenHash) {
+      this.creatorTokenHashes.set(room.id, room.creatorTokenHash);
+    }
+    const persistedRabbiState = room.creatorTokenHash
+      ? { ...room.rabbiState, _creatorTokenHash: room.creatorTokenHash }
+      : room.rabbiState;
     await this.request('chavruta_rooms', {
       method: 'POST',
       headers: { Prefer: 'return=minimal' },
@@ -660,7 +684,7 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
         settings: room.settings,
         synced_daf: room.syncedDaf,
         chat: room.chat,
-        rabbi_state: room.rabbiState,
+        rabbi_state: persistedRabbiState,
         created_at: room.createdAt,
         updated_at: room.updatedAt,
         expires_at: room.expiresAt,
@@ -728,8 +752,12 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
     const row = rows[0];
     if (!row) return null;
     const pMap = await this.fetchParticipantsForRooms([row.id]);
+    const mapped = rowToRoom(row);
+    if (mapped.creatorTokenHash) {
+      this.creatorTokenHashes.set(mapped.id, mapped.creatorTokenHash);
+    }
     return {
-      room: rowToRoom(row),
+      room: mapped,
       participants: pMap.get(row.id) ?? [],
     };
   }
@@ -744,8 +772,12 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
     const row = rows[0];
     if (!row) return null;
     const pMap = await this.fetchParticipantsForRooms([row.id]);
+    const mapped = rowToRoom(row);
+    if (mapped.creatorTokenHash) {
+      this.creatorTokenHashes.set(mapped.id, mapped.creatorTokenHash);
+    }
     return {
-      room: rowToRoom(row),
+      room: mapped,
       participants: pMap.get(row.id) ?? [],
     };
   }
@@ -773,7 +805,15 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
     if (patch.settings !== undefined) body['settings'] = patch.settings;
     if (patch.syncedDaf !== undefined) body['synced_daf'] = patch.syncedDaf;
     if (patch.chat !== undefined) body['chat'] = patch.chat;
-    if (patch.rabbiState !== undefined) body['rabbi_state'] = patch.rabbiState;
+    if (patch.creatorTokenHash) {
+      this.creatorTokenHashes.set(roomId, patch.creatorTokenHash);
+    }
+    if (patch.rabbiState !== undefined) {
+      const hashToKeep = patch.creatorTokenHash ?? this.creatorTokenHashes.get(roomId);
+      body['rabbi_state'] = hashToKeep
+        ? { ...patch.rabbiState, _creatorTokenHash: hashToKeep }
+        : patch.rabbiState;
+    }
     if (patch.expiresAt !== undefined) body['expires_at'] = patch.expiresAt;
     if (patch.closedAt !== undefined) body['closed_at'] = patch.closedAt;
 
@@ -837,6 +877,7 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
   }
 
   async deleteRoom(roomId: string): Promise<void> {
+    this.creatorTokenHashes.delete(roomId);
     await this.request(`chavruta_rooms?id=eq.${encodeURIComponent(roomId)}`, {
       method: 'DELETE',
       headers: { Prefer: 'return=minimal' },

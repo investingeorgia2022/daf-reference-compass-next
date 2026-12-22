@@ -279,6 +279,12 @@ export class PcmPlaybackQueue {
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    if (this.audioCtx && this.audioCtx.state === 'closed') {
+      this.audioCtx = null;
+      this.analyser = null;
+      this.analyserData = null;
+      this.nextStartTime = 0;
+    }
     if (!this.audioCtx) {
       const AudioCtxCtor =
         window.AudioContext ||
@@ -297,6 +303,13 @@ export class PcmPlaybackQueue {
       void this.audioCtx.resume().catch(() => undefined);
     }
     return this.audioCtx;
+  }
+
+  unlock(): void {
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => undefined);
+    }
   }
 
   private startLevelLoop() {

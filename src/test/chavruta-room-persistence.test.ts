@@ -643,4 +643,80 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
       else delete g['__chavrutaRoomStoreSignature__'];
     }
   });
+
+  it('restores host role with valid reclaimToken without leaking creatorTokenHash to snapshots', async () => {
+    const store = new InMemoryRoomStore();
+    const hub = createChavrutaRoomHub({ store });
+
+    const created = await hub.createRoom({
+      title: 'Reclaim Room',
+      displayName: 'Creator',
+      visibility: 'public',
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      initialDaf: { tractateId: 'berakhot', dafId: '2a', folioLabel: 'Berakhot 2a' },
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const creatorWs = createMockSocket();
+    await hub.attachSocketAsync(creatorWs.socket, {
+      roomId: created.data.room.id,
+      participantId: created.data.participantId,
+      token: created.data.participantToken,
+    });
+    const initMsg = creatorWs.sent.find((m) => m['type'] === 'room:init');
+    expect(JSON.stringify(initMsg)).not.toContain('_creatorTokenHash');
+    expect(JSON.stringify(initMsg)).not.toContain('creatorTokenHash');
+
+    // Guest joins, creator leaves -> guest becomes temporary host
+    const guest = await hub.joinRoom({
+      roomIdOrCode: created.data.inviteCode,
+      displayName: 'Guest',
+    });
+    expect(guest.ok).toBe(true);
+    if (!guest.ok) return;
+    expect(guest.data.role).toBe('participant');
+
+    const guestWs = createMockSocket();
+    await hub.attachSocketAsync(guestWs.socket, {
+      roomId: created.data.room.id,
+      participantId: guest.data.participantId,
+      token: guest.data.participantToken,
+    });
+
+    creatorWs.socket.close(1000, 'leave');
+
+    // Joining with wrong reclaimToken stays participant
+    const impostor = await hub.joinRoom({
+      roomIdOrCode: created.data.inviteCode,
+      displayName: 'Impostor',
+      reclaimToken: 'wrong-token-value',
+    });
+    expect(impostor.ok).toBe(true);
+    if (!impostor.ok) return;
+    expect(impostor.data.role).toBe('participant');
+
+    // Creator rejoins with original participantToken as reclaimToken -> restored host
+    const reclaimed = await hub.joinRoom({
+      roomIdOrCode: created.data.inviteCode,
+      displayName: 'Creator',
+      reclaimToken: created.data.participantToken,
+    });
+    expect(reclaimed.ok).toBe(true);
+    if (!reclaimed.ok) return;
+    expect(reclaimed.data.role).toBe('host');
+
+    const updatedRoom = await store.getRoomById(created.data.room.id);
+    const demotedGuest = updatedRoom?.participants.find((p) => p.id === guest.data.participantId);
+    expect(demotedGuest?.role).toBe('cohost');
+
+    // Creator can still delete the room using original creator credentials
+    const deleted = await hub.deleteRoomByHost({
+      roomId: created.data.room.id,
+      participantId: created.data.participantId,
+      participantToken: created.data.participantToken,
+    });
+    expect(deleted.ok).toBe(true);
+  });
 });

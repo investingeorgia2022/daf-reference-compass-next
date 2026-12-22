@@ -23,9 +23,13 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
         const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms-join', requestEnv);
         if (proxied) return proxied;
 
-        let body: { roomIdOrCode?: unknown; displayName?: unknown };
+        let body: { roomIdOrCode?: unknown; displayName?: unknown; reclaimToken?: unknown };
         try {
-          body = (await request.json()) as { roomIdOrCode?: unknown; displayName?: unknown };
+          body = (await request.json()) as {
+            roomIdOrCode?: unknown;
+            displayName?: unknown;
+            reclaimToken?: unknown;
+          };
         } catch {
           return json(
             { ok: false, code: 'invalid_request', message: 'Invalid JSON request body.' },
@@ -35,6 +39,10 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
 
         const roomIdOrCode = typeof body?.roomIdOrCode === 'string' ? body.roomIdOrCode : '';
         const displayName = typeof body?.displayName === 'string' ? body.displayName : '';
+        const reclaimToken =
+          typeof body?.reclaimToken === 'string' && body.reclaimToken.trim().length > 0
+            ? body.reclaimToken.trim()
+            : undefined;
         if (!roomIdOrCode.trim()) {
           return json(
             { ok: false, code: 'invalid_request', message: 'Room ID or invite code is required.' },
@@ -49,7 +57,12 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
         }
 
         const hub = getChavrutaRoomHub();
-        const res = await hub.joinRoom({ roomIdOrCode, displayName, env: requestEnv });
+        const res = await hub.joinRoom({
+          roomIdOrCode,
+          displayName,
+          ...(reclaimToken ? { reclaimToken } : {}),
+          env: requestEnv,
+        });
         if (!res.ok) {
           return json({ ok: false, code: res.code, message: res.message }, res.status);
         }

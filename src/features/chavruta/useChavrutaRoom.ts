@@ -422,6 +422,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const manualLeaveRef = useRef<boolean>(false);
   const activeRoomIdRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const pingTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef<number>(0);
   const followHostRef = useRef<boolean>(followHost);
   const onRemoteDafSyncRef = useRef(options.onRemoteDafSync);
@@ -852,7 +853,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
                 audioEl.setAttribute('data-lk-track-sid', pub.trackSid);
               }
               container.appendChild(audioEl);
-              void lk.startAudio().catch(() => undefined);
+              void lk
+                .startAudio()
+                .then(() => ensurePlaybackQueue().unlock())
+                .catch(() => undefined);
             }
             logLk('info', 'remote_audio_attached', {
               participantId: participant.identity,
@@ -983,8 +987,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           if (pub.track && pub.isSubscribed) {
             attachTrack(pub.track, pub, participant);
           }
+          sendEvent({ type: 'sync:participants' });
         });
-        lk.on(RoomEvent.TrackSubscribed, attachTrack);
+        lk.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+          attachTrack(track, pub, participant);
+          sendEvent({ type: 'sync:participants' });
+        });
         lk.on(RoomEvent.TrackUnsubscribed, detachTrack);
         lk.on(RoomEvent.TrackMuted, (pub, participant) => {
           logLk('info', 'track_muted', {
@@ -1093,10 +1101,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         });
         lk.on(RoomEvent.ParticipantConnected, (participant) => {
           logLk('info', 'participant_connected', { participantId: participant.identity });
+          sendEvent({ type: 'sync:participants' });
         });
         lk.on(RoomEvent.ParticipantDisconnected, (participant) => {
           logLk('info', 'participant_disconnected', { participantId: participant.identity });
           removeParticipantMedia(participant.identity);
+          sendEvent({ type: 'sync:participants' });
         });
         lk.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
           setActiveSpeakerIds(new Set(speakers.map((sp) => sp.identity)));
@@ -1139,7 +1149,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setLivekitConnecting(false);
           setLivekitQuality(mapConnectionQuality(lk.localParticipant.connectionQuality));
           setMediaNotice(null);
-          void lk.startAudio().catch(() => undefined);
+          void lk
+            .startAudio()
+            .then(() => ensurePlaybackQueue().unlock())
+            .catch(() => undefined);
           void refreshMediaDevices();
 
           logLk('info', 'connected', {
@@ -1590,6 +1603,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
+      if (pingTimerRef.current !== null) {
+        window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
+      }
       const url = buildChavrutaRoomWsUrl(creds);
       if (!url) {
         setConnectionStatus('error');
@@ -1610,6 +1627,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           muted: creds.initialMuted,
           videoOn: creds.initialVideoOn,
         });
+        if (pingTimerRef.current !== null) {
+          window.clearInterval(pingTimerRef.current);
+        }
+        pingTimerRef.current = window.setInterval(() => {
+          if (wsRef.current === socket && socket.readyState === WebSocket.OPEN) {
+            sendEvent({ type: 'ping' });
+          }
+        }, 4_000);
       };
 
       socket.onmessage = (evt) => {
@@ -1626,6 +1651,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       socket.onclose = (evt) => {
         if (wsRef.current === socket) {
           wsRef.current = null;
+          if (pingTimerRef.current !== null) {
+            window.clearInterval(pingTimerRef.current);
+            pingTimerRef.current = null;
+          }
         }
         if (
           manualLeaveRef.current ||
@@ -1709,7 +1738,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       setErrorMessage(null);
       setMediaNotice(null);
       setConnectionStatus('connecting');
-      ensurePlaybackQueue();
+      ensurePlaybackQueue().unlock();
       openSocket(creds);
       void refreshMediaDevices();
 
@@ -1735,6 +1764,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
+    }
+    if (pingTimerRef.current !== null) {
+      window.clearInterval(pingTimerRef.current);
+      pingTimerRef.current = null;
     }
     await stopScreenShareInternal(true);
     stopWebRtcScreenPeers();
@@ -1793,6 +1826,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   ]);
 
   const toggleMic = useCallback(async () => {
+    ensurePlaybackQueue().unlock();
     const s = getRoomStrings(uiLangRef.current);
     const next = !isMicOn;
     if (next) {
@@ -1815,7 +1849,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         return;
       }
       try {
-        void lk.startAudio().catch(() => undefined);
+        void lk
+          .startAudio()
+          .then(() => ensurePlaybackQueue().unlock())
+          .catch(() => undefined);
         await lk.localParticipant.setMicrophoneEnabled(next);
         setIsMicOn(next);
         sendEvent({ type: 'media:state', muted: !next });
@@ -1834,9 +1871,18 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     }
     setIsMicOn(next);
     sendEvent({ type: 'media:state', muted: !next });
-  }, [isMicOn, participants, refreshMediaDevices, selfId, sendEvent, settings.allowSelfUnmute]);
+  }, [
+    ensurePlaybackQueue,
+    isMicOn,
+    participants,
+    refreshMediaDevices,
+    selfId,
+    sendEvent,
+    settings.allowSelfUnmute,
+  ]);
 
   const toggleCamera = useCallback(async () => {
+    ensurePlaybackQueue().unlock();
     const s = getRoomStrings(uiLangRef.current);
     const next = !isCameraOn;
     if (livekitConnectingPromiseRef.current && !livekitConnectedRef.current) {
@@ -1917,7 +1963,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       setIsCameraOn(false);
       sendEvent({ type: 'media:state', videoOn: false });
     }
-  }, [isCameraOn, refreshMediaDevices, selectedVideoInputId, sendEvent, stopLocalPreviewStream]);
+  }, [
+    ensurePlaybackQueue,
+    isCameraOn,
+    refreshMediaDevices,
+    selectedVideoInputId,
+    sendEvent,
+    stopLocalPreviewStream,
+  ]);
 
   const selectAudioDevice = useCallback(async (deviceId: string) => {
     setSelectedAudioInputId(deviceId);
@@ -2069,6 +2122,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   }, [connectLiveKit, credentials, openSocket]);
 
   const toggleSpeakToRabbi = useCallback(async () => {
+    ensurePlaybackQueue().unlock();
     const s = getRoomStrings(uiLangRef.current);
     if (isSpeakingToRabbi) {
       await stopRabbiMic();
@@ -2095,7 +2149,29 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     } catch {
       setMediaNotice(s.errRabbiMicFailed);
     }
-  }, [isSpeakingToRabbi, rabbi.floorParticipantId, rabbi.status, selfId, sendEvent, stopRabbiMic]);
+  }, [
+    ensurePlaybackQueue,
+    isSpeakingToRabbi,
+    rabbi.floorParticipantId,
+    rabbi.status,
+    selfId,
+    sendEvent,
+    stopRabbiMic,
+  ]);
+
+  // Resume suspended Rabbi playback AudioContext on any user gesture while inside a room
+  useEffect(() => {
+    if (!credentials) return;
+    const onGesture = () => {
+      playbackRef.current?.unlock();
+    };
+    window.addEventListener('pointerdown', onGesture, { passive: true });
+    window.addEventListener('keydown', onGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, [credentials]);
 
   // Auto-stop Rabbi mic if another participant takes the floor
   useEffect(() => {
@@ -2156,6 +2232,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       manualLeaveRef.current = true;
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
+      }
+      if (pingTimerRef.current !== null) {
+        window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
       }
       void rabbiMicRef.current?.stop().catch(() => undefined);
       void livekitRef.current?.disconnect().catch(() => undefined);
@@ -2279,6 +2359,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     claimRabbiFloor: () => sendEvent({ type: 'rabbi:claim_floor' }),
     releaseRabbiFloor: () => sendEvent({ type: 'rabbi:release_floor' }),
     startRabbi: (passageText?: string, userApiKey?: string) => {
+      ensurePlaybackQueue().unlock();
       const cleanKey = userApiKey?.trim();
       return sendEvent({
         type: 'rabbi:start',
