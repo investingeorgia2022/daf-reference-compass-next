@@ -387,6 +387,12 @@ describe('ChavrutaGroupRoomWorkspace Glassmorphism & RTL', () => {
     expect(getByTestId('chavruta-room-visual-btn')).toBeTruthy();
     expect(getByTestId('chavruta-room-daf-sync-toggle')).toBeTruthy();
     expect(getByTestId('chavruta-host-menu-btn')).toBeTruthy();
+    const railButtons = Array.from(
+      sculptedDock.querySelectorAll('div.overflow-x-auto button')
+    );
+    expect(railButtons[2]?.getAttribute('data-testid')).toBe('chavruta-host-menu-btn');
+    fireEvent.click(getByTestId('chavruta-host-menu-btn'));
+    expect(getByTestId('chavruta-host-delete-room-btn')).toBeTruthy();
     expect(getByTestId('chavruta-room-settings-btn')).toBeTruthy();
     expect(getByTestId('chavruta-room-leave-btn')).toBeTruthy();
     expect(getByTestId('chavruta-room-livekit-badge').textContent).toContain('LiveKit');

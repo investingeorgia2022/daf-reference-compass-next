@@ -684,12 +684,17 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     onRemoteNavigateSource: handleRemoteRoomNavigateSource,
   });
 
-  // Auto-open group room pre-join if URL has ?chavrutaRoom=CODE
+  // Auto-open group room pre-join if URL has ?chavrutaRoom=CODE (or hash equivalent)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const code = extractInviteCodeFromInput(params.get(CHAVRUTA_ROOM_QUERY_PARAM));
-    if (code) {
+    const code = extractInviteCodeFromInput(
+      params.get(CHAVRUTA_ROOM_QUERY_PARAM) || window.location.hash || window.location.search
+    );
+    const hasInviteParam =
+      Boolean(params.get(CHAVRUTA_ROOM_QUERY_PARAM)?.trim()) ||
+      /[?&#]chavrutaRoom=[^&#\s]+/i.test(window.location.hash || '');
+    if (hasInviteParam && code) {
       setGroupRoomInviteCode(code);
       setGroupRoomInitialSubMode(undefined);
       setGroupRoomInitialVisibility(undefined);

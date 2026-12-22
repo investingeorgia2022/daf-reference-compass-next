@@ -32,6 +32,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Trash2,
   Unlock,
   UserMinus,
   Users,
@@ -81,6 +82,49 @@ import { getVisualKindLabel } from './visualTypes';
 import { loadDafSyncEnabled, saveDafSyncEnabled } from './contextTextTypes';
 
 const NAME_STORAGE_KEY = 'chavruta-room-display-name-v1';
+const OWNED_ROOMS_STORAGE_KEY = 'chavruta-owned-rooms-v1';
+const OWNED_ROOM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface OwnedRoomCredential {
+  participantId: string;
+  participantToken: string;
+  createdAt: number;
+}
+
+function loadOwnedRooms(): Record<string, OwnedRoomCredential> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(OWNED_ROOMS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const now = Date.now();
+    const cleaned: Record<string, OwnedRoomCredential> = {};
+    for (const [id, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== 'object') continue;
+      const rec = val as Record<string, unknown>;
+      const participantId = typeof rec['participantId'] === 'string' ? rec['participantId'] : '';
+      const participantToken =
+        typeof rec['participantToken'] === 'string' ? rec['participantToken'] : '';
+      const createdAt = typeof rec['createdAt'] === 'number' ? rec['createdAt'] : 0;
+      if (participantId && participantToken && now - createdAt < OWNED_ROOM_MAX_AGE_MS) {
+        cleaned[id] = { participantId, participantToken, createdAt };
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function saveOwnedRooms(map: Record<string, OwnedRoomCredential>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(OWNED_ROOMS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
 
 function loadStoredDisplayName(): string {
   if (typeof window === 'undefined') return '';
@@ -161,6 +205,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [busySubmit, setBusySubmit] = useState<boolean>(false);
+  const [ownedRooms, setOwnedRooms] = useState<Record<string, OwnedRoomCredential>>(() =>
+    loadOwnedRooms()
+  );
+  const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
+  const [deletingRoomId, setDeletingRoomId] = useState<string | null>(null);
 
   // Create form
   const [displayName, setDisplayName] = useState<string>(() => loadStoredDisplayName());
@@ -220,7 +269,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   }, [room.inRoom, room.roomConnectedAt]);
 
   useEffect(() => {
-    if (!showHostMenu) return;
+    if (!showHostMenu) {
+      setConfirmDeleteRoomId(null);
+      return;
+    }
     const onPointerDown = (e: PointerEvent) => {
       if (hostMenuRef.current && !hostMenuRef.current.contains(e.target as Node)) {
         setShowHostMenu(false);
@@ -487,6 +539,20 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         return;
       }
       stopPrejoinPreview();
+      if (json.room?.id && json.participantId && json.participantToken) {
+        setOwnedRooms((prev) => {
+          const next: Record<string, OwnedRoomCredential> = {
+            ...prev,
+            [json.room.id]: {
+              participantId: json.participantId,
+              participantToken: json.participantToken,
+              createdAt: Date.now(),
+            },
+          };
+          saveOwnedRooms(next);
+          return next;
+        });
+      }
       autoStartPendingRef.current = true;
       await room.enterRoom(json, cleanName, !prejoinMicOn, prejoinCamOn);
       setRoomTitle('');
@@ -496,6 +562,75 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       setBusySubmit(false);
     }
   };
+
+  const handleDeleteRoom = useCallback(
+    async (
+      targetRoomId: string,
+      creds?: { participantId: string; participantToken: string } | null,
+      leaveIfActive = false
+    ) => {
+      const resolved = creds ?? ownedRooms[targetRoomId];
+      if (!targetRoomId || !resolved?.participantId || !resolved?.participantToken) {
+        setLobbyError(s.errRoomStorageUnavailable);
+        return;
+      }
+      setDeletingRoomId(targetRoomId);
+      setLobbyError(null);
+      try {
+        const res = await fetch('/api/talmud/rooms', {
+          method: 'DELETE',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${resolved.participantToken}`,
+          },
+          body: JSON.stringify({
+            roomId: targetRoomId,
+            participantId: resolved.participantId,
+          }),
+        });
+        if (!res.ok && res.status !== 404) {
+          const parsed = await readJsonResponseSafe<{ message?: string }>(
+            res,
+            s.invalidApiResponse,
+            s.invalidJsonResponse
+          );
+          setLobbyError(
+            parsed.ok
+              ? parsed.data.message || s.errRoomStorageUnavailable
+              : parsed.message
+          );
+          return;
+        }
+        setOwnedRooms((prev) => {
+          if (!(targetRoomId in prev)) return prev;
+          const next = { ...prev };
+          delete next[targetRoomId];
+          saveOwnedRooms(next);
+          return next;
+        });
+        setPublicRooms((prev) => prev.filter((item) => item.id !== targetRoomId));
+        setConfirmDeleteRoomId(null);
+        setShowHostMenu(false);
+        if (leaveIfActive) {
+          setIsFullscreen(false);
+          onFullWidthChange?.(false);
+          await room.leaveRoom();
+        }
+      } catch {
+        setLobbyError(s.errRoomStorageUnavailable);
+      } finally {
+        setDeletingRoomId(null);
+      }
+    },
+    [
+      onFullWidthChange,
+      ownedRooms,
+      room,
+      s.errRoomStorageUnavailable,
+      s.invalidApiResponse,
+      s.invalidJsonResponse,
+    ]
+  );
 
   const handleEnterByCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -710,6 +845,20 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         chevronAriaLabel: s.micDevice,
         onChevronClick: () => openDeviceSettingsModal(),
       },
+      ...(room.isModerator
+        ? [
+            {
+              id: 'host-controls',
+              dataTestId: 'chavruta-host-menu-btn',
+              icon: <SlidersHorizontal className="h-3 w-3 text-[#DEC078]" />,
+              label: s.hostControls,
+              active: showHostMenu,
+              ariaHasPopup: 'menu' as const,
+              ariaExpanded: showHostMenu,
+              onClick: () => setShowHostMenu((v) => !v),
+            },
+          ]
+        : []),
       {
         id: 'screen-share',
         dataTestId: 'chavruta-room-screen-share-btn',
@@ -818,18 +967,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       },
     ];
 
-    if (room.isModerator) {
-      railItems.push({
-        id: 'host-controls',
-        dataTestId: 'chavruta-host-menu-btn',
-        icon: <SlidersHorizontal className="h-3 w-3 text-[#DEC078]" />,
-        label: s.hostControls,
-        active: showHostMenu,
-        ariaHasPopup: 'menu',
-        ariaExpanded: showHostMenu,
-        onClick: () => setShowHostMenu((v) => !v),
-      });
-    }
+    const activeRoomId = room.roomMeta.id;
+    const isConfirmingActiveDelete = confirmDeleteRoomId === activeRoomId;
+    const isDeletingActiveRoom = deletingRoomId === activeRoomId;
 
     const hostMenuElement =
       room.isModerator && showHostMenu ? (
@@ -839,7 +979,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           data-testid="chavruta-host-menu"
           aria-label={s.hostControls}
           dir={isRtl ? 'rtl' : 'ltr'}
-          className={`absolute bottom-full ${isRtl ? 'left-2' : 'right-2'} mb-1 z-[450] w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C69E4B]/55 bg-[#12151B]/96 p-2.5 shadow-[0_18px_46px_rgba(0,0,0,0.85),0_0_18px_rgba(198,158,75,0.2)] backdrop-blur-2xl space-y-1 text-[11.5px] text-[#F6EFE0]`}
+          className="absolute bottom-full left-2 mb-1 z-[450] w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C69E4B]/55 bg-[#12151B]/96 p-2.5 shadow-[0_18px_46px_rgba(0,0,0,0.85),0_0_18px_rgba(198,158,75,0.2)] backdrop-blur-2xl space-y-1 text-[11.5px] text-[#F6EFE0]"
         >
           <button
             type="button"
@@ -900,6 +1040,44 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               className="accent-[#C69E4B]"
             />
           </label>
+          {room.isHost && (
+            <div className="border-t border-[#C69E4B]/20 pt-1.5 mt-1">
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="chavruta-host-delete-room-btn"
+                disabled={isDeletingActiveRoom}
+                onClick={() => {
+                  if (!isConfirmingActiveDelete) {
+                    setConfirmDeleteRoomId(activeRoomId);
+                    return;
+                  }
+                  void handleDeleteRoom(
+                    activeRoomId,
+                    room.credentials
+                      ? {
+                          participantId: room.credentials.participantId,
+                          participantToken: room.credentials.participantToken,
+                        }
+                      : null,
+                    true
+                  );
+                }}
+                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-start font-medium cursor-pointer disabled:opacity-50 ${
+                  isConfirmingActiveDelete
+                    ? 'bg-rose-600/35 text-rose-100 border border-rose-400/50'
+                    : 'text-rose-300 hover:bg-rose-500/18'
+                }`}
+              >
+                {isDeletingActiveRoom ? (
+                  <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                ) : (
+                  <Trash2 className="h-4 w-4 shrink-0" />
+                )}
+                <span>{isConfirmingActiveDelete ? s.deleteRoomConfirm : s.deleteRoom}</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : null;
 
@@ -1178,9 +1356,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         )}
 
         {/* Notice Strip */}
-        {(room.errorMessage || room.mediaNotice || room.connectionStatus === 'reconnecting') && (() => {
+        {(room.errorMessage || room.mediaNotice || lobbyError || room.connectionStatus === 'reconnecting') && (() => {
           const isCalmMediaOnly =
             !room.errorMessage &&
+            !lobbyError &&
             room.connectionStatus !== 'reconnecting' &&
             Boolean(room.mediaNotice);
           return (
@@ -1197,7 +1376,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 <div>
                   {room.connectionStatus === 'reconnecting'
                     ? s.reconnecting
-                    : room.errorMessage || room.mediaNotice}
+                    : lobbyError || room.errorMessage || room.mediaNotice}
                 </div>
                 {room.mediaNotice &&
                   (room.connectionStatus === 'reconnecting' || Boolean(room.errorMessage)) && (
@@ -2258,18 +2437,58 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           <span>{getChavrutaStudyLevelMeta(item.studyLevel, activeLang).label}</span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={item.isLocked || item.participantCount >= item.maxParticipants}
-                        onClick={() => {
-                          setPendingTargetCode(item.id);
-                          setLobbyError(null);
-                          setSubMode('prejoin');
-                        }}
-                        className="h-8 shrink-0 rounded-full border border-[#C69E4B]/50 bg-[#C69E4B]/22 px-4 text-xs font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/36 disabled:opacity-40 whitespace-nowrap cursor-pointer"
-                      >
-                        {s.join}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {Boolean(ownedRooms[item.id]) && (
+                          <button
+                            type="button"
+                            data-testid={`chavruta-lobby-delete-room-${item.id}`}
+                            disabled={deletingRoomId === item.id}
+                            onClick={() => {
+                              if (confirmDeleteRoomId !== item.id) {
+                                setConfirmDeleteRoomId(item.id);
+                                return;
+                              }
+                              void handleDeleteRoom(item.id, ownedRooms[item.id], false);
+                            }}
+                            title={
+                              confirmDeleteRoomId === item.id
+                                ? s.deleteRoomConfirm
+                                : s.deleteRoom
+                            }
+                            aria-label={
+                              confirmDeleteRoomId === item.id
+                                ? s.deleteRoomConfirm
+                                : s.deleteRoom
+                            }
+                            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                              confirmDeleteRoomId === item.id
+                                ? 'border-rose-400/70 bg-rose-600/35 text-rose-100'
+                                : 'border-rose-400/30 bg-rose-950/35 text-rose-300 hover:bg-rose-500/20'
+                            }`}
+                          >
+                            {deletingRoomId === item.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                            {confirmDeleteRoomId === item.id && (
+                              <span>{s.deleteRoomConfirm}</span>
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={item.isLocked || item.participantCount >= item.maxParticipants}
+                          onClick={() => {
+                            setPendingTargetCode(item.id);
+                            setLobbyError(null);
+                            setSubMode('prejoin');
+                          }}
+                          className="h-8 shrink-0 rounded-full border border-[#C69E4B]/50 bg-[#C69E4B]/22 px-4 text-xs font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/36 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+                        >
+                          {s.join}
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

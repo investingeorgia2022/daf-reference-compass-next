@@ -1609,7 +1609,12 @@ export function App() {
     setTimeout(restoreExactDomPosition, 180);
     setTimeout(restoreExactDomPosition, 420);
   }, [citationReturnStack]);
-  const [isGlobeOpen, setIsGlobeOpen] = useState<boolean>(true);
+  const [isGlobeOpen, setIsGlobeOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('chavrutaRoom')?.trim()) return false;
+    return !/[?&#]chavrutaRoom=[^&#\s]+/i.test(window.location.hash || '');
+  });
   const [floatingSourceDafRequest, setFloatingSourceDafRequest] =
     useState<FloatingSourceDafRequest | null>(null);
   const [dafSefariaDrawerRequest, setDafSefariaDrawerRequest] =
@@ -2119,11 +2124,20 @@ export function App() {
   const isAudioSyncOpenRef = useRef<boolean>(false);
   const [isChavrutaDrawerOpen, setIsChavrutaDrawerOpen] = useState<boolean>(false);
   const [isChavrutaSplitActive, setIsChavrutaSplitActive] = useState<boolean>(false);
-  const [isAiChavrutaOpen, setIsAiChavrutaOpen] = useState<boolean>(false);
+  const [isAiChavrutaOpen, setIsAiChavrutaOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('chavrutaRoom')?.trim()) return true;
+    return /[?&#]chavrutaRoom=[^&#\s]+/i.test(window.location.hash || '');
+  });
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('chavrutaRoom')) {
+    const hasInvite =
+      Boolean(params.get('chavrutaRoom')?.trim()) ||
+      /[?&#]chavrutaRoom=[^&#\s]+/i.test(window.location.hash || '');
+    if (hasInvite) {
+      setIsGlobeOpen(false);
       setIsAiChavrutaOpen(true);
     }
   }, []);

@@ -475,7 +475,7 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
             top: `${geo.grooveTop}px`,
             left: `${geo.grooveInset}px`,
             right: `${geo.grooveInset}px`,
-            height: '38px',
+            height: `${geo.grooveHeight}px`,
           }}
           className="absolute z-20 flex items-center"
         >
