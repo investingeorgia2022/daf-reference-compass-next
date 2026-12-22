@@ -417,4 +417,230 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
       })
     ).toBe(false);
   });
+
+  it('invokes native fetch with globalThis as `this` to prevent Cloudflare Workers Illegal invocation', async () => {
+    const strictFetchCalls: string[] = [];
+    const strictWorkerdFetch = function (
+      this: unknown,
+      input: string | URL | Request,
+      init?: RequestInit
+    ): Promise<Response> {
+      if (this !== globalThis) {
+        return Promise.reject(
+          new TypeError('Illegal invocation: function called with incorrect `this` reference.')
+        );
+      }
+      strictFetchCalls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+      return Promise.resolve(
+        new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })
+      );
+    };
+
+    vi.stubGlobal('fetch', strictWorkerdFetch as unknown as typeof fetch);
+    try {
+      // Case 1: no fetchImpl passed (production Cloudflare Workers path)
+      const defaultStore = new SupabaseRoomStore({
+        supabaseUrl: 'https://sefkyueigdnjgiirshll.supabase.co',
+        serviceRoleKey: 'sb_secret_worker_test',
+      });
+      await expect(defaultStore.listPublicRooms(Date.now())).resolves.toEqual([]);
+
+      // Case 2: caller explicitly passes native globalThis.fetch as fetchImpl
+      const explicitStore = new SupabaseRoomStore({
+        supabaseUrl: 'https://sefkyueigdnjgiirshll.supabase.co',
+        serviceRoleKey: 'sb_secret_worker_test',
+        fetchImpl: globalThis.fetch,
+      });
+      await expect(explicitStore.listPublicRooms(Date.now())).resolves.toEqual([]);
+
+      expect(strictFetchCalls).toHaveLength(2);
+      expect(strictFetchCalls[0]).toContain(
+        'https://sefkyueigdnjgiirshll.supabase.co/rest/v1/chavruta_rooms?'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('supports empty list, create public/private, join, participant persistence, and updates via SupabaseRoomStore behind strict globalThis.fetch', async () => {
+    const roomsDb = new Map<string, Record<string, unknown>>();
+    const participantsDb = new Map<string, Record<string, unknown>>();
+
+    const strictPostgrestFetch = function (
+      this: unknown,
+      input: string | URL | Request,
+      init?: RequestInit
+    ): Promise<Response> {
+      if (this !== globalThis) {
+        return Promise.reject(
+          new TypeError('Illegal invocation: function called with incorrect `this` reference.')
+        );
+      }
+      const url = new URL(String(input));
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const headers = new Headers(init?.headers);
+      expect(headers.get('apikey')).toBe('sb_secret_lifecycle_key');
+      expect(headers.get('Authorization')).toBeNull();
+
+      if (url.pathname === '/rest/v1/chavruta_rooms') {
+        if (method === 'POST') {
+          const row = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          roomsDb.set(String(row['id']), row);
+          return Promise.resolve(new Response(null, { status: 201 }));
+        }
+        if (method === 'PATCH') {
+          const idEq = url.searchParams.get('id')?.replace(/^eq\./, '') ?? '';
+          const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          const existing = roomsDb.get(idEq);
+          if (existing) roomsDb.set(idEq, { ...existing, ...patch });
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        if (method === 'GET') {
+          let rows = Array.from(roomsDb.values());
+          const vis = url.searchParams.get('visibility');
+          if (vis?.startsWith('eq.')) {
+            rows = rows.filter((r) => r['visibility'] === vis.slice(3));
+          }
+          if (url.searchParams.get('closed_at') === 'is.null') {
+            rows = rows.filter((r) => r['closed_at'] === null || r['closed_at'] === undefined);
+          }
+          const exp = url.searchParams.get('expires_at');
+          if (exp?.startsWith('gt.')) {
+            const threshold = Number(exp.slice(3));
+            rows = rows.filter((r) => Number(r['expires_at']) > threshold);
+          }
+          const idEq = url.searchParams.get('id');
+          if (idEq?.startsWith('eq.')) {
+            rows = rows.filter((r) => r['id'] === idEq.slice(3));
+          }
+          const codeEq = url.searchParams.get('invite_code');
+          if (codeEq?.startsWith('eq.')) {
+            rows = rows.filter((r) => r['invite_code'] === codeEq.slice(3));
+          }
+          return Promise.resolve(
+            new Response(JSON.stringify(rows), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+      }
+
+      if (url.pathname === '/rest/v1/chavruta_room_participants') {
+        if (method === 'POST') {
+          const row = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          participantsDb.set(String(row['id']), row);
+          return Promise.resolve(new Response(null, { status: 201 }));
+        }
+        if (method === 'GET') {
+          const inParam = url.searchParams.get('room_id') ?? '';
+          const match = inParam.match(/^in\.\((.*)\)$/);
+          const ids = new Set(
+            (match?.[1] ?? '')
+              .split(',')
+              .map((s) => s.replace(/^"|"$/g, ''))
+              .filter(Boolean)
+          );
+          const rows = Array.from(participantsDb.values()).filter((p) =>
+            ids.has(String(p['room_id']))
+          );
+          return Promise.resolve(
+            new Response(JSON.stringify(rows), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+      }
+
+      return Promise.resolve(new Response('[]', { status: 200 }));
+    };
+
+    const g = globalThis as Record<string, unknown>;
+    const prevStore = g['__chavrutaRoomStoreInstance__'];
+    const prevSig = g['__chavrutaRoomStoreSignature__'];
+    vi.stubGlobal('fetch', strictPostgrestFetch as unknown as typeof fetch);
+
+    try {
+      delete g['__chavrutaRoomStoreInstance__'];
+      delete g['__chavrutaRoomStoreSignature__'];
+
+      const workerEnv = {
+        SUPABASE_URL: 'https://sefkyueigdnjgiirshll.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_lifecycle_key',
+      };
+      const fakeNow = 1_750_000_000_000;
+      const store = resolveChavrutaRoomStore(workerEnv);
+      const hub = createChavrutaRoomHub({ store, now: () => fakeNow });
+
+      // 1. Empty list returns []
+      expect(await hub.listPublicRoomsAsync(workerEnv)).toEqual([]);
+
+      // 2. Create public and private rooms
+      const pub = await hub.createRoom(
+        {
+          title: 'Public Sugya Room',
+          displayName: 'HostA',
+          visibility: 'public',
+          lang: 'ka',
+          studyLevel: 'intermediate',
+          initialDaf: { tractateId: 'berakhot', dafId: '2a', folioLabel: 'Berakhot 2a' },
+        },
+        null,
+        workerEnv
+      );
+      const priv = await hub.createRoom(
+        {
+          title: 'Private Study Room',
+          displayName: 'HostB',
+          visibility: 'private',
+          lang: 'he',
+          studyLevel: 'scholar',
+          initialDaf: { tractateId: 'shabbat', dafId: '31a', folioLabel: 'Shabbat 31a' },
+        },
+        null,
+        workerEnv
+      );
+      expect(pub.ok).toBe(true);
+      expect(priv.ok).toBe(true);
+      if (!pub.ok || !priv.ok) return;
+
+      // 3. Public listing returns ONLY the public room
+      const listed = await hub.listPublicRoomsAsync(workerEnv);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.id).toBe(pub.data.room.id);
+
+      // 4 & 5. Joining persists participant info
+      const joined = await hub.joinRoom({
+        roomIdOrCode: pub.data.inviteCode,
+        displayName: 'Chavruta Guest',
+        env: workerEnv,
+      });
+      expect(joined.ok).toBe(true);
+      const loaded = await store.getRoomById(pub.data.room.id);
+      expect(loaded?.participants).toHaveLength(2);
+      expect(loaded?.participants.some((p) => p.name === 'Chavruta Guest')).toBe(true);
+
+      // 6. Room updates persist
+      await store.updateRoom(pub.data.room.id, {
+        updatedAt: fakeNow + 5000,
+        syncedDaf: {
+          tractateId: 'berakhot',
+          dafId: '2b',
+          folioLabel: 'Berakhot 2b',
+          updatedByName: 'HostA',
+          updatedAt: fakeNow + 5000,
+        },
+      });
+      const updated = await store.getRoomById(pub.data.room.id);
+      expect(updated?.room.syncedDaf.dafId).toBe('2b');
+      expect(updated?.room.updatedAt).toBe(fakeNow + 5000);
+    } finally {
+      vi.unstubAllGlobals();
+      if (prevStore !== undefined) g['__chavrutaRoomStoreInstance__'] = prevStore;
+      else delete g['__chavrutaRoomStoreInstance__'];
+      if (prevSig !== undefined) g['__chavrutaRoomStoreSignature__'] = prevSig;
+      else delete g['__chavrutaRoomStoreSignature__'];
+    }
+  });
 });

@@ -570,14 +570,14 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
   readonly kind = 'supabase' as const;
   private readonly baseUrl: string;
   private readonly serviceKey: string;
-  private readonly fetchImpl: typeof fetch;
+  private readonly fetchImpl: typeof fetch | undefined;
   private warnedSchemaMissing = false;
 
   constructor(options: { supabaseUrl: string; serviceRoleKey: string; fetchImpl?: typeof fetch }) {
     assertServerOnlyRoomStore();
     this.baseUrl = normalizeSupabaseUrl(options.supabaseUrl);
     this.serviceKey = stripSurroundingQuotes(options.serviceRoleKey);
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl;
   }
 
   private async request(
@@ -600,10 +600,16 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
       headers.set('Content-Type', 'application/json');
     }
 
-    const res = await this.fetchImpl(`${this.baseUrl}/rest/v1/${pathWithQuery}`, {
+    const url = `${this.baseUrl}/rest/v1/${pathWithQuery}`;
+    const requestInit: RequestInit = {
       ...init,
       headers,
-    });
+    };
+    const customFetch = this.fetchImpl;
+    // Cloudflare Workers requires native fetch to run with globalThis as `this`, never the store instance.
+    const res = customFetch
+      ? await customFetch.call(globalThis, url, requestInit)
+      : await globalThis.fetch(url, requestInit);
 
     if (!res.ok) {
       const bodyText = await res.text().catch(() => '');
