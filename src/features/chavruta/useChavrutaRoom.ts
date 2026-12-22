@@ -27,6 +27,7 @@ import {
 import {
   CHAVRUTA_ROOM_WS_PATH,
   canParticipantShareScreen,
+  isRabbiLiveKitIdentity,
   type JoinRoomMediaInfo,
   type JoinRoomResponse,
   type RoomChatMessage,
@@ -51,6 +52,7 @@ import {
   classifyMediaError,
   getRoomStrings,
 } from './chavrutaRoomI18n';
+import { RabbiLiveKitPublisher } from './rabbiLiveKitPublisher';
 
 export type RoomConnectionStatus =
   | 'idle'
@@ -129,6 +131,7 @@ export function buildChavrutaRoomWsUrl(
 }
 
 export const CHAVRUTA_LIVEKIT_TOKEN_PATH = '/api/chavruta/livekit-token';
+export const CHAVRUTA_RABBI_LIVEKIT_TOKEN_PATH = '/api/chavruta/rabbi-livekit-token';
 
 export type LiveKitTokenRequestResult =
   | { ok: true; url: string; token: string; room?: string; role?: string }
@@ -416,11 +419,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const syncedDafRef = useRef<SyncedDafState | null>(syncedDaf);
   const playbackRef = useRef<PcmPlaybackQueue | null>(null);
   const rabbiMicRef = useRef<MicCaptureController | null>(null);
+  const rabbiPublisherRef = useRef<RabbiLiveKitPublisher | null>(null);
+  const rabbiLiveKitTrackActiveRef = useRef<boolean>(false);
   const audioLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
   const bargeInListenersRef = useRef<Set<() => void>>(new Set());
   const audioLevelRef = useRef<number>(0);
   const manualLeaveRef = useRef<boolean>(false);
   const activeRoomIdRef = useRef<string | null>(null);
+  const credentialsRef = useRef<ActiveRoomCredentials | null>(credentials);
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef<number>(0);
@@ -437,6 +443,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   uiLangRef.current = options.uiLang;
   participantsRef.current = participants;
   selfIdRef.current = selfId;
+  credentialsRef.current = credentials;
   settingsRef.current = settings;
   rabbiStatusRef.current = rabbi.status;
   syncedDafRef.current = syncedDaf;
@@ -683,6 +690,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     setRemoteScreenShares(new Map());
     setRemoteLiveKitScreenTracks(new Map());
     setActiveSpeakerIds(new Set());
+    rabbiLiveKitTrackActiveRef.current = false;
+    const publisher = rabbiPublisherRef.current;
+    rabbiPublisherRef.current = null;
+    if (publisher) {
+      void publisher.dispose().catch(() => undefined);
+    }
     if (remoteAudioContainerRef.current) {
       remoteAudioContainerRef.current.innerHTML = '';
     }
@@ -787,7 +800,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           pub: RemoteTrackPublication,
           participant: RemoteParticipant
         ) => {
+          const isRabbiTrack = isRabbiLiveKitIdentity(participant.identity);
           if (track.kind === Track.Kind.Video) {
+            if (isRabbiTrack) return;
             const videoTrack = track as RemoteVideoTrack;
             const mediaTrack = track.mediaStreamTrack;
             logLk('info', 'remote_track_subscribed', {
@@ -852,6 +867,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               if (pub.trackSid) {
                 audioEl.setAttribute('data-lk-track-sid', pub.trackSid);
               }
+              if (isRabbiTrack) {
+                audioEl.setAttribute('data-lk-rabbi-audio', 'true');
+                rabbiLiveKitTrackActiveRef.current = true;
+                playbackRef.current?.stopAndFlush();
+              }
               container.appendChild(audioEl);
               void lk
                 .startAudio()
@@ -861,6 +881,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             logLk('info', 'remote_audio_attached', {
               participantId: participant.identity,
               trackSid: pub.trackSid,
+              isRabbiTrack,
             });
           }
         };
@@ -905,11 +926,18 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               });
             }
           } else if (track.kind === Track.Kind.Audio) {
+            if (isRabbiLiveKitIdentity(participant.identity)) {
+              rabbiLiveKitTrackActiveRef.current = false;
+            }
             track.detach().forEach((el) => el.remove());
           }
         };
 
         const removeParticipantMedia = (participantId: string) => {
+          if (isRabbiLiveKitIdentity(participantId)) {
+            rabbiLiveKitTrackActiveRef.current = false;
+            return;
+          }
           setRemoteLiveKitVideoTracks((prev) => {
             if (!prev.has(participantId)) return prev;
             const next = new Map(prev);
@@ -987,11 +1015,15 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           if (pub.track && pub.isSubscribed) {
             attachTrack(pub.track, pub, participant);
           }
-          sendEvent({ type: 'sync:participants' });
+          if (!isRabbiLiveKitIdentity(participant.identity)) {
+            sendEvent({ type: 'sync:participants' });
+          }
         });
         lk.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
           attachTrack(track, pub, participant);
-          sendEvent({ type: 'sync:participants' });
+          if (!isRabbiLiveKitIdentity(participant.identity)) {
+            sendEvent({ type: 'sync:participants' });
+          }
         });
         lk.on(RoomEvent.TrackUnsubscribed, detachTrack);
         lk.on(RoomEvent.TrackMuted, (pub, participant) => {
@@ -1101,15 +1133,32 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         });
         lk.on(RoomEvent.ParticipantConnected, (participant) => {
           logLk('info', 'participant_connected', { participantId: participant.identity });
-          sendEvent({ type: 'sync:participants' });
+          if (!isRabbiLiveKitIdentity(participant.identity)) {
+            sendEvent({ type: 'sync:participants' });
+          }
         });
         lk.on(RoomEvent.ParticipantDisconnected, (participant) => {
           logLk('info', 'participant_disconnected', { participantId: participant.identity });
           removeParticipantMedia(participant.identity);
-          sendEvent({ type: 'sync:participants' });
+          if (!isRabbiLiveKitIdentity(participant.identity)) {
+            sendEvent({ type: 'sync:participants' });
+          }
         });
         lk.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
-          setActiveSpeakerIds(new Set(speakers.map((sp) => sp.identity)));
+          const humanSpeakers: string[] = [];
+          let rabbiActive = false;
+          for (const sp of speakers) {
+            if (isRabbiLiveKitIdentity(sp.identity)) {
+              rabbiActive = true;
+            } else {
+              humanSpeakers.push(sp.identity);
+            }
+          }
+          setActiveSpeakerIds(new Set(humanSpeakers));
+          if (rabbiLiveKitTrackActiveRef.current) {
+            setIsRabbiSpeaking(rabbiActive);
+            if (!rabbiActive) emitAudioLevel(0);
+          }
         });
         lk.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
           if (participant.identity === lk.localParticipant.identity) {
@@ -1260,9 +1309,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const applyServerEvent = useCallback(
     (event: RoomServerEvent) => {
       switch (event.type) {
-        case 'room:init': {
+        case 'room:init':
+        case 'room_state': {
           const snap = event.snapshot;
-          setSelfId(event.selfId);
+          if (event.selfId) {
+            setSelfId(event.selfId);
+          }
           setRoomMeta({
             id: snap.id,
             title: snap.title,
@@ -1297,6 +1349,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           break;
         }
         case 'participant:joined':
+        case 'participant_joined':
           setParticipants((prev) =>
             prev.some((p) => p.id === event.participant.id)
               ? prev.map((p) => (p.id === event.participant.id ? event.participant : p))
@@ -1310,8 +1363,15 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             void sendWebRtcOfferForScreen(event.participant.id, localScreenStreamRef.current);
           }
           break;
-        case 'participant:left': {
-          setParticipants((prev) => prev.filter((p) => p.id !== event.participantId));
+        case 'participant:left':
+        case 'participant_left': {
+          setParticipants((prev) =>
+            prev
+              .filter((p) => p.id !== event.participantId)
+              .map((p) =>
+                event.newHostId && p.id === event.newHostId ? { ...p, role: 'host' } : p
+              )
+          );
           const outPc = outgoingScreenPeersRef.current.get(event.participantId);
           if (outPc) {
             try {
@@ -1343,8 +1403,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           break;
         }
         case 'participant:updated':
+        case 'participant_updated':
           setParticipants((prev) =>
-            prev.map((p) => (p.id === event.participant.id ? event.participant : p))
+            prev.some((p) => p.id === event.participant.id)
+              ? prev.map((p) => (p.id === event.participant.id ? event.participant : p))
+              : [...prev, event.participant]
           );
           if (!event.participant.screenSharing && event.participant.id !== selfIdRef.current) {
             const inPc = incomingScreenPeersRef.current.get(event.participant.id);
@@ -1377,6 +1440,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
           break;
         case 'chat:message':
+        case 'chat_message':
           setChat((prev) => {
             const idx = prev.findIndex((m) => m.id === event.message.id);
             if (idx >= 0) {
@@ -1387,6 +1451,13 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             const merged = [...prev, event.message];
             return merged.length > 150 ? merged.slice(merged.length - 150) : merged;
           });
+          break;
+        case 'hand_raise':
+          setParticipants((prev) =>
+            prev.map((p) =>
+              p.id === event.participantId ? { ...p, handRaisedAt: event.handRaisedAt } : p
+            )
+          );
           break;
         case 'rabbi:status':
           setRabbi((prev) => ({
@@ -1406,10 +1477,21 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             floorParticipantName: event.participantName,
           }));
           break;
-        case 'rabbi:audio':
-          ensurePlaybackQueue().enqueueBase64Pcm(event.data);
+        case 'rabbi:publisher':
+          setRabbi((prev) => ({
+            ...prev,
+            publisherParticipantId: event.publisherParticipantId,
+          }));
           break;
+        case 'rabbi:audio': {
+          const pushedToLiveKit = rabbiPublisherRef.current?.enqueueBase64Pcm(event.data) ?? false;
+          if (!rabbiLiveKitTrackActiveRef.current && !pushedToLiveKit) {
+            ensurePlaybackQueue().enqueueBase64Pcm(event.data);
+          }
+          break;
+        }
         case 'rabbi:interrupted':
+          rabbiPublisherRef.current?.flush();
           playbackRef.current?.stopAndFlush();
           emitAudioLevel(0);
           emitBargeIn();
@@ -1761,6 +1843,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const leaveRoom = useCallback(async () => {
     manualLeaveRef.current = true;
     activeRoomIdRef.current = null;
+    const activeCreds = credentialsRef.current;
+    credentialsRef.current = null;
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -1769,6 +1853,42 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       window.clearInterval(pingTimerRef.current);
       pingTimerRef.current = null;
     }
+    // Signal departure IMMEDIATELY over both WS and keepalive HTTP before media teardowns
+    const ws = wsRef.current;
+    wsRef.current = null;
+    if (ws) {
+      try {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'room:leave' }));
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        ws.close(1000, 'user_left');
+      } catch {
+        // ignore
+      }
+    }
+    if (activeCreds) {
+      const payload = JSON.stringify({
+        action: 'leave',
+        roomId: activeCreds.roomId,
+        participantId: activeCreds.participantId,
+        participantToken: activeCreds.participantToken,
+      });
+      try {
+        void fetch('/api/talmud/rooms', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: payload,
+          keepalive: true,
+        }).catch(() => undefined);
+      } catch {
+        // ignore
+      }
+    }
+    setCredentials(null);
     await stopScreenShareInternal(true);
     stopWebRtcScreenPeers();
     await stopRabbiMic();
@@ -1776,16 +1896,6 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     stopLocalPreviewStream();
     playbackRef.current?.stopAndFlush();
     emitAudioLevel(0);
-    const ws = wsRef.current;
-    wsRef.current = null;
-    if (ws) {
-      try {
-        ws.close(1000, 'user_left');
-      } catch {
-        // ignore
-      }
-    }
-    setCredentials(null);
     setRoomConnectedAt(null);
     setRoomMeta(null);
     setParticipants([]);
@@ -2226,6 +2336,91 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     [sendEvent]
   );
 
+  // Broadcast AI Rabbi audio through a dedicated LiveKit audio track when this client
+  // holds the DO-elected publisher lease (host preferred, then cohost).
+  useEffect(() => {
+    const shouldPublish = Boolean(
+      credentials &&
+        livekitConnected &&
+        selfId &&
+        rabbi.publisherParticipantId === selfId &&
+        rabbi.status === 'connected'
+    );
+
+    if (!shouldPublish) {
+      const existing = rabbiPublisherRef.current;
+      rabbiPublisherRef.current = null;
+      if (existing) {
+        void existing.dispose().catch(() => undefined);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const publisher = new RabbiLiveKitPublisher({
+      onLevel: (level) => emitAudioLevel(level),
+      onSpeakingChange: (speaking) => setIsRabbiSpeaking(speaking),
+      onConnectionChange: (connected) => {
+        if (!connected && !cancelled && rabbiPublisherRef.current === publisher) {
+          rabbiPublisherRef.current = null;
+        }
+      },
+    });
+
+    void (async () => {
+      try {
+        const res = await fetch(CHAVRUTA_RABBI_LIVEKIT_TOKEN_PATH, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            authorization: `Bearer ${credentials!.participantToken}`,
+          },
+          body: JSON.stringify({
+            roomId: credentials!.roomId,
+            participantId: credentials!.participantId,
+          }),
+        });
+        if (!res.ok || cancelled) {
+          await publisher.dispose();
+          return;
+        }
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          url?: string;
+          token?: string;
+        } | null;
+        if (!data?.ok || !data.url || !data.token || cancelled) {
+          await publisher.dispose();
+          return;
+        }
+        const ok = await publisher.connect(data.url, data.token);
+        if (!ok || cancelled) {
+          await publisher.dispose();
+          return;
+        }
+        rabbiPublisherRef.current = publisher;
+      } catch {
+        await publisher.dispose().catch(() => undefined);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (rabbiPublisherRef.current === publisher) {
+        rabbiPublisherRef.current = null;
+      }
+      void publisher.dispose().catch(() => undefined);
+    };
+  }, [
+    credentials,
+    emitAudioLevel,
+    livekitConnected,
+    rabbi.publisherParticipantId,
+    rabbi.status,
+    selfId,
+  ]);
+
   // Unmount cleanup
   useEffect(() => {
     return () => {
@@ -2238,6 +2433,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         pingTimerRef.current = null;
       }
       void rabbiMicRef.current?.stop().catch(() => undefined);
+      const publisher = rabbiPublisherRef.current;
+      rabbiPublisherRef.current = null;
+      rabbiLiveKitTrackActiveRef.current = false;
+      void publisher?.dispose().catch(() => undefined);
       void livekitRef.current?.disconnect().catch(() => undefined);
       if (screenRabbiTimerRef.current !== null) {
         window.clearInterval(screenRabbiTimerRef.current);
@@ -2284,9 +2483,58 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      const activeCreds = credentialsRef.current;
+      if (!activeCreds || manualLeaveRef.current) return;
+      manualLeaveRef.current = true;
+      try {
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: 'room:leave' }));
+        }
+      } catch {
+        // ignore
+      }
+      const payload = JSON.stringify({
+        action: 'leave',
+        roomId: activeCreds.roomId,
+        participantId: activeCreds.participantId,
+        participantToken: activeCreds.participantToken,
+      });
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        try {
+          navigator.sendBeacon(
+            '/api/talmud/rooms',
+            new Blob([payload], { type: 'application/json' })
+          );
+          return;
+        } catch {
+          // fall through to fetch keepalive
+        }
+      }
+      try {
+        void fetch('/api/talmud/rooms', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: payload,
+          keepalive: true,
+        }).catch(() => undefined);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, []);
+
   const selfParticipant = participants.find((p) => p.id === selfId) ?? null;
-  const isHost = selfParticipant?.role === 'host';
-  const isModerator = selfParticipant?.role === 'host' || selfParticipant?.role === 'cohost';
+  const isHost =
+    selfParticipant?.role === 'host' || (Boolean(selfId) && roomMeta?.hostId === selfId);
+  const isModerator = isHost || selfParticipant?.role === 'cohost';
   const canShareScreen = canParticipantShareScreen(selfParticipant, settings);
   const activeScreenSharer =
     (isScreenSharing && selfParticipant ? selfParticipant : null) ??

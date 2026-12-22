@@ -7,6 +7,10 @@ import {
   tryProxyRoomApiToRelay,
 } from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
+import {
+  getChavrutaRoomsNamespace,
+  notifyRoomDurableObject,
+} from '@/server/chavrutaRoomDO';
 import type { CreateRoomPayload } from '@/features/chavruta/roomTypes';
 
 function json(body: unknown, status = 200): Response {
@@ -28,6 +32,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
         if (proxied) return proxied;
 
         const hub = getChavrutaRoomHub();
+        const hasDoBinding = Boolean(getChavrutaRoomsNamespace(requestEnv));
         const hasWebSocketPair =
           typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair === 'function';
         const relayUrl = readChavrutaEnv('CHAVRUTA_ROOM_WS_RELAY_URL', requestEnv);
@@ -40,8 +45,9 @@ export const Route = createFileRoute('/api/talmud/rooms')({
             ok: true,
             rooms,
             livekitConfigured: isLiveKitConfigured(requestEnv),
-            roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
+            roomWsSupported: hasDoBinding || hasWebSocketPair || Boolean(relayUrl) || isDev,
             roomWsRelayConfigured: Boolean(relayUrl),
+            durableObjectsEnabled: hasDoBinding,
           });
         } catch (err) {
           console.error('[Chavruta rooms] Failed to load public rooms:', err);
@@ -53,8 +59,9 @@ export const Route = createFileRoute('/api/talmud/rooms')({
                 message: err.message,
                 rooms: [],
                 livekitConfigured: isLiveKitConfigured(requestEnv),
-                roomWsSupported: hasWebSocketPair || Boolean(relayUrl) || isDev,
+                roomWsSupported: hasDoBinding || hasWebSocketPair || Boolean(relayUrl) || isDev,
                 roomWsRelayConfigured: Boolean(relayUrl),
+                durableObjectsEnabled: hasDoBinding,
               },
               err.status
             );
@@ -74,9 +81,15 @@ export const Route = createFileRoute('/api/talmud/rooms')({
         const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms', requestEnv);
         if (proxied) return proxied;
 
-        let body: Partial<CreateRoomPayload>;
+        let body: Partial<CreateRoomPayload> & {
+          action?: unknown;
+          roomId?: unknown;
+          participantId?: unknown;
+          participantToken?: unknown;
+        };
         try {
-          body = (await request.json()) as Partial<CreateRoomPayload>;
+          const rawText = await request.text();
+          body = JSON.parse(rawText) as typeof body;
         } catch {
           return json(
             { ok: false, code: 'invalid_request', message: 'Invalid JSON request body.' },
@@ -92,6 +105,35 @@ export const Route = createFileRoute('/api/talmud/rooms')({
         }
 
         const hub = getChavrutaRoomHub();
+        if (body.action === 'leave') {
+          const roomId = typeof body.roomId === 'string' ? body.roomId.trim() : '';
+          const participantId =
+            typeof body.participantId === 'string' ? body.participantId.trim() : '';
+          const auth = request.headers.get('authorization') ?? '';
+          const bearerMatch = auth.match(/^Bearer\s+(.+)$/i);
+          const participantToken =
+            bearerMatch?.[1]?.trim() ||
+            (typeof body.participantToken === 'string' ? body.participantToken.trim() : '');
+          const leaveRes = await hub.leaveParticipant({
+            roomId,
+            participantId,
+            participantToken,
+            env: requestEnv,
+          });
+          if (!leaveRes.ok) {
+            return json(
+              { ok: false, code: leaveRes.code, message: leaveRes.message },
+              leaveRes.status
+            );
+          }
+          await notifyRoomDurableObject(requestEnv, roomId, {
+            type: 'participant_left',
+            participantId,
+            ...(leaveRes.newHostId ? { newHostId: leaveRes.newHostId } : {}),
+          });
+          return json(leaveRes, 200);
+        }
+
         const apiKeyOverride = readChavrutaEnv('GEMINI_API_KEY', requestEnv) || null;
 
         const payload: CreateRoomPayload = {
@@ -176,6 +218,10 @@ export const Route = createFileRoute('/api/talmud/rooms')({
         if (!res.ok) {
           return json({ ok: false, code: res.code, message: res.message }, res.status);
         }
+        await notifyRoomDurableObject(requestEnv, roomId, {
+          type: 'room_deleted',
+          reason: 'Room deleted by host.',
+        });
         return json({ ok: true, deleted: true }, 200);
       },
     },

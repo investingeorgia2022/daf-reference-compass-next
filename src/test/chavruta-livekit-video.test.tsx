@@ -397,8 +397,10 @@ describe('ChavrutaGroupRoomWorkspace Glassmorphism & RTL', () => {
     expect(getByTestId('chavruta-room-leave-btn')).toBeTruthy();
     const grooveContainer = sculptedDock.querySelector('div.z-20.flex.items-center') as HTMLElement | null;
     expect(grooveContainer).toBeTruthy();
-    expect(parseFloat(grooveContainer?.style.top || '0')).toBeGreaterThanOrEqual(46);
-    expect(parseFloat(grooveContainer?.style.height || '0')).toBeGreaterThanOrEqual(36);
+    const grooveTop = parseFloat(grooveContainer?.style.top || '0');
+    expect(grooveTop).toBeGreaterThanOrEqual(28);
+    expect(grooveTop).toBeLessThanOrEqual(42);
+    expect(parseFloat(grooveContainer?.style.height || '0')).toBeGreaterThanOrEqual(32);
     expect(getByTestId('chavruta-room-livekit-badge').textContent).toContain('LiveKit');
     expect(container.textContent).toContain('מצלמה');
     expect(container.textContent).toContain('מיקרופון');

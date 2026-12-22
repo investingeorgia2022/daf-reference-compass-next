@@ -10,6 +10,15 @@ import type { VisualArtifact, VisualKind, VisualMode } from './visualTypes';
 export const CHAVRUTA_ROOM_MAX_PARTICIPANTS = 20;
 export const CHAVRUTA_ROOM_WS_PATH = '/api/chavruta/room-ws';
 export const CHAVRUTA_ROOM_QUERY_PARAM = 'chavrutaRoom';
+export const CHAVRUTA_RABBI_IDENTITY_PREFIX = 'rabbi-ai-';
+
+export function getRabbiLiveKitIdentity(roomId: string): string {
+  return `${CHAVRUTA_RABBI_IDENTITY_PREFIX}${roomId.trim().toLowerCase()}`;
+}
+
+export function isRabbiLiveKitIdentity(identity: string | null | undefined): boolean {
+  return typeof identity === 'string' && identity.startsWith(CHAVRUTA_RABBI_IDENTITY_PREFIX);
+}
 
 export type RoomVisibility = 'public' | 'private';
 export type RoomRole = 'host' | 'cohost' | 'participant';
@@ -91,6 +100,7 @@ export interface RoomRabbiState {
   floorParticipantId: string | null;
   floorParticipantName: string | null;
   syncedRefLabel: string | null;
+  publisherParticipantId?: string | null | undefined;
 }
 
 export interface RoomSnapshot {
@@ -184,20 +194,38 @@ export type RoomClientEvent =
   | { type: 'visual:show'; artifact: VisualArtifact }
   | { type: 'visual:close' }
   | { type: 'host:delete_room' }
+  | { type: 'room:leave' }
   | { type: 'sync:participants' }
   | { type: 'ping' };
 
 export type RoomServerEvent =
   | { type: 'room:init'; snapshot: RoomSnapshot; selfId: string }
+  | {
+      type: 'room_state';
+      snapshot: RoomSnapshot;
+      selfId?: string;
+      reason?: 'init' | 'reconnect' | 'sync' | 'mutation';
+    }
   | { type: 'participant:joined'; participant: RoomParticipant }
+  | { type: 'participant_joined'; participant: RoomParticipant }
   | { type: 'participant:left'; participantId: string; newHostId?: string }
+  | { type: 'participant_left'; participantId: string; newHostId?: string }
   | { type: 'participant:updated'; participant: RoomParticipant }
+  | { type: 'participant_updated'; participant: RoomParticipant }
   | { type: 'room:settings'; settings: RoomSettings }
   | { type: 'daf:sync'; syncedDaf: SyncedDafState }
   | { type: 'chat:message'; message: RoomChatMessage }
+  | { type: 'chat_message'; message: RoomChatMessage }
+  | {
+      type: 'hand_raise';
+      participantId: string;
+      raised: boolean;
+      handRaisedAt: number | null;
+    }
   | { type: 'rabbi:status'; status: RoomRabbiStatus; errorMessage?: string | null; errorCode?: string | null }
   | { type: 'rabbi:state'; state: RabbiState }
   | { type: 'rabbi:floor'; participantId: string | null; participantName: string | null }
+  | { type: 'rabbi:publisher'; publisherParticipantId: string | null }
   | { type: 'rabbi:audio'; data: string }
   | { type: 'rabbi:interrupted' }
   | { type: 'rabbi:navigate_source'; ref: string; kind: string; mode: string }
@@ -231,7 +259,7 @@ export type RoomServerEvent =
   | { type: 'force:stop_screen' }
   | { type: 'error'; message: string; code?: string }
   | { type: 'kicked'; reason?: string }
-  | { type: 'pong' };
+  | { type: 'pong'; ts?: number };
 
 function stripControlChars(input: string): string {
   let out = '';

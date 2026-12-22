@@ -126,21 +126,21 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
     const W = Math.max(300, dockWidth);
     const isNarrow = W < 440;
     const isWide = W >= 620;
-    const topY = isNarrow ? 18 : 20;
+    const topY = isNarrow ? 13 : 14;
 
     // Symmetrical upper-left (Raise Hand) & upper-right (Leave) circular pockets
-    const orbD = isNarrow ? 34 : isWide ? 40 : 37;
+    const orbD = isNarrow ? 30 : isWide ? 34 : 32;
     const orbR = orbD / 2;
     const orbCy = topY - 4;
-    const pGap = isWide ? 4 : 3;
+    const pGap = 2.5;
     const pR = orbR + pGap;
     const outerX = 1.5;
-    const lipW = isWide ? 5.5 : 4;
+    const lipW = isWide ? 4.5 : 3.5;
     const lipR = lipW / 2;
     const cxL = outerX + lipW + pR;
     const cxR = W - cxL;
 
-    const rF = isWide ? 8 : 6.5;
+    const rF = isWide ? 7 : 6;
     const dyF = topY + rF - orbCy;
     const dxF = Math.sqrt(Math.max(1, (pR + rF) ** 2 - dyF ** 2));
     const xFL = cxL + dxF;
@@ -150,24 +150,24 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
     const tRx = W - tLx;
     const tRy = tLy;
 
-    const rBot = Math.min(isWide ? 18 : 14, 18);
+    const rBot = isWide ? 14 : 12;
 
     // Central raised AI Rabbi sphere cradled in golden crescent
-    const centerD = isNarrow ? 50 : isWide ? 58 : 54;
-    const centerTop = topY + 5 - centerD * 0.84;
+    const centerD = isNarrow ? 42 : isWide ? 48 : 45;
+    const centerTop = topY + 4 - centerD * 0.84;
     const cxM = W / 2;
-    const sW = isNarrow ? 28 : isWide ? 38 : 33;
-    const pD = isNarrow ? 10 : isWide ? 12 : 11;
+    const sW = isNarrow ? 24 : isWide ? 32 : 28;
+    const pD = isNarrow ? 8 : isWide ? 9 : 8.5;
     const sShoulderL = cxM - sW;
     const sShoulderR = cxM + sW;
     const sJ1x = cxM - sW * 0.62;
     const sJ2x = cxM + sW * 0.62;
     const sJy = topY + pD * 0.54;
 
-    const grooveHeight = 38;
-    const grooveTop = Math.ceil(Math.max(orbCy + pR, topY + pD) + (isWide ? 16 : 12));
-    const H = grooveTop + grooveHeight + (isNarrow ? 7 : 8);
-    const grooveInset = isNarrow ? 12 : 20;
+    const grooveHeight = 34;
+    const grooveTop = Math.ceil(Math.max(orbCy + pR, topY + pD) + 3);
+    const H = grooveTop + grooveHeight + 4;
+    const grooveInset = isNarrow ? 10 : 16;
 
     const path = [
       `M ${xFL.toFixed(2)} ${topY.toFixed(2)}`,
@@ -269,7 +269,7 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
     <footer
       dir="ltr"
       data-testid="chavruta-sculpted-dock"
-      className="relative z-30 shrink-0 px-1.5 pt-5 pb-[max(0.25rem,env(safe-area-inset-bottom))] select-none"
+      className="relative z-30 shrink-0 px-1.5 pt-3 pb-[max(0.2rem,env(safe-area-inset-bottom))] select-none"
     >
       {/* Host menu slot rendered above dock so it never gets clipped by groove overflow */}
       {hostMenuSlot}
@@ -277,7 +277,7 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
       <div
         ref={shellRef}
         className="relative mx-auto w-full"
-        style={{ height: `${geo.H + 14}px` }}
+        style={{ height: `${geo.H + 11}px` }}
       >
         {/* Sculpted Obsidian & Gold SVG Silhouette */}
         <svg
@@ -532,13 +532,13 @@ export const ChavrutaRoomSculptedDock: React.FC<ChavrutaRoomSculptedDockProps> =
                       }
                       item.onClick();
                     }}
-                    className={`relative inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium whitespace-nowrap transition-[border-color,background-color,box-shadow,color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+                    className={`relative inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium whitespace-nowrap transition-[border-color,background-color,box-shadow,color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                       item.active
                         ? 'border-[#E4CFA3]/85 bg-[linear-gradient(180deg,rgba(198,158,75,0.34)_0%,rgba(124,88,20,0.44)_100%)] text-[#FFF6DC] shadow-[0_0_12px_rgba(198,158,75,0.38),inset_0_1px_0_rgba(255,248,225,0.35)]'
                         : 'border-[#C69E4B]/28 bg-[#161921]/90 text-[#DFC27C] hover:border-[#C69E4B]/60 hover:bg-[#1E222C] hover:text-[#F6EFE0]'
                     }`}
                   >
-                    <span className="crystal-orb relative flex h-[22px] w-[22px] shrink-0 items-center justify-center overflow-hidden rounded-full">
+                    <span className="crystal-orb relative flex h-[20px] w-[20px] shrink-0 items-center justify-center overflow-hidden rounded-full">
                       <AxialRotatingSphereCanvas
                         accentColor={item.active ? '#E4CFA3' : '#B58932'}
                         idx={idx + 3}

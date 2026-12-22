@@ -7,9 +7,11 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { VitePWA } from "vite-plugin-pwa";
 import { chavrutaLiveWsDevPlugin } from "./src/server/viteChavrutaWsPlugin";
+import { chavrutaDurableObjectNitroModule } from "./src/server/viteChavrutaDoPlugin";
 
 export default defineConfig({
   nitro: {
+    modules: [chavrutaDurableObjectNitroModule()],
     // PDF scans may take longer to return from the upstream archive.
     // Keep this limit scoped to the PDF route only.
     vercel: {

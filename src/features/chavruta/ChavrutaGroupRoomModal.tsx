@@ -1290,7 +1290,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               <span className="truncate font-semibold text-[#F6EFE0]">{s.aiRabbi}</span>
               <span
                 data-testid="chavruta-room-rabbi-subtitle"
-                className={`hidden sm:inline truncate max-w-[160px] text-[9.5px] ${
+                className={`truncate max-w-[130px] sm:max-w-[175px] text-[9.5px] ${
                   room.rabbi.status === 'error'
                     ? 'text-rose-300'
                     : isRabbiLive
@@ -1505,8 +1505,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
             {!videoCollapsed && (
               <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
-                {/* Collapsible AI Rabbi Avatar Stage */}
-                {isRabbiActive && (
+                {/* Collapsible AI Rabbi Avatar Stage (always visible: active stage or compact standby bar) */}
+                {isRabbiActive ? (
                   <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl border border-[#C69E4B]/40 bg-[#0B0C0F]">
                     <button
                       type="button"
@@ -1548,6 +1548,49 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           hideExpandButton
                         />
                       </div>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    data-testid="chavruta-rabbi-standby-card"
+                    className="mx-auto flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-[#C69E4B]/30 bg-[#12151C]/92 px-3 py-1.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/45 bg-[#1B1F28] text-[#DFC27C]">
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 leading-tight">
+                        <div className="truncate text-[11px] font-semibold text-[#F6EFE0]">
+                          {s.aiRabbi}
+                        </div>
+                        <div className="truncate text-[9.5px] text-[#B7B0A1]">{rabbiSubtitle}</div>
+                      </div>
+                    </div>
+                    {room.isModerator ? (
+                      <button
+                        type="button"
+                        data-testid="chavruta-room-rabbi-standby-start-btn"
+                        onClick={startRabbiWithBestKey}
+                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-[#E4CFA3]/65 bg-[#C69E4B]/28 px-2.5 text-[10px] font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/42 whitespace-nowrap cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                        <span>{s.rabbiStart}</span>
+                      </button>
+                    ) : (
+                      room.settings.allowParticipantAskRabbi !== false && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSideTab('chat');
+                            setSideCollapsed(false);
+                            setChatTarget('rabbi');
+                          }}
+                          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-[#C69E4B]/45 bg-[#1B1F28] px-2.5 text-[10px] font-semibold text-[#DFC27C] hover:border-[#C69E4B]/70 whitespace-nowrap cursor-pointer"
+                        >
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          <span>{s.chatTargetRabbi}</span>
+                        </button>
+                      )
                     )}
                   </div>
                 )}

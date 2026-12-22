@@ -10,6 +10,9 @@ import {
   type LiveBridgeClientSocket,
 } from "./server/chavrutaLiveBridge";
 import { registerChavrutaRuntimeEnv } from "./server/chavrutaRoomStore";
+import { routeRoomWsToDurableObject } from "./server/chavrutaRoomDO";
+
+export { ChavrutaRoomDurableObject } from "./server/chavrutaRoomDO";
 
 interface WorkersWebSocket {
   accept: () => void;
@@ -40,7 +43,10 @@ function getEnvString(env: unknown, key: string): string | undefined {
     : undefined;
 }
 
-function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response | null {
+async function tryHandleChavrutaLiveUpgrade(
+  request: Request,
+  env: unknown,
+): Promise<Response | null> {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return null;
   let parsed: URL;
   try {
@@ -62,6 +68,11 @@ function tryHandleChavrutaLiveUpgrade(request: Request, env: unknown): Response 
   ) {
     logWsOriginRejection(request.headers.get("origin"));
     return new Response("Forbidden", { status: 403 });
+  }
+
+  if (isRoomWs) {
+    const doResponse = await routeRoomWsToDurableObject(request, env);
+    if (doResponse) return doResponse;
   }
 
   const roomRelayBase = isRoomWs
@@ -260,7 +271,7 @@ export default {
     }
     try {
       registerChavrutaRuntimeEnv(env);
-      const wsResponse = tryHandleChavrutaLiveUpgrade(request, env);
+      const wsResponse = await tryHandleChavrutaLiveUpgrade(request, env);
       if (wsResponse) return wsResponse;
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

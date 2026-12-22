@@ -4,6 +4,7 @@ import {
   ensureChavrutaRuntimeEnv,
   tryProxyRoomApiToRelay,
 } from '@/server/chavrutaRoomStore';
+import { notifyRoomDurableObject } from '@/server/chavrutaRoomDO';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -66,6 +67,11 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
         if (!res.ok) {
           return json({ ok: false, code: res.code, message: res.message }, res.status);
         }
+        await notifyRoomDurableObject(requestEnv, res.data.room.id, {
+          type: 'participant_reconcile',
+          participantId: res.data.participantId,
+          role: res.data.role,
+        });
         return json(res.data, 200);
       },
     },
