@@ -960,7 +960,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
       </div>
       </div>
 
-      {/* Sculpted dark navy footer band below portrait with recessed golden-rimmed status capsule */}
+      {/* Compact centered status capsule below portrait */}
       <div
         data-testid="rabbi-audio-overlay"
         style={{
@@ -968,27 +968,27 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
           isolation: 'isolate',
           transform: 'translate3d(0, 0, 0)',
         }}
-        className="pointer-events-none shrink-0 w-full bg-[#060a14] px-2.5 pb-2.5 pt-2"
+        className="pointer-events-none shrink-0 flex w-full justify-center bg-[#060a14] px-2 pb-1.5 pt-1"
       >
-        <div className="chavruta-status-capsule flex items-center justify-between gap-2 px-3.5 py-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="chavruta-status-capsule inline-flex w-fit max-w-full items-center justify-center gap-2 px-3 py-1">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+              className={`h-2 w-2 rounded-full shrink-0 ${
                 isLive
-                  ? 'bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]'
-                  : 'bg-[#f6b83e] shadow-[0_0_12px_rgba(246,184,62,0.95)]'
+                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                  : 'bg-[#f6b83e] shadow-[0_0_8px_rgba(246,184,62,0.9)]'
               }`}
             />
-            <span className={`text-[15px] font-semibold tracking-wide truncate ${meta.accentClass}`}>
+            <span className={`text-[12px] font-semibold tracking-wide truncate ${meta.accentClass}`}>
               {meta.label}
             </span>
-            <span className="h-4 w-px bg-amber-100/30 shrink-0" aria-hidden="true" />
-            <span dir="rtl" className="text-[13.5px] text-[#f0e9da] font-sans shrink-0">
+            <span className="h-3 w-px bg-amber-100/25 shrink-0" aria-hidden="true" />
+            <span dir="rtl" className="text-[11px] text-[#f0e9da] font-sans shrink-0">
               {meta.labelHe}
             </span>
           </div>
           {/* Three glowing golden dots (DOM ref transform scaleY — zero React re-renders) */}
-          <div className="flex items-center gap-1.5 h-3.5 shrink-0" aria-hidden="true">
+          <div className="flex items-center gap-1 h-2.5 shrink-0" aria-hidden="true">
             {[0.45, 0.9, 0.6].map((weight, idx) => {
               const scaleY = Math.max(0.6, Math.min(1.15, 0.78 + clampedLevel * weight * 0.37));
               return (
@@ -998,7 +998,7 @@ export const RabbiAvatarStage: React.FC<RabbiAvatarStageProps> = React.memo(({
                     audioBarRefs.current[idx] = el;
                   }}
                   style={{ transform: `scaleY(${scaleY.toFixed(3)})` }}
-                  className="h-1.5 w-1.5 origin-center rounded-full bg-[#f7cb6a] shadow-[0_0_8px_rgba(247,203,106,0.9)]"
+                  className="h-1 w-1 origin-center rounded-full bg-[#f7cb6a] shadow-[0_0_6px_rgba(247,203,106,0.85)]"
                 />
               );
             })}

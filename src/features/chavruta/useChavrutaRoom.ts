@@ -15,6 +15,11 @@ import {
   type MicCaptureController,
 } from './audioPcm';
 import {
+  dispatchChavrutaDafFocus,
+  loadDafSyncEnabled,
+  type AttachedContextSource,
+} from './contextTextTypes';
+import {
   CHAVRUTA_ROOM_WS_PATH,
   canParticipantShareScreen,
   type JoinRoomMediaInfo,
@@ -29,6 +34,13 @@ import {
   type SyncedDafState,
 } from './roomTypes';
 import type { RabbiState } from './chavrutaTypes';
+import {
+  sanitizeVisualArtifact,
+  validateVisualToolArgs,
+  type VisualKind,
+  type VisualRequest,
+} from './visualTypes';
+import { makeVisualId, useVisualStudio } from './useVisualStudio';
 
 export type RoomConnectionStatus =
   | 'idle'
@@ -203,6 +215,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [remoteVideoTracks, setRemoteVideoTracks] = useState<Map<string, MediaStreamTrack>>(
     () => new Map()
   );
+  const [attachedContexts, setAttachedContexts] = useState<AttachedContextSource[]>([]);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -246,6 +259,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   onRemoteDafSyncRef.current = options.onRemoteDafSync;
   onRemoteNavigateSourceRef.current = options.onRemoteNavigateSource;
   onKickedRef.current = options.onKicked;
+
+  const roomMetaLangRef = useRef<string>(roomMeta?.lang || 'ka');
+  roomMetaLangRef.current = roomMeta?.lang || 'ka';
+  const visualRef = useRef<ReturnType<typeof useVisualStudio> | null>(null);
 
   const emitAudioLevel = useCallback((next: number) => {
     const clamped = Math.max(0, Math.min(1, next));
@@ -294,6 +311,27 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       return false;
     }
   }, []);
+
+  const isCurrentUserModerator = useCallback(() => {
+    const self = participantsRef.current.find((p) => p.id === selfIdRef.current);
+    return self?.role === 'host' || self?.role === 'cohost';
+  }, []);
+
+  const visual = useVisualStudio({
+    lang: roomMeta?.lang || 'ka',
+    getFolioLabel: () => syncedDafRef.current?.folioLabel || '',
+    onArtifactGenerated: (artifact) => {
+      if (isCurrentUserModerator()) {
+        sendEvent({ type: 'visual:show', artifact });
+      }
+    },
+    onStudioClosed: () => {
+      if (isCurrentUserModerator()) {
+        sendEvent({ type: 'visual:close' });
+      }
+    },
+  });
+  visualRef.current = visual;
 
   const stopRabbiMic = useCallback(async () => {
     setIsSpeakingToRabbi(false);
@@ -649,6 +687,13 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setParticipants(snap.participants);
           setChat(snap.chat);
           setRabbi(snap.rabbi);
+          setAttachedContexts(Array.isArray(snap.attachedContexts) ? snap.attachedContexts : []);
+          if (snap.activeVisual) {
+            const safeVis = sanitizeVisualArtifact(snap.activeVisual);
+            if (safeVis) {
+              visualRef.current?.applyExternalArtifact(safeVis, true);
+            }
+          }
           setErrorMessage(null);
           if (followHostRef.current && snap.syncedDaf) {
             onRemoteDafSyncRef.current?.(snap.syncedDaf);
@@ -778,6 +823,53 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           if (followHostRef.current) {
             onRemoteNavigateSourceRef.current?.(event.ref, event.kind, event.mode);
           }
+          break;
+        case 'rabbi:focus_section':
+          if (followHostRef.current && loadDafSyncEnabled()) {
+            dispatchChavrutaDafFocus({
+              id: `rmf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              category: event.category,
+              ...(event.query ? { query: event.query } : {}),
+              ...(event.label ? { label: event.label } : {}),
+              action: event.action,
+              origin: 'room',
+              timestamp: Date.now(),
+            });
+          }
+          break;
+        case 'rabbi:visual': {
+          const validated = validateVisualToolArgs(event as unknown as Record<string, unknown>);
+          if (validated.ok) {
+            const req: VisualRequest = {
+              id: makeVisualId('rmv'),
+              kind: validated.kind,
+              mode: validated.mode,
+              topic: validated.topic,
+              prompt: validated.prompt,
+              language: roomMetaLangRef.current,
+              origin: 'room',
+              timestamp: Date.now(),
+            };
+            const self = participantsRef.current.find((p) => p.id === selfIdRef.current);
+            const isMod = self?.role === 'host' || self?.role === 'cohost';
+            if (validated.mode === 'show' && isMod) {
+              void visualRef.current?.generateVisual(
+                validated.kind,
+                validated.prompt,
+                validated.topic,
+                'room'
+              );
+            } else {
+              visualRef.current?.receiveVisualOffer(req);
+            }
+          }
+          break;
+        }
+        case 'visual:state':
+          visualRef.current?.applyExternalArtifact(event.artifact, Boolean(event.artifact));
+          break;
+        case 'context:state':
+          setAttachedContexts(Array.isArray(event.sources) ? event.sources : []);
           break;
         case 'rtc:offer': {
           if (typeof RTCPeerConnection === 'undefined') break;
@@ -1101,6 +1193,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       syncedRefLabel: null,
     });
     setIsRabbiSpeaking(false);
+    visualRef.current?.resetVisualStudio();
     setConnectionStatus('idle');
   }, [
     emitAudioLevel,
@@ -1508,5 +1601,25 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       sendEvent({ type: 'host:set_role', targetId, role }),
     hostRemoveParticipant: (targetId: string) =>
       sendEvent({ type: 'host:remove_participant', targetId }),
+    attachedContexts,
+    attachContext: (source: AttachedContextSource) =>
+      sendEvent({ type: 'context:attach', source }),
+    toggleContext: (id: string, enabled: boolean) =>
+      sendEvent({ type: 'context:toggle', id, enabled }),
+    removeContext: (id: string) =>
+      sendEvent({ type: 'context:remove', id }),
+    visualHistory: visual.visualHistory,
+    activeVisual: visual.activeVisual,
+    visualOpen: visual.visualOpen,
+    visualLoading: visual.visualLoading,
+    visualError: visual.visualError,
+    visualOffer: visual.visualOffer,
+    openVisualStudio: visual.openVisualStudio,
+    closeVisualStudio: () => visual.closeVisualStudio(true),
+    generateVisual: (kind: VisualKind, prompt: string, topic?: string) =>
+      visual.generateVisual(kind, prompt, topic, 'room'),
+    acceptVisualOffer: visual.acceptVisualOffer,
+    dismissVisualOffer: visual.dismissVisualOffer,
+    selectVisualArtifact: visual.selectVisualArtifact,
   };
 }

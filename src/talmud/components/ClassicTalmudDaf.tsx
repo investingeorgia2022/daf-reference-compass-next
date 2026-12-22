@@ -34,6 +34,10 @@ import {
   Headphones,
 } from 'lucide-react';
 import {
+  CHAVRUTA_DAF_FOCUS_EVENT,
+  type DafFocusCommand,
+} from '../../features/chavruta/contextTextTypes';
+import {
   AnalysisMode,
   AppTheme,
   DafPageData,
@@ -2401,6 +2405,108 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     effectiveRashi,
     effectiveTosafot,
   ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let highlightTimer: number | null = null;
+    let highlightedEl: HTMLElement | null = null;
+
+    const clearHighlight = () => {
+      if (highlightTimer !== null) {
+        window.clearTimeout(highlightTimer);
+        highlightTimer = null;
+      }
+      if (highlightedEl) {
+        highlightedEl.classList.remove('ring-2', 'ring-amber-400/75', 'bg-amber-300/15');
+        highlightedEl = null;
+      }
+    };
+
+    const onChavrutaDafFocus = (evt: Event) => {
+      const detail = (evt as CustomEvent<DafFocusCommand>).detail;
+      if (!detail || !detail.category) return;
+      if (detail.action === 'return') {
+        clearHighlight();
+        return;
+      }
+
+      const sectionMap: Record<string, string> = {
+        gemara: 'daf-section-gemara',
+        mishnah: 'daf-section-mishnah',
+        rashi: 'daf-section-rashi',
+        tosafot: 'daf-section-tosafot',
+        masoret: 'daf-section-masoret',
+        ein_mishpat: 'daf-section-ein-mishpat',
+        torah_or: 'daf-section-masoret',
+        gilyon: 'daf-section-masoret',
+      };
+      const targetSectionId = sectionMap[detail.category] || 'daf-section-gemara';
+      setActiveSectionJump(targetSectionId);
+      setDeepLinkedSectionId(targetSectionId);
+
+      const pool =
+        detail.category === 'mishnah'
+          ? effectiveMishnah
+          : detail.category === 'rashi'
+            ? effectiveRashi
+            : detail.category === 'tosafot'
+              ? effectiveTosafot
+              : effectiveGemara;
+
+      let matchedSentence: any = null;
+      const rawQuery = (detail.query || '').trim();
+      if (rawQuery.length >= 2 && Array.isArray(pool) && pool.length > 0) {
+        const cleanQuery = rawQuery.replace(/[\u0591-\u05C7]/g, '').toLowerCase();
+        const tokens = cleanQuery.split(/\s+/).filter((t) => t.length >= 2);
+        let bestScore = 0;
+        for (const s of pool) {
+          const hay = `${s.hebrew || ''} ${s.georgian || ''} ${s.english || ''}`
+            .replace(/[\u0591-\u05C7]/g, '')
+            .toLowerCase();
+          if (hay.includes(cleanQuery)) {
+            matchedSentence = s;
+            bestScore = 999;
+            break;
+          }
+          let hits = 0;
+          for (const tok of tokens) {
+            if (hay.includes(tok)) hits += 1;
+          }
+          if (hits > bestScore && hits >= Math.min(2, tokens.length)) {
+            bestScore = hits;
+            matchedSentence = s;
+          }
+        }
+      }
+
+      if (matchedSentence) {
+        setDeepLinkedSentenceId(matchedSentence.id);
+      }
+      if (rawQuery) {
+        setDeepLinkedSnippet(rawQuery);
+      }
+
+      requestAnimationFrame(() => {
+        const el =
+          (matchedSentence && document.getElementById(`sentence-${matchedSentence.id}`)) ||
+          document.getElementById(targetSectionId) ||
+          document.getElementById('daf-section-gemara');
+        if (!(el instanceof HTMLElement)) return;
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+        clearHighlight();
+        el.classList.add('ring-2', 'ring-amber-400/75', 'bg-amber-300/15');
+        highlightedEl = el;
+        highlightTimer = window.setTimeout(clearHighlight, 3200);
+      });
+    };
+
+    window.addEventListener(CHAVRUTA_DAF_FOCUS_EVENT, onChavrutaDafFocus);
+    return () => {
+      clearHighlight();
+      window.removeEventListener(CHAVRUTA_DAF_FOCUS_EVENT, onChavrutaDafFocus);
+    };
+  }, [effectiveMishnah, effectiveGemara, effectiveRashi, effectiveTosafot]);
 
   const handleTriggerTosafotDeepLink = useCallback(
     (

@@ -21,11 +21,32 @@ import {
 } from './sourceNavigation';
 import { ChavrutaReadingSyncController } from './readingSyncHighlighter';
 import {
+  CHAVRUTA_MAX_CONTEXT_SOURCES,
+  dispatchChavrutaDafFocus,
+  formatAttachedSourcesForPrompt,
+  getDafFocusCategoryLabel,
+  loadDafSyncEnabled,
+  loadSavedContextSources,
+  normalizeDafFocusCategory,
+  persistSavedContextSources,
+  saveDafSyncEnabled,
+  validateDafFocusArgs,
+  type AttachedContextSource,
+  type DafFocusCategory,
+} from './contextTextTypes';
+import {
   expressionToRabbiState,
   inferRabbiExpressionCue,
   rabbiStateToExpression,
   type RabbiExpression,
 } from './rabbiExpressionMachine';
+import {
+  validateVisualToolArgs,
+  type VisualArtifact,
+  type VisualKind,
+  type VisualRequest,
+} from './visualTypes';
+import { makeVisualId, useVisualStudio } from './useVisualStudio';
 import {
   CHAVRUTA_DEFAULT_LIVE_MODEL,
   RABBI_STATES,
@@ -61,7 +82,22 @@ type ServerInboundEvent =
   | { type: 'output_transcription'; text?: unknown }
   | { type: 'rabbi_state'; state?: unknown }
   | { type: 'navigate_to_source'; ref?: unknown; kind?: unknown; mode?: unknown }
+  | {
+      type: 'focus_daf_section';
+      category?: unknown;
+      query?: unknown;
+      label?: unknown;
+      action?: unknown;
+    }
   | { type: 'lookup_daf_source'; id?: unknown; category?: unknown; query?: unknown }
+  | {
+      type: 'visual_explanation';
+      kind?: unknown;
+      mode?: unknown;
+      topic?: unknown;
+      prompt?: unknown;
+    }
+  | { type: 'silent_context_ack' }
   | { type: 'interaction_status'; status?: unknown }
   | { type: 'level_updated'; level?: unknown; method?: unknown }
   | { type: 'interrupted' }
@@ -210,6 +246,27 @@ export interface UseGeminiLiveChavrutaResult {
     refLabel: string,
     sourceKey: string
   ) => void;
+  dafSyncEnabled: boolean;
+  setDafSyncEnabled: (enabled: boolean) => void;
+  activeFocusLabel: string | null;
+  returnFromFocus: () => void;
+  attachedSources: AttachedContextSource[];
+  addContextSource: (source: AttachedContextSource) => { ok: boolean; warning?: string };
+  toggleContextSource: (id: string, enabled: boolean) => void;
+  toggleSaveSourceLocally: (id: string, savedLocally: boolean) => { ok: boolean; warning?: string };
+  removeContextSource: (id: string) => void;
+  visualHistory: VisualArtifact[];
+  activeVisual: VisualArtifact | null;
+  visualOpen: boolean;
+  visualLoading: boolean;
+  visualError: string | null;
+  visualOffer: VisualRequest | null;
+  openVisualStudio: (preferredArtifactId?: string) => void;
+  closeVisualStudio: () => void;
+  generateVisual: (kind: VisualKind, prompt: string, topic?: string) => Promise<VisualArtifact | null>;
+  acceptVisualOffer: () => Promise<VisualArtifact | null>;
+  dismissVisualOffer: () => void;
+  selectVisualArtifact: (artifactId: string) => void;
 }
 
 export function useGeminiLiveChavruta(
@@ -296,6 +353,11 @@ export function useGeminiLiveChavruta(
   const [goAwaySecondsLeft, setGoAwaySecondsLeft] = useState<number | null>(null);
   const [syncedRefLabel, setSyncedRefLabel] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<ChavrutaTranscriptEntry[]>([]);
+  const [dafSyncEnabled, setDafSyncEnabledState] = useState<boolean>(() => loadDafSyncEnabled());
+  const [activeFocusLabel, setActiveFocusLabel] = useState<string | null>(null);
+  const [attachedSources, setAttachedSources] = useState<AttachedContextSource[]>(() =>
+    loadSavedContextSources()
+  );
 
   const activeLang: ChavrutaLang = options.language
     ? normalizeChavrutaLang(options.language)
@@ -337,6 +399,8 @@ export function useGeminiLiveChavruta(
   const activeInputTurnIdRef = useRef<string | null>(null);
   const activeOutputTurnIdRef = useRef<string | null>(null);
   const interactionInProgressRef = useRef<boolean>(false);
+  const dafSyncEnabledRef = useRef<boolean>(dafSyncEnabled);
+  const attachedSourcesRef = useRef<AttachedContextSource[]>(attachedSources);
 
   activeLangRef.current = activeLang;
   passageContextRef.current = options.passageContext;
@@ -346,6 +410,19 @@ export function useGeminiLiveChavruta(
   statusRef.current = connectionStatus;
   syncedRefLabelRef.current = syncedRefLabel;
   onNavigateToSourceRef.current = options.onNavigateToSource;
+  dafSyncEnabledRef.current = dafSyncEnabled;
+  attachedSourcesRef.current = attachedSources;
+
+  const visual = useVisualStudio({
+    lang: activeLang,
+    getFolioLabel: () => passageContextRef.current?.folioLabel || '',
+    getContextSnippet: () =>
+      passageContextRef.current?.selectedLineTextHe ||
+      passageContextRef.current?.gemaraTextHe?.slice(0, 1200) ||
+      '',
+  });
+  const visualRef = useRef(visual);
+  visualRef.current = visual;
 
   const sendWsJson = useCallback((payload: Record<string, unknown>): boolean => {
     const socket = wsRef.current;
@@ -485,6 +562,104 @@ export function useGeminiLiveChavruta(
       }
     },
     [appendOrMergeTranscript, sendWsJson, touchActivity]
+  );
+
+  const setDafSyncEnabled = useCallback((enabled: boolean) => {
+    dafSyncEnabledRef.current = enabled;
+    setDafSyncEnabledState(enabled);
+    saveDafSyncEnabled(enabled);
+    if (!enabled) {
+      setActiveFocusLabel(null);
+    }
+  }, []);
+
+  const returnFromFocus = useCallback(() => {
+    setActiveFocusLabel(null);
+    dispatchChavrutaDafFocus({
+      id: makeId('ret'),
+      category: 'gemara',
+      action: 'return',
+      origin: 'rabbi',
+      timestamp: Date.now(),
+    });
+  }, []);
+
+  const pushSilentContextUpdate = useCallback(
+    (sources: AttachedContextSource[]) => {
+      if (!wsRef.current || !sessionReadyRef.current) return;
+      sendWsJson({
+        type: 'silent_context',
+        text: formatAttachedSourcesForPrompt(sources),
+      });
+    },
+    [sendWsJson]
+  );
+
+  const addContextSource = useCallback(
+    (source: AttachedContextSource): { ok: boolean; warning?: string } => {
+      const prev = attachedSourcesRef.current;
+      const next = [source, ...prev.filter((s) => s.id !== source.id)].slice(
+        0,
+        CHAVRUTA_MAX_CONTEXT_SOURCES
+      );
+      attachedSourcesRef.current = next;
+      setAttachedSources(next);
+      pushSilentContextUpdate(next);
+      if (source.savedLocally) {
+        const res = persistSavedContextSources(next);
+        if (!res.ok) {
+          return {
+            ok: true,
+            warning: 'ბრაუზერის მეხსიერება სავსეა — წყარო შენახულია მხოლოდ მიმდინარე სესიაში.',
+          };
+        }
+      }
+      return { ok: true };
+    },
+    [pushSilentContextUpdate]
+  );
+
+  const toggleContextSource = useCallback(
+    (id: string, enabled: boolean) => {
+      const next = attachedSourcesRef.current.map((s) =>
+        s.id === id ? { ...s, enabled } : s
+      );
+      attachedSourcesRef.current = next;
+      setAttachedSources(next);
+      persistSavedContextSources(next);
+      pushSilentContextUpdate(next);
+    },
+    [pushSilentContextUpdate]
+  );
+
+  const toggleSaveSourceLocally = useCallback(
+    (id: string, savedLocally: boolean): { ok: boolean; warning?: string } => {
+      const next = attachedSourcesRef.current.map((s) =>
+        s.id === id ? { ...s, savedLocally } : s
+      );
+      const res = persistSavedContextSources(next);
+      if (!res.ok && savedLocally) {
+        return {
+          ok: false,
+          warning: 'ბრაუზერის მეხსიერება სავსეა — სცადეთ სხვა შენახული წყაროს წაშლა.',
+        };
+      }
+      attachedSourcesRef.current = next;
+      setAttachedSources(next);
+      return { ok: true };
+    },
+    []
+  );
+
+  const removeContextSource = useCallback(
+    (id: string) => {
+      const next = attachedSourcesRef.current.filter((s) => s.id !== id);
+      attachedSourcesRef.current = next;
+      setAttachedSources(next);
+      persistSavedContextSources(next);
+      pushSilentContextUpdate(next);
+    },
+    [pushSilentContextUpdate]
   );
 
   const stopMicInternal = useCallback(async () => {
@@ -726,6 +901,12 @@ export function useGeminiLiveChavruta(
             } else {
               applyAutoState('listening');
             }
+            if (attachedSourcesRef.current.some((s) => s.enabled)) {
+              sendWsJson({
+                type: 'silent_context',
+                text: formatAttachedSourcesForPrompt(attachedSourcesRef.current),
+              });
+            }
             settle(true);
             break;
 
@@ -757,6 +938,58 @@ export function useGeminiLiveChavruta(
             break;
           }
 
+          case 'focus_daf_section': {
+            const validated = validateDafFocusArgs(msg as Record<string, unknown>);
+            if (validated.ok && dafSyncEnabledRef.current) {
+              if (validated.action === 'return') {
+                setActiveFocusLabel(null);
+              } else {
+                const catLabel = getDafFocusCategoryLabel(validated.category, activeLangRef.current);
+                setActiveFocusLabel(validated.label || (validated.query ? `${catLabel} — ${validated.query}` : catLabel));
+              }
+              dispatchChavrutaDafFocus({
+                id: makeId('foc'),
+                category: validated.category,
+                ...(validated.query ? { query: validated.query } : {}),
+                ...(validated.label ? { label: validated.label } : {}),
+                action: validated.action,
+                origin: 'rabbi',
+                timestamp: Date.now(),
+              });
+            }
+            break;
+          }
+
+          case 'visual_explanation': {
+            const validated = validateVisualToolArgs(msg as Record<string, unknown>);
+            if (validated.ok) {
+              const req: VisualRequest = {
+                id: makeVisualId('vis'),
+                kind: validated.kind,
+                mode: validated.mode,
+                topic: validated.topic,
+                prompt: validated.prompt,
+                language: activeLangRef.current,
+                origin: 'rabbi',
+                timestamp: Date.now(),
+              };
+              if (validated.mode === 'show') {
+                void visualRef.current.generateVisual(
+                  validated.kind,
+                  validated.prompt,
+                  validated.topic,
+                  'rabbi'
+                );
+              } else {
+                visualRef.current.receiveVisualOffer(req);
+              }
+            }
+            break;
+          }
+
+          case 'silent_context_ack':
+            break;
+
           case 'lookup_daf_source': {
             const callId = typeof msg.id === 'string' && msg.id.trim() ? msg.id.trim() : '';
             if (callId) {
@@ -771,6 +1004,25 @@ export function useGeminiLiveChavruta(
                 name: LOOKUP_DAF_SOURCE_TOOL_NAME,
                 response: found as unknown as Record<string, unknown>,
               });
+              const focusCat: DafFocusCategory | null = normalizeDafFocusCategory(msg.category);
+              if (focusCat && dafSyncEnabledRef.current && found.found) {
+                const qText = typeof msg.query === 'string' ? msg.query.trim() : '';
+                const firstEntryLabel = found.entries[0]?.label?.trim() || '';
+                const queryHint = qText || firstEntryLabel;
+                if (queryHint) {
+                  const catLabel = getDafFocusCategoryLabel(focusCat, activeLangRef.current);
+                  setActiveFocusLabel(`${catLabel} — ${queryHint}`);
+                  dispatchChavrutaDafFocus({
+                    id: makeId('lkp'),
+                    category: focusCat,
+                    query: queryHint,
+                    label: `${catLabel} — ${queryHint}`,
+                    action: 'focus',
+                    origin: 'lookup',
+                    timestamp: Date.now(),
+                  });
+                }
+              }
             }
             break;
           }
@@ -1312,5 +1564,27 @@ export function useGeminiLiveChavruta(
     sendPageSnapshot,
     sendScreenFrame,
     syncSourceContext,
+    dafSyncEnabled,
+    setDafSyncEnabled,
+    activeFocusLabel,
+    returnFromFocus,
+    attachedSources,
+    addContextSource,
+    toggleContextSource,
+    toggleSaveSourceLocally,
+    removeContextSource,
+    visualHistory: visual.visualHistory,
+    activeVisual: visual.activeVisual,
+    visualOpen: visual.visualOpen,
+    visualLoading: visual.visualLoading,
+    visualError: visual.visualError,
+    visualOffer: visual.visualOffer,
+    openVisualStudio: visual.openVisualStudio,
+    closeVisualStudio: () => visual.closeVisualStudio(false),
+    generateVisual: (kind: VisualKind, prompt: string, topic?: string) =>
+      visual.generateVisual(kind, prompt, topic, 'user'),
+    acceptVisualOffer: visual.acceptVisualOffer,
+    dismissVisualOffer: visual.dismissVisualOffer,
+    selectVisualArtifact: visual.selectVisualArtifact,
   };
 }

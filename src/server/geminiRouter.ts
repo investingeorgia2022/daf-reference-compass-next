@@ -205,7 +205,12 @@ export async function geminiGenerateJson(
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' },
+            generationConfig: {
+              responseMimeType: 'application/json',
+              ...((tier === 'deep' || tier === 'complex') && !/^gemini-(?:4|helium)\b/i.test(model)
+                ? { temperature: 0.15 }
+                : {}),
+            },
           }),
         },
       );

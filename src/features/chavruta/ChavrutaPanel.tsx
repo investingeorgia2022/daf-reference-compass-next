@@ -6,10 +6,13 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Crosshair,
   Download,
   ExternalLink,
+  FileText,
   GripHorizontal,
   HardDrive,
+  Image as ImageIcon,
   Info,
   Link2,
   Maximize2,
@@ -84,6 +87,9 @@ import {
 import { useGeminiLiveChavruta } from './useGeminiLiveChavruta';
 import { useChavrutaRoom } from './useChavrutaRoom';
 import { ChavrutaGroupRoomWorkspace } from './ChavrutaGroupRoomModal';
+import { ChavrutaContextDrawer } from './ChavrutaContextDrawer';
+import { ChavrutaVisualStudio } from './ChavrutaVisualStudio';
+import { getVisualKindLabel } from './visualTypes';
 import {
   CHAVRUTA_ROOM_QUERY_PARAM,
   buildRoomInviteUrl,
@@ -614,6 +620,27 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
 
   // ---- Multi-user Zoom-style Chavruta Group Rooms ----
   const [showGroupRooms, setShowGroupRooms] = useState(false);
+  const [showContextDrawer, setShowContextDrawer] = useState(false);
+  const [levelMenuOpen, setLevelMenuOpen] = useState(false);
+  const levelMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!levelMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (levelMenuRef.current && !levelMenuRef.current.contains(e.target as Node)) {
+        setLevelMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLevelMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [levelMenuOpen]);
   const [groupRoomInviteCode, setGroupRoomInviteCode] = useState<string | null>(null);
   const [groupRoomInitialSubMode, setGroupRoomInitialSubMode] = useState<'browse' | 'create' | undefined>(
     undefined
@@ -2723,35 +2750,145 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             compactMobileSplit ? 'py-0.5' : 'py-1'
           }`}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-            {CHAVRUTA_STUDY_LEVELS.map((levelId) => {
-              const meta = getChavrutaStudyLevelMeta(levelId, activeLang);
-              const selected = live.studyLevel === levelId;
+          <div ref={levelMenuRef} className="relative min-w-0 shrink-0 mr-auto">
+            {(() => {
+              const activeMeta = getChavrutaStudyLevelMeta(live.studyLevel, activeLang);
               return (
-                <button
-                  key={levelId}
-                  type="button"
-                  data-testid={`chavruta-level-btn-${levelId}`}
-                  aria-pressed={selected}
-                  title={`${meta.label} — ${meta.description}`}
-                  onClick={() => live.setStudyLevel(levelId)}
-                  className={`h-6 flex-1 min-w-0 rounded-md px-1.5 text-[10.5px] font-semibold tracking-tight whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
-                    selected
-                      ? 'bg-[#D4A44A]/25 text-[#ffe8a6] border border-[#f3cb77]/70 shadow-[inset_0_0_8px_rgba(243,203,119,0.2)]'
-                      : 'text-amber-100/65 border border-transparent hover:text-amber-50 hover:bg-white/5'
-                  }`}
-                >
-                  <span className={compactMobileSplit || isNarrowPane ? 'inline' : 'sm:hidden'}>
-                    {meta.short}
-                  </span>
-                  <span className={compactMobileSplit || isNarrowPane ? 'hidden' : 'hidden sm:inline'}>
-                    {meta.label}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid="chavruta-level-dropdown-trigger"
+                    aria-haspopup="listbox"
+                    aria-expanded={levelMenuOpen}
+                    title={`${activeMeta.label} — ${activeMeta.description}`}
+                    onClick={() => setLevelMenuOpen((v) => !v)}
+                    className="h-6 inline-flex items-center gap-1 rounded-md border border-[#f3cb77]/65 bg-[#D4A44A]/22 px-2 text-[10.5px] font-semibold text-[#ffe8a6] shadow-[inset_0_0_8px_rgba(243,203,119,0.16)] whitespace-nowrap transition-colors hover:bg-[#D4A44A]/32 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77]"
+                  >
+                    <span>{activeMeta.short}</span>
+                    <ChevronDown
+                      className={`h-3 w-3 shrink-0 text-[#f3cb77] transition-transform ${
+                        levelMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {levelMenuOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Study level"
+                      data-testid="chavruta-level-dropdown-menu"
+                      className="absolute left-0 top-full mt-1 z-[160] min-w-[104px] rounded-lg border border-[#f3cb77]/45 bg-[#0b1326]/98 p-1 shadow-[0_14px_30px_rgba(0,0,0,0.75)] backdrop-blur-md"
+                    >
+                      {CHAVRUTA_STUDY_LEVELS.map((levelId) => {
+                        const meta = getChavrutaStudyLevelMeta(levelId, activeLang);
+                        const selected = live.studyLevel === levelId;
+                        return (
+                          <button
+                            key={levelId}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            aria-pressed={selected}
+                            data-testid={`chavruta-level-btn-${levelId}`}
+                            title={meta.label}
+                            onClick={() => {
+                              live.setStudyLevel(levelId);
+                              setLevelMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-[#D4A44A]/25 text-[#ffe8a6]'
+                                : 'text-amber-100/80 hover:bg-white/10 hover:text-amber-50'
+                            }`}
+                          >
+                            <span>{meta.short}</span>
+                            {selected && <Check className="h-3 w-3 shrink-0 text-[#f3cb77]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               );
-            })}
+            })()}
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              data-testid="chavruta-context-btn"
+              aria-pressed={showContextDrawer}
+              title={
+                activeLang === 'ka'
+                  ? 'ტექსტის ან ფაილის დამატება კონტექსტში'
+                  : 'Attach reference text or file'
+              }
+              onClick={() => setShowContextDrawer(true)}
+              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                showContextDrawer || live.attachedSources.length > 0
+                  ? 'bg-[#D4A44A]/22 text-[#ffe8a6] border border-[#f3cb77]/65'
+                  : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
+              }`}
+            >
+              <FileText className="h-3 w-3 shrink-0 text-amber-300" />
+              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
+                {activeLang === 'ka' ? 'ტექსტი' : 'Context'}
+              </span>
+              {live.attachedSources.length > 0 && (
+                <span className="tabular-nums text-[10px] text-[#ffe8a6]">
+                  · {live.attachedSources.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="chavruta-visual-btn"
+              aria-pressed={live.visualOpen}
+              title={
+                activeLang === 'ka'
+                  ? 'რუკა, სქემა ან სურათების ჩვენება'
+                  : 'Open visual studio (images, diagram, map)'
+              }
+              onClick={() => live.openVisualStudio()}
+              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                live.visualOpen || live.visualHistory.length > 0
+                  ? 'bg-[#D4A44A]/22 text-[#ffe8a6] border border-[#f3cb77]/65'
+                  : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
+              }`}
+            >
+              <ImageIcon className="h-3 w-3 shrink-0 text-amber-300" />
+              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
+                {activeLang === 'ka' ? 'ვიზუალი' : 'Visual'}
+              </span>
+              {live.visualHistory.length > 0 && (
+                <span className="tabular-nums text-[10px] text-[#ffe8a6]">
+                  · {live.visualHistory.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="chavruta-daf-sync-toggle"
+              aria-pressed={live.dafSyncEnabled}
+              title={
+                live.dafSyncEnabled
+                  ? activeLang === 'ka'
+                    ? 'დაფთან ავტომატური გაყოლა ჩართულია'
+                    : 'Auto-follow on daf is enabled'
+                  : activeLang === 'ka'
+                    ? 'დაფთან ავტომატური გაყოლა გამორთულია'
+                    : 'Auto-follow on daf is paused'
+              }
+              onClick={() => live.setDafSyncEnabled(!live.dafSyncEnabled)}
+              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-300 ${
+                live.dafSyncEnabled
+                  ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/55'
+                  : 'border border-white/15 bg-[#0f172a]/85 text-amber-100/60 hover:bg-white/10 hover:text-amber-50'
+              }`}
+            >
+              <Crosshair className={`h-3 w-3 shrink-0 ${live.dafSyncEnabled ? 'text-emerald-300' : 'text-amber-100/55'}`} />
+              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
+                {activeLang === 'ka' ? 'დაფთან სინქი' : 'Sync'}
+              </span>
+            </button>
             <button
               type="button"
               data-testid="chavruta-live-screen-share-btn"
@@ -2861,6 +2998,63 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               </span>
             </button>
           </div>
+        </div>
+      )}
+
+      {!stageFullscreen && live.visualOffer && (
+        <div
+          data-testid="chavruta-visual-offer-bar"
+          role="region"
+          aria-label={activeLang === 'ka' ? 'ვიზუალური შეთავაზება' : 'Visual suggestion'}
+          className="relative z-20 shrink-0 flex items-center justify-between gap-2 border-b border-amber-300/30 bg-[#141c2e]/95 px-2.5 py-1.5 text-[11px] text-amber-50"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <ImageIcon className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate font-medium">
+              {activeLang === 'ka'
+                ? `გსურთ ნახოთ ${getVisualKindLabel(live.visualOffer.kind, activeLang)}: „${live.visualOffer.topic}“?`
+                : `Show ${getVisualKindLabel(live.visualOffer.kind, activeLang)}: "${live.visualOffer.topic}"?`}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              data-testid="chavruta-visual-offer-accept"
+              onClick={() => void live.acceptVisualOffer()}
+              className="inline-flex h-6 items-center rounded-md border border-amber-300/60 bg-[#D4A44A]/25 px-2 text-[10.5px] font-semibold text-[#ffe8a6] hover:bg-[#D4A44A]/40 cursor-pointer whitespace-nowrap"
+            >
+              {activeLang === 'ka' ? 'ჩვენება' : 'Show'}
+            </button>
+            <button
+              type="button"
+              data-testid="chavruta-visual-offer-dismiss"
+              onClick={live.dismissVisualOffer}
+              aria-label={activeLang === 'ka' ? 'დახურვა' : 'Dismiss'}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/15 text-amber-100/75 hover:bg-white/10 hover:text-amber-50 cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {live.activeFocusLabel && (
+        <div
+          data-testid="chavruta-active-focus-bar"
+          className="relative z-20 shrink-0 flex items-center justify-between gap-2 border-b border-amber-300/25 bg-[#12192b]/90 px-2.5 py-1 text-[10.5px] text-amber-100"
+        >
+          <span className="truncate">
+            {activeLang === 'ka' ? 'ნაჩვენებია დაფზე:' : 'Showing on daf:'}{' '}
+            <strong className="font-semibold text-[#ffe8a6]">{live.activeFocusLabel}</strong>
+          </span>
+          <button
+            type="button"
+            data-testid="chavruta-focus-return-btn"
+            onClick={live.returnFromFocus}
+            className="h-6 shrink-0 rounded-md border border-amber-300/40 bg-amber-400/15 px-2 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-400/25 whitespace-nowrap cursor-pointer"
+          >
+            {activeLang === 'ka' ? 'დაბრუნება' : 'Return'}
+          </button>
         </div>
       )}
 
@@ -3353,6 +3547,32 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           </div>,
           document.body
         )}
+      <ChavrutaContextDrawer
+        open={showContextDrawer}
+        onClose={() => setShowContextDrawer(false)}
+        lang={activeLang}
+        folioLabel={passageContext.folioLabel}
+        topicContext={formatPassageContextText(passageContext)}
+        sources={live.attachedSources}
+        onAddSource={live.addContextSource}
+        onToggleSource={live.toggleContextSource}
+        onToggleSaveLocally={live.toggleSaveSourceLocally}
+        onRemoveSource={live.removeContextSource}
+      />
+      <ChavrutaVisualStudio
+        open={live.visualOpen}
+        onClose={live.closeVisualStudio}
+        lang={activeLang}
+        folioLabel={passageContext.folioLabel}
+        history={live.visualHistory}
+        activeArtifact={live.activeVisual}
+        loading={live.visualLoading}
+        errorMessage={live.visualError}
+        onSelectArtifact={live.selectVisualArtifact}
+        onGenerate={(kind, prompt, topic) => {
+          void live.generateVisual(kind, prompt, topic);
+        }}
+      />
     </aside>
   );
 };

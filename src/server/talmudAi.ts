@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai/web";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai/web";
 import {
   geminiGenerateJson,
   GeminiKeyError,
@@ -29,7 +29,10 @@ export const BASE_SYSTEM =
   "ת = თ (never ტ: თორა, თალმუდი, თოსაფოთი, ბერეშითი); " +
   "ה = ჰ (ჰალახა, ჰაშემ, თეჰილიმი); " +
   "ב without dagesh = ვ (ავოთ, ბავა, თეშუვა, ყერუვინ, ყავოდა); " +
-  "בּ with dagesh = ბ (ბერახოთ, ბეთ ჰამიდრაშ, შაბათ).";
+  "בּ with dagesh = ბ (ბერახოთ, ბეთ ჰამიდრაშ, შაბათ). " +
+  "Never invent a Daf number, Siman, Seif, Perek, Pasuk, or attribution; if an exact citation cannot be verified, explicitly state that you cannot verify it without checking the text inside (בפנים). " +
+  "For substantive halachic/Talmudic analysis, trace the chain from Torah/Mishnah/Gemara through Geonim/Rishonim to Shulchan Aruch, Rema, Nosei Keilim, and Acharonim (Ashkenazi & Sephardi/Mizrahi where relevant). " +
+  "Distinguish Torah study (לימוד) from practical ruling (פסק הלכה), reminding the user to consult their personal Rabbi (עשה לך רב) for binding personal/critical halachic rulings.";
 
 export class MissingAiConfigError extends Error {
   constructor() {
@@ -52,6 +55,9 @@ export function getServerGeminiClient(overrideKey?: string): GoogleGenAI {
 
 export function serverModelsForTier(tier: AiTier): string[] {
   if (tier === "lite") return ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+  if (tier === "deep" || tier === "complex") {
+    return ["gemini-helium", "gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+  }
   return ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 }
 
@@ -73,8 +79,10 @@ export async function askJson(
   }
 
   const ai = getServerGeminiClient();
+  const tier = ctx?.tier ?? "balanced";
+  const isDeepTier = tier === "deep" || tier === "complex";
   let lastErr: unknown;
-  for (const model of serverModelsForTier(ctx?.tier ?? "balanced")) {
+  for (const model of serverModelsForTier(tier)) {
     try {
       const response = await ai.models.generateContent({
         model,
@@ -82,6 +90,7 @@ export async function askJson(
         config: {
           systemInstruction: BASE_SYSTEM,
           responseMimeType: "application/json",
+          ...(isDeepTier ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } } : {}),
         },
       });
       const out = parseJson(response.text ?? "");

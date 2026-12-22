@@ -1,5 +1,11 @@
 import type { ChavrutaStudyLevel, RabbiState } from './chavrutaTypes';
 import type { ChavrutaLang } from './chavrutaPrompt';
+import type {
+  AttachedContextSource,
+  DafFocusAction,
+  DafFocusCategory,
+} from './contextTextTypes';
+import type { VisualArtifact, VisualKind, VisualMode } from './visualTypes';
 
 export const CHAVRUTA_ROOM_MAX_PARTICIPANTS = 20;
 export const CHAVRUTA_ROOM_WS_PATH = '/api/chavruta/room-ws';
@@ -101,6 +107,8 @@ export interface RoomSnapshot {
   participants: RoomParticipant[];
   chat: RoomChatMessage[];
   rabbi: RoomRabbiState;
+  attachedContexts?: AttachedContextSource[];
+  activeVisual?: VisualArtifact | null;
   livekitConfigured: boolean;
   createdAt: number;
 }
@@ -170,6 +178,11 @@ export type RoomClientEvent =
   | { type: 'host:set_spotlight'; targetId: string | null }
   | { type: 'host:set_role'; targetId: string; role: 'cohost' | 'participant' }
   | { type: 'host:remove_participant'; targetId: string }
+  | { type: 'context:attach'; source: AttachedContextSource }
+  | { type: 'context:toggle'; id: string; enabled: boolean }
+  | { type: 'context:remove'; id: string }
+  | { type: 'visual:show'; artifact: VisualArtifact }
+  | { type: 'visual:close' }
   | { type: 'ping' };
 
 export type RoomServerEvent =
@@ -186,6 +199,22 @@ export type RoomServerEvent =
   | { type: 'rabbi:audio'; data: string }
   | { type: 'rabbi:interrupted' }
   | { type: 'rabbi:navigate_source'; ref: string; kind: string; mode: string }
+  | {
+      type: 'rabbi:focus_section';
+      category: DafFocusCategory;
+      query?: string;
+      label?: string;
+      action: DafFocusAction;
+    }
+  | {
+      type: 'rabbi:visual';
+      kind: VisualKind;
+      mode: VisualMode;
+      topic: string;
+      prompt: string;
+    }
+  | { type: 'visual:state'; artifact: VisualArtifact | null }
+  | { type: 'context:state'; sources: AttachedContextSource[] }
   | { type: 'rtc:offer'; fromId: string; sdp: string; kind: 'screen' }
   | { type: 'rtc:answer'; fromId: string; sdp: string; kind: 'screen' }
   | {

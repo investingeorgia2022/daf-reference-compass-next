@@ -235,11 +235,17 @@ describe("Chavruta Live adaptive study levels (zero-compromise verification)", (
       />,
     );
 
+    const trigger = screen.getByTestId("chavruta-level-dropdown-trigger");
+    fireEvent.click(trigger);
+
     const quickBeginner = screen.getByTestId("chavruta-level-btn-beginner");
     expect(quickBeginner.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(quickBeginner);
-    expect(quickBeginner.getAttribute("aria-pressed")).toBe("true");
     expect(window.localStorage.getItem(CHAVRUTA_STUDY_LEVEL_STORAGE_KEY)).toBe("beginner");
+
+    fireEvent.click(trigger);
+    expect(screen.getByTestId("chavruta-level-btn-beginner").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(trigger);
 
     const settingsBtn = screen.getByLabelText("Chavruta settings");
     fireEvent.click(settingsBtn);
@@ -251,6 +257,7 @@ describe("Chavruta Live adaptive study levels (zero-compromise verification)", (
     fireEvent.click(settingsScholar);
 
     expect(settingsScholar.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(trigger);
     expect(screen.getByTestId("chavruta-level-btn-scholar").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("chavruta-level-verification-note")).toBeTruthy();
     expect(window.localStorage.getItem(CHAVRUTA_STUDY_LEVEL_STORAGE_KEY)).toBe("scholar");

@@ -11,6 +11,8 @@ import {
   type Session,
 } from "@google/genai/web";
 import {
+  FOCUS_DAF_SECTION_TOOL_DECLARATION,
+  FOCUS_DAF_SECTION_TOOL_NAME,
   LOOKUP_DAF_SOURCE_TOOL_DECLARATION,
   LOOKUP_DAF_SOURCE_TOOL_NAME,
   LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION,
@@ -19,13 +21,17 @@ import {
   NAVIGATE_TO_SOURCE_TOOL_NAME,
   SET_RABBI_STATE_TOOL_DECLARATION,
   SET_RABBI_STATE_TOOL_NAME,
+  SHOW_VISUAL_EXPLANATION_TOOL_DECLARATION,
+  SHOW_VISUAL_EXPLANATION_TOOL_NAME,
   VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION,
   VERIFY_HEBREW_CALENDAR_TOOL_NAME,
   buildLevelSwitchPrompt,
   buildRabbiSystemInstruction,
   normalizeChavrutaLang,
 } from "../features/chavruta/chavrutaPrompt";
+import { validateDafFocusArgs } from "../features/chavruta/contextTextTypes";
 import { validateNavigateSourceArgs } from "../features/chavruta/sourceNavigation";
+import { validateVisualToolArgs } from "../features/chavruta/visualTypes";
 import {
   buildCalendarFactBlockForQuery,
   detectFastDayRuleFromText,
@@ -45,9 +51,13 @@ import {
 
 export const CHAVRUTA_LIVE_WS_PATH = "/api/chavruta/live-ws";
 
-const ALLOWED_VOICES = new Set<string>(CHAVRUTA_VOICE_OPTIONS.map((v) => v.id));
-const ALLOWED_MODELS = new Set<string>(CHAVRUTA_LIVE_MODEL_OPTIONS.map((m) => m.id));
-const ALLOWED_RABBI_STATES = new Set<string>(RABBI_STATES);
+const ALLOWED_VOICES = new Set<string>(
+  Array.isArray(CHAVRUTA_VOICE_OPTIONS) ? CHAVRUTA_VOICE_OPTIONS.map((v) => v.id) : []
+);
+const ALLOWED_MODELS = new Set<string>(
+  Array.isArray(CHAVRUTA_LIVE_MODEL_OPTIONS) ? CHAVRUTA_LIVE_MODEL_OPTIONS.map((m) => m.id) : []
+);
+const ALLOWED_RABBI_STATES = new Set<string>(Array.isArray(RABBI_STATES) ? RABBI_STATES : []);
 const ALLOWED_VIDEO_MIMES = new Set<string>(["image/jpeg", "image/png"]);
 
 const MAX_CLIENT_MESSAGE_BYTES = 2 * 1024 * 1024;
@@ -55,6 +65,7 @@ const MAX_AUDIO_BASE64_LEN = 1_000_000;
 const MAX_VIDEO_BASE64_LEN = 1_500_000;
 const MAX_REALTIME_TEXT_LEN = 4_000;
 const MAX_CLIENT_TEXT_LEN = 96_000;
+const MAX_SILENT_CONTEXT_LEN = 36_000;
 const MAX_PENDING_MESSAGES = 32;
 const LOOKUP_TOOL_TIMEOUT_MS = 3_000;
 const SEFARIA_LOOKUP_TIMEOUT_MS = 5_000;
@@ -63,113 +74,114 @@ const SEFARIA_CACHE_MAX_ENTRIES = 80;
 const SEFARIA_TEXTS_BASE = "https://www.sefaria.org/api/texts/";
 const SEFARIA_SEARCH_URL = "https://www.sefaria.org/api/search-wrapper";
 
-const SET_RABBI_STATE_DECLARATION: FunctionDeclaration = {
-  name: SET_RABBI_STATE_TOOL_DECLARATION.name,
-  behavior: Behavior.NON_BLOCKING,
-  description: SET_RABBI_STATE_TOOL_DECLARATION.description,
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      state: {
-        type: Type.STRING,
-        description: SET_RABBI_STATE_TOOL_DECLARATION.parameters.properties.state.description,
-        enum: [...SET_RABBI_STATE_TOOL_DECLARATION.parameters.properties.state.enum],
-      },
-    },
-    required: [...SET_RABBI_STATE_TOOL_DECLARATION.parameters.required],
-  },
+type ToolDeclarationShape = {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: {
+    readonly properties: Record<
+      string,
+      { readonly type?: string; readonly description: string; readonly enum?: readonly string[] }
+    >;
+    readonly required: readonly string[];
+  };
 };
 
-export const NAVIGATE_TO_SOURCE_DECLARATION: FunctionDeclaration = {
-  name: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.name,
-  behavior: Behavior.NON_BLOCKING,
-  description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.description,
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      ref: {
-        type: Type.STRING,
-        description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.ref.description,
-      },
-      kind: {
-        type: Type.STRING,
-        description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.kind.description,
-        enum: [...NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.kind.enum],
-      },
-      mode: {
-        type: Type.STRING,
-        description: NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.mode.description,
-        enum: [...NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.properties.mode.enum],
-      },
+function toNonBlockingFunctionDeclaration(
+  decl: ToolDeclarationShape | undefined,
+  fallbackName: string
+): FunctionDeclaration | null {
+  if (!decl || typeof decl !== "object" || !decl.name || !decl.parameters) {
+    console.warn(`[chavruta-live] Skipping unavailable tool declaration: ${fallbackName}`);
+    return null;
+  }
+  const properties: Record<string, { type: Type; description: string; enum?: string[] }> = {};
+  for (const [key, prop] of Object.entries(decl.parameters.properties ?? {})) {
+    if (!prop) continue;
+    const mappedType =
+      prop.type === "NUMBER"
+        ? Type.NUMBER
+        : prop.type === "BOOLEAN"
+          ? Type.BOOLEAN
+          : Type.STRING;
+    properties[key] = {
+      type: mappedType,
+      description: prop.description,
+      ...(Array.isArray(prop.enum) ? { enum: [...prop.enum] } : {}),
+    };
+  }
+  return {
+    name: decl.name,
+    behavior: Behavior.NON_BLOCKING,
+    description: decl.description,
+    parameters: {
+      type: Type.OBJECT,
+      properties,
+      required: [...(decl.parameters.required ?? [])],
     },
-    required: [...NAVIGATE_TO_SOURCE_TOOL_DECLARATION.parameters.required],
-  },
-};
+  };
+}
 
-export const LOOKUP_DAF_SOURCE_DECLARATION: FunctionDeclaration = {
-  name: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.name,
-  behavior: Behavior.NON_BLOCKING,
-  description: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.description,
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      category: {
-        type: Type.STRING,
-        description: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.properties.category.description,
-        enum: [...LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.properties.category.enum],
-      },
-      query: {
-        type: Type.STRING,
-        description: LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.properties.query.description,
-      },
-    },
-    required: [...LOOKUP_DAF_SOURCE_TOOL_DECLARATION.parameters.required],
-  },
-};
+function getSafeDeclaration(
+  decl: ToolDeclarationShape | undefined,
+  fallbackName: string
+): FunctionDeclaration {
+  return (
+    toNonBlockingFunctionDeclaration(decl, fallbackName) ?? {
+      name: fallbackName,
+      behavior: Behavior.NON_BLOCKING,
+      description: `Tool ${fallbackName} is currently unavailable.`,
+      parameters: { type: Type.OBJECT, properties: {}, required: [] },
+    }
+  );
+}
 
-export const LOOKUP_SEFARIA_SOURCE_DECLARATION: FunctionDeclaration = {
-  name: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.name,
-  behavior: Behavior.NON_BLOCKING,
-  description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.description,
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      ref: {
-        type: Type.STRING,
-        description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.properties.ref.description,
-      },
-      query: {
-        type: Type.STRING,
-        description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.properties.query.description,
-      },
-      maxChars: {
-        type: Type.NUMBER,
-        description: LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.properties.maxChars.description,
-      },
-    },
-    required: [...LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION.parameters.required],
-  },
-};
+export function buildLiveFunctionDeclarations(): FunctionDeclaration[] {
+  const specs: Array<[ToolDeclarationShape | undefined, string]> = [
+    [SET_RABBI_STATE_TOOL_DECLARATION, "set_rabbi_state"],
+    [NAVIGATE_TO_SOURCE_TOOL_DECLARATION, "navigate_to_source"],
+    [FOCUS_DAF_SECTION_TOOL_DECLARATION, "focus_daf_section"],
+    [SHOW_VISUAL_EXPLANATION_TOOL_DECLARATION, "show_visual_explanation"],
+    [LOOKUP_DAF_SOURCE_TOOL_DECLARATION, "lookup_daf_source"],
+    [LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION, "lookup_sefaria_source"],
+    [VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION, "verify_hebrew_calendar"],
+  ];
+  const out: FunctionDeclaration[] = [];
+  for (const [spec, fallbackName] of specs) {
+    const built = toNonBlockingFunctionDeclaration(spec, fallbackName);
+    if (built) out.push(built);
+  }
+  return out;
+}
 
-export const VERIFY_HEBREW_CALENDAR_DECLARATION: FunctionDeclaration = {
-  name: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.name,
-  behavior: Behavior.NON_BLOCKING,
-  description: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.description,
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      month: {
-        type: Type.STRING,
-        description: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.parameters.properties.month.description,
-      },
-      day: {
-        type: Type.NUMBER,
-        description: VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.parameters.properties.day.description,
-      },
-    },
-    required: [...VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION.parameters.required],
-  },
-};
+export const NAVIGATE_TO_SOURCE_DECLARATION: FunctionDeclaration = getSafeDeclaration(
+  NAVIGATE_TO_SOURCE_TOOL_DECLARATION,
+  "navigate_to_source"
+);
+
+export const LOOKUP_DAF_SOURCE_DECLARATION: FunctionDeclaration = getSafeDeclaration(
+  LOOKUP_DAF_SOURCE_TOOL_DECLARATION,
+  "lookup_daf_source"
+);
+
+export const LOOKUP_SEFARIA_SOURCE_DECLARATION: FunctionDeclaration = getSafeDeclaration(
+  LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION,
+  "lookup_sefaria_source"
+);
+
+export const VERIFY_HEBREW_CALENDAR_DECLARATION: FunctionDeclaration = getSafeDeclaration(
+  VERIFY_HEBREW_CALENDAR_TOOL_DECLARATION,
+  "verify_hebrew_calendar"
+);
+
+export const FOCUS_DAF_SECTION_DECLARATION: FunctionDeclaration = getSafeDeclaration(
+  FOCUS_DAF_SECTION_TOOL_DECLARATION,
+  "focus_daf_section"
+);
+
+export const SHOW_VISUAL_EXPLANATION_DECLARATION: FunctionDeclaration = getSafeDeclaration(
+  SHOW_VISUAL_EXPLANATION_TOOL_DECLARATION,
+  "show_visual_explanation"
+);
 
 export function shouldEnableLiveThinking(modelName: string): boolean {
   return modelName === "gemini-4-live";
@@ -437,6 +449,61 @@ export function processLiveToolCalls(
       };
     }
 
+    if (call.name === FOCUS_DAF_SECTION_TOOL_NAME) {
+      const validated = validateDafFocusArgs(call.args);
+      if (validated.ok) {
+        emitClientEvent({
+          type: "focus_daf_section",
+          category: validated.category,
+          ...(validated.query ? { query: validated.query } : {}),
+          ...(validated.label ? { label: validated.label } : {}),
+          action: validated.action,
+        });
+        return {
+          ...(call.id !== undefined ? { id: call.id } : {}),
+          ...(call.name !== undefined ? { name: call.name } : {}),
+          response: { result: "ok", category: validated.category, action: validated.action },
+          ...(!omitScheduling ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
+        };
+      }
+      return {
+        ...(call.id !== undefined ? { id: call.id } : {}),
+        ...(call.name !== undefined ? { name: call.name } : {}),
+        response: { result: "rejected", reason: validated.reason },
+        ...(!omitScheduling ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
+      };
+    }
+
+    if (call.name === SHOW_VISUAL_EXPLANATION_TOOL_NAME) {
+      const validated = validateVisualToolArgs(call.args);
+      if (validated.ok) {
+        emitClientEvent({
+          type: "visual_explanation",
+          kind: validated.kind,
+          mode: validated.mode,
+          topic: validated.topic,
+          prompt: validated.prompt,
+        });
+        return {
+          ...(call.id !== undefined ? { id: call.id } : {}),
+          ...(call.name !== undefined ? { name: call.name } : {}),
+          response: {
+            result: "ok",
+            kind: validated.kind,
+            mode: validated.mode,
+            topic: validated.topic,
+          },
+          ...(!omitScheduling ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
+        };
+      }
+      return {
+        ...(call.id !== undefined ? { id: call.id } : {}),
+        ...(call.name !== undefined ? { name: call.name } : {}),
+        response: { result: "rejected", reason: validated.reason },
+        ...(!omitScheduling ? { scheduling: FunctionResponseScheduling.SILENT } : {}),
+      };
+    }
+
     return {
       ...(call.id !== undefined ? { id: call.id } : {}),
       ...(call.name !== undefined ? { name: call.name } : {}),
@@ -488,6 +555,7 @@ type ClientInboundMessage =
   | { type: "video"; data: string; mimeType?: string }
   | { type: "text_realtime"; text: string }
   | { type: "client_text"; text: string }
+  | { type: "silent_context"; text: string }
   | { type: "update_level"; level: ChavrutaStudyLevel }
   | { type: "tool_response"; id: string; name: string; response: Record<string, unknown> }
   | { type: "close" };
@@ -722,6 +790,13 @@ function parseClientMessage(raw: string): ClientInboundMessage | null {
     }
     return { type: "client_text", text: text.trim() };
   }
+  if (type === "silent_context") {
+    const text = obj["text"];
+    if (typeof text !== "string" || !text.trim() || text.length > MAX_SILENT_CONTEXT_LEN) {
+      return null;
+    }
+    return { type: "silent_context", text: text.trim() };
+  }
   if (type === "update_level") {
     const rawLevel = obj["level"];
     if (!isValidChavrutaStudyLevel(rawLevel)) {
@@ -896,6 +971,13 @@ export function attachChavrutaLiveBridge(
           }
           break;
         }
+        case "silent_context":
+          activeSession.sendClientContent({
+            turns: [{ role: "user", parts: [{ text: msg.text }] }],
+            turnComplete: false,
+          });
+          safeSendJson(client, { type: "silent_context_ack" });
+          break;
         case "update_level": {
           activeLevel = msg.level;
           const updatedInstruction = buildRabbiSystemInstruction(activeLang, activeLevel);
@@ -1169,13 +1251,7 @@ export function attachChavrutaLiveBridge(
         systemInstruction: buildRabbiSystemInstruction(activeLang, activeLevel),
         tools: [
           {
-            functionDeclarations: [
-              SET_RABBI_STATE_DECLARATION,
-              NAVIGATE_TO_SOURCE_DECLARATION,
-              LOOKUP_DAF_SOURCE_DECLARATION,
-              LOOKUP_SEFARIA_SOURCE_DECLARATION,
-              VERIFY_HEBREW_CALENDAR_DECLARATION,
-            ],
+            functionDeclarations: buildLiveFunctionDeclarations(),
           },
         ],
       },

@@ -4,10 +4,10 @@ import { askJson, jsonAiHandler, str } from "@/server/talmudAi";
 export const Route = createFileRoute("/api/talmud/chavruta")({
   server: {
     handlers: {
-      POST: jsonAiHandler("balanced", async (b, ctx) => {
+      POST: jsonAiHandler("deep", async (b, ctx) => {
         const lang = str(b.language, 5) === "he" ? "Hebrew" : "Georgian";
         const out = await askJson(
-          `Act as a warm, knowledgeable chavruta (study partner). Answer the question about this daf in ${lang}, grounded in the excerpt.`,
+          `Act as a warm, sharp Talmid Chacham and Chavruta study partner. Anchor directly in the active daf excerpt (בפנים) first and answer in ${lang}. Keep brief factual clarifications crisp, and unfold Gemara -> Geonim/Rishonim -> Acharonim/Halacha on deep iyun questions. Never fabricate citations; explicitly note if a citation cannot be verified inside (בפנים). Distinguish limud from practical psak (עשה לך רב). End substantive replies with one sharp Chavruta question.`,
           `{"reply":"string"}`,
           {
             question: str(b.question, 1000),

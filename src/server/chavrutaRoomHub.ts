@@ -40,6 +40,18 @@ import {
   type RabbiState,
 } from '../features/chavruta/chavrutaTypes';
 import {
+  CHAVRUTA_MAX_CONTEXT_SOURCES,
+  formatAttachedSourcesForPrompt,
+  sanitizeContextSource,
+  validateDafFocusArgs,
+  type AttachedContextSource,
+} from '../features/chavruta/contextTextTypes';
+import {
+  sanitizeVisualArtifact,
+  validateVisualToolArgs,
+  type VisualArtifact,
+} from '../features/chavruta/visualTypes';
+import {
   CHAVRUTA_ROOM_DEFAULT_TTL_MS,
   CHAVRUTA_ROOM_EMPTY_TTL_MS,
   RoomStoreError,
@@ -100,6 +112,8 @@ interface InternalRoom {
   participants: Map<string, InternalParticipantRecord>;
   chat: RoomChatMessage[];
   chatIdSet: Set<string>;
+  attachedContexts: AttachedContextSource[];
+  activeVisual: VisualArtifact | null;
   rabbiState: RoomRabbiState;
   rabbiHandle: InternalRabbiHandle | null;
   createdAt: number;
@@ -310,6 +324,8 @@ function toSnapshot(room: InternalRoom): RoomSnapshot {
       .map(toPublicParticipant),
     chat: room.chat.slice(-MAX_CHAT_HISTORY),
     rabbi: { ...room.rabbiState },
+    attachedContexts: room.attachedContexts.slice(0, CHAVRUTA_MAX_CONTEXT_SOURCES),
+    activeVisual: room.activeVisual,
     livekitConfigured: isLiveKitConfigured(),
     createdAt: room.createdAt,
   };
@@ -522,6 +538,28 @@ function parseClientEvent(raw: string): RoomClientEvent | null {
       if (!targetId) return null;
       return { type: 'host:remove_participant', targetId };
     }
+    case 'context:attach': {
+      const source = sanitizeContextSource(obj['source']);
+      if (!source) return null;
+      return { type: 'context:attach', source };
+    }
+    case 'context:toggle': {
+      const id = typeof obj['id'] === 'string' ? obj['id'].trim().slice(0, 80) : '';
+      if (!id) return null;
+      return { type: 'context:toggle', id, enabled: Boolean(obj['enabled']) };
+    }
+    case 'context:remove': {
+      const id = typeof obj['id'] === 'string' ? obj['id'].trim().slice(0, 80) : '';
+      if (!id) return null;
+      return { type: 'context:remove', id };
+    }
+    case 'visual:show': {
+      const artifact = sanitizeVisualArtifact(obj['artifact']);
+      if (!artifact) return null;
+      return { type: 'visual:show', artifact };
+    }
+    case 'visual:close':
+      return { type: 'visual:close' };
     default:
       return null;
   }
@@ -636,6 +674,8 @@ class ChavrutaRoomHub {
       participants,
       chat,
       chatIdSet: new Set(chat.map((m) => m.id)),
+      attachedContexts: [],
+      activeVisual: null,
       rabbiState: {
         status: bundle.room.rabbiState?.status ?? 'disconnected',
         expression: bundle.room.rabbiState?.expression ?? 'listening',
@@ -841,6 +881,8 @@ class ChavrutaRoomHub {
         },
       ],
       chatIdSet: new Set(),
+      attachedContexts: [],
+      activeVisual: null,
       rabbiState: {
         status: 'disconnected',
         expression: 'listening',
@@ -1320,6 +1362,12 @@ class ChavrutaRoomHub {
                 passageText ? `\n\nCurrent passage:\n${passageText}` : ''
               }`,
             });
+            if (room.attachedContexts.some((c) => c.enabled)) {
+              handle.sendToBridge({
+                type: 'silent_context',
+                text: formatAttachedSourcesForPrompt(room.attachedContexts),
+              });
+            }
             break;
           case 'audio':
             if (typeof msg['data'] === 'string' && msg['data']) {
@@ -1407,6 +1455,32 @@ class ChavrutaRoomHub {
               });
             }
             break;
+          case 'focus_daf_section': {
+            const validated = validateDafFocusArgs(msg);
+            if (validated.ok) {
+              broadcast(room, {
+                type: 'rabbi:focus_section',
+                category: validated.category,
+                ...(validated.query ? { query: validated.query } : {}),
+                ...(validated.label ? { label: validated.label } : {}),
+                action: validated.action,
+              });
+            }
+            break;
+          }
+          case 'visual_explanation': {
+            const validated = validateVisualToolArgs(msg);
+            if (validated.ok) {
+              broadcast(room, {
+                type: 'rabbi:visual',
+                kind: validated.kind,
+                mode: validated.mode,
+                topic: validated.topic,
+                prompt: validated.prompt,
+              });
+            }
+            break;
+          }
           case 'go_away':
             this.setRabbiStatus(room, 'rotating', 'AI session is rotating — host can restart Rabbi.', 'go_away');
             break;
@@ -1995,6 +2069,86 @@ class ChavrutaRoomHub {
         }
         this.startRabbiSession(room, apiKeyOverride, ev.passageText, ev.userApiKey ?? null);
         break;
+
+      case 'context:attach': {
+        if (!isModerator(actor)) {
+          sendJson(actor.socket, {
+            type: 'error',
+            code: 'forbidden',
+            message: 'მხოლოდ მასპინძელს შეუძლია წყაროების დამატება ოთახში.',
+          });
+          return;
+        }
+        const entry: AttachedContextSource = {
+          ...ev.source,
+          savedLocally: false,
+          addedByName: actor.name,
+        };
+        room.attachedContexts = [
+          entry,
+          ...room.attachedContexts.filter((c) => c.id !== entry.id),
+        ].slice(0, CHAVRUTA_MAX_CONTEXT_SOURCES);
+        broadcast(room, { type: 'context:state', sources: room.attachedContexts });
+        pushChatMessage(room, {
+          id: generateId('ctx'),
+          senderId: 'system',
+          senderName: 'System',
+          kind: 'system',
+          text: `${actor.name} ჩუმად დაამატა წყარო „${entry.title}“ კონტექსტში.`,
+          timestamp: Date.now(),
+        });
+        if (room.rabbiHandle) {
+          room.rabbiHandle.sendToBridge({
+            type: 'silent_context',
+            text: formatAttachedSourcesForPrompt(room.attachedContexts),
+          });
+        }
+        break;
+      }
+
+      case 'context:toggle': {
+        if (!isModerator(actor)) return;
+        room.attachedContexts = room.attachedContexts.map((c) =>
+          c.id === ev.id ? { ...c, enabled: ev.enabled } : c
+        );
+        broadcast(room, { type: 'context:state', sources: room.attachedContexts });
+        if (room.rabbiHandle) {
+          room.rabbiHandle.sendToBridge({
+            type: 'silent_context',
+            text: formatAttachedSourcesForPrompt(room.attachedContexts),
+          });
+        }
+        break;
+      }
+
+      case 'context:remove': {
+        if (!isModerator(actor)) return;
+        room.attachedContexts = room.attachedContexts.filter((c) => c.id !== ev.id);
+        broadcast(room, { type: 'context:state', sources: room.attachedContexts });
+        if (room.rabbiHandle) {
+          room.rabbiHandle.sendToBridge({
+            type: 'silent_context',
+            text: formatAttachedSourcesForPrompt(room.attachedContexts),
+          });
+        }
+        break;
+      }
+
+      case 'visual:show': {
+        if (!isModerator(actor)) return;
+        const safe = sanitizeVisualArtifact(ev.artifact);
+        if (!safe) return;
+        room.activeVisual = safe;
+        broadcast(room, { type: 'visual:state', artifact: safe });
+        break;
+      }
+
+      case 'visual:close': {
+        if (!isModerator(actor)) return;
+        room.activeVisual = null;
+        broadcast(room, { type: 'visual:state', artifact: null });
+        break;
+      }
 
       case 'rabbi:stop':
         if (!isModerator(actor)) return;

@@ -4991,14 +4991,42 @@ export function App() {
                 ? ([
                     { id: 'daf', icon: '📜', labelKa: 'ხუმაში', title: 'რეალური ხუმაშის ფურცელი' },
                     { id: 'controls', icon: '🧭', labelKa: 'ფარაშა', title: 'წიგნი, 54 ფარაშა, თავი და პარამეტრები' },
+                    { id: 'chavruta', icon: '', labelKa: 'Chavruta', title: 'Chavruta AI Rabbi — Real-time Beit Midrash study partner (Imaginary AI, Not a Posek)' },
                     { id: 'study-hub', icon: '🏛️', labelKa: 'მეფორშიმები', title: 'სეფარიას მეფორშიმები (რაში, რამბანი, იბნ ყეზრა...)' },
                   ] as const)
                 : ([
                     { id: 'daf', icon: '📜', labelKa: 'დაფი', title: 'წმინდა დაფის მთავარი ეკრანი' },
                     { id: 'controls', icon: '🧭', labelKa: 'ტრაქტატი', title: 'კასკადური სარჩევი (სედერი • ტრაქტატი • ფერეკი • მიშნა)' },
+                    { id: 'chavruta', icon: '', labelKa: 'Chavruta', title: 'Chavruta AI Rabbi — Real-time Beit Midrash study partner (Imaginary AI, Not a Posek)' },
                     { id: 'study-hub', icon: '🏛️', labelKa: 'ცენტრი', title: '30+ სასწავლო მოდული და მეფორშიმი' },
                   ] as const)
             ).map((tab) => {
+              if (tab.id === 'chavruta') {
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid="chavruta-ai-header-toggle"
+                    aria-pressed={isAiChavrutaOpen}
+                    onClick={() => {
+                      setIsAiChavrutaOpen((prev) => {
+                        const next = !prev;
+                        if (!next) setIsAiChavrutaFloating(false);
+                        return next;
+                      });
+                    }}
+                    className={`h-[30px] sm:h-[34px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 transition-all duration-300 cursor-pointer whitespace-nowrap shrink-0 ${
+                      isAiChavrutaOpen
+                        ? 'bg-gradient-to-b from-amber-400 to-amber-500 border-amber-200 text-stone-950 shadow-[0_0_14px_rgba(245,198,92,0.45)]'
+                        : 'border-[#D4A44A]/45 bg-[#1C1E25]/88 hover:bg-[#2A2D37] text-[#F2D89D]'
+                    }`}
+                    title={tab.title}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tab.labelKa}</span>
+                  </button>
+                );
+              }
               const active = workspaceTab === tab.id;
               return (
                 <button
@@ -5080,29 +5108,6 @@ export function App() {
               <Settings className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
             </AnimatedGlobeIconWrapper>
             <span className="hidden sm:inline">პარამეტრები</span>
-          </button>
-
-          {/* Chavruta AI Rabbi Split-Pane Toggle */}
-          <button
-            type="button"
-            data-testid="chavruta-ai-header-toggle"
-            aria-pressed={isAiChavrutaOpen}
-            onClick={() => {
-              setIsAiChavrutaOpen((prev) => {
-                const next = !prev;
-                if (!next) setIsAiChavrutaFloating(false);
-                return next;
-              });
-            }}
-            className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-black flex items-center gap-1.5 transition-all duration-300 cursor-pointer shrink-0 shadow-xs ${
-              isAiChavrutaOpen
-                ? 'bg-gradient-to-b from-amber-400 to-amber-500 border-amber-200 text-stone-950 shadow-[0_0_16px_rgba(245,198,92,0.45)]'
-                : 'border-[#D4A44A]/45 bg-[#1C1E25]/88 hover:bg-[#2A2D37] text-[#F2D89D]'
-            }`}
-            title="Chavruta AI Rabbi — Real-time Beit Midrash study partner (Imaginary AI, Not a Posek)"
-          >
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>Chavruta</span>
           </button>
 
           {/* Export & Download Trigger inside scrollable toolbar */}

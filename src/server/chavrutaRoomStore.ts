@@ -397,8 +397,57 @@ function rowToParticipant(row: DbParticipantRow): PersistedParticipantRecord {
   };
 }
 
+function assertServerOnlyRoomStore(): void {
+  const hasNodeProcess = typeof process !== 'undefined' && Boolean(process.versions?.node);
+  if (typeof window !== 'undefined' && typeof document !== 'undefined' && !hasNodeProcess) {
+    throw new RoomStoreError(
+      'room_store_unavailable',
+      'Chavruta room storage can only run on the server.',
+      503
+    );
+  }
+}
+
 function isOpaqueSupabaseKey(key: string): boolean {
   return key.startsWith('sb_secret_') || key.startsWith('sb_publishable_');
+}
+
+function redactSupabaseErrorDetail(
+  bodyText: string,
+  secretKey: string
+): { code: string; message: string } {
+  let code = 'unknown';
+  let rawMessage = bodyText;
+  try {
+    const parsed = JSON.parse(bodyText) as Record<string, unknown>;
+    if (parsed && typeof parsed === 'object') {
+      if (typeof parsed['code'] === 'string' && parsed['code'].trim()) {
+        code = parsed['code'].trim().slice(0, 64);
+      }
+      const msgParts = [parsed['message'], parsed['hint'], parsed['details']]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim());
+      if (msgParts.length > 0) {
+        rawMessage = msgParts.join(' | ');
+      }
+    }
+  } catch {
+    // Non-JSON upstream response; keep sanitized plain text
+  }
+
+  let redacted = rawMessage || '';
+  if (secretKey) {
+    redacted = redacted.split(secretKey).join('[redacted_key]');
+  }
+  redacted = redacted
+    .replace(/\bsb_(?:secret|publishable)_[A-Za-z0-9._-]+/g, '[redacted_key]')
+    .replace(/\bBearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted_key]')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/g, '[redacted_jwt]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 260);
+
+  return { code, message: redacted || '(empty response body)' };
 }
 
 export class SupabaseRoomStore implements ChavrutaRoomStore {
@@ -409,7 +458,8 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
   private warnedSchemaMissing = false;
 
   constructor(options: { supabaseUrl: string; serviceRoleKey: string; fetchImpl?: typeof fetch }) {
-    this.baseUrl = options.supabaseUrl.replace(/\/+$/, '');
+    assertServerOnlyRoomStore();
+    this.baseUrl = options.supabaseUrl.trim().replace(/\/+$/, '');
     this.serviceKey = options.serviceRoleKey.trim();
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
@@ -418,9 +468,13 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
     pathWithQuery: string,
     init: RequestInit = {}
   ): Promise<Response> {
+    assertServerOnlyRoomStore();
     const headers = new Headers(init.headers);
     headers.set('apikey', this.serviceKey);
-    if (!isOpaqueSupabaseKey(this.serviceKey) && !headers.has('Authorization')) {
+    if (isOpaqueSupabaseKey(this.serviceKey)) {
+      // Opaque sb_secret_/sb_publishable_ keys are never Bearer JWTs.
+      headers.delete('Authorization');
+    } else if (!headers.has('Authorization')) {
       headers.set('Authorization', `Bearer ${this.serviceKey}`);
     }
     if (!headers.has('Accept')) {
@@ -437,6 +491,7 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
 
     if (!res.ok) {
       const bodyText = await res.text().catch(() => '');
+      const detail = redactSupabaseErrorDetail(bodyText, this.serviceKey);
       const isMissingTable =
         res.status === 404 ||
         /PGRST205|relation\s+"?public\.chavruta_room/i.test(bodyText);
@@ -445,12 +500,18 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
         console.error(
           '[chavruta-room-store] Supabase table chavruta_rooms is missing. Apply supabase/migrations/20261221103000_create_chavruta_rooms.sql.'
         );
+      } else {
+        console.error('[chavruta-room-store] Supabase request failed:', {
+          status: res.status,
+          code: detail.code,
+          message: detail.message,
+        });
       }
       throw new RoomStoreError(
         'room_store_unavailable',
         isMissingTable
           ? 'Chavruta room database table is not initialized yet. Apply the Supabase chavruta_rooms migration.'
-          : `Chavruta room storage request failed (HTTP ${res.status}).`,
+          : 'Chavruta room storage is temporarily unavailable.',
         503
       );
     }
@@ -661,8 +722,9 @@ const GLOBAL_STORE_KEY = '__chavrutaRoomStoreInstance__';
 const GLOBAL_STORE_SIG_KEY = '__chavrutaRoomStoreSignature__';
 
 export function resolveChavrutaRoomStore(overrideEnv?: unknown): ChavrutaRoomStore {
-  const supabaseUrl = readChavrutaEnv('SUPABASE_URL', overrideEnv);
-  const serviceRoleKey = readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv);
+  assertServerOnlyRoomStore();
+  const supabaseUrl = readChavrutaEnv('SUPABASE_URL', overrideEnv).trim().replace(/\/+$/, '');
+  const serviceRoleKey = readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv).trim();
   const g = globalThis as Record<string, unknown>;
 
   if (!supabaseUrl || !serviceRoleKey) {

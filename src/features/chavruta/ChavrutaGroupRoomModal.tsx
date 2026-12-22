@@ -4,8 +4,11 @@ import {
   BookOpen,
   Check,
   Copy,
+  Crosshair,
   Crown,
+  FileText,
   Hand,
+  Image as ImageIcon,
   KeyRound,
   LayoutGrid,
   Link2,
@@ -61,6 +64,10 @@ import { RabbiAvatarStage } from './RabbiAvatarStage';
 import { useAvatarSync } from './useAvatarSync';
 import { loadGeminiSettings } from '../../talmud/utils/geminiSettings';
 import { GeminiSettingsSection } from '../../talmud/components/GeminiSettingsSection';
+import { ChavrutaContextDrawer } from './ChavrutaContextDrawer';
+import { ChavrutaVisualStudio } from './ChavrutaVisualStudio';
+import { getVisualKindLabel } from './visualTypes';
+import { loadDafSyncEnabled, saveDafSyncEnabled } from './contextTextTypes';
 
 const NAME_STORAGE_KEY = 'chavruta-room-display-name-v1';
 
@@ -170,6 +177,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [sideTab, setSideTab] = useState<ActiveSideTab>('chat');
   const [showHostMenu, setShowHostMenu] = useState<boolean>(false);
   const [showGeminiSettings, setShowGeminiSettings] = useState<boolean>(false);
+  const [showContextDrawer, setShowContextDrawer] = useState<boolean>(false);
+  const [dafSyncEnabled, setDafSyncEnabled] = useState<boolean>(() => loadDafSyncEnabled());
   const [chatDraft, setChatDraft] = useState<string>('');
   const [chatTarget, setChatTarget] = useState<'room' | 'rabbi'>('room');
   const [copiedInvite, setCopiedInvite] = useState<'link' | 'code' | null>(null);
@@ -221,6 +230,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     if (!room.inRoom) {
       autoStartPendingRef.current = false;
       setShowGeminiSettings(false);
+      setShowContextDrawer(false);
       return;
     }
     if (
@@ -901,6 +911,43 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           </div>
         </div>
 
+        {room.visualOffer && (
+          <div
+            data-testid="chavruta-room-visual-offer-bar"
+            role="region"
+            aria-label={activeLang === 'ka' ? 'ვიზუალური შეთავაზება' : 'Visual suggestion'}
+            className="shrink-0 flex items-center justify-between gap-2 border-b border-amber-300/30 bg-[#141c2e]/95 px-3 py-1.5 text-[11px] text-amber-50"
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span className="truncate font-medium">
+                {activeLang === 'ka'
+                  ? `გსურთ ნახოთ ${getVisualKindLabel(room.visualOffer.kind, activeLang)}: „${room.visualOffer.topic}“?`
+                  : `Show ${getVisualKindLabel(room.visualOffer.kind, activeLang)}: "${room.visualOffer.topic}"?`}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="chavruta-room-visual-offer-accept"
+                onClick={() => void room.acceptVisualOffer()}
+                className="inline-flex h-7 items-center rounded-md border border-amber-300/60 bg-[#D4A44A]/25 px-2.5 text-[10.5px] font-semibold text-[#ffe8a6] hover:bg-[#D4A44A]/40 cursor-pointer whitespace-nowrap"
+              >
+                {activeLang === 'ka' ? 'ჩვენება' : 'Show'}
+              </button>
+              <button
+                type="button"
+                data-testid="chavruta-room-visual-offer-dismiss"
+                onClick={room.dismissVisualOffer}
+                aria-label={activeLang === 'ka' ? 'დახურვა' : 'Dismiss'}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 text-amber-100/75 hover:bg-white/10 hover:text-amber-50 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Main Body: Video Grid + Optional Side Panel (Participants / Chat) */}
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden">
           {/* Video Grid */}
@@ -1438,6 +1485,82 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               <MessageSquareText className="h-4 w-4" />
               <span className="hidden sm:inline">ჩატი</span>
             </button>
+
+            <button
+              type="button"
+              data-testid="chavruta-room-context-btn"
+              aria-pressed={showContextDrawer}
+              title={
+                room.isModerator
+                  ? 'ტექსტის ან ფაილის დამატება ოთახის კონტექსტში'
+                  : 'ოთახის მიმაგრებული წყაროების ნახვა'
+              }
+              onClick={() => setShowContextDrawer(true)}
+              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                showContextDrawer || room.attachedContexts.length > 0
+                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
+                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
+              }`}
+            >
+              <FileText className="h-4 w-4 text-amber-300" />
+              <span className="hidden sm:inline">წყარო</span>
+              {room.attachedContexts.length > 0 && (
+                <span className="tabular-nums text-[10px] text-amber-200">
+                  · {room.attachedContexts.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="chavruta-room-visual-btn"
+              aria-pressed={room.visualOpen}
+              title={
+                room.isModerator
+                  ? 'რუკა, სქემა ან სურათების გაზიარება ოთახში'
+                  : 'ოთახის ვიზუალური განმარტების ნახვა'
+              }
+              onClick={() => room.openVisualStudio()}
+              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                room.visualOpen || room.visualHistory.length > 0
+                  ? 'border-amber-300/45 bg-amber-400/18 text-amber-100'
+                  : 'border-white/15 bg-[#151c2f] text-white/80 hover:bg-white/10'
+              }`}
+            >
+              <ImageIcon className="h-4 w-4 text-amber-300" />
+              <span className="hidden sm:inline">ვიზუალი</span>
+              {room.visualHistory.length > 0 && (
+                <span className="tabular-nums text-[10px] text-amber-200">
+                  · {room.visualHistory.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="chavruta-room-daf-sync-toggle"
+              aria-pressed={dafSyncEnabled}
+              title={
+                dafSyncEnabled
+                  ? 'დაფთან ავტომატური გაყოლა ჩართულია'
+                  : 'დაფთან ავტომატური გაყოლა გამორთულია'
+              }
+              onClick={() => {
+                setDafSyncEnabled((prev) => {
+                  const next = !prev;
+                  saveDafSyncEnabled(next);
+                  return next;
+                });
+              }}
+              className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                dafSyncEnabled
+                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                  : 'border-white/15 bg-[#151c2f] text-white/65 hover:bg-white/10'
+              }`}
+            >
+              <Crosshair className={`h-4 w-4 ${dafSyncEnabled ? 'text-emerald-300' : 'text-white/55'}`} />
+              <span className="hidden sm:inline">სინქი</span>
+            </button>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -1606,6 +1729,36 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             </div>
           </div>
         )}
+
+        <ChavrutaContextDrawer
+          open={showContextDrawer}
+          onClose={() => setShowContextDrawer(false)}
+          lang={activeLang}
+          folioLabel={passageContext.folioLabel}
+          topicContext={formatPassageContextText(passageContext)}
+          sources={room.attachedContexts}
+          isRoomMode
+          readOnly={!room.isModerator}
+          onAddSource={(source) => ({ ok: room.attachContext(source) })}
+          onToggleSource={room.toggleContext}
+          onRemoveSource={room.removeContext}
+        />
+
+        <ChavrutaVisualStudio
+          open={room.visualOpen}
+          onClose={room.closeVisualStudio}
+          lang={activeLang}
+          folioLabel={passageContext.folioLabel}
+          history={room.visualHistory}
+          activeArtifact={room.activeVisual}
+          loading={room.visualLoading}
+          errorMessage={room.visualError}
+          readOnly={!room.isModerator}
+          onSelectArtifact={room.selectVisualArtifact}
+          onGenerate={(kind, prompt, topic) => {
+            void room.generateVisual(kind, prompt, topic);
+          }}
+        />
       </section>
     );
   }

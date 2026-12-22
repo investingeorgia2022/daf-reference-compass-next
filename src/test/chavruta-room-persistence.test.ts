@@ -212,6 +212,48 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
     expect(RoomStoreError).toBeDefined();
   });
 
+  it('trims URL/key, logs redacted error details on 401 without leaking the key, and returns safe 503', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const secret = 'sb_secret_super_sensitive_999';
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toMatch(/^https:\/\/proj\.supabase\.co\/rest\/v1\//);
+      const headers = new Headers(init?.headers);
+      expect(headers.get('apikey')).toBe(secret);
+      expect(headers.get('Authorization')).toBeNull();
+      return new Response(
+        JSON.stringify({
+          code: 'PGRST301',
+          message: `Invalid API key ${secret} with Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456.sig123`,
+        }),
+        { status: 401, headers: { 'content-type': 'application/json' } }
+      );
+    });
+
+    try {
+      const store = new SupabaseRoomStore({
+        supabaseUrl: '  https://proj.supabase.co/  ',
+        serviceRoleKey: `  ${secret}  `,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      });
+
+      await expect(store.listPublicRooms(Date.now())).rejects.toMatchObject({
+        name: 'RoomStoreError',
+        code: 'room_store_unavailable',
+        status: 503,
+        message: 'Chavruta room storage is temporarily unavailable.',
+      });
+
+      const logged = JSON.stringify(errSpy.mock.calls);
+      expect(logged).toContain('401');
+      expect(logged).toContain('PGRST301');
+      expect(logged).not.toContain(secret);
+      expect(logged).not.toContain('eyJhbGciOiJIUzI1NiJ9');
+      expect(logged).toContain('[redacted_key]');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it('derives relay HTTP origin from WS relay URL when Supabase is absent and prevents proxy loops', async () => {
     const env = {
       CHAVRUTA_ROOM_WS_RELAY_URL: 'wss://relay.linguavision.net/api/chavruta/room-ws',

@@ -60,6 +60,10 @@ import { buildDibburHamatchilLinks, pickDhFocusTargets, readingOrder, splitSideA
 import { buildMusafRashiLinks, type MusafRashiLink } from '../utils/musafRashiMatcher';
 import { decodeLegacyHebrewItems } from '../utils/legacyHebrewFont';
 import {
+  CHAVRUTA_DAF_FOCUS_EVENT,
+  type DafFocusCommand,
+} from '../../features/chavruta/contextTextTypes';
+import {
   CrystalDiamondJumpButton,
   WindowsWindowControls,
 } from './WindowsWindowControls';
@@ -2516,6 +2520,16 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const [chavrutaSyncSentenceSpotIds, setChavrutaSyncSentenceSpotIds] = useState<Set<string>>(() => new Set());
   const chavrutaSyncAnchorIndexRef = useRef<number>(-1);
   const chavrutaSyncScrollIdRef = useRef<string | null>(null);
+  const chavrutaFocusSnapshotRef = useRef<{
+    dafKey: string;
+    scale: number;
+    panX: number;
+    panY: number;
+    scrollTop: number;
+    windowScrollY: number;
+    hasScrollEl: boolean;
+  } | null>(null);
+  const chavrutaLastFocusRef = useRef<{ sig: string; at: number } | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -2631,6 +2645,203 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       window.removeEventListener('talmud-chavruta-reading-sync', onChavrutaSync);
     };
   }, [hotspots]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onChavrutaDafFocus = (evt: Event) => {
+      const detail = (evt as CustomEvent<DafFocusCommand>).detail;
+      if (!detail || !detail.category) return;
+      if (document.body.dataset.talmudPanning === 'true') return;
+
+      const dafKey = `${dafData.tractateId}::${dafData.dafId}`;
+      const sig = `${detail.action}|${detail.category}|${(detail.query || '').trim().toLowerCase()}`;
+      const now = Date.now();
+      if (
+        chavrutaLastFocusRef.current &&
+        chavrutaLastFocusRef.current.sig === sig &&
+        now - chavrutaLastFocusRef.current.at < 600
+      ) {
+        return;
+      }
+      chavrutaLastFocusRef.current = { sig, at: now };
+
+      if (detail.action === 'return') {
+        setActiveSearchHitIds(new Set());
+        setJumpSpotlightSegment(null);
+        setBlinkingTarget((cur) =>
+          cur && (cur.key.startsWith('dh:search:') || cur.key.startsWith('chavruta-focus:'))
+            ? null
+            : cur
+        );
+        const saved = chavrutaFocusSnapshotRef.current;
+        if (saved && saved.dafKey === dafKey) {
+          chavrutaFocusSnapshotRef.current = null;
+          window.dispatchEvent(
+            new CustomEvent('talmud-view-restore', {
+              detail: { scale: saved.scale, panX: saved.panX, panY: saved.panY },
+            })
+          );
+          const scrollEl = pageContainerRef.current ? findScrollParent(pageContainerRef.current) : null;
+          const applySavedScroll = (behavior: ScrollBehavior) => {
+            if (saved.hasScrollEl && scrollEl) {
+              scrollEl.scrollTo({ top: saved.scrollTop, behavior });
+            }
+            window.scrollTo({ top: saved.windowScrollY, behavior });
+          };
+          requestAnimationFrame(() => applySavedScroll('auto'));
+          window.setTimeout(() => {
+            const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+              ? 'auto'
+              : 'smooth';
+            applySavedScroll(behavior);
+          }, 340);
+        }
+        return;
+      }
+
+      if (hotspots.length === 0) return;
+
+      const marginTypeMap: Record<string, MarginCommentaryType> = {
+        masoret: 'masoret',
+        ein_mishpat: 'ein-mishpat',
+        torah_or: 'torah-or',
+        gilyon: 'gilyon-hashas',
+      };
+      const expectedMarginType = marginTypeMap[detail.category];
+
+      let pool = hotspots.filter((h) => {
+        if (h.isSmallMarker) return false;
+        if (expectedMarginType) {
+          return h.section === 'margin' && h.marginCommType === expectedMarginType;
+        }
+        return h.section === detail.category;
+      });
+      if (pool.length === 0 && expectedMarginType) {
+        pool = hotspots.filter((h) => !h.isSmallMarker && h.section === 'margin');
+      }
+      if (pool.length === 0) return;
+
+      const rawQuery = (detail.query || '').trim();
+      let bestHit: DafSearchHit | null = null;
+      if (rawQuery.length >= 2) {
+        const words = rawQuery.split(/\s+/).filter(Boolean);
+        const candidates = [rawQuery];
+        if (words.length > 4) candidates.push(words.slice(0, 4).join(' '));
+        if (words.length > 3) candidates.push(words.slice(0, 3).join(' '));
+        if (words.length > 2) candidates.push(words.slice(0, 2).join(' '));
+
+        for (const q of candidates) {
+          if (q.length < 2) continue;
+          const hits = searchDaf(pool, q, 6);
+          if (hits.length > 0) {
+            bestHit = hits[0];
+            break;
+          }
+        }
+        if (!bestHit && (detail.category === 'mishnah' || detail.category === 'gemara')) {
+          const bodyPool = hotspots.filter(
+            (h) => !h.isSmallMarker && (h.section === 'mishnah' || h.section === 'gemara')
+          );
+          for (const q of candidates) {
+            if (q.length < 2) continue;
+            const hits = searchDaf(bodyPool, q, 6);
+            if (hits.length > 0) {
+              bestHit = hits[0];
+              break;
+            }
+          }
+        }
+        // Do not jump to an unrelated spot when a specific query did not match.
+        if (!bestHit) return;
+      } else {
+        const ordered = pool.slice().sort(readingOrder);
+        const opening = ordered.slice(0, Math.min(6, ordered.length));
+        if (!opening.length) return;
+        bestHit = {
+          ids: opening.map((s) => s.id),
+          section: opening[0].section,
+          score: 1,
+          contextBefore: '',
+          match: opening.map((s) => s.word).join(' '),
+          contextAfter: '',
+        };
+      }
+
+      const isSideSection =
+        detail.category === 'rashi' ||
+        detail.category === 'tosafot' ||
+        Boolean(expectedMarginType);
+      if (isSideSection && (!chavrutaFocusSnapshotRef.current || chavrutaFocusSnapshotRef.current.dafKey !== dafKey)) {
+        const out: Record<string, number> = {};
+        window.dispatchEvent(new CustomEvent('talmud-view-snapshot', { detail: { out } }));
+        const scrollEl = pageContainerRef.current ? findScrollParent(pageContainerRef.current) : null;
+        chavrutaFocusSnapshotRef.current = {
+          dafKey,
+          scale: out.scale ?? 1,
+          panX: out.panX ?? 0,
+          panY: out.panY ?? 0,
+          scrollTop: scrollEl ? scrollEl.scrollTop : 0,
+          windowScrollY: window.scrollY,
+          hasScrollEl: Boolean(scrollEl),
+        };
+      }
+
+      const targets = hotspots.filter((x) => bestHit!.ids.includes(x.id));
+      if (!targets.length) return;
+      const left = Math.min(...targets.map((t) => t.leftPct));
+      const top = Math.min(...targets.map((t) => t.topPct));
+      const right = Math.max(...targets.map((t) => t.leftPct + t.widthPct));
+      const bottom = Math.max(...targets.map((t) => t.topPct + t.heightPct));
+      setSelectedRange(null);
+      setShowRangeHandles(false);
+      setActiveSearchHitIds(new Set(bestHit.ids));
+      setBlinkingTarget({
+        key: `dh:search:${Date.now()}`,
+        labelHe: detail.label || detail.category,
+        labelKa: detail.label || detail.category,
+        leftPct: left,
+        topPct: top,
+        widthPct: Math.max(1.5, right - left),
+        heightPct: Math.max(1.2, bottom - top),
+        hotspotIds: new Set(bestHit.ids),
+        activatedAt: Date.now(),
+      } as any);
+
+      window.dispatchEvent(
+        new CustomEvent('talmud-focus-target-pct', {
+          detail: {
+            ox: (left + right) / 2,
+            oy: (top + bottom) / 2,
+            targetScale: isSideSection ? 1.5 : 1.38,
+            scrollHandled: true,
+          },
+        })
+      );
+      requestAnimationFrame(() => {
+        const el = pageContainerRef.current?.querySelector(`[id="pdf-hotspot-${targets[0].id}"]`);
+        if (el instanceof HTMLElement) scrollToTarget(el);
+      });
+
+      if (
+        (detail.category === 'rashi' || detail.category === 'tosafot') &&
+        bestHit.ids[0]
+      ) {
+        const commSeg = findCommentarySegmentForHotspot(bestHit.ids[0], hotspots, detail.category);
+        if (commSeg) {
+          setJumpSpotlightSegment(commSeg);
+          onChangeFocusedRashiSegment?.({
+            segmentId: commSeg.segmentId,
+            labelHe: commSeg.labelHe,
+          });
+        }
+      }
+    };
+
+    window.addEventListener(CHAVRUTA_DAF_FOCUS_EVENT, onChavrutaDafFocus);
+    return () => {
+      window.removeEventListener(CHAVRUTA_DAF_FOCUS_EVENT, onChavrutaDafFocus);
+    };
+  }, [hotspots, dafData.tractateId, dafData.dafId, onChangeFocusedRashiSegment]);
 
   const combinedAudioSyncSpotIds = useMemo(() => {
     if (chavrutaSyncSpotIds.size === 0) return audioSyncActiveSpotIds;
