@@ -2,15 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   BookOpen,
-  Bot,
   Check,
   ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Crosshair,
   Crown,
   FileText,
-  Hand,
   Image as ImageIcon,
   KeyRound,
   LayoutGrid,
@@ -24,15 +23,12 @@ import {
   Minimize2,
   MonitorOff,
   MonitorUp,
-  PhoneOff,
   Plus,
   RefreshCw,
   Send,
   Settings,
   Share2,
   Shield,
-  ShieldCheck,
-  Signal,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -43,7 +39,6 @@ import {
   VideoOff,
   VolumeX,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   CHAVRUTA_ROOM_MAX_PARTICIPANTS,
@@ -58,6 +53,10 @@ import {
   type SyncedDafState,
 } from './roomTypes';
 import { RoomVideoTile } from './RoomVideoTile';
+import {
+  ChavrutaRoomSculptedDock,
+  type SculptedDockRailItem,
+} from './ChavrutaRoomSculptedDock';
 import type { RoomQualityLevel, useChavrutaRoom } from './useChavrutaRoom';
 import {
   CHAVRUTA_STUDY_LEVELS,
@@ -137,99 +136,6 @@ export interface ChavrutaGroupRoomWorkspaceProps {
 type LobbySubMode = 'browse' | 'create' | 'prejoin';
 type ActiveSideTab = 'none' | 'participants' | 'chat';
 
-const QUALITY_BARS: Record<RoomQualityLevel, number> = {
-  excellent: 4,
-  good: 3,
-  poor: 2,
-  lost: 0,
-  unknown: 1,
-};
-
-interface DockCircleButtonProps {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  active?: boolean;
-  danger?: boolean;
-  disabled?: boolean;
-  title?: string;
-  ariaLabel?: string;
-  ariaPressed?: boolean;
-  ariaHasPopup?: 'menu' | 'dialog';
-  ariaExpanded?: boolean;
-  badge?: number | string | null;
-  dataTestId?: string;
-  subChevron?: boolean;
-  onChevronClick?: (e: React.MouseEvent) => void;
-  chevronAriaLabel?: string;
-}
-
-const DockCircleButton: React.FC<DockCircleButtonProps> = ({
-  icon,
-  label,
-  onClick,
-  active = false,
-  danger = false,
-  disabled = false,
-  title,
-  ariaLabel,
-  ariaPressed,
-  ariaHasPopup,
-  ariaExpanded,
-  badge,
-  dataTestId,
-  subChevron = false,
-  onChevronClick,
-  chevronAriaLabel,
-}) => {
-  const circleStyle = danger
-    ? 'bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 border-rose-300/65 text-white shadow-[0_0_22px_rgba(244,63,94,0.48),inset_0_1px_0_rgba(255,255,255,0.35)]'
-    : active
-      ? 'bg-gradient-to-b from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 border-sky-200/80 text-white shadow-[0_0_24px_rgba(56,189,248,0.58),inset_0_1px_0_rgba(255,255,255,0.5)]'
-      : 'bg-white/[0.09] hover:bg-white/[0.17] border-sky-200/25 text-sky-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md';
-
-  return (
-    <div className="flex flex-col items-center gap-1 min-w-[50px] sm:min-w-[58px]">
-      <div className="relative">
-        <button
-          type="button"
-          data-testid={dataTestId}
-          disabled={disabled}
-          onClick={onClick}
-          title={title ?? label}
-          aria-label={ariaLabel ?? label}
-          aria-pressed={ariaPressed}
-          aria-haspopup={ariaHasPopup}
-          aria-expanded={ariaExpanded}
-          className={`relative flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full border transition-[transform,background-color,box-shadow,border-color] duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${circleStyle}`}
-        >
-          {icon}
-          {badge !== undefined && badge !== null && badge !== 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex min-w-[18px] h-[18px] items-center justify-center rounded-full border border-[#071535] bg-sky-400 px-1 text-[9.5px] font-bold text-[#041028] tabular-nums shadow-sm">
-              {badge}
-            </span>
-          )}
-        </button>
-      </div>
-      <div className="flex items-center justify-center gap-0.5 max-w-[70px]">
-        <span className="truncate text-[10px] sm:text-[10.5px] font-medium leading-tight text-sky-50/90">
-          {label}
-        </span>
-        {subChevron && onChevronClick && (
-          <button
-            type="button"
-            onClick={onChevronClick}
-            aria-label={chevronAriaLabel ?? label}
-            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded text-sky-200/75 hover:text-white cursor-pointer"
-          >
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-};
-
 export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProps> = ({
   open,
   onClose,
@@ -278,6 +184,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [layoutMode, setLayoutMode] = useState<'spotlight' | 'gallery'>('spotlight');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [sideTab, setSideTab] = useState<ActiveSideTab>('chat');
+  const [showTopDetails, setShowTopDetails] = useState<boolean>(true);
+  const [videoCollapsed, setVideoCollapsed] = useState<boolean>(false);
+  const [rabbiAvatarCollapsed, setRabbiAvatarCollapsed] = useState<boolean>(false);
+  const [sideCollapsed, setSideCollapsed] = useState<boolean>(false);
   const [showHostMenu, setShowHostMenu] = useState<boolean>(false);
   const [showDeviceSettings, setShowDeviceSettings] = useState<boolean>(false);
   const [showGeminiSettings, setShowGeminiSettings] = useState<boolean>(false);
@@ -299,7 +209,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       return;
     }
     const update = () => {
-      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - (room.roomConnectedAt ?? Date.now())) / 1000)));
+      setElapsedSeconds(
+        Math.max(0, Math.floor((Date.now() - (room.roomConnectedAt ?? Date.now())) / 1000))
+      );
     };
     update();
     const timer = window.setInterval(update, 1000);
@@ -340,7 +252,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const rabbiAvatarSync = useAvatarSync({
     state: room.rabbi.expression,
     isLive: isRabbiLive,
-    active: open && room.inRoom && isRabbiActive,
+    active: open && room.inRoom && isRabbiActive && !rabbiAvatarCollapsed,
     mode: '2d',
     subscribeAudioLevel: room.subscribeRabbiAudioLevel,
     subscribeBargeIn: room.subscribeRabbiBargeIn,
@@ -407,12 +319,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         return;
       }
     }
-    if (initialSubMode) {
-      setSubMode(initialSubMode);
-    }
-    if (initialVisibility) {
-      setVisibility(initialVisibility);
-    }
+    if (initialSubMode) setSubMode(initialSubMode);
+    if (initialVisibility) setVisibility(initialVisibility);
   }, [open, initialInviteCode, initialSubMode, initialVisibility, stopPrejoinPreview]);
 
   useEffect(() => {
@@ -477,12 +385,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   }, [open, room.inRoom, fetchPublicRooms]);
 
   useEffect(() => {
-    if (sideTab === 'chat') {
+    if (sideTab === 'chat' && !sideCollapsed) {
       chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
     }
-  }, [room.chat.length, sideTab]);
+  }, [room.chat.length, sideTab, sideCollapsed]);
 
-  // Sort raised hands FIFO for host moderation
   const raisedHands = useMemo(
     () =>
       room.participants
@@ -491,7 +398,6 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     [room.participants]
   );
 
-  // Pick spotlight participant
   const spotlightParticipant = useMemo(() => {
     return (
       room.participants.find((p) => p.isSpotlight) ??
@@ -504,15 +410,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   }, [room.participants, room.activeSpeakerIds]);
 
   const formatRoomError = (code?: string, status?: number, fallback?: string): string => {
-    if (code === 'room_expired' || status === 410) {
-      return fallback || s.errRoomStorageUnavailable;
-    }
-    if (code === 'room_not_found' || status === 404) {
-      return fallback || s.invalidInviteCode;
-    }
-    if (code === 'room_locked' || status === 403) {
-      return fallback || s.locked;
-    }
+    if (code === 'room_expired' || status === 410) return fallback || s.errRoomStorageUnavailable;
+    if (code === 'room_not_found' || status === 404) return fallback || s.invalidInviteCode;
+    if (code === 'room_locked' || status === 403) return fallback || s.locked;
     if (code === 'room_full' || status === 409) {
       return fallback || `${CHAVRUTA_ROOM_MAX_PARTICIPANTS}/${CHAVRUTA_ROOM_MAX_PARTICIPANTS}`;
     }
@@ -525,7 +425,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = sanitizeDisplayName(displayName);
-    const cleanTitle = sanitizeRoomTitle(roomTitle) || s.roomTitlePlaceholder(passageContext.folioLabel);
+    const cleanTitle =
+      sanitizeRoomTitle(roomTitle) || s.roomTitlePlaceholder(passageContext.folioLabel);
     if (!cleanName) {
       setLobbyError(s.yourName);
       return;
@@ -620,27 +521,27 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     }
   };
 
-  const handleCopyInviteLink = async () => {
+  const handleCopyInviteLink = useCallback(async () => {
     const code = room.roomMeta?.inviteCode;
     if (!code) return;
     const url = buildRoomInviteUrl(code);
     await copyTextToClipboard(url);
     setCopiedInvite('link');
     window.setTimeout(() => setCopiedInvite((cur) => (cur === 'link' ? null : cur)), 2200);
-  };
+  }, [room.roomMeta?.inviteCode]);
 
-  const handleCopyInviteCode = async () => {
+  const handleCopyInviteCode = useCallback(async () => {
     const code = room.roomMeta?.inviteCode;
     if (!code) return;
     await copyTextToClipboard(code);
     setCopiedInvite('code');
     window.setTimeout(() => setCopiedInvite((cur) => (cur === 'code' ? null : cur)), 2200);
-  };
+  }, [room.roomMeta?.inviteCode]);
 
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  const handleShareInviteLink = async () => {
+  const handleShareInviteLink = useCallback(async () => {
     const code = room.roomMeta?.inviteCode;
     if (!code) return;
     const url = buildRoomInviteUrl(code);
@@ -657,7 +558,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       }
     }
     await handleCopyInviteLink();
-  };
+  }, [canNativeShare, handleCopyInviteLink, room.roomMeta?.inviteCode, room.roomMeta?.title, s.inviteCodeLabel, s.studyRoomTitle]);
 
   const handleSendChatOrQuestion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -675,10 +576,12 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   if (!open) return null;
 
   const isSecureContext =
-    typeof window !== 'undefined' ? window.isSecureContext || window.location.protocol === 'https:' : true;
+    typeof window !== 'undefined'
+      ? window.isSecureContext || window.location.protocol === 'https:'
+      : true;
 
   // =========================================================================
-  // VIEW 1: ACTIVE PREMIUM GLASSMORPHISM STUDY ROOM
+  // VIEW 1: ACTIVE STUDY ROOM (Obsidian & Gold + Sculpted Globe Dock)
   // =========================================================================
   if (room.inRoom && room.roomMeta) {
     const rabbiMeta = RABBI_STATE_META[room.rabbi.expression];
@@ -689,12 +592,12 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
     const statusDotColor =
       room.connectionStatus === 'connected'
-        ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
+        ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
         : room.connectionStatus === 'connecting' || room.connectionStatus === 'reconnecting'
           ? 'bg-amber-400 animate-pulse'
           : room.connectionStatus === 'error'
             ? 'bg-rose-400'
-            : 'bg-slate-400';
+            : 'bg-stone-500';
 
     const statusLabel =
       room.connectionStatus === 'connected'
@@ -719,7 +622,6 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             ? 'lost'
             : 'unknown';
 
-    const qualityBarsActive = QUALITY_BARS[effectiveQuality];
     const qualityLabel =
       effectiveQuality === 'excellent'
         ? s.qualityExcellent
@@ -730,15 +632,6 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             : effectiveQuality === 'lost'
               ? s.qualityLost
               : s.qualityUnknown;
-
-    const qualityColor =
-      effectiveQuality === 'excellent' || effectiveQuality === 'good'
-        ? 'text-emerald-400'
-        : effectiveQuality === 'poor'
-          ? 'text-amber-300'
-          : effectiveQuality === 'lost'
-            ? 'text-rose-400'
-            : 'text-sky-200/70';
 
     const rabbiSubtitle =
       room.rabbi.status === 'connecting'
@@ -751,7 +644,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               : rabbiMeta.labelHe
             : room.rabbi.status === 'error'
               ? room.rabbi.errorMessage || s.errorState
-              : s.rabbiStart;
+              : s.disconnected;
 
     const dafSyncedWithHost =
       room.syncedDaf &&
@@ -764,47 +657,268 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         ? 'connecting'
         : 'unavailable';
 
+    // All remaining buttons scroll smoothly inside the recessed obsidian-gold groove!
+    const railItems: SculptedDockRailItem[] = [
+      {
+        id: 'camera',
+        icon: room.isCameraOn ? (
+          <Video className="h-3 w-3 text-[#F6EFE0]" />
+        ) : (
+          <VideoOff className="h-3 w-3 text-rose-300" />
+        ),
+        label: s.camera,
+        active: room.isCameraOn,
+        ariaPressed: room.isCameraOn,
+        title: room.isCameraOn ? s.cameraOn : s.cameraOff,
+        onClick: () => void room.toggleCamera(),
+        chevronAriaLabel: s.cameraDevice,
+        onChevronClick: () => openDeviceSettingsModal(),
+      },
+      {
+        id: 'mic',
+        icon: room.isMicOn ? (
+          <Mic className="h-3 w-3 text-[#F6EFE0]" />
+        ) : (
+          <MicOff className="h-3 w-3 text-rose-300" />
+        ),
+        label: s.mic,
+        active: room.isMicOn,
+        ariaPressed: room.isMicOn,
+        title: room.isMicOn ? s.micOn : s.micOff,
+        onClick: () => void room.toggleMic(),
+        chevronAriaLabel: s.micDevice,
+        onChevronClick: () => openDeviceSettingsModal(),
+      },
+      {
+        id: 'screen-share',
+        dataTestId: 'chavruta-room-screen-share-btn',
+        icon: room.isScreenSharing ? (
+          <MonitorOff className="h-3 w-3 text-[#F6EFE0]" />
+        ) : (
+          <MonitorUp className="h-3 w-3 text-[#DEC078]" />
+        ),
+        label: room.isScreenSharing ? s.stopScreenShare : s.shareScreen,
+        active: room.isScreenSharing,
+        disabled: !room.isScreenSharing && !room.canShareScreen,
+        ariaPressed: room.isScreenSharing,
+        title: room.isScreenSharing
+          ? s.stopScreenShare
+          : !room.canShareScreen
+            ? s.errHostBlockedScreenShare
+            : s.shareScreen,
+        onClick: () => void room.toggleScreenShare(),
+      },
+      {
+        id: 'participants',
+        icon: <Users className="h-3 w-3 text-[#DEC078]" />,
+        label: s.participants,
+        active: sideTab === 'participants' && !sideCollapsed,
+        badge: room.participants.length,
+        onClick: () => {
+          if (sideTab === 'participants' && !sideCollapsed) {
+            setSideCollapsed(true);
+          } else {
+            setSideTab('participants');
+            setSideCollapsed(false);
+          }
+        },
+      },
+      {
+        id: 'chat',
+        icon: <MessageSquareText className="h-3 w-3 text-[#DEC078]" />,
+        label: s.chat,
+        active: sideTab === 'chat' && !sideCollapsed,
+        onClick: () => {
+          if (sideTab === 'chat' && !sideCollapsed) {
+            setSideCollapsed(true);
+          } else {
+            setSideTab('chat');
+            setSideCollapsed(false);
+          }
+        },
+      },
+      {
+        id: 'daf-sync',
+        dataTestId: 'chavruta-room-daf-sync-toggle',
+        icon: <Crosshair className="h-3 w-3 text-[#DEC078]" />,
+        label: s.whiteboard,
+        active: dafSyncEnabled,
+        ariaPressed: dafSyncEnabled,
+        title: dafSyncEnabled ? s.dafSyncOn : s.dafSyncOff,
+        onClick: () => {
+          setDafSyncEnabled((prev) => {
+            const next = !prev;
+            saveDafSyncEnabled(next);
+            return next;
+          });
+        },
+      },
+      {
+        id: 'sources',
+        dataTestId: 'chavruta-room-context-btn',
+        icon: <FileText className="h-3 w-3 text-[#DEC078]" />,
+        label: s.sources,
+        active: showContextDrawer || room.attachedContexts.length > 0,
+        ariaPressed: showContextDrawer,
+        badge: room.attachedContexts.length > 0 ? room.attachedContexts.length : null,
+        onClick: () => setShowContextDrawer(true),
+      },
+      {
+        id: 'visual',
+        dataTestId: 'chavruta-room-visual-btn',
+        icon: <ImageIcon className="h-3 w-3 text-[#DEC078]" />,
+        label: s.visualStudio,
+        active: room.visualOpen || room.visualHistory.length > 0,
+        ariaPressed: room.visualOpen,
+        badge: room.visualHistory.length > 0 ? room.visualHistory.length : null,
+        onClick: () => room.openVisualStudio(),
+      },
+      {
+        id: 'invite',
+        icon:
+          copiedInvite === 'link' ? (
+            <Check className="h-3 w-3 text-emerald-300" />
+          ) : (
+            <Link2 className="h-3 w-3 text-[#DEC078]" />
+          ),
+        label: copiedInvite === 'link' ? s.linkCopied : s.inviteLink,
+        active: copiedInvite === 'link',
+        title: s.copyInviteLink,
+        onClick: () => void handleCopyInviteLink(),
+      },
+      {
+        id: 'settings',
+        dataTestId: 'chavruta-room-settings-btn',
+        icon: <Settings className="h-3 w-3 text-[#DEC078]" />,
+        label: s.settings,
+        active: showDeviceSettings,
+        ariaHasPopup: 'dialog',
+        onClick: openDeviceSettingsModal,
+      },
+    ];
+
+    if (room.isModerator) {
+      railItems.push({
+        id: 'host-controls',
+        dataTestId: 'chavruta-host-menu-btn',
+        icon: <SlidersHorizontal className="h-3 w-3 text-[#DEC078]" />,
+        label: s.hostControls,
+        active: showHostMenu,
+        ariaHasPopup: 'menu',
+        ariaExpanded: showHostMenu,
+        onClick: () => setShowHostMenu((v) => !v),
+      });
+    }
+
+    const hostMenuElement =
+      room.isModerator && showHostMenu ? (
+        <div
+          ref={hostMenuRef}
+          role="menu"
+          data-testid="chavruta-host-menu"
+          aria-label={s.hostControls}
+          dir={isRtl ? 'rtl' : 'ltr'}
+          className={`absolute bottom-full ${isRtl ? 'left-2' : 'right-2'} mb-1 z-[450] w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C69E4B]/55 bg-[#12151B]/96 p-2.5 shadow-[0_18px_46px_rgba(0,0,0,0.85),0_0_18px_rgba(198,158,75,0.2)] backdrop-blur-2xl space-y-1 text-[11.5px] text-[#F6EFE0]`}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              room.hostMuteAll();
+              setShowHostMenu(false);
+            }}
+            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-start hover:bg-[#C69E4B]/15 cursor-pointer"
+          >
+            <VolumeX className="h-4 w-4 text-rose-300 shrink-0" />
+            <span>{s.muteAll}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => room.hostUpdateSettings({ isLocked: !room.settings.isLocked })}
+            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-start hover:bg-[#C69E4B]/15 cursor-pointer"
+          >
+            {room.settings.isLocked ? (
+              <Unlock className="h-4 w-4 text-emerald-300 shrink-0" />
+            ) : (
+              <Lock className="h-4 w-4 text-[#DEC078] shrink-0" />
+            )}
+            <span>{room.settings.isLocked ? s.unlockRoom : s.lockRoom}</span>
+          </button>
+          <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.05] cursor-pointer">
+            <span>{s.allowSelfUnmuteLabel}</span>
+            <input
+              type="checkbox"
+              checked={room.settings.allowSelfUnmute}
+              onChange={(e) => room.hostUpdateSettings({ allowSelfUnmute: e.target.checked })}
+              className="accent-[#C69E4B]"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.05] cursor-pointer">
+            <span>{s.allowAskRabbiLabel}</span>
+            <input
+              type="checkbox"
+              checked={room.settings.allowParticipantAskRabbi}
+              onChange={(e) =>
+                room.hostUpdateSettings({ allowParticipantAskRabbi: e.target.checked })
+              }
+              className="accent-[#C69E4B]"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.05] cursor-pointer">
+            <span>{s.allowScreenShareLabel}</span>
+            <input
+              type="checkbox"
+              data-testid="chavruta-host-screen-share-toggle"
+              checked={room.settings.allowParticipantScreenShare !== false}
+              onChange={(e) =>
+                room.hostUpdateSettings({
+                  allowParticipantScreenShare: e.target.checked,
+                })
+              }
+              className="accent-[#C69E4B]"
+            />
+          </label>
+        </div>
+      ) : null;
+
     return (
       <section
         dir={isRtl ? 'rtl' : 'ltr'}
         data-testid="chavruta-group-room-active"
         aria-label={s.studyRoomTitle}
-        className={`flex h-full min-h-0 w-full flex-col overflow-hidden bg-[radial-gradient(125%_110%_at_50%_0%,#133275_0%,#081739_46%,#040a1a_100%)] text-white ${
+        className={`flex h-full min-h-0 w-full flex-col overflow-hidden bg-[radial-gradient(125%_110%_at_50%_0%,#23262E_0%,#14171D_48%,#090B0E_100%)] text-[#F6EFE0] ${
           isFullscreen
             ? 'fixed inset-0 z-[430]'
-            : 'rounded-3xl border border-sky-400/30 shadow-[0_24px_60px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(147,197,253,0.3)]'
+            : 'rounded-2xl border border-[#C69E4B]/40 shadow-[0_20px_54px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(228,207,163,0.22)]'
         }`}
       >
-        {/* Top Glass Bar (Status · Participants · Room Title · Timer · Invite/Layout/Fullscreen) */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-300/20 bg-[#0b1f4d]/65 px-3 py-2 backdrop-blur-xl">
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-sky-300/25 bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-sky-50 backdrop-blur-md">
-              <span className={`h-2 w-2 rounded-full ${statusDotColor}`} aria-hidden="true" />
-              <span>{statusLabel}</span>
+        {/* ULTRA-COMPACT SINGLE-LINE TOP BAR (replaces Image 3 tall stacked area!) */}
+        <header className="flex shrink-0 items-center justify-between gap-1.5 border-b border-[#C69E4B]/25 bg-[#12141A]/95 px-2 py-1 min-h-[34px]">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C69E4B]/30 bg-[#1B1E26] px-2 py-0.5 text-[10px] font-medium text-[#E4CFA3]">
+              <span className={`h-1.5 w-1.5 rounded-full ${statusDotColor}`} aria-hidden="true" />
+              <span className="hidden xs:inline sm:inline">{statusLabel}</span>
             </span>
-            <span className="hidden sm:inline text-sky-200/30" aria-hidden="true">|</span>
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-sky-100/90 tabular-nums">
-              <Users className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-              <span>{s.participantsCount(room.participants.length)}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-[#DFC27C] tabular-nums">
+              <Users className="h-3 w-3 text-[#C69E4B]" aria-hidden="true" />
+              <span>{room.participants.length}</span>
             </span>
-            <span className="hidden md:inline text-sky-200/30" aria-hidden="true">·</span>
-            <span className="hidden md:inline truncate max-w-[180px] font-semibold text-white/95">
+            <span className="text-[#C69E4B]/30" aria-hidden="true">·</span>
+            <span className="truncate max-w-[140px] sm:max-w-[210px] font-semibold text-[#F6EFE0]">
               {room.roomMeta.title}
             </span>
             {room.settings.isLocked && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[10.5px] text-amber-200">
-                <Lock className="h-3 w-3" aria-hidden="true" />
-                <span className="hidden sm:inline">{s.locked}</span>
-              </span>
+              <Lock className="h-3 w-3 shrink-0 text-[#DEC078]" aria-label={s.locked} />
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             <span
               aria-label="Room duration"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-sky-300/25 bg-white/[0.08] px-2.5 font-mono text-[11.5px] font-medium text-sky-50 tabular-nums backdrop-blur-md"
+              className="inline-flex h-6 items-center gap-1 rounded-full border border-[#C69E4B]/25 bg-[#181B22] px-2 font-mono text-[10px] font-medium text-[#E4CFA3] tabular-nums"
             >
-              <Clock className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              <Clock className="h-2.5 w-2.5 text-[#C69E4B]" aria-hidden="true" />
               <span>{formatRoomDuration(elapsedSeconds)}</span>
             </span>
             <button
@@ -812,12 +926,12 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               data-testid="chavruta-room-copy-invite-link-btn"
               onClick={() => void handleCopyInviteLink()}
               title={`${s.copyInviteLink}: ${buildRoomInviteUrl(room.roomMeta.inviteCode)}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-sky-300/35 bg-sky-500/20 px-2.5 text-[11px] font-semibold text-sky-50 hover:bg-sky-400/30 whitespace-nowrap cursor-pointer backdrop-blur-md"
+              className="inline-flex h-6 items-center gap-1 rounded-full border border-[#C69E4B]/40 bg-[#C69E4B]/18 px-2 text-[10px] font-semibold text-[#E4CFA3] hover:bg-[#C69E4B]/30 whitespace-nowrap cursor-pointer"
             >
               {copiedInvite === 'link' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                <Check className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />
               ) : (
-                <Link2 className="h-3.5 w-3.5 text-sky-200" aria-hidden="true" />
+                <Link2 className="h-2.5 w-2.5" aria-hidden="true" />
               )}
               <span className="hidden sm:inline">
                 {copiedInvite === 'link' ? s.linkCopied : s.inviteLink}
@@ -828,12 +942,12 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               data-testid="chavruta-room-copy-code-btn"
               onClick={() => void handleCopyInviteCode()}
               title={`${s.copyInviteCode}: ${room.roomMeta.inviteCode}`}
-              className="hidden md:inline-flex h-8 items-center gap-1 rounded-full border border-sky-200/20 bg-white/[0.07] px-2.5 text-[10.5px] font-mono font-medium text-sky-100/90 hover:bg-white/[0.14] whitespace-nowrap cursor-pointer"
+              className="hidden md:inline-flex h-6 items-center gap-1 rounded-full border border-[#C69E4B]/25 bg-[#181B22] px-2 text-[9.5px] font-mono text-[#DFC27C] hover:border-[#C69E4B]/55 whitespace-nowrap cursor-pointer"
             >
               {copiedInvite === 'code' ? (
-                <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+                <Check className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />
               ) : (
-                <Copy className="h-3 w-3 text-sky-300/80" aria-hidden="true" />
+                <Copy className="h-2.5 w-2.5" aria-hidden="true" />
               )}
               <span>{copiedInvite === 'code' ? s.codeCopied : room.roomMeta.inviteCode}</span>
             </button>
@@ -844,9 +958,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 onClick={() => void handleShareInviteLink()}
                 title={s.shareInvite}
                 aria-label={s.shareInvite}
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 bg-white/[0.07] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
+                className="flex h-6 w-6 items-center justify-center rounded-full border border-[#C69E4B]/25 bg-[#181B22] text-[#DFC27C] hover:border-[#C69E4B]/55 cursor-pointer"
               >
-                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <Share2 className="h-3 w-3" aria-hidden="true" />
               </button>
             )}
             <button
@@ -854,87 +968,195 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               onClick={() => setLayoutMode((m) => (m === 'spotlight' ? 'gallery' : 'spotlight'))}
               title={layoutMode === 'spotlight' ? s.layoutGallery : s.layoutSpotlight}
               aria-label={layoutMode === 'spotlight' ? s.layoutGallery : s.layoutSpotlight}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 bg-white/[0.07] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-[#C69E4B]/25 bg-[#181B22] text-[#DFC27C] hover:border-[#C69E4B]/55 cursor-pointer"
             >
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+              <LayoutGrid className="h-3 w-3" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={toggleFullscreen}
               title={isFullscreen ? s.exitFullscreen : s.enterFullscreen}
               aria-label={isFullscreen ? s.exitFullscreen : s.enterFullscreen}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 bg-white/[0.07] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-[#C69E4B]/25 bg-[#181B22] text-[#DFC27C] hover:border-[#C69E4B]/55 cursor-pointer"
             >
               {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <Minimize2 className="h-3 w-3" aria-hidden="true" />
               ) : (
-                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <Maximize2 className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="chavruta-toggle-details-strip"
+              onClick={() => setShowTopDetails((v) => !v)}
+              aria-expanded={showTopDetails}
+              title={showTopDetails ? `${s.collapse}: ${s.toggleDetailsStrip}` : `${s.expand}: ${s.toggleDetailsStrip}`}
+              aria-label={showTopDetails ? s.collapse : s.expand}
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-[#C69E4B]/30 bg-[#181B22] text-[#E4CFA3] hover:border-[#C69E4B]/60 cursor-pointer"
+            >
+              {showTopDetails ? (
+                <ChevronUp className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3 w-3" aria-hidden="true" />
               )}
             </button>
           </div>
         </header>
 
-        {/* Synced Daf Strip */}
-        {room.syncedDaf && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-300/15 bg-[#091a40]/60 px-3 py-1.5 text-[11px] backdrop-blur-md">
-            <div className="flex min-w-0 items-center gap-1.5 text-sky-100/90">
-              <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
-              <span className="truncate">
-                {s.dafLabel}: <strong className="font-semibold text-white">{room.syncedDaf.folioLabel}</strong>
-                {!room.isModerator && (
-                  <span className="text-sky-200/65"> · {s.updatedBy(room.syncedDaf.updatedByName)}</span>
+        {/* COMBINED ULTRA-SLIM SYNCED DAF + AI RABBI BAR (Collapsible!) */}
+        {showTopDetails && (
+          <div
+            data-testid="chavruta-top-details-strip"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[#C69E4B]/18 bg-[#151820]/90 px-2.5 py-1 text-[10.5px]"
+          >
+            {/* Synced Daf compact segment */}
+            {room.syncedDaf && (
+              <div className="flex min-w-0 items-center gap-1.5 text-[#DFC27C]">
+                <BookOpen className="h-3 w-3 shrink-0 text-[#C69E4B]" aria-hidden="true" />
+                <span className="truncate">
+                  <strong className="font-semibold text-[#F6EFE0]">
+                    {room.syncedDaf.folioLabel}
+                  </strong>
+                  {!room.isModerator && (
+                    <span className="hidden sm:inline text-[#B7B0A1]">
+                      {' '}
+                      · {room.syncedDaf.updatedByName}
+                    </span>
+                  )}
+                </span>
+                {room.isModerator ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      room.syncDafToRoom({
+                        tractateId: passageContext.tractateId,
+                        dafId: passageContext.dafId,
+                        folioLabel: passageContext.folioLabel,
+                      });
+                      if (isRabbiLive) {
+                        room.sendRabbiSnapshot(getPdfCanvas(), passageContext.folioLabel);
+                      }
+                    }}
+                    className="inline-flex h-5 items-center rounded-full border border-[#C69E4B]/45 bg-[#C69E4B]/18 px-2 text-[9.5px] font-semibold text-[#E4CFA3] hover:bg-[#C69E4B]/30 whitespace-nowrap cursor-pointer"
+                  >
+                    {s.syncMyDaf}
+                  </button>
+                ) : !room.followHost || !dafSyncedWithHost ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      room.setFollowHost(true);
+                      if (room.syncedDaf) onRequestDafJump?.(room.syncedDaf);
+                    }}
+                    className="inline-flex h-5 items-center rounded-full border border-[#C69E4B]/50 bg-[#C69E4B]/25 px-2 text-[9.5px] font-semibold text-[#FFF6DC] whitespace-nowrap cursor-pointer"
+                  >
+                    {s.returnToHost}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => room.setFollowHost(false)}
+                    className="text-[9.5px] text-[#B7B0A1] hover:text-[#F6EFE0] whitespace-nowrap cursor-pointer"
+                  >
+                    {s.followingHost}
+                  </button>
                 )}
+              </div>
+            )}
+
+            {/* AI Rabbi compact inline segment */}
+            <div className="flex min-w-0 items-center gap-1.5 ms-auto">
+              <Sparkles
+                className={`h-3 w-3 shrink-0 ${isRabbiLive ? 'text-[#E4CFA3]' : 'text-[#B7B0A1]/70'}`}
+                aria-hidden="true"
+              />
+              <span className="truncate font-semibold text-[#F6EFE0]">{s.aiRabbi}</span>
+              <span
+                data-testid="chavruta-room-rabbi-subtitle"
+                className={`hidden sm:inline truncate max-w-[160px] text-[9.5px] ${
+                  room.rabbi.status === 'error'
+                    ? 'text-rose-300'
+                    : isRabbiLive
+                      ? 'text-emerald-300'
+                      : 'text-[#B7B0A1]'
+                }`}
+              >
+                {rabbiSubtitle}
               </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {room.isModerator ? (
+              {isRabbiLive && (hasFloor || room.isModerator) && (
                 <button
                   type="button"
+                  onClick={() => void room.toggleSpeakToRabbi()}
+                  className={`inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[9.5px] font-semibold whitespace-nowrap cursor-pointer ${
+                    room.isSpeakingToRabbi
+                      ? 'border-[#E4CFA3] bg-[#C69E4B]/35 text-[#FFF6DC]'
+                      : 'border-[#C69E4B]/35 bg-[#1B1E26] text-[#DFC27C] hover:border-[#C69E4B]/65'
+                  }`}
+                >
+                  {room.isSpeakingToRabbi ? (
+                    <Mic className="h-2.5 w-2.5" aria-hidden="true" />
+                  ) : (
+                    <MicOff className="h-2.5 w-2.5" aria-hidden="true" />
+                  )}
+                  <span>{room.isSpeakingToRabbi ? s.rabbiListening : s.rabbiSpeak}</span>
+                </button>
+              )}
+              {room.isRabbiSpeaking && (room.isModerator || hasFloor) && (
+                <button
+                  type="button"
+                  onClick={room.interruptRabbi}
+                  title={s.rabbiInterrupt}
+                  aria-label={s.rabbiInterrupt}
+                  className="flex h-5 w-5 items-center justify-center rounded-full border border-[#C69E4B]/45 bg-[#1B1E26] text-[#E4CFA3] cursor-pointer"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                </button>
+              )}
+              {room.isModerator && (
+                <button
+                  type="button"
+                  data-testid="chavruta-room-gemini-settings-btn"
+                  onClick={() => setShowGeminiSettings(true)}
+                  title={s.geminiApiKeySettings}
+                  aria-label={s.geminiApiKeySettings}
+                  className={`inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[9.5px] font-medium cursor-pointer ${
+                    isRabbiMissingKey
+                      ? 'border-amber-300/70 bg-amber-500/25 text-amber-100'
+                      : 'border-[#C69E4B]/30 bg-[#1B1E26] text-[#DFC27C] hover:border-[#C69E4B]/60'
+                  }`}
+                >
+                  <KeyRound className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+              {room.isModerator && (
+                <button
+                  type="button"
+                  data-testid="chavruta-room-rabbi-toggle-btn"
                   onClick={() => {
-                    room.syncDafToRoom({
-                      tractateId: passageContext.tractateId,
-                      dafId: passageContext.dafId,
-                      folioLabel: passageContext.folioLabel,
-                    });
-                    if (isRabbiLive) {
-                      room.sendRabbiSnapshot(getPdfCanvas(), passageContext.folioLabel);
+                    if (isRabbiActive) {
+                      room.stopRabbi();
+                    } else {
+                      startRabbiWithBestKey();
                     }
                   }}
-                  className="inline-flex h-7 items-center gap-1 rounded-full border border-sky-300/40 bg-sky-400/18 px-2.5 text-[10.5px] font-semibold text-sky-50 hover:bg-sky-400/28 whitespace-nowrap cursor-pointer"
+                  className={`inline-flex h-5 items-center rounded-full border px-2 text-[9.5px] font-semibold whitespace-nowrap cursor-pointer ${
+                    isRabbiActive
+                      ? 'border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
+                      : 'border-[#C69E4B]/55 bg-[#C69E4B]/22 text-[#F6EFE0] hover:bg-[#C69E4B]/36'
+                  }`}
                 >
-                  <span>{s.syncMyDaf}</span>
-                </button>
-              ) : !room.followHost || !dafSyncedWithHost ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    room.setFollowHost(true);
-                    if (room.syncedDaf) onRequestDafJump?.(room.syncedDaf);
-                  }}
-                  className="inline-flex h-7 items-center gap-1 rounded-full border border-sky-300/45 bg-sky-500/25 px-2.5 text-[10.5px] font-semibold text-white whitespace-nowrap cursor-pointer"
-                >
-                  <span>{s.returnToHost}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => room.setFollowHost(false)}
-                  className="inline-flex h-7 items-center rounded-full px-2.5 text-[10.5px] text-sky-100/75 hover:text-white whitespace-nowrap cursor-pointer"
-                >
-                  {s.followingHost}
+                  {isRabbiActive
+                    ? s.rabbiStop
+                    : room.rabbi.status === 'error'
+                      ? s.rabbiRetry
+                      : s.rabbiStart}
                 </button>
               )}
             </div>
           </div>
         )}
 
-        {/* Notice Strip (unconfigured LiveKit, exact camera/mic/LiveKit failure reasons, reconnecting) */}
-        {!room.roomMeta.livekitConfigured && (
-          <div className="shrink-0 border-b border-amber-300/20 bg-amber-950/35 px-3 py-1 text-[10.5px] text-amber-100/90 backdrop-blur-sm">
-            {s.livekitSetupHint}
-          </div>
-        )}
-
+        {/* Notice Strip */}
         {(room.errorMessage || room.mediaNotice || room.connectionStatus === 'reconnecting') && (() => {
           const isCalmMediaOnly =
             !room.errorMessage &&
@@ -946,8 +1168,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               data-testid="chavruta-room-notice"
               className={
                 isCalmMediaOnly
-                  ? 'flex shrink-0 items-center justify-between gap-2 border-b border-sky-300/25 bg-sky-950/50 px-3 py-1.5 text-[11px] text-sky-100 backdrop-blur-sm'
-                  : 'flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/35 bg-rose-950/55 px-3 py-1.5 text-[11px] text-rose-100 backdrop-blur-sm'
+                  ? 'flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/25 bg-[#1B1811]/90 px-2.5 py-1 text-[10.5px] text-[#E4CFA3]'
+                  : 'flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/35 bg-rose-950/60 px-2.5 py-1 text-[10.5px] text-rose-100'
               }
             >
               <span className="min-w-0 flex-1 break-words">
@@ -956,13 +1178,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   : room.errorMessage || room.mediaNotice}
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
-                {(room.connectionStatus === 'error' || (room.roomMeta.livekitConfigured && !room.livekitConnected && !room.livekitConnecting)) && (
+                {(room.connectionStatus === 'error' ||
+                  (room.roomMeta.livekitConfigured &&
+                    !room.livekitConnected &&
+                    !room.livekitConnecting)) && (
                   <button
                     type="button"
                     onClick={room.retryConnection}
-                    className="inline-flex h-6 items-center gap-1 rounded-full border border-sky-300/50 bg-sky-500/25 px-2.5 text-[10.5px] font-semibold text-white hover:bg-sky-500/40 cursor-pointer whitespace-nowrap"
+                    className="inline-flex h-5 items-center gap-1 rounded-full border border-[#C69E4B]/55 bg-[#C69E4B]/20 px-2 text-[9.5px] font-semibold text-[#F6EFE0] hover:bg-[#C69E4B]/35 cursor-pointer whitespace-nowrap"
                   >
-                    <RefreshCw className="h-3 w-3" />
+                    <RefreshCw className="h-2.5 w-2.5" />
                     <span>{s.retry}</span>
                   </button>
                 )}
@@ -970,10 +1195,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   <button
                     type="button"
                     onClick={room.clearMediaNotice}
-                    className="shrink-0 text-sky-200 hover:text-white cursor-pointer"
+                    className="shrink-0 text-[#DEC078] hover:text-[#F6EFE0] cursor-pointer"
                     aria-label={s.dismiss}
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3 w-3" />
                   </button>
                 )}
               </div>
@@ -981,156 +1206,26 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           );
         })()}
 
-        {/* Shared AI Rabbi Compact Glass Strip */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-300/18 bg-[linear-gradient(90deg,rgba(14,34,82,0.72)_0%,rgba(8,21,54,0.78)_100%)] px-3 py-2 backdrop-blur-md">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div
-              className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
-                room.isRabbiSpeaking
-                  ? 'border-sky-300 bg-sky-400/25 shadow-[0_0_18px_rgba(56,189,248,0.45)]'
-                  : isRabbiLive
-                    ? 'border-sky-300/55 bg-sky-500/15'
-                    : 'border-sky-200/20 bg-white/[0.06]'
-              }`}
-            >
-              <Sparkles
-                className={`h-4 w-4 ${isRabbiLive ? 'text-sky-200' : 'text-sky-200/55'}`}
-                aria-hidden="true"
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                <span>{s.aiRabbi}</span>
-                <span className="text-sky-200/35" aria-hidden="true">·</span>
-                <span
-                  className={`text-[11px] font-normal ${
-                    room.rabbi.status === 'error'
-                      ? 'text-rose-200'
-                      : isRabbiLive
-                        ? 'text-emerald-300'
-                        : room.rabbi.status === 'connecting'
-                          ? 'text-amber-200'
-                          : 'text-sky-200/70'
-                  }`}
-                >
-                  {room.rabbi.status === 'connected'
-                    ? s.connected
-                    : room.rabbi.status === 'connecting'
-                      ? s.connecting
-                      : room.rabbi.status === 'rotating'
-                        ? s.reconnecting
-                        : room.rabbi.status === 'error'
-                          ? s.errorState
-                          : s.disconnected}
-                </span>
-              </div>
-              <p
-                data-testid="chavruta-room-rabbi-subtitle"
-                className={`truncate text-[10.5px] ${
-                  room.rabbi.status === 'error' ? 'text-rose-200/90' : 'text-sky-100/70'
-                }`}
-              >
-                {rabbiSubtitle}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            {isRabbiLive && (hasFloor || room.isModerator) && (
-              <button
-                type="button"
-                onClick={() => void room.toggleSpeakToRabbi()}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                  room.isSpeakingToRabbi
-                    ? 'border-sky-200 bg-sky-500/35 text-white shadow-[0_0_14px_rgba(56,189,248,0.4)]'
-                    : 'border-sky-200/25 bg-white/[0.08] text-sky-50 hover:bg-white/[0.15]'
-                }`}
-              >
-                {room.isSpeakingToRabbi ? (
-                  <Mic className="h-3.5 w-3.5 text-sky-100" aria-hidden="true" />
-                ) : (
-                  <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>{room.isSpeakingToRabbi ? s.rabbiListening : s.rabbiSpeak}</span>
-              </button>
-            )}
-            {room.isRabbiSpeaking && (room.isModerator || hasFloor) && (
-              <button
-                type="button"
-                onClick={room.interruptRabbi}
-                title={s.rabbiInterrupt}
-                aria-label={s.rabbiInterrupt}
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-300/40 bg-white/[0.1] text-sky-100 hover:bg-white/[0.18] cursor-pointer"
-              >
-                <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-              </button>
-            )}
-            {room.isModerator && (
-              <button
-                type="button"
-                data-testid="chavruta-room-gemini-settings-btn"
-                onClick={() => setShowGeminiSettings(true)}
-                title={s.geminiApiKeySettings}
-                aria-label={s.geminiApiKeySettings}
-                className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-                  isRabbiMissingKey
-                    ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
-                    : 'border-sky-200/20 bg-white/[0.08] text-sky-100/90 hover:bg-white/[0.15]'
-                }`}
-              >
-                <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {isRabbiMissingKey && <span>{s.settings}</span>}
-              </button>
-            )}
-            {room.isModerator && (
-              <button
-                type="button"
-                data-testid="chavruta-room-rabbi-toggle-btn"
-                onClick={() => {
-                  if (isRabbiActive) {
-                    room.stopRabbi();
-                  } else {
-                    startRabbiWithBestKey();
-                  }
-                }}
-                className={`inline-flex h-8 items-center gap-1 rounded-full border px-3 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
-                  isRabbiActive
-                    ? 'border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
-                    : 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
-                }`}
-              >
-                <span>
-                  {isRabbiActive
-                    ? s.rabbiStop
-                    : room.rabbi.status === 'error'
-                      ? s.rabbiRetry
-                      : s.rabbiStart}
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-
         {/* Visual Explanation Offer Bar */}
         {room.visualOffer && (
           <div
             data-testid="chavruta-room-visual-offer-bar"
             role="region"
             aria-label={s.visualOfferTitle}
-            className="shrink-0 flex items-center justify-between gap-2 border-b border-sky-300/25 bg-[#0e265a]/85 px-3 py-1.5 text-[11px] text-sky-50 backdrop-blur-md"
+            className="shrink-0 flex items-center justify-between gap-2 border-b border-[#C69E4B]/30 bg-[#1B1914]/95 px-2.5 py-1 text-[10.5px] text-[#F6EFE0]"
           >
             <div className="flex min-w-0 items-center gap-1.5">
-              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+              <ImageIcon className="h-3 w-3 shrink-0 text-[#DEC078]" />
               <span className="truncate font-medium">
                 {s.visualOfferTitle} · {getVisualKindLabel(room.visualOffer.kind, activeLang)}: &ldquo;{room.visualOffer.topic}&rdquo;
               </span>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 data-testid="chavruta-room-visual-offer-accept"
                 onClick={() => void room.acceptVisualOffer()}
-                className="inline-flex h-7 items-center rounded-full border border-sky-300/60 bg-sky-500/30 px-2.5 text-[10.5px] font-semibold text-white hover:bg-sky-500/45 cursor-pointer whitespace-nowrap"
+                className="inline-flex h-5 items-center rounded-full border border-[#C69E4B]/60 bg-[#C69E4B]/25 px-2 text-[9.5px] font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/40 cursor-pointer whitespace-nowrap"
               >
                 {s.visualOfferShow}
               </button>
@@ -1139,158 +1234,146 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 data-testid="chavruta-room-visual-offer-dismiss"
                 onClick={room.dismissVisualOffer}
                 aria-label={s.visualOfferDismiss}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 text-sky-100/80 hover:bg-white/10 hover:text-white cursor-pointer"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/15 text-[#B7B0A1] hover:text-white cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3 w-3" />
               </button>
             </div>
           </div>
         )}
 
-        {/* Main Body: Video Grid + Optional Side Panel (Participants / Chat) */}
+        {/* Main Body: Collapsible Video Stage + Collapsible Chat/Participants Drawer */}
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden">
-          {/* Video Grid */}
-          <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2.5">
-            {isRabbiActive && (
-              <div
-                data-testid="chavruta-room-rabbi-avatar"
-                className={`relative mx-auto w-full overflow-hidden rounded-2xl border bg-[#050d24] backdrop-blur-md ${
-                  room.isRabbiSpeaking
-                    ? 'border-sky-300 shadow-[0_0_28px_rgba(56,189,248,0.28)]'
-                    : 'border-sky-300/35'
-                } ${layoutMode === 'spotlight' ? 'max-w-md h-44 sm:h-56' : 'max-w-xs h-36 sm:h-44'}`}
+          {/* 1. COLLAPSIBLE VIDEO / PARTICIPANTS SECTION */}
+          <div
+            className={`flex min-h-0 flex-col overflow-hidden transition-all duration-200 ${
+              videoCollapsed ? 'shrink-0' : 'flex-1'
+            }`}
+          >
+            {/* Slim section header with Collapse/Expand toggle */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/18 bg-[#121419]/90 px-2.5 py-1 text-[10.5px]">
+              <button
+                type="button"
+                data-testid="chavruta-video-section-toggle"
+                onClick={() => setVideoCollapsed((v) => !v)}
+                aria-expanded={!videoCollapsed}
+                className="flex min-w-0 items-center gap-1.5 font-semibold text-[#E4CFA3] hover:text-[#FFF6DC] cursor-pointer"
               >
-                <RabbiAvatarStage
-                  state={room.rabbi.expression}
-                  audioLevel={0}
-                  subscribeAudioLevel={room.subscribeRabbiAudioLevel}
-                  subscribeBargeIn={room.subscribeRabbiBargeIn}
-                  frameRef={rabbiAvatarSync.frameRef}
-                  avatarDriver={rabbiAvatarSync}
-                  isLive={isRabbiLive}
-                  compact
-                  fillHeight
-                  hideExpandButton
-                />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-[#030918]/92 via-[#030918]/55 to-transparent px-3 py-1.5 text-[11px]">
-                  <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-white">
-                    <Sparkles className="h-3 w-3 shrink-0 text-sky-300" aria-hidden="true" />
-                    <span className="truncate">{s.aiRabbi}</span>
-                  </span>
-                  <span className="shrink-0 text-[10px] text-sky-100/85">
-                    {room.rabbi.status === 'connecting'
-                      ? s.connecting
-                      : room.rabbi.floorParticipantName
-                        ? s.rabbiFloorTakenBy(room.rabbi.floorParticipantName)
-                        : rabbiMeta.labelHe}
-                  </span>
-                </div>
-              </div>
-            )}
+                {videoCollapsed ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#C69E4B]" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#C69E4B]" aria-hidden="true" />
+                )}
+                <Video className="h-3 w-3 shrink-0 text-[#C69E4B]" aria-hidden="true" />
+                <span className="truncate">{s.videoSection}</span>
+                <span className="font-mono text-[10px] font-normal text-[#B7B0A1] tabular-nums">
+                  ({room.participants.length})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVideoCollapsed((v) => !v)}
+                className="text-[10px] text-[#B7B0A1] hover:text-[#E4CFA3] whitespace-nowrap cursor-pointer"
+              >
+                {videoCollapsed ? s.expand : s.collapse}
+              </button>
+            </div>
 
-            {room.activeScreenSharer ? (
-              <div
-                data-testid="chavruta-screen-share-stage"
-                className="flex flex-col gap-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/35 bg-sky-950/45 px-3 py-1.5 text-[11px] text-sky-100 backdrop-blur-md">
-                  <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold">
-                    <MonitorUp className="h-3.5 w-3.5 shrink-0 text-sky-300" />
-                    <span className="truncate">
-                      {s.screenShareActive(room.activeScreenSharer.name)}
-                    </span>
-                    {room.screenShareMode !== 'none' && room.activeScreenSharer.id === room.selfId && (
-                      <span className="rounded-full bg-sky-400/20 px-2 py-0.5 text-[9.5px] uppercase tracking-wide text-sky-100">
-                        {room.screenShareMode === 'livekit' ? s.viaLiveKit : s.viaWebRtc}
-                      </span>
-                    )}
-                  </span>
-                  {room.activeScreenSharer.id === room.selfId && (
+            {!videoCollapsed && (
+              <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
+                {/* Collapsible AI Rabbi Avatar Stage */}
+                {isRabbiActive && (
+                  <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl border border-[#C69E4B]/40 bg-[#0B0C0F]">
                     <button
                       type="button"
-                      onClick={() => void room.stopScreenShare()}
-                      className="inline-flex h-6 items-center gap-1 rounded-full border border-rose-400/50 bg-rose-500/25 px-2.5 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-500/40 cursor-pointer whitespace-nowrap"
+                      data-testid="chavruta-rabbi-stage-toggle"
+                      onClick={() => setRabbiAvatarCollapsed((v) => !v)}
+                      aria-expanded={!rabbiAvatarCollapsed}
+                      className="flex w-full items-center justify-between gap-2 bg-[#14171D] px-2.5 py-1 text-[10.5px] font-semibold text-[#E4CFA3] hover:bg-[#1A1E26] cursor-pointer"
                     >
-                      <MonitorOff className="h-3 w-3" />
-                      <span>{s.stopScreenShare}</span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Sparkles className="h-3 w-3 shrink-0 text-[#C69E4B]" aria-hidden="true" />
+                        <span className="truncate">{s.aiRabbi}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[9.5px] text-[#B7B0A1]">
+                        <span>{rabbiAvatarCollapsed ? s.expand : s.collapse}</span>
+                        {rabbiAvatarCollapsed ? (
+                          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                        )}
+                      </span>
                     </button>
-                  )}
-                </div>
-                <div className="w-full max-w-5xl mx-auto">
-                  <RoomVideoTile
-                    participant={room.activeScreenSharer}
-                    isSelf={room.activeScreenSharer.id === room.selfId}
-                    isActiveSpeaker={room.activeSpeakerIds.has(room.activeScreenSharer.id)}
-                    lang={activeLang}
-                    videoStream={
-                      room.activeScreenSharer.id === room.selfId ? room.localScreenStream : null
-                    }
-                    videoTrack={room.remoteScreenShares.get(room.activeScreenSharer.id)}
-                    livekitTrack={
-                      room.activeScreenSharer.id === room.selfId
-                        ? null
-                        : room.remoteLiveKitScreenTracks.get(room.activeScreenSharer.id)
-                    }
-                    isScreenShare
-                  />
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                  {room.participants.map((p) => {
-                    const selfTile = p.id === room.selfId;
-                    return (
+                    {!rabbiAvatarCollapsed && (
+                      <div
+                        data-testid="chavruta-room-rabbi-avatar"
+                        className={`relative w-full overflow-hidden bg-[#07090C] ${
+                          room.isRabbiSpeaking ? 'shadow-[inset_0_0_24px_rgba(198,158,75,0.28)]' : ''
+                        } ${layoutMode === 'spotlight' ? 'h-40 sm:h-48' : 'h-32 sm:h-40'}`}
+                      >
+                        <RabbiAvatarStage
+                          state={room.rabbi.expression}
+                          audioLevel={0}
+                          subscribeAudioLevel={room.subscribeRabbiAudioLevel}
+                          subscribeBargeIn={room.subscribeRabbiBargeIn}
+                          frameRef={rabbiAvatarSync.frameRef}
+                          avatarDriver={rabbiAvatarSync}
+                          isLive={isRabbiLive}
+                          compact
+                          fillHeight
+                          hideExpandButton
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {room.activeScreenSharer ? (
+                  <div data-testid="chavruta-screen-share-stage" className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#C69E4B]/40 bg-[#181B22] px-2.5 py-1 text-[10.5px] text-[#E4CFA3]">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold">
+                        <MonitorUp className="h-3.5 w-3.5 shrink-0 text-[#DEC078]" />
+                        <span className="truncate">
+                          {s.screenShareActive(room.activeScreenSharer.name)}
+                        </span>
+                        {room.screenShareMode !== 'none' &&
+                          room.activeScreenSharer.id === room.selfId && (
+                            <span className="rounded-full bg-[#C69E4B]/20 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-[#E4CFA3]">
+                              {room.screenShareMode === 'livekit' ? s.viaLiveKit : s.viaWebRtc}
+                            </span>
+                          )}
+                      </span>
+                      {room.activeScreenSharer.id === room.selfId && (
+                        <button
+                          type="button"
+                          onClick={() => void room.stopScreenShare()}
+                          className="inline-flex h-5 items-center gap-1 rounded-full border border-rose-400/50 bg-rose-500/20 px-2 text-[9.5px] font-semibold text-rose-100 hover:bg-rose-500/35 cursor-pointer whitespace-nowrap"
+                        >
+                          <MonitorOff className="h-2.5 w-2.5" />
+                          <span>{s.stopScreenShare}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="w-full max-w-5xl mx-auto">
                       <RoomVideoTile
-                        key={p.id}
-                        participant={p}
-                        isSelf={selfTile}
-                        isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
+                        participant={room.activeScreenSharer}
+                        isSelf={room.activeScreenSharer.id === room.selfId}
+                        isActiveSpeaker={room.activeSpeakerIds.has(room.activeScreenSharer.id)}
                         lang={activeLang}
-                        videoStream={selfTile ? room.localVideoStream : null}
-                        videoTrack={selfTile ? null : room.remoteVideoTracks.get(p.id)}
-                        livekitTrack={
-                          selfTile
-                            ? room.localLiveKitVideoTrack
-                            : room.remoteLiveKitVideoTracks.get(p.id)
+                        videoStream={
+                          room.activeScreenSharer.id === room.selfId ? room.localScreenStream : null
                         }
-                        compact
-                        onClick={room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined}
+                        videoTrack={room.remoteScreenShares.get(room.activeScreenSharer.id)}
+                        livekitTrack={
+                          room.activeScreenSharer.id === room.selfId
+                            ? null
+                            : room.remoteLiveKitScreenTracks.get(room.activeScreenSharer.id)
+                        }
+                        isScreenShare
                       />
-                    );
-                  })}
-                </div>
-              </div>
-            ) : layoutMode === 'spotlight' && spotlightParticipant ? (
-              <div className="flex h-full flex-col gap-2.5">
-                <div className="w-full max-w-3xl mx-auto">
-                  <RoomVideoTile
-                    participant={spotlightParticipant}
-                    isSelf={spotlightParticipant.id === room.selfId}
-                    isActiveSpeaker={room.activeSpeakerIds.has(spotlightParticipant.id)}
-                    lang={activeLang}
-                    videoStream={
-                      spotlightParticipant.id === room.selfId ? room.localVideoStream : null
-                    }
-                    videoTrack={
-                      spotlightParticipant.id === room.selfId
-                        ? null
-                        : room.remoteVideoTracks.get(spotlightParticipant.id)
-                    }
-                    livekitTrack={
-                      spotlightParticipant.id === room.selfId
-                        ? room.localLiveKitVideoTrack
-                        : room.remoteLiveKitVideoTracks.get(spotlightParticipant.id)
-                    }
-                    onClick={
-                      room.isModerator
-                        ? () => room.hostSetSpotlight(spotlightParticipant.id)
-                        : undefined
-                    }
-                  />
-                </div>
-                {room.participants.length > 1 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                    {room.participants
-                      .filter((p) => p.id !== spotlightParticipant.id)
-                      .map((p) => {
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                      {room.participants.map((p) => {
                         const selfTile = p.id === room.selfId;
                         return (
                           <RoomVideoTile
@@ -1313,642 +1396,459 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           />
                         );
                       })}
+                    </div>
+                  </div>
+                ) : layoutMode === 'spotlight' && spotlightParticipant ? (
+                  <div className="flex h-full flex-col gap-2">
+                    <div className="w-full max-w-3xl mx-auto">
+                      <RoomVideoTile
+                        participant={spotlightParticipant}
+                        isSelf={spotlightParticipant.id === room.selfId}
+                        isActiveSpeaker={room.activeSpeakerIds.has(spotlightParticipant.id)}
+                        lang={activeLang}
+                        videoStream={
+                          spotlightParticipant.id === room.selfId ? room.localVideoStream : null
+                        }
+                        videoTrack={
+                          spotlightParticipant.id === room.selfId
+                            ? null
+                            : room.remoteVideoTracks.get(spotlightParticipant.id)
+                        }
+                        livekitTrack={
+                          spotlightParticipant.id === room.selfId
+                            ? room.localLiveKitVideoTrack
+                            : room.remoteLiveKitVideoTracks.get(spotlightParticipant.id)
+                        }
+                        onClick={
+                          room.isModerator
+                            ? () => room.hostSetSpotlight(spotlightParticipant.id)
+                            : undefined
+                        }
+                      />
+                    </div>
+                    {room.participants.length > 1 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                        {room.participants
+                          .filter((p) => p.id !== spotlightParticipant.id)
+                          .map((p) => {
+                            const selfTile = p.id === room.selfId;
+                            return (
+                              <RoomVideoTile
+                                key={p.id}
+                                participant={p}
+                                isSelf={selfTile}
+                                isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
+                                lang={activeLang}
+                                videoStream={selfTile ? room.localVideoStream : null}
+                                videoTrack={selfTile ? null : room.remoteVideoTracks.get(p.id)}
+                                livekitTrack={
+                                  selfTile
+                                    ? room.localLiveKitVideoTrack
+                                    : room.remoteLiveKitVideoTracks.get(p.id)
+                                }
+                                compact
+                                onClick={
+                                  room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined
+                                }
+                              />
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className={`grid gap-1.5 ${
+                      room.participants.length <= 2
+                        ? 'grid-cols-1 sm:grid-cols-2'
+                        : room.participants.length <= 6
+                          ? 'grid-cols-2 md:grid-cols-3'
+                          : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
+                    }`}
+                  >
+                    {room.participants.map((p) => {
+                      const selfTile = p.id === room.selfId;
+                      return (
+                        <RoomVideoTile
+                          key={p.id}
+                          participant={p}
+                          isSelf={selfTile}
+                          isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
+                          lang={activeLang}
+                          videoStream={selfTile ? room.localVideoStream : null}
+                          videoTrack={selfTile ? null : room.remoteVideoTracks.get(p.id)}
+                          livekitTrack={
+                            selfTile
+                              ? room.localLiveKitVideoTrack
+                              : room.remoteLiveKitVideoTracks.get(p.id)
+                          }
+                          compact={room.participants.length > 4}
+                          onClick={
+                            room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined
+                          }
+                        />
+                      );
+                    })}
                   </div>
                 )}
-              </div>
-            ) : (
-              <div
-                className={`grid gap-2.5 ${
-                  room.participants.length <= 2
-                    ? 'grid-cols-1 sm:grid-cols-2'
-                    : room.participants.length <= 6
-                      ? 'grid-cols-2 md:grid-cols-3'
-                      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
-                }`}
-              >
-                {room.participants.map((p) => {
-                  const selfTile = p.id === room.selfId;
-                  return (
-                    <RoomVideoTile
-                      key={p.id}
-                      participant={p}
-                      isSelf={selfTile}
-                      isActiveSpeaker={room.activeSpeakerIds.has(p.id)}
-                      lang={activeLang}
-                      videoStream={selfTile ? room.localVideoStream : null}
-                      videoTrack={selfTile ? null : room.remoteVideoTracks.get(p.id)}
-                      livekitTrack={
-                        selfTile
-                          ? room.localLiveKitVideoTrack
-                          : room.remoteLiveKitVideoTracks.get(p.id)
-                      }
-                      compact={room.participants.length > 4}
-                      onClick={room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined}
-                    />
-                  );
-                })}
               </div>
             )}
           </div>
 
-          {/* Glass Side Drawer: Participants or Chat */}
+          {/* 2. COLLAPSIBLE CHAT / PARTICIPANTS DRAWER */}
           {sideTab !== 'none' && (
-            <aside className="flex h-[240px] lg:h-auto lg:w-[292px] shrink-0 flex-col border-t lg:border-t-0 lg:border-s border-sky-300/20 bg-[#08193d]/70 backdrop-blur-xl">
-              <div className="flex shrink-0 items-center border-b border-sky-300/18 px-2 py-1.5 gap-1">
+            <aside
+              className={`flex shrink-0 flex-col border-t lg:border-t-0 lg:border-s border-[#C69E4B]/22 bg-[#101217]/95 transition-all duration-200 ${
+                sideCollapsed
+                  ? 'h-[32px] lg:h-auto lg:w-[220px]'
+                  : videoCollapsed
+                    ? 'flex-1 lg:w-[320px]'
+                    : 'h-[215px] lg:h-auto lg:w-[278px]'
+              }`}
+            >
+              <div className="flex shrink-0 items-center border-b border-[#C69E4B]/18 px-1.5 py-1 gap-1 min-h-[32px]">
                 <button
                   type="button"
-                  onClick={() => setSideTab('chat')}
-                  className={`flex-1 h-8 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
-                    sideTab === 'chat'
-                      ? 'bg-sky-500/28 border border-sky-300/40 text-white'
-                      : 'text-sky-100/70 hover:text-white'
+                  onClick={() => {
+                    setSideTab('chat');
+                    setSideCollapsed(false);
+                  }}
+                  className={`flex-1 h-6 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                    sideTab === 'chat' && !sideCollapsed
+                      ? 'bg-[#C69E4B]/25 border border-[#C69E4B]/55 text-[#F6EFE0]'
+                      : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
                   }`}
                 >
                   {s.chatTab}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSideTab('participants')}
-                  className={`flex-1 h-8 rounded-full text-[11px] font-semibold tabular-nums cursor-pointer transition-colors ${
-                    sideTab === 'participants'
-                      ? 'bg-sky-500/28 border border-sky-300/40 text-white'
-                      : 'text-sky-100/70 hover:text-white'
+                  onClick={() => {
+                    setSideTab('participants');
+                    setSideCollapsed(false);
+                  }}
+                  className={`flex-1 h-6 rounded-full text-[10.5px] font-semibold tabular-nums cursor-pointer transition-colors ${
+                    sideTab === 'participants' && !sideCollapsed
+                      ? 'bg-[#C69E4B]/25 border border-[#C69E4B]/55 text-[#F6EFE0]'
+                      : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
                   }`}
                 >
                   {s.participantsTab} ({room.participants.length})
                 </button>
+                <button
+                  type="button"
+                  data-testid="chavruta-side-section-toggle"
+                  onClick={() => setSideCollapsed((v) => !v)}
+                  aria-expanded={!sideCollapsed}
+                  title={sideCollapsed ? s.expand : s.collapse}
+                  aria-label={sideCollapsed ? s.expand : s.collapse}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/25 bg-[#181B22] text-[#E4CFA3] hover:border-[#C69E4B]/55 cursor-pointer"
+                >
+                  {sideCollapsed ? (
+                    <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                  )}
+                </button>
               </div>
 
-              {sideTab === 'participants' ? (
-                <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2">
-                  <div
-                    data-testid="chavruta-room-invite-card"
-                    className="rounded-xl border border-sky-300/25 bg-[#06122c]/70 p-2.5 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-sky-100">
-                      <span className="inline-flex items-center gap-1">
-                        <Link2 className="h-3 w-3 text-sky-300" aria-hidden="true" />
-                        <span>{s.inviteCardTitle}</span>
-                      </span>
-                      <span className="font-mono text-[10px] text-sky-200/75">
-                        {room.roomMeta.inviteCode}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        readOnly
-                        value={buildRoomInviteUrl(room.roomMeta.inviteCode)}
-                        onFocus={(e) => e.currentTarget.select()}
-                        aria-label={s.inviteCardTitle}
-                        className="h-7 min-w-0 flex-1 rounded-lg border border-sky-200/20 bg-[#040c1f] px-2 font-mono text-[10px] text-sky-50/90 focus:border-sky-300/60 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyInviteLink()}
-                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-sky-300/45 bg-sky-500/25 px-2 text-[10px] font-semibold text-white hover:bg-sky-500/35 cursor-pointer whitespace-nowrap"
-                      >
-                        {copiedInvite === 'link' ? (
-                          <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" />
-                        ) : (
-                          <Copy className="h-3 w-3" aria-hidden="true" />
-                        )}
-                        <span>{copiedInvite === 'link' ? s.linkCopied : s.inviteLink}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {raisedHands.length > 0 && (
-                    <div className="space-y-1 border-b border-sky-200/15 pb-2">
-                      <div className="px-1 text-[10.5px] font-semibold text-amber-300">
-                        {s.raisedHandsQueue} ({raisedHands.length})
+              {!sideCollapsed &&
+                (sideTab === 'participants' ? (
+                  <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
+                    <div
+                      data-testid="chavruta-room-invite-card"
+                      className="rounded-xl border border-[#C69E4B]/28 bg-[#0B0D12] p-2 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#E4CFA3]">
+                        <span className="inline-flex items-center gap-1">
+                          <Link2 className="h-3 w-3 text-[#C69E4B]" aria-hidden="true" />
+                          <span>{s.inviteCardTitle}</span>
+                        </span>
+                        <span className="font-mono text-[9.5px] text-[#B7B0A1]">
+                          {room.roomMeta.inviteCode}
+                        </span>
                       </div>
-                      {raisedHands.map((p) => (
-                        <div
-                          key={`hand-${p.id}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-amber-400/10 px-2 py-1.5 text-[11px]"
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          readOnly
+                          value={buildRoomInviteUrl(room.roomMeta.inviteCode)}
+                          onFocus={(e) => e.currentTarget.select()}
+                          aria-label={s.inviteCardTitle}
+                          className="h-6 min-w-0 flex-1 rounded-md border border-[#C69E4B]/20 bg-[#14171D] px-2 font-mono text-[9.5px] text-[#F6EFE0] focus:border-[#C69E4B]/60 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyInviteLink()}
+                          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-[#C69E4B]/45 bg-[#C69E4B]/22 px-2 text-[9.5px] font-semibold text-[#F6EFE0] hover:bg-[#C69E4B]/35 cursor-pointer whitespace-nowrap"
                         >
-                          <span className="truncate font-medium text-amber-100">{p.name}</span>
-                          {room.isModerator && (
-                            <button
-                              type="button"
-                              onClick={() => room.hostGrantFloor(p.id)}
-                              className="shrink-0 rounded-md bg-amber-400/25 px-2 py-1 text-[10px] font-semibold text-amber-100 hover:bg-amber-400/40 cursor-pointer"
-                            >
-                              {s.grantFloor}
-                            </button>
+                          {copiedInvite === 'link' ? (
+                            <Check className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-2.5 w-2.5" aria-hidden="true" />
                           )}
-                        </div>
-                      ))}
+                          <span>{copiedInvite === 'link' ? s.linkCopied : s.inviteLink}</span>
+                        </button>
+                      </div>
                     </div>
-                  )}
 
-                  <ul className="space-y-1">
-                    {room.participants.map((p) => {
-                      const isSelf = p.id === room.selfId;
-                      return (
-                        <li
-                          key={p.id}
-                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.06] text-[11px]"
-                        >
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            {p.role === 'host' && (
-                              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-label={s.hostRole} />
-                            )}
-                            {p.role === 'cohost' && (
-                              <Shield className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-label={s.cohostRole} />
-                            )}
-                            <span className="truncate text-white/95">
-                              {p.name}
-                              {isSelf ? ` (${s.you})` : ''}
-                            </span>
-                            {p.muted ? (
-                              <MicOff className="h-3 w-3 shrink-0 text-rose-300/85" aria-hidden="true" />
-                            ) : (
-                              <Mic className="h-3 w-3 shrink-0 text-emerald-300" aria-hidden="true" />
+                    {raisedHands.length > 0 && (
+                      <div className="space-y-1 border-b border-[#C69E4B]/18 pb-2">
+                        <div className="px-1 text-[10px] font-semibold text-[#E4CFA3]">
+                          {s.raisedHandsQueue} ({raisedHands.length})
+                        </div>
+                        {raisedHands.map((p) => (
+                          <div
+                            key={`hand-${p.id}`}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-[#C69E4B]/30 bg-[#C69E4B]/12 px-2 py-1 text-[10.5px]"
+                          >
+                            <span className="truncate font-medium text-[#F6EFE0]">{p.name}</span>
+                            {room.isModerator && (
+                              <button
+                                type="button"
+                                onClick={() => room.hostGrantFloor(p.id)}
+                                className="shrink-0 rounded-md bg-[#C69E4B]/28 px-2 py-0.5 text-[9.5px] font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/42 cursor-pointer"
+                              >
+                                {s.grantFloor}
+                              </button>
                             )}
                           </div>
+                        ))}
+                      </div>
+                    )}
 
-                          {room.isModerator && !isSelf && p.role !== 'host' && (
-                            <div className="flex shrink-0 items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => room.hostGrantFloor(p.hasRabbiFloor ? null : p.id)}
-                                title={p.hasRabbiFloor ? s.releaseFloor : s.grantFloor}
-                                aria-label={p.hasRabbiFloor ? s.releaseFloor : s.grantFloor}
-                                className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer ${
-                                  p.hasRabbiFloor
-                                    ? 'bg-sky-500/30 text-sky-100'
-                                    : 'text-sky-100/70 hover:bg-white/10'
-                                }`}
-                              >
-                                <Sparkles className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => room.hostMuteParticipant(p.id)}
-                                title={s.muteParticipant}
-                                aria-label={s.muteParticipant}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-sky-100/70 hover:bg-white/10 cursor-pointer"
-                              >
-                                <VolumeX className="h-3 w-3" />
-                              </button>
-                              {room.isHost && (
+                    <ul className="space-y-0.5">
+                      {room.participants.map((p) => {
+                        const isSelf = p.id === room.selfId;
+                        return (
+                          <li
+                            key={p.id}
+                            className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-[#C69E4B]/10 text-[10.5px]"
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              {p.role === 'host' && (
+                                <Crown
+                                  className="h-3 w-3 shrink-0 text-[#DEC078]"
+                                  aria-label={s.hostRole}
+                                />
+                              )}
+                              {p.role === 'cohost' && (
+                                <Shield
+                                  className="h-3 w-3 shrink-0 text-[#E4CFA3]"
+                                  aria-label={s.cohostRole}
+                                />
+                              )}
+                              <span className="truncate text-[#F6EFE0]">
+                                {p.name}
+                                {isSelf ? ` (${s.you})` : ''}
+                              </span>
+                              {p.muted ? (
+                                <MicOff
+                                  className="h-2.5 w-2.5 shrink-0 text-rose-300/85"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Mic
+                                  className="h-2.5 w-2.5 shrink-0 text-[#DEC078]"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </div>
+
+                            {room.isModerator && !isSelf && p.role !== 'host' && (
+                              <div className="flex shrink-0 items-center gap-0.5">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    room.hostSetRole(
-                                      p.id,
-                                      p.role === 'cohost' ? 'participant' : 'cohost'
-                                    )
-                                  }
-                                  title={p.role === 'cohost' ? s.demoteCohost : s.promoteCohost}
-                                  aria-label={p.role === 'cohost' ? s.demoteCohost : s.promoteCohost}
-                                  className="flex h-7 w-7 items-center justify-center rounded-md text-sky-200/85 hover:bg-white/10 cursor-pointer"
+                                  onClick={() => room.hostGrantFloor(p.hasRabbiFloor ? null : p.id)}
+                                  title={p.hasRabbiFloor ? s.releaseFloor : s.grantFloor}
+                                  aria-label={p.hasRabbiFloor ? s.releaseFloor : s.grantFloor}
+                                  className={`flex h-6 w-6 items-center justify-center rounded-md cursor-pointer ${
+                                    p.hasRabbiFloor
+                                      ? 'bg-[#C69E4B]/30 text-[#FFF6DC]'
+                                      : 'text-[#DFC27C] hover:bg-white/10'
+                                  }`}
                                 >
-                                  <Shield className="h-3 w-3" />
+                                  <Sparkles className="h-3 w-3" />
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => room.hostRemoveParticipant(p.id)}
-                                title={s.removeParticipant}
-                                aria-label={s.removeParticipant}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-rose-300/85 hover:bg-rose-500/20 cursor-pointer"
+                                <button
+                                  type="button"
+                                  onClick={() => room.hostMuteParticipant(p.id)}
+                                  title={s.muteParticipant}
+                                  aria-label={s.muteParticipant}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-[#DFC27C] hover:bg-white/10 cursor-pointer"
+                                >
+                                  <VolumeX className="h-3 w-3" />
+                                </button>
+                                {room.isHost && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      room.hostSetRole(
+                                        p.id,
+                                        p.role === 'cohost' ? 'participant' : 'cohost'
+                                      )
+                                    }
+                                    title={p.role === 'cohost' ? s.demoteCohost : s.promoteCohost}
+                                    aria-label={
+                                      p.role === 'cohost' ? s.demoteCohost : s.promoteCohost
+                                    }
+                                    className="flex h-6 w-6 items-center justify-center rounded-md text-[#E4CFA3] hover:bg-white/10 cursor-pointer"
+                                  >
+                                    <Shield className="h-3 w-3" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => room.hostRemoveParticipant(p.id)}
+                                  title={s.removeParticipant}
+                                  aria-label={s.removeParticipant}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-rose-300/85 hover:bg-rose-500/20 cursor-pointer"
+                                >
+                                  <UserMinus className="h-3 w-3" />
+                                </button>
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : (
+                  <>
+                    <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-1.5 text-[11px]">
+                      {room.chat.length === 0 ? (
+                        <p className="py-6 text-center text-[10.5px] text-[#B7B0A1]/70">
+                          {s.emptyChat}
+                        </p>
+                      ) : (
+                        room.chat.map((msg) => {
+                          if (msg.kind === 'system') {
+                            return (
+                              <div
+                                key={msg.id}
+                                className="text-center text-[9.5px] text-[#B7B0A1]/70"
                               >
-                                <UserMinus className="h-3 w-3" />
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ) : (
-                <>
-                  <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2 text-[11.5px]">
-                    {room.chat.length === 0 ? (
-                      <p className="py-8 text-center text-[11px] text-sky-100/50">
-                        {s.emptyChat}
-                      </p>
-                    ) : (
-                      room.chat.map((msg) => {
-                        if (msg.kind === 'system') {
+                                {msg.text}
+                              </div>
+                            );
+                          }
+                          const isRabbiMsg = msg.kind === 'rabbi_transcript';
+                          const isRabbiQ = msg.kind === 'rabbi_question';
                           return (
                             <div
                               key={msg.id}
-                              className="text-center text-[10px] text-sky-200/55"
+                              className={`rounded-lg px-2 py-1.5 ${
+                                isRabbiMsg
+                                  ? 'bg-[#C69E4B]/14 border border-[#C69E4B]/35'
+                                  : isRabbiQ
+                                    ? 'bg-[#1D2028] border border-[#C69E4B]/25'
+                                    : 'bg-[#161920] border border-white/[0.06]'
+                              }`}
                             >
-                              {msg.text}
-                            </div>
-                          );
-                        }
-                        const isRabbiMsg = msg.kind === 'rabbi_transcript';
-                        const isRabbiQ = msg.kind === 'rabbi_question';
-                        return (
-                          <div
-                            key={msg.id}
-                            className={`rounded-xl px-2.5 py-1.5 backdrop-blur-sm ${
-                              isRabbiMsg
-                                ? 'bg-sky-500/18 border border-sky-300/30'
-                                : isRabbiQ
-                                  ? 'bg-indigo-500/20 border border-indigo-300/30'
-                                  : 'bg-white/[0.07] border border-white/10'
-                            }`}
-                          >
-                            <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-sky-100/70">
-                              <span className="font-semibold text-sky-50">
+                              <div className="mb-0.5 text-[9.5px] font-semibold text-[#E4CFA3]">
                                 {msg.senderName}
                                 {isRabbiQ
                                   ? ` · ${s.rabbiQuestionBadge}`
                                   : isRabbiMsg
                                     ? ` · ${s.rabbiReplyBadge}`
                                     : ''}
-                              </span>
+                              </div>
+                              <p dir="auto" className="whitespace-pre-wrap break-words text-[#F6EFE0]">
+                                {msg.text}
+                              </p>
                             </div>
-                            <p dir="auto" className="whitespace-pre-wrap break-words text-white/95">
-                              {msg.text}
-                            </p>
-                          </div>
-                        );
-                      })
-                    )}
-                    <div ref={chatEndRef} />
-                  </div>
+                          );
+                        })
+                      )}
+                      <div ref={chatEndRef} />
+                    </div>
 
-                  <form
-                    onSubmit={handleSendChatOrQuestion}
-                    className="shrink-0 space-y-1.5 border-t border-sky-300/18 p-2"
-                  >
-                    <div className="flex items-center gap-1 text-[10px]">
-                      <button
-                        type="button"
-                        onClick={() => setChatTarget('room')}
-                        className={`rounded-full px-2.5 py-0.5 font-semibold cursor-pointer ${
-                          chatTarget === 'room'
-                            ? 'bg-sky-500/30 text-white'
-                            : 'text-sky-100/60 hover:text-white'
-                        }`}
-                      >
-                        {s.chatTargetRoom}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setChatTarget('rabbi')}
-                        className={`rounded-full px-2.5 py-0.5 font-semibold cursor-pointer ${
-                          chatTarget === 'rabbi'
-                            ? 'bg-sky-500/30 text-white'
-                            : 'text-sky-100/60 hover:text-white'
-                        }`}
-                      >
-                        {s.chatTargetRabbi}
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={chatDraft}
-                        onChange={(e) => setChatDraft(e.target.value)}
-                        placeholder={
-                          chatTarget === 'rabbi' ? s.askRabbiPlaceholder : s.chatPlaceholder
-                        }
-                        className="h-9 min-w-0 flex-1 rounded-full border border-sky-200/20 bg-[#040d23]/80 px-3 text-xs text-white placeholder:text-sky-100/40 focus:border-sky-300/65 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!chatDraft.trim()}
-                        aria-label={s.send}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-sky-300/45 bg-sky-500/30 text-white hover:bg-sky-400/45 disabled:opacity-40 cursor-pointer"
-                      >
-                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </form>
-                </>
-              )}
+                    <form
+                      onSubmit={handleSendChatOrQuestion}
+                      className="shrink-0 space-y-1 border-t border-[#C69E4B]/18 p-1.5"
+                    >
+                      <div className="flex items-center gap-1 text-[9.5px]">
+                        <button
+                          type="button"
+                          onClick={() => setChatTarget('room')}
+                          className={`rounded-full px-2 py-0.5 font-semibold cursor-pointer ${
+                            chatTarget === 'room'
+                              ? 'bg-[#C69E4B]/28 text-[#FFF6DC]'
+                              : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                          }`}
+                        >
+                          {s.chatTargetRoom}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setChatTarget('rabbi')}
+                          className={`rounded-full px-2 py-0.5 font-semibold cursor-pointer ${
+                            chatTarget === 'rabbi'
+                              ? 'bg-[#C69E4B]/28 text-[#FFF6DC]'
+                              : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                          }`}
+                        >
+                          {s.chatTargetRabbi}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={chatDraft}
+                          onChange={(e) => setChatDraft(e.target.value)}
+                          placeholder={
+                            chatTarget === 'rabbi' ? s.askRabbiPlaceholder : s.chatPlaceholder
+                          }
+                          className="h-8 min-w-0 flex-1 rounded-full border border-[#C69E4B]/25 bg-[#090B0E] px-3 text-[11px] text-[#F6EFE0] placeholder:text-[#B7B0A1]/50 focus:border-[#C69E4B]/65 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!chatDraft.trim()}
+                          aria-label={s.send}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/45 bg-[#C69E4B]/22 text-[#E4CFA3] hover:bg-[#C69E4B]/38 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Send className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                ))}
             </aside>
           )}
         </div>
 
-        {/* Premium Glassmorphism Control Deck + Bottom Connection Status Bar */}
-        <footer className="relative z-20 shrink-0 border-t border-sky-400/30 bg-[linear-gradient(180deg,rgba(15,38,94,0.78)_0%,rgba(6,17,44,0.92)_100%)] backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(147,197,253,0.35),0_-10px_30px_rgba(3,10,30,0.45)] pb-[env(safe-area-inset-bottom)]">
-          {/* Glowing bottom rim highlight matching reference design */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-sky-300/80 to-transparent"
-          />
-
-          {/* Circular Glass Control Deck */}
-          <div className="flex flex-wrap items-start justify-center gap-x-2 gap-y-2.5 px-2.5 pt-3 pb-2.5 sm:gap-x-3 sm:px-4">
-            <DockCircleButton
-              icon={room.isCameraOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5 text-rose-200" />}
-              label={s.camera}
-              active={room.isCameraOn}
-              onClick={() => void room.toggleCamera()}
-              ariaPressed={room.isCameraOn}
-              title={room.isCameraOn ? s.cameraOn : s.cameraOff}
-              subChevron
-              onChevronClick={(e) => {
-                e.stopPropagation();
-                openDeviceSettingsModal();
-              }}
-              chevronAriaLabel={s.cameraDevice}
-            />
-
-            <DockCircleButton
-              icon={room.isMicOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5 text-rose-200" />}
-              label={s.mic}
-              active={room.isMicOn}
-              onClick={() => void room.toggleMic()}
-              ariaPressed={room.isMicOn}
-              title={room.isMicOn ? s.micOn : s.micOff}
-              subChevron
-              onChevronClick={(e) => {
-                e.stopPropagation();
-                openDeviceSettingsModal();
-              }}
-              chevronAriaLabel={s.micDevice}
-            />
-
-            <DockCircleButton
-              dataTestId="chavruta-room-screen-share-btn"
-              icon={room.isScreenSharing ? <MonitorOff className="h-5 w-5" /> : <MonitorUp className="h-5 w-5" />}
-              label={room.isScreenSharing ? s.stopScreenShare : s.shareScreen}
-              active={room.isScreenSharing}
-              disabled={!room.isScreenSharing && !room.canShareScreen}
-              ariaPressed={room.isScreenSharing}
-              title={
-                room.isScreenSharing
-                  ? s.stopScreenShare
-                  : !room.canShareScreen
-                    ? s.errHostBlockedScreenShare
-                    : s.shareScreen
+        {/* SCULPTED OBSIDIAN & GOLD BOTTOM DOCK (Exact match to Image 2!) */}
+        <ChavrutaRoomSculptedDock
+          strings={s}
+          railItems={railItems}
+          handRaised={Boolean(room.selfParticipant?.handRaisedAt)}
+          onToggleHand={room.toggleHandRaise}
+          rabbiActive={isRabbiActive}
+          rabbiSpeaking={room.isRabbiSpeaking}
+          onClickRabbi={() => {
+            if (room.isModerator) {
+              if (isRabbiActive) {
+                room.stopRabbi();
+              } else {
+                startRabbiWithBestKey();
               }
-              onClick={() => void room.toggleScreenShare()}
-            />
-
-            <DockCircleButton
-              icon={<Users className="h-5 w-5" />}
-              label={s.participants}
-              active={sideTab === 'participants'}
-              badge={room.participants.length}
-              onClick={() => setSideTab((t) => (t === 'participants' ? 'none' : 'participants'))}
-            />
-
-            <DockCircleButton
-              icon={<MessageSquareText className="h-5 w-5" />}
-              label={s.chat}
-              active={sideTab === 'chat'}
-              onClick={() => setSideTab((t) => (t === 'chat' ? 'none' : 'chat'))}
-            />
-
-            <DockCircleButton
-              dataTestId="chavruta-room-daf-sync-toggle"
-              icon={<Crosshair className="h-5 w-5" />}
-              label={s.whiteboard}
-              active={dafSyncEnabled}
-              ariaPressed={dafSyncEnabled}
-              title={dafSyncEnabled ? s.dafSyncOn : s.dafSyncOff}
-              onClick={() => {
-                setDafSyncEnabled((prev) => {
-                  const next = !prev;
-                  saveDafSyncEnabled(next);
-                  return next;
-                });
-              }}
-            />
-
-            <DockCircleButton
-              icon={<Bot className="h-5 w-5" />}
-              label={s.aiRabbi}
-              active={isRabbiActive}
-              ariaPressed={isRabbiActive}
-              title={s.rabbiSharedTitle}
-              onClick={() => {
-                if (room.isModerator) {
-                  if (isRabbiActive) {
-                    room.stopRabbi();
-                  } else {
-                    startRabbiWithBestKey();
-                  }
-                } else {
-                  setSideTab('chat');
-                  setChatTarget('rabbi');
-                }
-              }}
-            />
-
-            <DockCircleButton
-              icon={<Hand className="h-5 w-5" />}
-              label={s.raiseHand}
-              active={Boolean(room.selfParticipant?.handRaisedAt)}
-              ariaPressed={Boolean(room.selfParticipant?.handRaisedAt)}
-              title={room.selfParticipant?.handRaisedAt ? s.lowerHand : s.raiseHand}
-              onClick={room.toggleHandRaise}
-            />
-
-            <DockCircleButton
-              dataTestId="chavruta-room-context-btn"
-              icon={<FileText className="h-5 w-5" />}
-              label={s.sources}
-              active={showContextDrawer || room.attachedContexts.length > 0}
-              ariaPressed={showContextDrawer}
-              badge={room.attachedContexts.length > 0 ? room.attachedContexts.length : null}
-              onClick={() => setShowContextDrawer(true)}
-            />
-
-            <DockCircleButton
-              dataTestId="chavruta-room-visual-btn"
-              icon={<ImageIcon className="h-5 w-5" />}
-              label={s.visualStudio}
-              active={room.visualOpen || room.visualHistory.length > 0}
-              ariaPressed={room.visualOpen}
-              badge={room.visualHistory.length > 0 ? room.visualHistory.length : null}
-              onClick={() => room.openVisualStudio()}
-            />
-
-            <DockCircleButton
-              icon={
-                copiedInvite === 'link' ? (
-                  <Check className="h-5 w-5 text-emerald-200" />
-                ) : (
-                  <Link2 className="h-5 w-5" />
-                )
-              }
-              label={copiedInvite === 'link' ? s.linkCopied : s.inviteLink}
-              active={copiedInvite === 'link'}
-              title={s.copyInviteLink}
-              onClick={() => void handleCopyInviteLink()}
-            />
-
-            <DockCircleButton
-              dataTestId="chavruta-room-settings-btn"
-              icon={<Settings className="h-5 w-5" />}
-              label={s.settings}
-              active={showDeviceSettings}
-              ariaHasPopup="dialog"
-              onClick={openDeviceSettingsModal}
-            />
-
-            {room.isModerator && (
-              <div ref={hostMenuRef} className="relative">
-                <DockCircleButton
-                  dataTestId="chavruta-host-menu-btn"
-                  icon={<SlidersHorizontal className="h-5 w-5" />}
-                  label={s.hostControls}
-                  active={showHostMenu}
-                  ariaHasPopup="menu"
-                  ariaExpanded={showHostMenu}
-                  onClick={() => setShowHostMenu((v) => !v)}
-                />
-                {showHostMenu && (
-                  <div
-                    role="menu"
-                    data-testid="chavruta-host-menu"
-                    aria-label={s.hostControls}
-                    className={`absolute bottom-full ${isRtl ? 'left-0' : 'right-0'} mb-2.5 z-[450] w-64 max-w-[calc(100vw-24px)] rounded-2xl border border-sky-300/40 bg-[#081a42]/95 p-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.72)] backdrop-blur-2xl space-y-1.5 text-[11.5px]`}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        room.hostMuteAll();
-                        setShowHostMenu(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-start text-white hover:bg-white/10 cursor-pointer"
-                    >
-                      <VolumeX className="h-4 w-4 text-rose-300 shrink-0" />
-                      <span>{s.muteAll}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() =>
-                        room.hostUpdateSettings({ isLocked: !room.settings.isLocked })
-                      }
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-start text-white hover:bg-white/10 cursor-pointer"
-                    >
-                      {room.settings.isLocked ? (
-                        <Unlock className="h-4 w-4 text-emerald-300 shrink-0" />
-                      ) : (
-                        <Lock className="h-4 w-4 text-amber-300 shrink-0" />
-                      )}
-                      <span>{room.settings.isLocked ? s.unlockRoom : s.lockRoom}</span>
-                    </button>
-                    <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.06] cursor-pointer">
-                      <span>{s.allowSelfUnmuteLabel}</span>
-                      <input
-                        type="checkbox"
-                        checked={room.settings.allowSelfUnmute}
-                        onChange={(e) =>
-                          room.hostUpdateSettings({ allowSelfUnmute: e.target.checked })
-                        }
-                        className="accent-sky-400"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.06] cursor-pointer">
-                      <span>{s.allowAskRabbiLabel}</span>
-                      <input
-                        type="checkbox"
-                        checked={room.settings.allowParticipantAskRabbi}
-                        onChange={(e) =>
-                          room.hostUpdateSettings({ allowParticipantAskRabbi: e.target.checked })
-                        }
-                        className="accent-sky-400"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 hover:bg-white/[0.06] cursor-pointer">
-                      <span>{s.allowScreenShareLabel}</span>
-                      <input
-                        type="checkbox"
-                        data-testid="chavruta-host-screen-share-toggle"
-                        checked={room.settings.allowParticipantScreenShare !== false}
-                        onChange={(e) =>
-                          room.hostUpdateSettings({
-                            allowParticipantScreenShare: e.target.checked,
-                          })
-                        }
-                        className="accent-sky-400"
-                      />
-                    </label>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <DockCircleButton
-              dataTestId="chavruta-room-leave-btn"
-              icon={<PhoneOff className="h-5 w-5" />}
-              label={s.leave}
-              danger
-              onClick={() => {
-                setIsFullscreen(false);
-                onFullWidthChange?.(false);
-                void room.leaveRoom();
-              }}
-            />
-          </div>
-
-          {/* Bottom Quality / Security / LiveKit Status Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/12 bg-[#040e27]/65 px-3.5 py-1.5 text-[11px]">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className={`inline-flex items-center gap-1.5 font-medium ${qualityColor}`}>
-                <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
-                  {[1, 2, 3, 4].map((bar) => (
-                    <span
-                      key={bar}
-                      style={{ height: `${bar * 25}%` }}
-                      className={`w-[3px] rounded-sm ${
-                        bar <= qualityBarsActive ? 'bg-current' : 'bg-white/20'
-                      }`}
-                    />
-                  ))}
-                </span>
-                <Signal className="sr-only" aria-hidden="true" />
-                <span>{qualityLabel}</span>
-              </span>
-              <span className="hidden sm:inline text-sky-200/25" aria-hidden="true">|</span>
-              <span className="inline-flex items-center gap-1.5 text-sky-100/80">
-                <ShieldCheck
-                  className={`h-3.5 w-3.5 ${isSecureContext ? 'text-sky-300' : 'text-amber-300'}`}
-                  aria-hidden="true"
-                />
-                <span>{isSecureContext ? s.secureConnection : s.insecureConnection}</span>
-              </span>
-            </div>
-
-            <div
-              data-testid="chavruta-room-livekit-badge"
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
-                livekitBadgeState === 'connected'
-                  ? 'border-indigo-400/50 bg-indigo-500/25 text-indigo-100 shadow-[0_0_12px_rgba(99,102,241,0.3)]'
-                  : livekitBadgeState === 'connecting'
-                    ? 'border-amber-300/45 bg-amber-500/20 text-amber-100'
-                    : 'border-sky-200/20 bg-white/[0.06] text-sky-100/65'
-              }`}
-            >
-              <span
-                className={`flex h-4 w-4 items-center justify-center rounded-full ${
-                  livekitBadgeState === 'connected'
-                    ? 'bg-violet-500 text-white'
-                    : livekitBadgeState === 'connecting'
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'bg-white/15 text-sky-100/80'
-                }`}
-              >
-                <Zap className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-              </span>
-              <span>
-                {livekitBadgeState === 'connected'
-                  ? s.livekitConnected
-                  : livekitBadgeState === 'connecting'
-                    ? s.livekitConnecting
-                    : s.livekitUnavailable}
-              </span>
-            </div>
-          </div>
-        </footer>
+            } else {
+              setSideTab('chat');
+              setSideCollapsed(false);
+              setChatTarget('rabbi');
+            }
+          }}
+          onLeave={() => {
+            setIsFullscreen(false);
+            onFullWidthChange?.(false);
+            void room.leaveRoom();
+          }}
+          quality={effectiveQuality}
+          qualityLabel={qualityLabel}
+          isSecureContext={isSecureContext}
+          livekitState={livekitBadgeState}
+          hostMenuSlot={hostMenuElement}
+        />
 
         {/* Audio / Video Device Settings Dialog */}
         {showDeviceSettings && (
@@ -1956,35 +1856,35 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             role="dialog"
             aria-modal="true"
             aria-label={s.deviceSettings}
-            className="fixed inset-0 z-[460] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-[460] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
             onClick={() => setShowDeviceSettings(false)}
           >
             <div
               dir={isRtl ? 'rtl' : 'ltr'}
-              className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-sky-300/35 bg-[#07183c]/95 text-white shadow-2xl backdrop-blur-2xl"
+              className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#C69E4B]/45 bg-[#12151B] text-[#F6EFE0] shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-200/15 bg-[#0b204d]/75 px-4 py-3">
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <Settings className="h-4 w-4 text-sky-300" aria-hidden="true" />
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/22 bg-[#181B22] px-4 py-2.5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[#E4CFA3]">
+                  <Settings className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
                   <span>{s.deviceSettings}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowDeviceSettings(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 text-sky-100 hover:bg-white/10 cursor-pointer"
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-[#C69E4B]/25 text-[#DFC27C] hover:bg-white/10 cursor-pointer"
                   aria-label={s.close}
                 >
                   <X className="h-4 w-4" />
                 </button>
               </header>
-              <div className="space-y-4 overflow-y-auto p-4 text-xs">
-                <label className="block space-y-1.5">
-                  <span className="font-medium text-sky-100">{s.cameraDevice}</span>
+              <div className="space-y-3.5 overflow-y-auto p-4 text-xs">
+                <label className="block space-y-1">
+                  <span className="font-medium text-[#E4CFA3]">{s.cameraDevice}</span>
                   <select
                     value={room.selectedVideoInputId}
                     onChange={(e) => void room.selectVideoDevice(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23] px-3 text-xs text-white focus:border-sky-300/70 focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-[#C69E4B]/30 bg-[#0A0C10] px-3 text-xs text-[#F6EFE0] focus:border-[#E4CFA3] focus:outline-none"
                   >
                     <option value="">{s.defaultDevice}</option>
                     {room.availableVideoInputs.map((dev, idx) => (
@@ -1995,12 +1895,12 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   </select>
                 </label>
 
-                <label className="block space-y-1.5">
-                  <span className="font-medium text-sky-100">{s.micDevice}</span>
+                <label className="block space-y-1">
+                  <span className="font-medium text-[#E4CFA3]">{s.micDevice}</span>
                   <select
                     value={room.selectedAudioInputId}
                     onChange={(e) => void room.selectAudioDevice(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23] px-3 text-xs text-white focus:border-sky-300/70 focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-[#C69E4B]/30 bg-[#0A0C10] px-3 text-xs text-[#F6EFE0] focus:border-[#E4CFA3] focus:outline-none"
                   >
                     <option value="">{s.defaultDevice}</option>
                     {room.availableAudioInputs.map((dev, idx) => (
@@ -2011,11 +1911,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   </select>
                 </label>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sky-200/15">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#C69E4B]/18">
                   <button
                     type="button"
                     onClick={() => void room.refreshMediaDevices()}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-sky-200/25 bg-white/[0.07] px-3 text-xs text-sky-50 hover:bg-white/[0.15] cursor-pointer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#C69E4B]/30 bg-[#1B1E26] px-3 text-xs text-[#E4CFA3] hover:bg-[#242833] cursor-pointer"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     <span>{s.refreshDevices}</span>
@@ -2027,7 +1927,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                         setShowDeviceSettings(false);
                         setShowGeminiSettings(true);
                       }}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-sky-300/45 bg-sky-500/25 px-3 text-xs font-semibold text-white hover:bg-sky-500/35 cursor-pointer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#C69E4B]/55 bg-[#C69E4B]/22 px-3 text-xs font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/35 cursor-pointer"
                     >
                       <KeyRound className="h-3.5 w-3.5" />
                       <span>{s.aiSettings}</span>
@@ -2050,18 +1950,18 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           >
             <div
               dir={isRtl ? 'rtl' : 'ltr'}
-              className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-sky-300/35 bg-[#07183c]/95 text-white shadow-2xl backdrop-blur-2xl"
+              className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#C69E4B]/45 bg-[#12151B] text-[#F6EFE0] shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-200/15 bg-[#0b204d]/75 px-4 py-3">
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <KeyRound className="h-4 w-4 text-sky-300" aria-hidden="true" />
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/22 bg-[#181B22] px-4 py-2.5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[#E4CFA3]">
+                  <KeyRound className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
                   <span>{s.geminiApiKeySettings}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowGeminiSettings(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/20 text-sky-100 hover:bg-white/10 cursor-pointer"
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-[#C69E4B]/25 text-[#DFC27C] hover:bg-white/10 cursor-pointer"
                   aria-label={s.close}
                 >
                   <X className="h-4 w-4" />
@@ -2070,11 +1970,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3">
                 <GeminiSettingsSection isDark />
               </div>
-              <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-sky-200/15 bg-[#0b204d]/75 px-4 py-3">
+              <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-[#C69E4B]/22 bg-[#181B22] px-4 py-2.5">
                 <button
                   type="button"
                   onClick={() => setShowGeminiSettings(false)}
-                  className="h-9 rounded-full border border-sky-200/25 px-4 text-xs text-sky-100 hover:bg-white/10 cursor-pointer"
+                  className="h-8 rounded-full border border-[#C69E4B]/30 px-4 text-xs text-[#DFC27C] hover:bg-white/10 cursor-pointer"
                 >
                   {s.close}
                 </button>
@@ -2085,7 +1985,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                       setShowGeminiSettings(false);
                       startRabbiWithBestKey();
                     }}
-                    className="h-9 rounded-full border border-emerald-400/50 bg-emerald-500/25 px-4 text-xs font-semibold text-emerald-50 hover:bg-emerald-500/35 cursor-pointer"
+                    className="h-8 rounded-full border border-[#C69E4B]/55 bg-[#C69E4B]/25 px-4 text-xs font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/40 cursor-pointer"
                   >
                     {s.rabbiStart}
                   </button>
@@ -2129,17 +2029,17 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   }
 
   // =========================================================================
-  // VIEW 2: LOBBY / CREATE / PRE-JOIN (Glassmorphism Theme)
+  // VIEW 2: LOBBY / CREATE / PRE-JOIN (Obsidian & Gold Theme)
   // =========================================================================
   return (
     <section
       dir={isRtl ? 'rtl' : 'ltr'}
       data-testid="chavruta-group-room-lobby"
       aria-label={s.studyRoomTitle}
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-3xl border border-sky-400/30 bg-[radial-gradient(125%_110%_at_50%_0%,#133275_0%,#081739_48%,#040a1a_100%)] text-white shadow-[0_24px_60px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(147,197,253,0.3)]"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-2xl border border-[#C69E4B]/40 bg-[radial-gradient(125%_110%_at_50%_0%,#23262E_0%,#14171D_48%,#090B0E_100%)] text-[#F6EFE0] shadow-[0_20px_54px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(228,207,163,0.22)]"
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-300/20 bg-[#0b1f4d]/65 px-4 py-3 backdrop-blur-xl">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/22 bg-[#12141A]/95 px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
           {subMode !== 'browse' && (
             <button
               type="button"
@@ -2148,23 +2048,21 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 setPendingTargetCode(null);
                 setSubMode('browse');
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/25 bg-white/[0.08] text-white hover:bg-white/[0.15] cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#C69E4B]/30 bg-[#181B22] text-[#E4CFA3] hover:bg-white/10 cursor-pointer"
               aria-label={s.back}
             >
-              <ArrowLeft className={`h-4 w-4 ${isRtl ? 'rotate-180' : ''}`} />
+              <ArrowLeft className={`h-3.5 w-3.5 ${isRtl ? 'rotate-180' : ''}`} />
             </button>
           )}
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-white">
+            <h2 className="truncate text-sm font-semibold text-[#E4CFA3]">
               {subMode === 'create'
                 ? s.createRoom
                 : subMode === 'prejoin'
                   ? s.joinRoom
                   : s.studyRoomTitle}
             </h2>
-            <p className="truncate text-[11px] text-sky-100/70">
-              {s.studyRoomsSubtitle}
-            </p>
+            <p className="truncate text-[10.5px] text-[#B7B0A1]">{s.studyRoomsSubtitle}</p>
           </div>
         </div>
         <button
@@ -2173,19 +2071,19 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             stopPrejoinPreview();
             onClose();
           }}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-200/25 bg-white/[0.08] text-sky-100 hover:bg-white/[0.15] cursor-pointer"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/30 bg-[#181B22] text-[#DFC27C] hover:bg-white/10 cursor-pointer"
           aria-label={s.close}
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3.5">
         {!roomWsSupported && (
           <div
             role="status"
             data-testid="chavruta-room-ws-warning"
-            className="rounded-xl border border-amber-300/40 bg-amber-950/45 px-3 py-2 text-xs text-amber-100"
+            className="rounded-xl border border-[#C69E4B]/40 bg-[#1E1A11] px-3 py-2 text-xs text-[#E4CFA3]"
           >
             {s.wsNotConfiguredWarning}
           </div>
@@ -2208,7 +2106,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   setLobbyError(null);
                   setSubMode('create');
                 }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 px-5 text-xs font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:from-sky-300 hover:to-blue-500 whitespace-nowrap cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E4CFA3]/75 bg-[linear-gradient(180deg,#D4B46A_0%,#9E7524_100%)] px-4 text-xs font-semibold text-[#0B0C0F] shadow-[0_0_16px_rgba(198,158,75,0.32)] hover:brightness-110 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
                 <span>{s.createNewRoom}</span>
@@ -2217,14 +2115,13 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 type="button"
                 onClick={() => void fetchPublicRooms()}
                 disabled={loadingRooms}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-sky-200/25 bg-white/[0.08] px-4 text-xs font-medium text-sky-50 hover:bg-white/[0.15] whitespace-nowrap cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#C69E4B]/30 bg-[#181B22] px-3.5 text-xs font-medium text-[#E4CFA3] hover:bg-[#222630] whitespace-nowrap cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingRooms ? 'animate-spin' : ''}`} />
                 <span>{s.refresh}</span>
               </button>
             </div>
 
-            {/* Join by Invite Code or Full Invite Link */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -2238,7 +2135,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 setLobbyError(null);
                 setSubMode('prejoin');
               }}
-              className="flex flex-col sm:flex-row gap-2 border-y border-sky-300/15 py-3"
+              className="flex flex-col sm:flex-row gap-2 border-y border-[#C69E4B]/18 py-2.5"
             >
               <input
                 type="text"
@@ -2246,50 +2143,49 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 value={inviteInput}
                 onChange={(e) => setInviteInput(e.target.value)}
                 placeholder={s.inviteInputPlaceholder}
-                className="h-10 min-w-0 flex-1 rounded-full border border-sky-200/25 bg-[#040d23]/80 px-4 font-mono text-xs tracking-wide text-white placeholder:font-sans placeholder:normal-case placeholder:text-sky-100/40 focus:border-sky-300/70 focus:outline-none"
+                className="h-9 min-w-0 flex-1 rounded-full border border-[#C69E4B]/28 bg-[#090B0E] px-3.5 font-mono text-xs tracking-wide text-[#F6EFE0] placeholder:font-sans placeholder:normal-case placeholder:text-[#B7B0A1]/50 focus:border-[#C69E4B]/70 focus:outline-none"
               />
               <button
                 type="submit"
-                className="h-10 shrink-0 rounded-full border border-sky-300/45 bg-sky-500/25 px-5 text-xs font-semibold text-white hover:bg-sky-400/35 whitespace-nowrap cursor-pointer"
+                className="h-9 shrink-0 rounded-full border border-[#C69E4B]/50 bg-[#C69E4B]/20 px-4 text-xs font-semibold text-[#E4CFA3] hover:bg-[#C69E4B]/32 whitespace-nowrap cursor-pointer"
               >
                 {s.joinByCode}
               </button>
             </form>
 
-            {/* Public Rooms List */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold text-sky-100/90">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#E4CFA3]">
                 <span>{s.publicRooms}</span>
-                <span className="font-mono text-[11px] font-normal text-sky-200/65 tabular-nums">
+                <span className="font-mono text-[11px] font-normal text-[#B7B0A1] tabular-nums">
                   {publicRooms.length}
                 </span>
               </div>
 
               {loadingRooms && publicRooms.length === 0 ? (
-                <div className="flex items-center justify-center py-8 text-xs text-sky-100/65 gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                <div className="flex items-center justify-center py-6 text-xs text-[#B7B0A1] gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#C69E4B]" />
                   <span>{s.loading}</span>
                 </div>
               ) : publicRooms.length === 0 ? (
-                <div className="rounded-2xl border border-sky-300/20 bg-white/[0.05] p-6 text-center space-y-2 backdrop-blur-md">
-                  <p className="text-xs text-sky-50/90">{s.noPublicRooms}</p>
-                  <p className="text-[11px] text-sky-100/55">{s.noPublicRoomsHint}</p>
+                <div className="rounded-xl border border-[#C69E4B]/20 bg-[#14171D]/80 p-5 text-center space-y-1.5">
+                  <p className="text-xs text-[#E4CFA3]">{s.noPublicRooms}</p>
+                  <p className="text-[11px] text-[#B7B0A1]">{s.noPublicRoomsHint}</p>
                 </div>
               ) : (
-                <div className="divide-y divide-sky-200/12 rounded-2xl border border-sky-300/20 bg-white/[0.05] backdrop-blur-md">
+                <div className="divide-y divide-[#C69E4B]/14 rounded-xl border border-[#C69E4B]/22 bg-[#14171D]/85">
                   {publicRooms.map((item) => (
                     <div
                       key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                      className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5"
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex items-center gap-1.5 text-sm font-medium text-white">
+                        <div className="flex items-center gap-1.5 text-sm font-medium text-[#F6EFE0]">
                           <span className="truncate">{item.title}</span>
                           {item.isLocked && (
-                            <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-label={s.locked} />
+                            <Lock className="h-3.5 w-3.5 shrink-0 text-[#DEC078]" aria-label={s.locked} />
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-sky-100/65">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#B7B0A1]">
                           <span>{item.hostName}</span>
                           <span aria-hidden="true">·</span>
                           <span>{item.dafLabel}</span>
@@ -2309,7 +2205,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           setLobbyError(null);
                           setSubMode('prejoin');
                         }}
-                        className="h-9 shrink-0 rounded-full border border-sky-300/50 bg-sky-500/25 px-4 text-xs font-semibold text-white hover:bg-sky-400/35 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+                        className="h-8 shrink-0 rounded-full border border-[#C69E4B]/50 bg-[#C69E4B]/22 px-4 text-xs font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/36 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                       >
                         {s.join}
                       </button>
@@ -2319,50 +2215,48 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               )}
 
               {!livekitServerReady && (
-                <p className="text-[11px] text-sky-100/60 leading-relaxed">
-                  {s.livekitSetupHint}
-                </p>
+                <p className="text-[10.5px] text-[#B7B0A1] leading-relaxed">{s.livekitSetupHint}</p>
               )}
             </div>
           </>
         )}
 
         {subMode === 'create' && (
-          <form onSubmit={(e) => void handleCreateRoom(e)} className="space-y-3.5">
+          <form onSubmit={(e) => void handleCreateRoom(e)} className="space-y-3">
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-sky-100">{s.yourName}</span>
+              <span className="font-medium text-[#E4CFA3]">{s.yourName}</span>
               <input
                 type="text"
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder={s.namePlaceholder}
-                className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-sm text-white focus:border-sky-300/70 focus:outline-none"
+                className="h-9 w-full rounded-xl border border-[#C69E4B]/28 bg-[#090B0E] px-3 text-sm text-[#F6EFE0] focus:border-[#C69E4B]/70 focus:outline-none"
               />
             </label>
 
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-sky-100">{s.roomTitleLabel}</span>
+              <span className="font-medium text-[#E4CFA3]">{s.roomTitleLabel}</span>
               <input
                 type="text"
                 value={roomTitle}
                 onChange={(e) => setRoomTitle(e.target.value)}
                 placeholder={s.roomTitlePlaceholder(passageContext.folioLabel)}
-                className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-sm text-white focus:border-sky-300/70 focus:outline-none"
+                className="h-9 w-full rounded-xl border border-[#C69E4B]/28 bg-[#090B0E] px-3 text-sm text-[#F6EFE0] focus:border-[#C69E4B]/70 focus:outline-none"
               />
             </label>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="space-y-1 text-xs">
-                <span className="font-medium text-sky-100">{s.visibility}</span>
-                <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#040d23]/80 p-1 border border-sky-200/20">
+                <span className="font-medium text-[#E4CFA3]">{s.visibility}</span>
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#090B0E] p-1 border border-[#C69E4B]/22">
                   <button
                     type="button"
                     onClick={() => setVisibility('public')}
-                    className={`h-8 rounded-lg text-xs font-medium cursor-pointer ${
+                    className={`h-7 rounded-lg text-xs font-medium cursor-pointer ${
                       visibility === 'public'
-                        ? 'bg-sky-500/35 text-white'
-                        : 'text-sky-100/65 hover:text-white'
+                        ? 'bg-[#C69E4B]/28 text-[#FFF6DC]'
+                        : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
                     }`}
                   >
                     {s.visibilityPublic}
@@ -2370,10 +2264,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   <button
                     type="button"
                     onClick={() => setVisibility('private')}
-                    className={`h-8 rounded-lg text-xs font-medium cursor-pointer ${
+                    className={`h-7 rounded-lg text-xs font-medium cursor-pointer ${
                       visibility === 'private'
-                        ? 'bg-sky-500/35 text-white'
-                        : 'text-sky-100/65 hover:text-white'
+                        ? 'bg-[#C69E4B]/28 text-[#FFF6DC]'
+                        : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
                     }`}
                   >
                     {s.visibilityPrivate}
@@ -2382,11 +2276,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               </div>
 
               <label className="block space-y-1 text-xs">
-                <span className="font-medium text-sky-100">{s.studyLevel}</span>
+                <span className="font-medium text-[#E4CFA3]">{s.studyLevel}</span>
                 <select
                   value={studyLevel}
                   onChange={(e) => setStudyLevel(e.target.value as ChavrutaStudyLevel)}
-                  className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-xs text-white focus:border-sky-300/70 focus:outline-none"
+                  className="h-9 w-full rounded-xl border border-[#C69E4B]/28 bg-[#090B0E] px-3 text-xs text-[#F6EFE0] focus:border-[#C69E4B]/70 focus:outline-none"
                 >
                   {CHAVRUTA_STUDY_LEVELS.map((lvl) => (
                     <option key={lvl} value={lvl}>
@@ -2397,14 +2291,14 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               </label>
             </div>
 
-            <div className="space-y-2 border-t border-sky-200/15 pt-3 text-xs">
+            <div className="space-y-1.5 border-t border-[#C69E4B]/18 pt-2.5 text-xs">
               <label className="flex items-center justify-between gap-2 cursor-pointer">
                 <span>{s.createAllowSelfUnmute}</span>
                 <input
                   type="checkbox"
                   checked={allowSelfUnmute}
                   onChange={(e) => setAllowSelfUnmute(e.target.checked)}
-                  className="h-4 w-4 accent-sky-400"
+                  className="h-4 w-4 accent-[#C69E4B]"
                 />
               </label>
               <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -2413,27 +2307,25 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   type="checkbox"
                   checked={allowAskRabbi}
                   onChange={(e) => setAllowAskRabbi(e.target.checked)}
-                  className="h-4 w-4 accent-sky-400"
+                  className="h-4 w-4 accent-[#C69E4B]"
                 />
               </label>
             </div>
 
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={busySubmit}
-                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 px-5 text-xs font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:from-sky-300 hover:to-blue-500 disabled:opacity-50 cursor-pointer"
-              >
-                {busySubmit && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>{s.createAndEnter}</span>
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={busySubmit}
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-[#E4CFA3]/75 bg-[linear-gradient(180deg,#D4B46A_0%,#9E7524_100%)] px-5 text-xs font-semibold text-[#0B0C0F] shadow-[0_0_16px_rgba(198,158,75,0.32)] hover:brightness-110 disabled:opacity-50 cursor-pointer"
+            >
+              {busySubmit && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>{s.createAndEnter}</span>
+            </button>
           </form>
         )}
 
         {subMode === 'prejoin' && (
-          <form onSubmit={(e) => void handleEnterByCode(e)} className="space-y-4">
-            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-sky-300/25 bg-[#05102b]">
+          <form onSubmit={(e) => void handleEnterByCode(e)} className="space-y-3.5">
+            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-[#C69E4B]/30 bg-[#0A0C10]">
               {prejoinCamOn && prejoinStream ? (
                 <video
                   ref={prejoinVideoRef}
@@ -2443,8 +2335,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   className="h-full w-full object-cover -scale-x-100"
                 />
               ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-sky-100/65">
-                  <VideoOff className="h-7 w-7 opacity-65" />
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-[#B7B0A1]">
+                  <VideoOff className="h-7 w-7 opacity-65 text-[#C69E4B]" />
                   <span>{s.cameraOffLabel}</span>
                 </div>
               )}
@@ -2452,10 +2344,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 <button
                   type="button"
                   onClick={() => setPrejoinMicOn((v) => !v)}
-                  className={`flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md cursor-pointer ${
+                  className={`flex h-10 w-10 items-center justify-center rounded-full border cursor-pointer ${
                     prejoinMicOn
-                      ? 'border-sky-200 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow-[0_0_20px_rgba(56,189,248,0.5)]'
-                      : 'border-white/25 bg-black/65 text-rose-300'
+                      ? 'border-[#E4CFA3] bg-[#C69E4B]/35 text-[#FFF6DC] shadow-[0_0_14px_rgba(198,158,75,0.45)]'
+                      : 'border-white/20 bg-black/70 text-rose-300'
                   }`}
                   aria-label={prejoinMicOn ? s.micOn : s.micOff}
                 >
@@ -2464,10 +2356,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 <button
                   type="button"
                   onClick={() => setPrejoinCamOn((v) => !v)}
-                  className={`flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md cursor-pointer ${
+                  className={`flex h-10 w-10 items-center justify-center rounded-full border cursor-pointer ${
                     prejoinCamOn
-                      ? 'border-sky-200 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow-[0_0_20px_rgba(56,189,248,0.5)]'
-                      : 'border-white/25 bg-black/65 text-rose-300'
+                      ? 'border-[#E4CFA3] bg-[#C69E4B]/35 text-[#FFF6DC] shadow-[0_0_14px_rgba(198,158,75,0.45)]'
+                      : 'border-white/20 bg-black/70 text-rose-300'
                   }`}
                   aria-label={prejoinCamOn ? s.cameraOn : s.cameraOff}
                 >
@@ -2477,21 +2369,21 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             </div>
 
             <label className="block space-y-1 text-xs">
-              <span className="font-medium text-sky-100">{s.yourName}</span>
+              <span className="font-medium text-[#E4CFA3]">{s.yourName}</span>
               <input
                 type="text"
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder={s.namePlaceholder}
-                className="h-10 w-full rounded-xl border border-sky-200/25 bg-[#040d23]/80 px-3 text-sm text-white focus:border-sky-300/70 focus:outline-none"
+                className="h-9 w-full rounded-xl border border-[#C69E4B]/28 bg-[#090B0E] px-3 text-sm text-[#F6EFE0] focus:border-[#C69E4B]/70 focus:outline-none"
               />
             </label>
 
             <button
               type="submit"
               disabled={busySubmit}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 px-5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:from-sky-300 hover:to-blue-500 disabled:opacity-50 cursor-pointer"
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-[#E4CFA3]/75 bg-[linear-gradient(180deg,#D4B46A_0%,#9E7524_100%)] px-5 text-sm font-semibold text-[#0B0C0F] shadow-[0_0_16px_rgba(198,158,75,0.32)] hover:brightness-110 disabled:opacity-50 cursor-pointer"
             >
               {busySubmit && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{s.enterRoom}</span>

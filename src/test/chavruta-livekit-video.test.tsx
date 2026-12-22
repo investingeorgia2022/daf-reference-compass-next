@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { RoomVideoTile } from '../features/chavruta/RoomVideoTile';
 import {
@@ -137,6 +137,9 @@ describe('chavrutaRoomI18n helpers', () => {
       expect(s.camera.length).toBeGreaterThan(0);
       expect(s.mic.length).toBeGreaterThan(0);
       expect(s.leave.length).toBeGreaterThan(0);
+      expect(s.collapse.length).toBeGreaterThan(0);
+      expect(s.expand.length).toBeGreaterThan(0);
+      expect(s.videoSection.length).toBeGreaterThan(0);
       expect(s.livekitConnected).toBe('LiveKit');
     }
   });
@@ -290,6 +293,10 @@ describe('ChavrutaGroupRoomWorkspace Glassmorphism & RTL', () => {
 
     const root = getByTestId('chavruta-group-room-active');
     expect(root.getAttribute('dir')).toBe('rtl');
+    const sculptedDock = getByTestId('chavruta-sculpted-dock');
+    expect(sculptedDock.getAttribute('dir')).toBe('ltr');
+    expect(getByTestId('chavruta-room-hand-btn')).toBeTruthy();
+    expect(getByTestId('chavruta-room-center-rabbi-btn')).toBeTruthy();
     expect(getByTestId('chavruta-room-screen-share-btn')).toBeTruthy();
     expect(getByTestId('chavruta-room-context-btn')).toBeTruthy();
     expect(getByTestId('chavruta-room-visual-btn')).toBeTruthy();
@@ -301,6 +308,51 @@ describe('ChavrutaGroupRoomWorkspace Glassmorphism & RTL', () => {
     expect(container.textContent).toContain('מצלמה');
     expect(container.textContent).toContain('מיקרופון');
     expect(container.textContent).toContain('עזיבה');
+  });
+
+  it('toggles collapsible details strip, video section, and side drawer', () => {
+    const { getByTestId, queryByTestId } = render(
+      <ChavrutaGroupRoomWorkspace
+        open
+        onClose={vi.fn()}
+        room={makeMockRoom()}
+        passageContext={{
+          tractateId: 'berakhot',
+          tractateNameHe: 'ברכות',
+          dafId: '2a',
+          folioLabel: 'Berakhot 2a',
+          gemaraTextHe: '',
+          rashiTextHe: '',
+          tosafotTextHe: '',
+          marginalia: [],
+        } as unknown as ChavrutaPassageContext}
+        getPdfCanvas={() => null}
+        uiLang="ka"
+      />
+    );
+
+    // Details strip starts expanded and can collapse/re-expand
+    expect(getByTestId('chavruta-top-details-strip')).toBeTruthy();
+    fireEvent.click(getByTestId('chavruta-toggle-details-strip'));
+    expect(queryByTestId('chavruta-top-details-strip')).toBeNull();
+    fireEvent.click(getByTestId('chavruta-toggle-details-strip'));
+    expect(getByTestId('chavruta-top-details-strip')).toBeTruthy();
+
+    // Video section toggles aria-expanded cleanly
+    const videoToggle = getByTestId('chavruta-video-section-toggle');
+    expect(videoToggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(videoToggle);
+    expect(videoToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(videoToggle);
+    expect(videoToggle.getAttribute('aria-expanded')).toBe('true');
+
+    // Side drawer toggles aria-expanded cleanly
+    const sideToggle = getByTestId('chavruta-side-section-toggle');
+    expect(sideToggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(sideToggle);
+    expect(sideToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(sideToggle);
+    expect(sideToggle.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('renders LTR Georgian active room with Georgian labels', () => {

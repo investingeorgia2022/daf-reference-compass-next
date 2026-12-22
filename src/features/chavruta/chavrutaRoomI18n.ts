@@ -13,6 +13,12 @@ export interface ChavrutaRoomStrings {
   reconnecting: string;
   disconnected: string;
   errorState: string;
+  collapse: string;
+  expand: string;
+  videoSection: string;
+  scrollLeft: string;
+  scrollRight: string;
+  toggleDetailsStrip: string;
   participantsCount: (count: number) => string;
   locked: string;
   copyInviteLink: string;
@@ -209,6 +215,12 @@ const KA_STRINGS: ChavrutaRoomStrings = {
   reconnecting: 'თავიდან უკავშირდება…',
   disconnected: 'გათიშულია',
   errorState: 'შეცდომა',
+  collapse: 'ჩაკეცვა',
+  expand: 'გაშლა',
+  videoSection: 'ვიდეო / მონაწილეები',
+  scrollLeft: 'მარცხნივ',
+  scrollRight: 'მარჯვნივ',
+  toggleDetailsStrip: 'დაფი და AI რაბი',
   participantsCount: (n) => `${n} მონაწილე`,
   locked: 'დაკეტილია',
   copyInviteLink: 'მოწვევის ბმულის კოპირება',
@@ -400,6 +412,12 @@ const EN_STRINGS: ChavrutaRoomStrings = {
   reconnecting: 'Reconnecting…',
   disconnected: 'Disconnected',
   errorState: 'Error',
+  collapse: 'Collapse',
+  expand: 'Expand',
+  videoSection: 'Video / Participants',
+  scrollLeft: 'Scroll left',
+  scrollRight: 'Scroll right',
+  toggleDetailsStrip: 'Daf & AI Rabbi',
   participantsCount: (n) => `${n} ${n === 1 ? 'participant' : 'participants'}`,
   locked: 'Locked',
   copyInviteLink: 'Copy invite link',
@@ -591,6 +609,12 @@ const HE_STRINGS: ChavrutaRoomStrings = {
   reconnecting: 'מתחבר מחדש…',
   disconnected: 'מנותק',
   errorState: 'שגיאה',
+  collapse: 'כיווץ',
+  expand: 'הרחבה',
+  videoSection: 'וידאו / משתתפים',
+  scrollLeft: 'גלול שמאלה',
+  scrollRight: 'גלול ימינה',
+  toggleDetailsStrip: 'דף ורב AI',
   participantsCount: (n) => `${n} משתתפים`,
   locked: 'נעול',
   copyInviteLink: 'העתקת קישור הזמנה',

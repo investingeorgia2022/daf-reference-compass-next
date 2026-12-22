@@ -119,14 +119,14 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
   }, [hasVideo, isScreenShare, isSelf, livekitTrack, participant.id, videoStream, videoTrack]);
 
   const highlightRing = isScreenShare
-    ? 'ring-2 ring-sky-400/80 border-sky-300/60 shadow-[0_0_24px_rgba(56,189,248,0.22)]'
+    ? 'ring-2 ring-[#E4CFA3]/80 border-[#C69E4B]/70 shadow-[0_0_20px_rgba(198,158,75,0.28)]'
     : participant.hasRabbiFloor
-      ? 'ring-2 ring-amber-400/85 border-amber-300/65 shadow-[0_0_22px_rgba(251,191,36,0.2)]'
+      ? 'ring-2 ring-[#E4CFA3]/90 border-[#C69E4B]/80 shadow-[0_0_22px_rgba(198,158,75,0.34)]'
       : isActiveSpeaker
-        ? 'ring-2 ring-cyan-400/85 border-cyan-300/65 shadow-[0_0_22px_rgba(34,211,238,0.24)]'
+        ? 'ring-2 ring-[#DEC078]/85 border-[#C69E4B]/75 shadow-[0_0_18px_rgba(222,192,120,0.32)]'
         : participant.isSpotlight
-          ? 'ring-1 ring-sky-300/65 border-sky-300/45'
-          : 'border-sky-300/20 hover:border-sky-300/40';
+          ? 'ring-1 ring-[#C69E4B]/65 border-[#C69E4B]/50'
+          : 'border-[#C69E4B]/30 hover:border-[#E4CFA3]/55';
 
   const initials = getParticipantInitials(participant.name);
 
@@ -146,11 +146,11 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
           : undefined
       }
       data-testid={isScreenShare ? `room-screen-tile-${participant.id}` : `room-tile-${participant.id}`}
-      className={`group relative overflow-hidden rounded-2xl border backdrop-blur-md ${
-        isScreenShare ? 'bg-[#040a1a]/90' : 'bg-[#081530]/80'
+      className={`group relative overflow-hidden rounded-xl border ${
+        isScreenShare ? 'bg-[#08090C]' : 'bg-[#111318]'
       } transition-[border-color,box-shadow] duration-150 ${highlightRing} ${
-        compact ? 'aspect-video min-h-[96px]' : 'aspect-video min-h-[124px]'
-      } ${onClick ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300' : ''}`}
+        compact ? 'aspect-video min-h-[82px]' : 'aspect-video min-h-[108px]'
+      } ${onClick ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4CFA3]' : ''}`}
     >
       {hasVideo ? (
         <video
@@ -165,10 +165,10 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
           }`}
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_30%_25%,rgba(56,189,248,0.2)_0%,rgba(8,21,48,0.96)_68%)]">
+        <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_35%_22%,rgba(198,158,75,0.16)_0%,rgba(22,24,30,0.96)_48%,rgba(9,10,13,0.99)_100%)]">
           <div
-            className={`flex items-center justify-center rounded-full border border-sky-300/35 bg-[#10254f]/90 font-semibold tracking-wide text-sky-50 shadow-[0_0_24px_rgba(56,189,248,0.18)] ${
-              compact ? 'h-10 w-10 text-xs' : 'h-14 w-14 text-base'
+            className={`flex items-center justify-center rounded-full border border-[#C69E4B]/55 bg-[radial-gradient(circle_at_32%_26%,#323640_0%,#181B22_62%,#0B0C0F_100%)] font-semibold tracking-wide text-[#F6EFE0] shadow-[0_4px_14px_rgba(0,0,0,0.55),0_0_12px_rgba(198,158,75,0.18),inset_0_1px_2px_rgba(228,207,163,0.35)] ${
+              compact ? 'h-9 w-9 text-[11px]' : 'h-12 w-12 text-sm'
             }`}
           >
             {initials}
@@ -178,24 +178,24 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
 
       {/* Top indicators */}
       {(participant.handRaisedAt || participant.hasRabbiFloor || participant.screenSharing || isScreenShare) && (
-        <div className="pointer-events-none absolute top-2 left-2 right-2 flex items-center justify-between gap-1">
+        <div className="pointer-events-none absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1">
           <div className="flex items-center gap-1">
             {participant.handRaisedAt && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-[#07122a]/80 px-2 py-0.5 text-[10px] font-semibold text-amber-200 backdrop-blur-md">
-                <Hand className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#E4CFA3]/55 bg-[#121419]/90 px-2 py-0.5 text-[9.5px] font-semibold text-[#E4CFA3] shadow-[0_0_8px_rgba(198,158,75,0.28)]">
+                <Hand className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                 <span>{s.handBadge}</span>
               </span>
             )}
             {(isScreenShare || participant.screenSharing) && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/45 bg-sky-950/85 px-2 py-0.5 text-[10px] font-semibold text-sky-100 backdrop-blur-md">
-                <MonitorUp className="h-3 w-3 shrink-0 text-sky-300" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#C69E4B]/45 bg-[#121419]/90 px-2 py-0.5 text-[9.5px] font-semibold text-[#DFC27C]">
+                <MonitorUp className="h-2.5 w-2.5 shrink-0 text-[#DEC078]" aria-hidden="true" />
                 <span>{isScreenShare ? s.screenShareBadge : s.screenBadge}</span>
               </span>
             )}
           </div>
           {participant.hasRabbiFloor && !isScreenShare && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/35 bg-[#07122a]/80 px-2 py-0.5 text-[10px] font-semibold text-amber-200 backdrop-blur-md">
-              <Sparkles className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#C69E4B]/45 bg-[#121419]/90 px-2 py-0.5 text-[9.5px] font-semibold text-[#E4CFA3]">
+              <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#E4CFA3]" aria-hidden="true" />
               <span>{s.withRabbiBadge}</span>
             </span>
           )}
@@ -203,13 +203,13 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
       )}
 
       {/* Bottom contrast scrim with display name & state icons */}
-      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1.5 bg-gradient-to-t from-[#030918]/90 via-[#030918]/45 to-transparent px-2.5 pt-6 pb-2">
-        <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-white">
+      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1.5 bg-gradient-to-t from-[#06070A]/92 via-[#06070A]/50 to-transparent px-2 pt-5 pb-1.5">
+        <div className="flex min-w-0 items-center gap-1 text-[10.5px] font-medium text-[#F6EFE0]">
           {participant.role === 'host' && (
-            <Crown className="h-3 w-3 shrink-0 text-amber-300" aria-label={s.hostRole} />
+            <Crown className="h-3 w-3 shrink-0 text-[#DEC078]" aria-label={s.hostRole} />
           )}
           {participant.role === 'cohost' && (
-            <Shield className="h-3 w-3 shrink-0 text-sky-300" aria-label={s.cohostRole} />
+            <Shield className="h-3 w-3 shrink-0 text-[#E4CFA3]" aria-label={s.cohostRole} />
           )}
           <span className="truncate">
             {participant.name}
@@ -217,17 +217,17 @@ export const RoomVideoTile: React.FC<RoomVideoTileProps> = ({
           </span>
         </div>
         <span
-          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full backdrop-blur-sm ${
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
             participant.muted
-              ? 'bg-rose-500/25 border border-rose-400/35'
-              : 'bg-sky-400/20 border border-sky-300/35'
+              ? 'bg-[#3D141B]/85 border border-rose-400/45'
+              : 'bg-[#1F232C]/85 border border-[#C69E4B]/55'
           }`}
           aria-label={participant.muted ? s.mutedLabel : s.unmutedLabel}
         >
           {participant.muted ? (
-            <MicOff className="h-3 w-3 text-rose-300" aria-hidden="true" />
+            <MicOff className="h-2.5 w-2.5 text-rose-300" aria-hidden="true" />
           ) : (
-            <Mic className="h-3 w-3 text-sky-200" aria-hidden="true" />
+            <Mic className="h-2.5 w-2.5 text-[#E4CFA3]" aria-hidden="true" />
           )}
         </span>
       </div>
