@@ -183,6 +183,8 @@ export type RoomClientEvent =
   | { type: 'context:remove'; id: string }
   | { type: 'visual:show'; artifact: VisualArtifact }
   | { type: 'visual:close' }
+  | { type: 'host:delete_room' }
+  | { type: 'sync:participants' }
   | { type: 'ping' };
 
 export type RoomServerEvent =

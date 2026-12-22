@@ -6,6 +6,7 @@ import {
   readChavrutaEnv,
   tryProxyRoomApiToRelay,
 } from '@/server/chavrutaRoomStore';
+import { isAllowedRequestOrigin } from '@/server/geminiRouter';
 import type { CreateRoomPayload } from '@/features/chavruta/roomTypes';
 
 function json(body: unknown, status = 200): Response {
@@ -122,6 +123,60 @@ export const Route = createFileRoute('/api/talmud/rooms')({
           return json({ ok: false, code: res.code, message: res.message }, res.status);
         }
         return json(res.data, 201);
+      },
+      DELETE: async ({ request }) => {
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        if (!isAllowedRequestOrigin(request, requestEnv)) {
+          return json(
+            { ok: false, code: 'unauthorized', message: 'Request origin is not allowed.' },
+            403
+          );
+        }
+        const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms', requestEnv);
+        if (proxied) return proxied;
+
+        const url = new URL(request.url);
+        let body: { roomId?: unknown; participantId?: unknown; participantToken?: unknown } = {};
+        try {
+          const text = await request.text();
+          if (text.trim()) {
+            body = JSON.parse(text) as {
+              roomId?: unknown;
+              participantId?: unknown;
+              participantToken?: unknown;
+            };
+          }
+        } catch {
+          return json(
+            { ok: false, code: 'invalid_request', message: 'Invalid JSON request body.' },
+            400
+          );
+        }
+
+        const auth = request.headers.get('authorization') ?? '';
+        const bearerMatch = auth.match(/^Bearer\s+(.+)$/i);
+        const roomId =
+          typeof body.roomId === 'string' && body.roomId.trim()
+            ? body.roomId.trim()
+            : (url.searchParams.get('roomId') ?? '').trim();
+        const participantId =
+          typeof body.participantId === 'string' && body.participantId.trim()
+            ? body.participantId.trim()
+            : (url.searchParams.get('participantId') ?? '').trim();
+        const participantToken =
+          bearerMatch?.[1]?.trim() ||
+          (typeof body.participantToken === 'string' ? body.participantToken.trim() : '');
+
+        const res = await getChavrutaRoomHub().deleteRoomByHost({
+          roomId,
+          participantId,
+          participantToken,
+          env: requestEnv,
+        });
+        if (!res.ok) {
+          return json({ ok: false, code: res.code, message: res.message }, res.status);
+        }
+        return json({ ok: true, deleted: true }, 200);
       },
     },
   },

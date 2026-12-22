@@ -152,6 +152,8 @@ export interface ChavrutaRoomStrings {
   allowSelfUnmuteLabel: string;
   allowAskRabbiLabel: string;
   allowScreenShareLabel: string;
+  deleteRoom: string;
+  deleteRoomConfirm: string;
 
   // Lobby / Create / Pre-join
   createNewRoom: string;
@@ -346,6 +348,8 @@ const KA_STRINGS: ChavrutaRoomStrings = {
   allowSelfUnmuteLabel: 'მიკროფონის თავისუფალი ჩართვა',
   allowAskRabbiLabel: 'კითხვები AI რაბისთვის',
   allowScreenShareLabel: 'ეკრანის გაზიარება',
+  deleteRoom: 'ოთახის წაშლა',
+  deleteRoomConfirm: 'ნამდვილად წაშალოთ?',
 
   createNewRoom: 'ახალი ოთახის შექმნა',
   inviteInputPlaceholder: 'მოწვევის კოდი ან ბმული (მაგ: ABCD-1234)',
@@ -543,6 +547,8 @@ const EN_STRINGS: ChavrutaRoomStrings = {
   allowSelfUnmuteLabel: 'Allow self-unmute',
   allowAskRabbiLabel: 'Allow asking AI Rabbi',
   allowScreenShareLabel: 'Allow screen sharing',
+  deleteRoom: 'Delete room',
+  deleteRoomConfirm: 'Confirm delete?',
 
   createNewRoom: 'Create new room',
   inviteInputPlaceholder: 'Invite code or full link (e.g. ABCD-1234)',
@@ -740,6 +746,8 @@ const HE_STRINGS: ChavrutaRoomStrings = {
   allowSelfUnmuteLabel: 'אפשר ביטול השתקה עצמי',
   allowAskRabbiLabel: 'אפשר שאלות לרב AI',
   allowScreenShareLabel: 'אפשר שיתוף מסך',
+  deleteRoom: 'מחק חדר',
+  deleteRoomConfirm: 'לאשר מחיקה?',
 
   createNewRoom: 'יצירת חדר חדש',
   inviteInputPlaceholder: 'קוד הזמנה או קישור מלא (לדוגמה: ABCD-1234)',
@@ -822,6 +830,8 @@ const RU_OVERRIDES: Partial<ChavrutaRoomStrings> = {
   send: 'Отправить',
   join: 'Войти',
   refresh: 'Обновить',
+  deleteRoom: 'Удалить комнату',
+  deleteRoomConfirm: 'Удалить?',
 };
 
 const FR_OVERRIDES: Partial<ChavrutaRoomStrings> = {
@@ -846,6 +856,8 @@ const FR_OVERRIDES: Partial<ChavrutaRoomStrings> = {
   qualityPoor: 'Connexion faible',
   secureConnection: 'Connexion sécurisée',
   you: 'Vous',
+  deleteRoom: 'Supprimer la salle',
+  deleteRoomConfirm: 'Confirmer ?',
 };
 
 const ES_OVERRIDES: Partial<ChavrutaRoomStrings> = {
@@ -870,6 +882,8 @@ const ES_OVERRIDES: Partial<ChavrutaRoomStrings> = {
   qualityPoor: 'Conexión débil',
   secureConnection: 'Conexión segura',
   you: 'Tú',
+  deleteRoom: 'Eliminar sala',
+  deleteRoomConfirm: '¿Confirmar?',
 };
 
 const DE_OVERRIDES: Partial<ChavrutaRoomStrings> = {
@@ -894,6 +908,8 @@ const DE_OVERRIDES: Partial<ChavrutaRoomStrings> = {
   qualityPoor: 'Schwache Verbindung',
   secureConnection: 'Sichere Verbindung',
   you: 'Sie',
+  deleteRoom: 'Raum löschen',
+  deleteRoomConfirm: 'Bestätigen?',
 };
 
 const ROOM_STRINGS_MAP: Record<RoomUiLang, ChavrutaRoomStrings> = {
