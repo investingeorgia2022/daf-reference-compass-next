@@ -178,6 +178,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [prejoinMicOn, setPrejoinMicOn] = useState<boolean>(false);
   const [prejoinCamOn, setPrejoinCamOn] = useState<boolean>(false);
   const [prejoinStream, setPrejoinStream] = useState<MediaStream | null>(null);
+  const prejoinStreamRef = useRef<MediaStream | null>(null);
   const prejoinVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // Active room UI state
@@ -292,8 +293,27 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   }, [onFullWidthChange]);
 
   const stopPrejoinPreview = useCallback(() => {
+    const active = prejoinStreamRef.current;
+    prejoinStreamRef.current = null;
+    if (active) {
+      for (const t of active.getTracks()) {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      }
+    }
     setPrejoinStream((cur) => {
-      if (cur) cur.getTracks().forEach((t) => t.stop());
+      if (cur && cur !== active) {
+        for (const t of cur.getTracks()) {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        }
+      }
       return null;
     });
   }, []);
@@ -337,6 +357,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             stream.getTracks().forEach((t) => t.stop());
             return;
           }
+          prejoinStreamRef.current = stream;
           setPrejoinStream(stream);
         })
         .catch(() => {
@@ -1172,11 +1193,17 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   : 'flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/35 bg-rose-950/60 px-2.5 py-1 text-[10.5px] text-rose-100'
               }
             >
-              <span className="min-w-0 flex-1 break-words">
-                {room.connectionStatus === 'reconnecting'
-                  ? s.reconnecting
-                  : room.errorMessage || room.mediaNotice}
-              </span>
+              <div className="min-w-0 flex-1 break-words space-y-0.5">
+                <div>
+                  {room.connectionStatus === 'reconnecting'
+                    ? s.reconnecting
+                    : room.errorMessage || room.mediaNotice}
+                </div>
+                {room.mediaNotice &&
+                  (room.connectionStatus === 'reconnecting' || Boolean(room.errorMessage)) && (
+                    <div className="text-[9.5px] text-[#E4CFA3]">{room.mediaNotice}</div>
+                  )}
+              </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {(room.connectionStatus === 'error' ||
                   (room.roomMeta.livekitConfigured &&
@@ -1389,6 +1416,14 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                                 ? room.localLiveKitVideoTrack
                                 : room.remoteLiveKitVideoTracks.get(p.id)
                             }
+                            trackVersion={
+                              selfTile ? 0 : (room.remoteVideoTrackVersions?.get(p.id) ?? 0)
+                            }
+                            trackMuted={
+                              selfTile
+                                ? Boolean(room.localVideoMuted)
+                                : Boolean(room.remoteVideoMutedIds?.has(p.id))
+                            }
                             compact
                             onClick={
                               room.isModerator ? () => room.hostSetSpotlight(p.id) : undefined
@@ -1419,6 +1454,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                             ? room.localLiveKitVideoTrack
                             : room.remoteLiveKitVideoTracks.get(spotlightParticipant.id)
                         }
+                        trackVersion={
+                          spotlightParticipant.id === room.selfId
+                            ? 0
+                            : (room.remoteVideoTrackVersions?.get(spotlightParticipant.id) ?? 0)
+                        }
+                        trackMuted={
+                          spotlightParticipant.id === room.selfId
+                            ? Boolean(room.localVideoMuted)
+                            : Boolean(room.remoteVideoMutedIds?.has(spotlightParticipant.id))
+                        }
                         onClick={
                           room.isModerator
                             ? () => room.hostSetSpotlight(spotlightParticipant.id)
@@ -1445,6 +1490,14 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                                   selfTile
                                     ? room.localLiveKitVideoTrack
                                     : room.remoteLiveKitVideoTracks.get(p.id)
+                                }
+                                trackVersion={
+                                  selfTile ? 0 : (room.remoteVideoTrackVersions?.get(p.id) ?? 0)
+                                }
+                                trackMuted={
+                                  selfTile
+                                    ? Boolean(room.localVideoMuted)
+                                    : Boolean(room.remoteVideoMutedIds?.has(p.id))
                                 }
                                 compact
                                 onClick={
@@ -1481,6 +1534,14 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                             selfTile
                               ? room.localLiveKitVideoTrack
                               : room.remoteLiveKitVideoTracks.get(p.id)
+                          }
+                          trackVersion={
+                            selfTile ? 0 : (room.remoteVideoTrackVersions?.get(p.id) ?? 0)
+                          }
+                          trackMuted={
+                            selfTile
+                              ? Boolean(room.localVideoMuted)
+                              : Boolean(room.remoteVideoMutedIds?.has(p.id))
                           }
                           compact={room.participants.length > 4}
                           onClick={

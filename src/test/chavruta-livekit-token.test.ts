@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { createChavrutaRoomHub } from '../server/chavrutaRoomHub';
+import { createChavrutaRoomHub, normalizeLiveKitUrl } from '../server/chavrutaRoomHub';
 import { InMemoryRoomStore } from '../server/chavrutaRoomStore';
+import { isAllowedRequestOrigin } from '../server/geminiRouter';
 import { requestLiveKitToken } from '../features/chavruta/useChavrutaRoom';
 
 function decodeJwtPayload(jwt: string): Record<string, unknown> {
@@ -152,6 +153,80 @@ describe('Server-side LiveKit token minting', () => {
     expect(guestVideo['canSubscribe']).toBe(true);
     expect(guestVideo['canPublish']).toBe(false);
     expect(guestVideo['roomAdmin']).toBe(false);
+  });
+
+  it('normalizes quoted/trailing-slash LIVEKIT_URL and gives host and guest mutual publish/subscribe in the same room', async () => {
+    expect(normalizeLiveKitUrl(' "wss://lk.example.org/" ')).toBe('wss://lk.example.org');
+    expect(normalizeLiveKitUrl("'wss://lk.example.org///'")).toBe('wss://lk.example.org');
+
+    const quotedEnv = {
+      LIVEKIT_URL: '"wss://daf-lk.example.org/"',
+      LIVEKIT_API_KEY: 'APItestkey12345',
+      LIVEKIT_API_SECRET: 'super_secret_livekit_signing_key_that_must_never_leak_987654321',
+    };
+
+    const store = new InMemoryRoomStore();
+    const hub = createChavrutaRoomHub({ store });
+    const created = await hub.createRoom(
+      {
+        title: 'Mutual Video Room',
+        displayName: 'Host',
+        visibility: 'private',
+        lang: 'ka',
+        studyLevel: 'intermediate',
+        initialDaf: { tractateId: 'berakhot', dafId: '2a', folioLabel: 'Berakhot 2a' },
+      },
+      null,
+      quotedEnv
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const joined = await hub.joinRoom({
+      roomIdOrCode: created.data.inviteCode,
+      displayName: 'Invitee',
+      env: quotedEnv,
+    });
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    const hostTok = await hub.mintLiveKitTokenForParticipant({
+      roomId: created.data.room.id,
+      participantId: created.data.participantId,
+      participantToken: created.data.participantToken,
+      env: quotedEnv,
+    });
+    const guestTok = await hub.mintLiveKitTokenForParticipant({
+      roomId: joined.data.room.id,
+      participantId: joined.data.participantId,
+      participantToken: joined.data.participantToken,
+      env: quotedEnv,
+    });
+    expect(hostTok.ok && guestTok.ok).toBe(true);
+    if (!hostTok.ok || !guestTok.ok) return;
+
+    expect(hostTok.data.url).toBe('wss://daf-lk.example.org');
+    expect(guestTok.data.url).toBe('wss://daf-lk.example.org');
+    expect(hostTok.data.room).toBe(guestTok.data.room);
+
+    const hVideo = decodeJwtPayload(hostTok.data.token)['video'] as Record<string, unknown>;
+    const gVideo = decodeJwtPayload(guestTok.data.token)['video'] as Record<string, unknown>;
+    expect(hVideo['room']).toBe(gVideo['room']);
+    expect(hVideo['canPublish']).toBe(true);
+    expect(hVideo['canSubscribe']).toBe(true);
+    expect(gVideo['canPublish']).toBe(true);
+    expect(gVideo['canSubscribe']).toBe(true);
+
+    const workerOriginReq = new Request('https://other-host.example/api/chavruta/livekit-token', {
+      method: 'POST',
+      headers: { origin: 'https://preview.linguavision.net', host: 'other-host.example' },
+    });
+    expect(isAllowedRequestOrigin(workerOriginReq, {})).toBe(false);
+    expect(
+      isAllowedRequestOrigin(workerOriginReq, {
+        CHAVRUTA_ALLOWED_ORIGINS: 'https://preview.linguavision.net',
+      })
+    ).toBe(true);
   });
 });
 

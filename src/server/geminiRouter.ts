@@ -35,12 +35,12 @@ const EXPLICIT_ALLOWED_ORIGINS = new Set<string>([
   'https://www.daf.linguavision.net',
 ]);
 
-function readConfiguredAllowedOrigins(): Set<string> {
+function readConfiguredAllowedOrigins(overrideEnv?: unknown): Set<string> {
   const out = new Set<string>(EXPLICIT_ALLOWED_ORIGINS);
-  if (typeof process === 'undefined' || typeof process.env !== 'object') {
-    return out;
-  }
-  const raw = [process.env['CHAVRUTA_ALLOWED_ORIGINS'], process.env['ALLOWED_ORIGINS']]
+  const raw = [
+    readChavrutaEnv('CHAVRUTA_ALLOWED_ORIGINS', overrideEnv),
+    readChavrutaEnv('ALLOWED_ORIGINS', overrideEnv),
+  ]
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .join(',');
   for (const part of raw.split(',')) {
@@ -79,7 +79,7 @@ export function isAllowByokEnabled(overrideEnv?: unknown): boolean {
  * or same-host). Requests without an Origin header (non-browser / same-origin server
  * calls) are allowed.
  */
-export function isAllowedRequestOrigin(request: Request): boolean {
+export function isAllowedRequestOrigin(request: Request, overrideEnv?: unknown): boolean {
   const origin = request.headers.get('origin');
   if (!origin) return true;
   let parsed: URL;
@@ -88,7 +88,7 @@ export function isAllowedRequestOrigin(request: Request): boolean {
   } catch {
     return false;
   }
-  if (readConfiguredAllowedOrigins().has(parsed.origin.toLowerCase())) {
+  if (readConfiguredAllowedOrigins(overrideEnv).has(parsed.origin.toLowerCase())) {
     return true;
   }
   if (

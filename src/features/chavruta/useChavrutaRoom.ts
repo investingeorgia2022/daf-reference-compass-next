@@ -5,6 +5,7 @@ import {
   Room as LiveKitRoom,
   RoomEvent,
   Track,
+  createLocalVideoTrack,
   type LocalVideoTrack,
   type RemoteParticipant,
   type RemoteTrack,
@@ -130,7 +131,7 @@ export function buildChavrutaRoomWsUrl(
 export const CHAVRUTA_LIVEKIT_TOKEN_PATH = '/api/chavruta/livekit-token';
 
 export type LiveKitTokenRequestResult =
-  | { ok: true; url: string; token: string }
+  | { ok: true; url: string; token: string; room?: string; role?: string }
   | { ok: false; unconfigured: true }
   | { ok: false; unconfigured: false; message: string };
 
@@ -155,7 +156,15 @@ export async function requestLiveKitToken(
     });
 
     const data = (await res.json().catch(() => null)) as
-      | { ok?: boolean; url?: string; token?: string; code?: string; message?: string }
+      | {
+          ok?: boolean;
+          url?: string;
+          token?: string;
+          room?: string;
+          role?: string;
+          code?: string;
+          message?: string;
+        }
       | null;
 
     if (res.status === 503 && data?.code === 'livekit_not_configured') {
@@ -171,7 +180,13 @@ export async function requestLiveKitToken(
       };
     }
 
-    return { ok: true, url: data.url, token: data.token };
+    return {
+      ok: true,
+      url: data.url,
+      token: data.token,
+      ...(typeof data.room === 'string' ? { room: data.room } : {}),
+      ...(typeof data.role === 'string' ? { role: data.role } : {}),
+    };
   } catch {
     return {
       ok: false,
@@ -202,6 +217,116 @@ function logLk(level: 'info' | 'warn', event: string, details?: Record<string, u
     logger(`[chavruta-lk] ${event} ${JSON.stringify(details)}`);
   } else {
     logger(`[chavruta-lk] ${event}`);
+  }
+}
+
+function safeUrlHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return 'invalid';
+  }
+}
+
+async function probeCameraPermissionState(): Promise<string> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return 'unsupported';
+  }
+  try {
+    const status = await navigator.permissions.query({ name: 'camera' as PermissionName });
+    return status.state;
+  } catch {
+    return 'unknown';
+  }
+}
+
+async function enableAndPublishCamera(
+  lk: LiveKitRoom,
+  deviceId: string | undefined,
+  phase: 'initial' | 'toggle'
+): Promise<LocalVideoTrack | null> {
+  const permission = await probeCameraPermissionState();
+  logLk('info', 'camera_permission_state', { phase, permission });
+
+  const captureOpts = deviceId ? { deviceId } : undefined;
+
+  logLk('info', 'camera_enable_start', {
+    phase,
+    hasDeviceId: Boolean(deviceId),
+  });
+
+  let primaryErr: unknown = null;
+  try {
+    const camPub = await lk.localParticipant.setCameraEnabled(true, captureOpts);
+    const localVid =
+      (camPub?.videoTrack as LocalVideoTrack | undefined) ??
+      (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
+        | LocalVideoTrack
+        | undefined) ??
+      null;
+    if (localVid) {
+      const mt = localVid.mediaStreamTrack;
+      logLk('info', 'camera_publish_ok', {
+        phase,
+        method: 'setCameraEnabled',
+        trackSid: camPub?.trackSid ?? null,
+        muted: camPub?.isMuted ?? mt?.muted ?? false,
+        readyState: mt?.readyState ?? 'missing',
+      });
+      return localVid;
+    }
+    logLk('warn', 'camera_set_enabled_no_track', { phase });
+  } catch (err) {
+    primaryErr = err;
+    const errName = err instanceof Error ? err.name : 'unknown';
+    logLk('warn', 'camera_set_enabled_failed', {
+      phase,
+      name: errName,
+      message: err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120),
+    });
+    // Only fall back to unconstrained createLocalVideoTrack when constraints failed
+    // (never bypass explicit NotAllowedError / NotFoundError).
+    if (
+      errName === 'NotAllowedError' ||
+      errName === 'PermissionDeniedError' ||
+      errName === 'NotFoundError' ||
+      errName === 'DevicesNotFoundError'
+    ) {
+      throw err;
+    }
+  }
+
+  // Fallback: explicitly create and publish a local video track without strict constraints
+  logLk('info', 'camera_fallback_create_start', { phase });
+  try {
+    const track = await createLocalVideoTrack(deviceId ? { deviceId } : {});
+    const mt = track.mediaStreamTrack;
+    logLk('info', 'camera_track_created', {
+      phase,
+      readyState: mt?.readyState ?? 'missing',
+      muted: mt?.muted ?? false,
+    });
+    const pub = await lk.localParticipant.publishTrack(track, {
+      source: Track.Source.Camera,
+    });
+    logLk('info', 'camera_publish_ok', {
+      phase,
+      method: 'createLocalVideoTrack+publishTrack',
+      trackSid: pub?.trackSid ?? null,
+      muted: pub?.isMuted ?? mt?.muted ?? false,
+      readyState: mt?.readyState ?? 'missing',
+    });
+    return track;
+  } catch (fallbackErr) {
+    logLk('warn', 'camera_publish_failed', {
+      phase,
+      name: fallbackErr instanceof Error ? fallbackErr.name : 'unknown',
+      message:
+        fallbackErr instanceof Error
+          ? fallbackErr.message.slice(0, 120)
+          : String(fallbackErr).slice(0, 120),
+    });
+    throw primaryErr ?? fallbackErr;
   }
 }
 
@@ -250,12 +375,17 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [roomConnectedAt, setRoomConnectedAt] = useState<number | null>(null);
   const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
   const [localLiveKitVideoTrack, setLocalLiveKitVideoTrack] = useState<LocalVideoTrack | null>(null);
+  const [localVideoMuted, setLocalVideoMuted] = useState<boolean>(false);
   const [remoteVideoTracks, setRemoteVideoTracks] = useState<Map<string, MediaStreamTrack>>(
     () => new Map()
   );
   const [remoteLiveKitVideoTracks, setRemoteLiveKitVideoTracks] = useState<
     Map<string, RemoteVideoTrack>
   >(() => new Map());
+  const [remoteVideoTrackVersions, setRemoteVideoTrackVersions] = useState<Map<string, number>>(
+    () => new Map()
+  );
+  const [remoteVideoMutedIds, setRemoteVideoMutedIds] = useState<Set<string>>(() => new Set());
   const [remoteLiveKitScreenTracks, setRemoteLiveKitScreenTracks] = useState<
     Map<string, RemoteVideoTrack>
   >(() => new Map());
@@ -298,9 +428,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const onRemoteNavigateSourceRef = useRef(options.onRemoteNavigateSource);
   const onKickedRef = useRef(options.onKicked);
   const remoteAudioContainerRef = useRef<HTMLDivElement | null>(null);
+  const selectedVideoInputIdRef = useRef<string>(selectedVideoInputId);
 
   followHostRef.current = followHost;
   livekitConnectedRef.current = livekitConnected;
+  selectedVideoInputIdRef.current = selectedVideoInputId;
   uiLangRef.current = options.uiLang;
   participantsRef.current = participants;
   selfIdRef.current = selfId;
@@ -542,8 +674,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     setLivekitConnecting(false);
     setLivekitQuality('unknown');
     setLocalLiveKitVideoTrack(null);
+    setLocalVideoMuted(false);
     setRemoteVideoTracks(new Map());
     setRemoteLiveKitVideoTracks(new Map());
+    setRemoteVideoTrackVersions(new Map());
+    setRemoteVideoMutedIds(new Set());
     setRemoteScreenShares(new Map());
     setRemoteLiveKitScreenTracks(new Map());
     setActiveSpeakerIds(new Set());
@@ -565,6 +700,21 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         logLk('info', 'skip_unconfigured', { roomId: creds.roomId });
         setLivekitConnected(false);
         setLivekitConnecting(false);
+        return;
+      }
+
+      // Deduplicate concurrent connect attempts for the same active room so we never
+      // tear down a live or in-flight handshake.
+      if (livekitConnectingPromiseRef.current && activeRoomIdRef.current === creds.roomId) {
+        logLk('info', 'connect_deduped', { roomId: creds.roomId });
+        return livekitConnectingPromiseRef.current;
+      }
+      if (
+        livekitRef.current &&
+        livekitConnectedRef.current &&
+        activeRoomIdRef.current === creds.roomId
+      ) {
+        logLk('info', 'connect_already_active', { roomId: creds.roomId });
         return;
       }
 
@@ -593,6 +743,13 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           return;
         }
 
+        logLk('info', 'token_received', {
+          roomId: creds.roomId,
+          lkRoom: tokenRes.room ?? `chavruta-${creds.roomId}`,
+          role: tokenRes.role ?? 'unknown',
+          urlHost: safeUrlHost(tokenRes.url),
+        });
+
         await teardownLiveKit();
         if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
           return;
@@ -600,15 +757,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         setLivekitConnecting(true);
 
         const lk = new LiveKitRoom({
-          adaptiveStream: true,
+          // Disable adaptiveStream so collapsible/scrollable/animated room tiles
+          // never get paused into black frames on mobile or desktop browsers.
+          adaptiveStream: false,
           dynacast: true,
           audioCaptureDefaults: {
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true,
-          },
-          videoCaptureDefaults: {
-            facingMode: 'user',
           },
         });
         livekitRef.current = lk;
@@ -657,6 +813,20 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               setRemoteLiveKitVideoTracks((prev) => {
                 const next = new Map(prev);
                 next.set(participant.identity, videoTrack);
+                return next;
+              });
+              setRemoteVideoTrackVersions((prev) => {
+                const next = new Map(prev);
+                next.set(participant.identity, (prev.get(participant.identity) ?? 0) + 1);
+                return next;
+              });
+              setRemoteVideoMutedIds((prev) => {
+                const isMutedNow = Boolean(pub.isMuted || mediaTrack?.muted);
+                const has = prev.has(participant.identity);
+                if (isMutedNow === has) return prev;
+                const next = new Set(prev);
+                if (isMutedNow) next.add(participant.identity);
+                else next.delete(participant.identity);
                 return next;
               });
               if (mediaTrack) {
@@ -742,6 +912,18 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             next.delete(participantId);
             return next;
           });
+          setRemoteVideoTrackVersions((prev) => {
+            if (!prev.has(participantId)) return prev;
+            const next = new Map(prev);
+            next.delete(participantId);
+            return next;
+          });
+          setRemoteVideoMutedIds((prev) => {
+            if (!prev.has(participantId)) return prev;
+            const next = new Set(prev);
+            next.delete(participantId);
+            return next;
+          });
           setRemoteVideoTracks((prev) => {
             if (!prev.has(participantId)) return prev;
             const next = new Map(prev);
@@ -760,6 +942,23 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             next.delete(participantId);
             return next;
           });
+        };
+
+        const syncAllRemotePublications = () => {
+          for (const remoteParticipant of lk.remoteParticipants.values()) {
+            for (const pub of remoteParticipant.trackPublications.values()) {
+              if (!pub.isSubscribed) {
+                try {
+                  pub.setSubscribed(true);
+                } catch {
+                  // ignore
+                }
+              }
+              if (pub.track && pub.isSubscribed) {
+                attachTrack(pub.track, pub, remoteParticipant);
+              }
+            }
+          }
         };
 
         lk.on(RoomEvent.TrackPublished, (pub, participant) => {
@@ -793,6 +992,18 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             kind: pub.kind,
             source: pub.source,
           });
+          if (pub.kind === Track.Kind.Video && pub.source !== Track.Source.ScreenShare) {
+            if (participant.identity === lk.localParticipant.identity) {
+              setLocalVideoMuted(true);
+            } else {
+              setRemoteVideoMutedIds((prev) => {
+                if (prev.has(participant.identity)) return prev;
+                const next = new Set(prev);
+                next.add(participant.identity);
+                return next;
+              });
+            }
+          }
         });
         lk.on(RoomEvent.TrackUnmuted, (pub, participant) => {
           logLk('info', 'track_unmuted', {
@@ -800,9 +1011,39 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             kind: pub.kind,
             source: pub.source,
           });
-          if (participant.identity !== lk.localParticipant.identity && pub.track) {
-            attachTrack(pub.track as RemoteTrack, pub as RemoteTrackPublication, participant as RemoteParticipant);
+          if (pub.kind === Track.Kind.Video && pub.source !== Track.Source.ScreenShare) {
+            if (participant.identity === lk.localParticipant.identity) {
+              setLocalVideoMuted(false);
+            } else {
+              setRemoteVideoMutedIds((prev) => {
+                if (!prev.has(participant.identity)) return prev;
+                const next = new Set(prev);
+                next.delete(participant.identity);
+                return next;
+              });
+            }
           }
+          if (participant.identity !== lk.localParticipant.identity && pub.track) {
+            attachTrack(
+              pub.track as RemoteTrack,
+              pub as RemoteTrackPublication,
+              participant as RemoteParticipant
+            );
+          }
+        });
+        lk.on(RoomEvent.TrackSubscriptionFailed, (trackSid, participant, reason) => {
+          logLk('warn', 'track_subscription_failed', {
+            participantId: participant.identity,
+            trackSid,
+            reason: String(reason ?? 'unknown').slice(0, 120),
+          });
+        });
+        lk.on(RoomEvent.MediaDevicesError, (err) => {
+          logLk('warn', 'media_devices_error', {
+            name: err?.name ?? 'unknown',
+            message: err?.message?.slice(0, 120) ?? '',
+          });
+          setMediaNotice(classifyMediaError(err, 'camera', uiLangRef.current));
         });
         lk.on(RoomEvent.LocalTrackPublished, (pub) => {
           logLk('info', 'local_track_published', {
@@ -814,10 +1055,18 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           if (pub.source === Track.Source.Camera && pub.videoTrack) {
             const localVid = pub.videoTrack as LocalVideoTrack;
             setLocalLiveKitVideoTrack(localVid);
+            setLocalVideoMuted(Boolean(pub.isMuted));
             if (localVid.mediaStreamTrack) {
               setLocalVideoStream(new MediaStream([localVid.mediaStreamTrack]));
             }
           }
+        });
+        lk.on(RoomEvent.LocalTrackSubscribed, (pub) => {
+          logLk('info', 'local_track_subscribed_by_sfu', {
+            kind: pub.kind,
+            source: pub.source,
+            trackSid: pub.trackSid,
+          });
         });
         lk.on(RoomEvent.LocalTrackUnpublished, (pub) => {
           logLk('info', 'local_track_unpublished', {
@@ -828,7 +1077,19 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           if (pub.source === Track.Source.Camera) {
             setLocalLiveKitVideoTrack(null);
             setLocalVideoStream(null);
+            setLocalVideoMuted(false);
+            setIsCameraOn(false);
+            sendEvent({ type: 'media:state', videoOn: false });
           }
+        });
+        lk.on(RoomEvent.Reconnected, () => {
+          logLk('info', 'reconnected_resync_remote', {
+            remoteCount: lk.remoteParticipants.size,
+          });
+          livekitConnectedRef.current = true;
+          setLivekitConnected(true);
+          setLivekitConnecting(false);
+          syncAllRemotePublications();
         });
         lk.on(RoomEvent.ParticipantConnected, (participant) => {
           logLk('info', 'participant_connected', { participantId: participant.identity });
@@ -890,20 +1151,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           });
 
           // Sync any already-published/subscribed remote tracks present when joining late
-          for (const remoteParticipant of lk.remoteParticipants.values()) {
-            for (const pub of remoteParticipant.trackPublications.values()) {
-              if (!pub.isSubscribed) {
-                try {
-                  pub.setSubscribed(true);
-                } catch {
-                  // ignore
-                }
-              }
-              if (pub.track && pub.isSubscribed) {
-                attachTrack(pub.track, pub, remoteParticipant);
-              }
-            }
-          }
+          syncAllRemotePublications();
 
           const canPublish = lk.localParticipant.permissions?.canPublish;
 
@@ -938,23 +1186,22 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               logLk('warn', 'initial_cam_blocked_no_publish');
             } else {
               try {
-                logLk('info', 'initial_cam_enable_start');
-                const camPub = await lk.localParticipant.setCameraEnabled(true);
-                const localVid =
-                  (camPub?.videoTrack as LocalVideoTrack | undefined) ??
-                  (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
-                    | LocalVideoTrack
-                    | undefined) ??
-                  null;
+                const localVid = await enableAndPublishCamera(
+                  lk,
+                  selectedVideoInputIdRef.current || undefined,
+                  'initial'
+                );
                 const mediaTrack = localVid?.mediaStreamTrack ?? null;
-                logLk('info', 'initial_cam_enable_ok', {
-                  hasTrack: Boolean(localVid),
-                  trackSid: camPub?.trackSid ?? null,
-                  readyState: mediaTrack?.readyState ?? 'missing',
-                });
-                setLocalLiveKitVideoTrack(localVid);
-                if (mediaTrack) {
-                  setLocalVideoStream(new MediaStream([mediaTrack]));
+                if (localVid) {
+                  setLocalLiveKitVideoTrack(localVid);
+                  setLocalVideoMuted(Boolean(mediaTrack?.muted));
+                  setLocalVideoStream(mediaTrack ? new MediaStream([mediaTrack]) : null);
+                  setIsCameraOn(true);
+                  sendEvent({ type: 'media:state', videoOn: true });
+                } else {
+                  setIsCameraOn(false);
+                  sendEvent({ type: 'media:state', videoOn: false });
+                  setMediaNotice(s.errCamGeneric('no_video_track'));
                 }
                 void refreshMediaDevices();
               } catch (camErr) {
@@ -1520,7 +1767,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     setRemoteScreenShares(new Map());
     setRemoteLiveKitScreenTracks(new Map());
     setRemoteLiveKitVideoTracks(new Map());
+    setRemoteVideoTrackVersions(new Map());
+    setRemoteVideoMutedIds(new Set());
     setLocalLiveKitVideoTrack(null);
+    setLocalVideoMuted(false);
     setRabbi({
       status: 'disconnected',
       expression: 'listening',
@@ -1601,30 +1851,34 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         return;
       }
       try {
-        logLk('info', 'toggle_camera_start', { enabled: next });
-        const camPub = await lk.localParticipant.setCameraEnabled(next);
         if (next) {
-          const localVid =
-            (camPub?.videoTrack as LocalVideoTrack | undefined) ??
-            (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
-              | LocalVideoTrack
-              | undefined) ??
-            null;
-          const mediaTrack = localVid?.mediaStreamTrack ?? null;
+          const localVid = await enableAndPublishCamera(
+            lk,
+            selectedVideoInputIdRef.current || undefined,
+            'toggle'
+          );
+          if (!localVid) {
+            setIsCameraOn(false);
+            sendEvent({ type: 'media:state', videoOn: false });
+            setMediaNotice(s.errCamGeneric('no_video_track'));
+            return;
+          }
+          const mediaTrack = localVid.mediaStreamTrack ?? null;
           setLocalLiveKitVideoTrack(localVid);
+          setLocalVideoMuted(Boolean(mediaTrack?.muted));
           setLocalVideoStream(mediaTrack ? new MediaStream([mediaTrack]) : null);
+          setIsCameraOn(true);
+          sendEvent({ type: 'media:state', videoOn: true });
           void refreshMediaDevices();
-          logLk('info', 'toggle_camera_published', {
-            hasTrack: Boolean(localVid),
-            trackSid: camPub?.trackSid ?? null,
-            readyState: mediaTrack?.readyState ?? 'missing',
-          });
         } else {
+          logLk('info', 'toggle_camera_disable');
+          await lk.localParticipant.setCameraEnabled(false);
           setLocalLiveKitVideoTrack(null);
           setLocalVideoStream(null);
+          setLocalVideoMuted(false);
+          setIsCameraOn(false);
+          sendEvent({ type: 'media:state', videoOn: false });
         }
-        setIsCameraOn(next);
-        sendEvent({ type: 'media:state', videoOn: next });
       } catch (err) {
         logLk('warn', 'toggle_camera_failed', {
           enabled: next,
@@ -1997,8 +2251,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     roomConnectedAt,
     localVideoStream,
     localLiveKitVideoTrack,
+    localVideoMuted,
     remoteVideoTracks,
     remoteLiveKitVideoTracks,
+    remoteVideoTrackVersions,
+    remoteVideoMutedIds,
     availableAudioInputs,
     availableVideoInputs,
     selectedAudioInputId,

@@ -26,14 +26,14 @@ export const Route = createFileRoute('/api/chavruta/livekit-token')({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAllowedRequestOrigin(request)) {
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        if (!isAllowedRequestOrigin(request, requestEnv)) {
           return json(
             { ok: false, code: 'unauthorized', message: 'Request origin is not allowed.' },
             403
           );
         }
 
-        const requestEnv = await ensureChavrutaRuntimeEnv(request);
         const proxied = await tryProxyRoomApiToRelay(request, '/api/chavruta/livekit-token', requestEnv);
         if (proxied) return proxied;
 

@@ -220,17 +220,19 @@ export async function ensureChavrutaRuntimeEnv(
 ): Promise<Record<string, unknown> | undefined> {
   assertServerOnlyRoomStore();
   const reqEnv = readCloudflareRequestEnv(request);
-  if (reqEnv?.['SUPABASE_URL'] && reqEnv?.['SUPABASE_SERVICE_ROLE_KEY']) {
+  const hasAllRequired =
+    Boolean(readChavrutaEnv('SUPABASE_URL', reqEnv)) &&
+    Boolean(readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', reqEnv)) &&
+    Boolean(readChavrutaEnv('LIVEKIT_URL', reqEnv)) &&
+    Boolean(readChavrutaEnv('LIVEKIT_API_KEY', reqEnv)) &&
+    Boolean(readChavrutaEnv('LIVEKIT_API_SECRET', reqEnv));
+  if (hasAllRequired) {
     return reqEnv;
   }
-  const hasUrl = Boolean(readChavrutaEnv('SUPABASE_URL', reqEnv));
-  const hasKey = Boolean(readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', reqEnv));
-  if (!hasUrl || !hasKey) {
-    const workerEnv = await readCloudflareWorkersModuleEnv();
-    if (workerEnv && typeof workerEnv === 'object') {
-      registerChavrutaRuntimeEnv(workerEnv);
-      return readCloudflareRequestEnv(request) ?? (workerEnv as Record<string, unknown>);
-    }
+  const workerEnv = await readCloudflareWorkersModuleEnv();
+  if (workerEnv && typeof workerEnv === 'object') {
+    registerChavrutaRuntimeEnv(workerEnv);
+    return readCloudflareRequestEnv(request) ?? (workerEnv as Record<string, unknown>);
   }
   return reqEnv;
 }

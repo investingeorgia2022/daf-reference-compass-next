@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, cleanup, fireEvent } from '@testing-library/react';
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { RoomVideoTile } from '../features/chavruta/RoomVideoTile';
 import {
@@ -64,6 +64,91 @@ describe('RoomVideoTile LiveKit attachment', () => {
     unmount();
     expect(detach).toHaveBeenCalledTimes(1);
     expect(detach).toHaveBeenCalledWith(videoEl);
+  });
+
+  it('shows avatar underlay until decoded frame arrives and enforces inline muted attributes', () => {
+    const attach = vi.fn((el: HTMLMediaElement) => el);
+    const detach = vi.fn();
+    const fakeTrack = { attach, detach, sid: 'TR_video_2' };
+
+    const { container, queryByTestId } = render(
+      <RoomVideoTile
+        participant={makeParticipant({ id: 'p-remote', videoOn: true })}
+        isSelf={false}
+        isActiveSpeaker={false}
+        livekitTrack={fakeTrack}
+        lang="ka"
+      />
+    );
+
+    const videoEl = container.querySelector('video')!;
+    expect(videoEl).not.toBeNull();
+    expect(videoEl.muted).toBe(true);
+    expect(videoEl.defaultMuted).toBe(true);
+    expect(videoEl.getAttribute('playsinline')).toBe('');
+    expect(videoEl.getAttribute('webkit-playsinline')).toBe('');
+    expect(queryByTestId('room-avatar-p-remote')).not.toBeNull();
+    expect(videoEl.className).toContain('opacity-0');
+
+    Object.defineProperty(videoEl, 'videoWidth', { configurable: true, value: 640 });
+    Object.defineProperty(videoEl, 'videoHeight', { configurable: true, value: 360 });
+    fireEvent.loadedData(videoEl);
+
+    expect(queryByTestId('room-avatar-p-remote')).toBeNull();
+    expect(videoEl.className).toContain('opacity-100');
+  });
+
+  it('retries play() on trackVersion bump (unmute) and shows tap-to-play on NotAllowedError', async () => {
+    const attach = vi.fn((el: HTMLMediaElement) => el);
+    const detach = vi.fn();
+    const fakeTrack = { attach, detach, sid: 'TR_video_3' };
+
+    const originalPlay = HTMLMediaElement.prototype.play;
+    let shouldReject = true;
+    const playSpy = vi.fn(function (this: HTMLMediaElement) {
+      if (shouldReject) {
+        return Promise.reject(Object.assign(new Error('Autoplay blocked'), { name: 'NotAllowedError' }));
+      }
+      return Promise.resolve();
+    });
+    HTMLMediaElement.prototype.play = playSpy;
+
+    try {
+      const { rerender, findByTestId, queryByTestId } = render(
+        <RoomVideoTile
+          participant={makeParticipant({ id: 'p-retry', videoOn: true })}
+          isSelf={false}
+          isActiveSpeaker={false}
+          livekitTrack={fakeTrack}
+          trackVersion={1}
+          lang="en"
+        />
+      );
+
+      const retryBtn = await findByTestId('room-tile-play-retry-p-retry');
+      expect(retryBtn).toBeTruthy();
+      expect(playSpy).toHaveBeenCalledTimes(1);
+
+      // Simulate TrackUnmuted incrementing trackVersion while autoplay is now allowed
+      shouldReject = false;
+      rerender(
+        <RoomVideoTile
+          participant={makeParticipant({ id: 'p-retry', videoOn: true })}
+          isSelf={false}
+          isActiveSpeaker={false}
+          livekitTrack={fakeTrack}
+          trackVersion={2}
+          lang="en"
+        />
+      );
+
+      await waitFor(() => {
+        expect(playSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+        expect(queryByTestId('room-tile-play-retry-p-retry')).toBeNull();
+      });
+    } finally {
+      HTMLMediaElement.prototype.play = originalPlay;
+    }
   });
 
   it('localizes hand & you badges across Georgian, English, and Hebrew', () => {

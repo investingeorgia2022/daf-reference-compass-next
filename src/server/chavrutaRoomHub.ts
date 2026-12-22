@@ -200,9 +200,14 @@ function isRoomExpired(
   return room.closedAt !== null || room.expiresAt <= now;
 }
 
+export function normalizeLiveKitUrl(raw: string): string {
+  const unquoted = raw.trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  return unquoted.replace(/\/+$/, '');
+}
+
 export function isLiveKitConfigured(overrideEnv?: unknown): boolean {
   return Boolean(
-    readChavrutaEnv('LIVEKIT_URL', overrideEnv) &&
+    normalizeLiveKitUrl(readChavrutaEnv('LIVEKIT_URL', overrideEnv)) &&
       readChavrutaEnv('LIVEKIT_API_KEY', overrideEnv) &&
       readChavrutaEnv('LIVEKIT_API_SECRET', overrideEnv)
   );
@@ -216,13 +221,14 @@ export async function mintLiveKitToken(params: {
   allowParticipantPublish?: boolean;
   env?: unknown;
 }): Promise<JoinRoomMediaInfo> {
-  const url = readChavrutaEnv('LIVEKIT_URL', params.env);
+  const url = normalizeLiveKitUrl(readChavrutaEnv('LIVEKIT_URL', params.env));
   const apiKey = readChavrutaEnv('LIVEKIT_API_KEY', params.env);
   const apiSecret = readChavrutaEnv('LIVEKIT_API_SECRET', params.env);
   if (!url || !apiKey || !apiSecret) {
     return { configured: false };
   }
   try {
+    const lkRoom = `chavruta-${params.roomId}`;
     const isMod = params.role === 'host' || params.role === 'cohost';
     const canPublish = isMod || params.allowParticipantPublish !== false;
     const at = new AccessToken(apiKey, apiSecret, {
@@ -231,7 +237,7 @@ export async function mintLiveKitToken(params: {
       ttl: '1h',
     });
     at.addGrant({
-      room: `chavruta-${params.roomId}`,
+      room: lkRoom,
       roomJoin: true,
       canPublish,
       canSubscribe: true,
@@ -239,6 +245,23 @@ export async function mintLiveKitToken(params: {
       roomAdmin: isMod,
     });
     const token = await at.toJwt();
+    let urlHost = 'invalid';
+    try {
+      urlHost = new URL(url).host;
+    } catch {
+      urlHost = 'invalid';
+    }
+    console.info(
+      `[chavruta-lk-server] token_minted ${JSON.stringify({
+        room: lkRoom,
+        participantId: params.participantId,
+        role: params.role,
+        canPublish,
+        canSubscribe: true,
+        roomAdmin: isMod,
+        urlHost,
+      })}`
+    );
     return { configured: true, url, token };
   } catch (err) {
     console.error(
