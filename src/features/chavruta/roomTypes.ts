@@ -181,7 +181,7 @@ export type RoomClientEvent =
       kind: 'screen';
     }
   | { type: 'daf:sync'; tractateId: string; dafId: string; folioLabel: string; activeSourceRef?: string; highlightWord?: string }
-  | { type: 'rabbi:start'; passageText?: string; userApiKey?: string }
+  | { type: 'rabbi:start'; passageText?: string; userApiKey?: string; folioLabel?: string }
   | { type: 'rabbi:stop' }
   | { type: 'rabbi:interrupt' }
   | { type: 'rabbi:ask'; id: string; text: string }

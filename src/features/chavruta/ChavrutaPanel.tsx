@@ -86,8 +86,12 @@ import {
 } from './sourceNavigation';
 import { useGeminiLiveChavruta } from './useGeminiLiveChavruta';
 import { useChavrutaRoom } from './useChavrutaRoom';
-import { ChavrutaGroupRoomWorkspace } from './ChavrutaGroupRoomModal';
+import {
+  ChavrutaGroupRoomWorkspace,
+  type MobileRoomPanelMode,
+} from './ChavrutaGroupRoomModal';
 import { ChavrutaContextDrawer } from './ChavrutaContextDrawer';
+import { ChavrutaActionRail } from './ChavrutaActionRail';
 import { ChavrutaVisualStudio } from './ChavrutaVisualStudio';
 import { getVisualKindLabel } from './visualTypes';
 import {
@@ -219,6 +223,7 @@ export interface ChavrutaPanelProps {
   onLanguageChange?: (nextLang: string) => void;
   onNavigateSource?: (target: ValidatedSourceTarget) => ChavrutaNavigateResult;
   onSyncRemoteDaf?: (syncedDaf: SyncedDafState) => void;
+  onMobileRoomCollapsedChange?: (collapsed: boolean) => void;
 }
 
 export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
@@ -234,6 +239,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   onLanguageChange,
   onNavigateSource,
   onSyncRemoteDaf,
+  onMobileRoomCollapsedChange,
 }) => {
   const [localLangOverride, setLocalLangOverride] = useState<ChavrutaLang | null>(null);
   const [showLangMenu, setShowLangMenu] = useState(false);
@@ -650,6 +656,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   );
   const [quickCopiedInvite, setQuickCopiedInvite] = useState(false);
   const [groupRoomFullWidth, setGroupRoomFullWidth] = useState(false);
+  const [groupRoomMobileMode, setGroupRoomMobileMode] = useState<MobileRoomPanelMode>('half');
   const onSyncRemoteDafRef = useRef(onSyncRemoteDaf);
   onSyncRemoteDafRef.current = onSyncRemoteDaf;
   const isApplyingRemoteDafRef = useRef<string | null>(null);
@@ -859,10 +866,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
 
   // Reset fullscreen portal state if room view is closed.
   useEffect(() => {
-    if (!showGroupRooms && groupRoomFullWidth) {
-      setGroupRoomFullWidth(false);
+    if (!showGroupRooms) {
+      if (groupRoomFullWidth) setGroupRoomFullWidth(false);
+      if (groupRoomMobileMode !== 'half') setGroupRoomMobileMode('half');
+      onMobileRoomCollapsedChange?.(false);
+      return;
     }
-  }, [showGroupRooms, groupRoomFullWidth]);
+    onMobileRoomCollapsedChange?.(groupRoomMobileMode === 'collapsed');
+  }, [showGroupRooms, groupRoomFullWidth, groupRoomMobileMode, onMobileRoomCollapsedChange]);
 
   // When host/co-host turns the daf, broadcast synced daf (echo-loop guarded).
   useEffect(() => {
@@ -2752,11 +2763,11 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           data-testid="chavruta-level-quick-bar"
           role="group"
           aria-label="Chavruta study level and quick actions"
-          className={`relative z-20 shrink-0 flex items-center gap-1 border-b border-amber-300/18 bg-[#0b1326]/92 px-2 min-w-0 max-w-full ${
-            compactMobileSplit ? 'py-0.5' : 'py-1'
+          className={`relative z-20 shrink-0 flex items-center gap-1.5 border-b border-amber-300/18 bg-[#0b1326]/95 px-2 min-w-0 max-w-full ${
+            compactMobileSplit ? 'py-1' : 'py-1.5'
           }`}
         >
-          <div ref={levelMenuRef} className="relative min-w-0 shrink-0 mr-auto">
+          <div ref={levelMenuRef} className="relative min-w-0 shrink-0">
             {(() => {
               const activeMeta = getChavrutaStudyLevelMeta(live.studyLevel, activeLang);
               return (
@@ -2768,11 +2779,11 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                     aria-expanded={levelMenuOpen}
                     title={`${activeMeta.label} — ${activeMeta.description}`}
                     onClick={() => setLevelMenuOpen((v) => !v)}
-                    className="h-6 inline-flex items-center gap-1 rounded-md border border-[#f3cb77]/65 bg-[#D4A44A]/22 px-2 text-[10.5px] font-semibold text-[#ffe8a6] shadow-[inset_0_0_8px_rgba(243,203,119,0.16)] whitespace-nowrap transition-colors hover:bg-[#D4A44A]/32 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77]"
+                    className="chavruta-medallion-chip chavruta-medallion-chip-gold text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77]"
                   >
                     <span>{activeMeta.short}</span>
                     <ChevronDown
-                      className={`h-3 w-3 shrink-0 text-[#f3cb77] transition-transform ${
+                      className={`h-3 w-3 shrink-0 text-[#f3cb77] transition-transform duration-150 ${
                         levelMenuOpen ? 'rotate-180' : ''
                       }`}
                     />
@@ -2817,7 +2828,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               );
             })()}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <ChavrutaActionRail isRtl={activeLang === 'he'} ariaLabel="Chavruta quick actions">
             <button
               type="button"
               data-testid="chavruta-context-btn"
@@ -2828,16 +2839,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                   : 'Attach reference text or file'
               }
               onClick={() => setShowContextDrawer(true)}
-              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+              className={`chavruta-medallion-chip text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
                 showContextDrawer || live.attachedSources.length > 0
-                  ? 'bg-[#D4A44A]/22 text-[#ffe8a6] border border-[#f3cb77]/65'
-                  : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
+                  ? 'chavruta-medallion-chip-gold'
+                  : ''
               }`}
             >
               <FileText className="h-3 w-3 shrink-0 text-amber-300" />
-              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
-                {activeLang === 'ka' ? 'ტექსტი' : 'Context'}
-              </span>
+              <span>{activeLang === 'ka' ? 'ტექსტი' : 'Context'}</span>
               {live.attachedSources.length > 0 && (
                 <span className="tabular-nums text-[10px] text-[#ffe8a6]">
                   · {live.attachedSources.length}
@@ -2854,16 +2863,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                   : 'Open visual studio (images, diagram, map)'
               }
               onClick={() => live.openVisualStudio()}
-              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+              className={`chavruta-medallion-chip text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
                 live.visualOpen || live.visualHistory.length > 0
-                  ? 'bg-[#D4A44A]/22 text-[#ffe8a6] border border-[#f3cb77]/65'
-                  : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
+                  ? 'chavruta-medallion-chip-gold'
+                  : ''
               }`}
             >
               <ImageIcon className="h-3 w-3 shrink-0 text-amber-300" />
-              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
-                {activeLang === 'ka' ? 'ვიზუალი' : 'Visual'}
-              </span>
+              <span>{activeLang === 'ka' ? 'ვიზუალი' : 'Visual'}</span>
               {live.visualHistory.length > 0 && (
                 <span className="tabular-nums text-[10px] text-[#ffe8a6]">
                   · {live.visualHistory.length}
@@ -2884,16 +2891,16 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                     : 'Auto-follow on daf is paused'
               }
               onClick={() => live.setDafSyncEnabled(!live.dafSyncEnabled)}
-              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-300 ${
-                live.dafSyncEnabled
-                  ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/55'
-                  : 'border border-white/15 bg-[#0f172a]/85 text-amber-100/60 hover:bg-white/10 hover:text-amber-50'
+              className={`chavruta-medallion-chip text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-300 ${
+                live.dafSyncEnabled ? 'chavruta-medallion-chip-emerald' : 'opacity-80'
               }`}
             >
-              <Crosshair className={`h-3 w-3 shrink-0 ${live.dafSyncEnabled ? 'text-emerald-300' : 'text-amber-100/55'}`} />
-              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
-                {activeLang === 'ka' ? 'დაფთან სინქი' : 'Sync'}
-              </span>
+              <Crosshair
+                className={`h-3 w-3 shrink-0 ${
+                  live.dafSyncEnabled ? 'text-emerald-300' : 'text-amber-100/55'
+                }`}
+              />
+              <span>{activeLang === 'ka' ? 'დაფთან სინქი' : 'Sync'}</span>
             </button>
             <button
               type="button"
@@ -2909,10 +2916,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                     : 'Share screen with AI Rabbi'
               }
               onClick={() => void toggleLiveScreenShare()}
-              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300 ${
-                isLiveScreenSharing
-                  ? 'bg-sky-500/28 text-sky-100 border border-sky-300/70'
-                  : 'border border-sky-300/30 bg-[#0f172a]/85 text-sky-100/90 hover:bg-sky-400/15 hover:text-sky-50'
+              className={`chavruta-medallion-chip text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300 ${
+                isLiveScreenSharing ? 'chavruta-medallion-chip-sky' : 'text-sky-100/90'
               }`}
             >
               {isLiveScreenSharing ? (
@@ -2920,7 +2925,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               ) : (
                 <MonitorUp className="h-3 w-3 shrink-0 text-sky-300" />
               )}
-              <span className={isNarrowPane ? 'hidden sm:inline' : 'inline'}>
+              <span>
                 {isLiveScreenSharing
                   ? activeLang === 'ka'
                     ? 'გაჩერება'
@@ -2952,10 +2957,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                 setGroupRoomInitialVisibility('private');
                 setShowGroupRooms(true);
               }}
-              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
-                quickCopiedInvite
-                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60'
-                  : 'border border-amber-300/30 bg-[#0f172a]/85 text-amber-100/90 hover:bg-amber-300/15 hover:text-amber-50'
+              className={`chavruta-medallion-chip text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                quickCopiedInvite ? 'chavruta-medallion-chip-emerald' : ''
               }`}
             >
               {quickCopiedInvite ? (
@@ -2988,13 +2991,11 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                 setGroupRoomInitialVisibility(undefined);
                 setShowGroupRooms((v) => !v);
               }}
-              className={`h-6 shrink-0 inline-flex items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
-                showGroupRooms || groupRoom.inRoom
-                  ? 'bg-[#D4A44A]/30 text-[#ffe8a6] border border-[#f3cb77]/75'
-                  : 'border border-amber-300/28 bg-[#0f172a]/85 text-amber-100/85 hover:bg-amber-300/12 hover:text-amber-50'
+              className={`chavruta-medallion-chip text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                showGroupRooms || groupRoom.inRoom ? 'chavruta-medallion-chip-gold' : ''
               }`}
             >
-              <Users className="h-3 w-3 shrink-0" />
+              <Users className="h-3 w-3 shrink-0 text-amber-300" />
               <span>
                 {groupRoom.inRoom
                   ? `ოთახი (${groupRoom.participants.length})`
@@ -3003,7 +3004,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                     : 'Rooms'}
               </span>
             </button>
-          </div>
+          </ChavrutaActionRail>
         </div>
       )}
 
@@ -3523,6 +3524,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             initialVisibility={groupRoomInitialVisibility}
             onRequestDafJump={handleRemoteDafJump}
             onFullWidthChange={setGroupRoomFullWidth}
+            mobilePanelMode={groupRoomMobileMode}
+            onMobilePanelModeChange={setGroupRoomMobileMode}
           />
         </div>
       )}
@@ -3536,6 +3539,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               open={showGroupRooms}
               onClose={() => {
                 setGroupRoomFullWidth(false);
+                setGroupRoomMobileMode('half');
                 setGroupRoomInitialSubMode(undefined);
                 setGroupRoomInitialVisibility(undefined);
                 setShowGroupRooms(false);
@@ -3549,6 +3553,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               initialVisibility={groupRoomInitialVisibility}
               onRequestDafJump={handleRemoteDafJump}
               onFullWidthChange={setGroupRoomFullWidth}
+              mobilePanelMode={groupRoomMobileMode}
+              onMobilePanelModeChange={setGroupRoomMobileMode}
             />
           </div>,
           document.body

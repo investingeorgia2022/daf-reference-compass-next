@@ -261,44 +261,61 @@ async function enableAndPublishCamera(
   });
 
   let primaryErr: unknown = null;
-  try {
-    const camPub = await lk.localParticipant.setCameraEnabled(true, captureOpts);
-    const localVid =
-      (camPub?.videoTrack as LocalVideoTrack | undefined) ??
-      (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
-        | LocalVideoTrack
-        | undefined) ??
-      null;
-    if (localVid) {
-      const mt = localVid.mediaStreamTrack;
-      logLk('info', 'camera_publish_ok', {
+  const maxAttempts = phase === 'initial' ? 3 : 1;
+  const retryDelaysMs = [280, 560];
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const camPub = await lk.localParticipant.setCameraEnabled(true, captureOpts);
+      const localVid =
+        (camPub?.videoTrack as LocalVideoTrack | undefined) ??
+        (lk.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack as
+          | LocalVideoTrack
+          | undefined) ??
+        null;
+      if (localVid) {
+        const mt = localVid.mediaStreamTrack;
+        logLk('info', 'camera_publish_ok', {
+          phase,
+          attempt,
+          method: 'setCameraEnabled',
+          trackSid: camPub?.trackSid ?? null,
+          muted: camPub?.isMuted ?? mt?.muted ?? false,
+          readyState: mt?.readyState ?? 'missing',
+        });
+        return localVid;
+      }
+      logLk('warn', 'camera_set_enabled_no_track', { phase, attempt });
+    } catch (err) {
+      primaryErr = err;
+      const errName = err instanceof Error ? err.name : 'unknown';
+      logLk('warn', 'camera_set_enabled_failed', {
         phase,
-        method: 'setCameraEnabled',
-        trackSid: camPub?.trackSid ?? null,
-        muted: camPub?.isMuted ?? mt?.muted ?? false,
-        readyState: mt?.readyState ?? 'missing',
+        attempt,
+        name: errName,
+        message: err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120),
       });
-      return localVid;
+      // Only fall back / retry on transient hardware-busy or constraint errors
+      // (never bypass explicit NotAllowedError / NotFoundError).
+      if (
+        errName === 'NotAllowedError' ||
+        errName === 'PermissionDeniedError' ||
+        errName === 'NotFoundError' ||
+        errName === 'DevicesNotFoundError'
+      ) {
+        throw err;
+      }
+      const isBusyOrTransient =
+        errName === 'NotReadableError' ||
+        errName === 'AbortError' ||
+        errName === 'TrackStartError';
+      if (isBusyOrTransient && attempt < maxAttempts - 1) {
+        const waitMs = retryDelaysMs[attempt] ?? 450;
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        continue;
+      }
     }
-    logLk('warn', 'camera_set_enabled_no_track', { phase });
-  } catch (err) {
-    primaryErr = err;
-    const errName = err instanceof Error ? err.name : 'unknown';
-    logLk('warn', 'camera_set_enabled_failed', {
-      phase,
-      name: errName,
-      message: err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120),
-    });
-    // Only fall back to unconstrained createLocalVideoTrack when constraints failed
-    // (never bypass explicit NotAllowedError / NotFoundError).
-    if (
-      errName === 'NotAllowedError' ||
-      errName === 'PermissionDeniedError' ||
-      errName === 'NotFoundError' ||
-      errName === 'DevicesNotFoundError'
-    ) {
-      throw err;
-    }
+    break;
   }
 
   // Fallback: explicitly create and publish a local video track without strict constraints
@@ -443,6 +460,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const recentlyLeftIdsRef = useRef<Map<string, number>>(new Map());
   const isMicOnRef = useRef<boolean>(isMicOn);
   const isCameraOnRef = useRef<boolean>(isCameraOn);
+  const initialCameraPendingRef = useRef<boolean>(false);
   const followHostRef = useRef<boolean>(followHost);
   const onRemoteDafSyncRef = useRef(options.onRemoteDafSync);
   const onRemoteNavigateSourceRef = useRef(options.onRemoteNavigateSource);
@@ -1132,6 +1150,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             trackSid: pub.trackSid,
           });
           if (pub.source === Track.Source.Camera) {
+            if (initialCameraPendingRef.current) return;
             setLocalLiveKitVideoTrack(null);
             setLocalVideoStream(null);
             setLocalVideoMuted(false);
@@ -1264,6 +1283,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               setMediaNotice(s.errPublishDenied);
               logLk('warn', 'initial_cam_blocked_no_publish');
             } else {
+              initialCameraPendingRef.current = true;
               try {
                 const localVid = await enableAndPublishCamera(
                   lk,
@@ -1291,6 +1311,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
                 setIsCameraOn(false);
                 sendEvent({ type: 'media:state', videoOn: false });
                 setMediaNotice(msg);
+              } finally {
+                initialCameraPendingRef.current = false;
               }
             }
           }
@@ -2782,12 +2804,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     toggleSpeakToRabbi,
     claimRabbiFloor: () => sendEvent({ type: 'rabbi:claim_floor' }),
     releaseRabbiFloor: () => sendEvent({ type: 'rabbi:release_floor' }),
-    startRabbi: (passageText?: string, userApiKey?: string) => {
+    startRabbi: (passageText?: string, userApiKey?: string, folioLabel?: string) => {
       ensurePlaybackQueue().unlock();
       const cleanKey = userApiKey?.trim();
+      const cleanFolio = folioLabel?.trim();
       return sendEvent({
         type: 'rabbi:start',
         ...(passageText ? { passageText } : {}),
+        ...(cleanFolio ? { folioLabel: cleanFolio } : {}),
         ...(cleanKey ? { userApiKey: cleanKey } : {}),
       });
     },

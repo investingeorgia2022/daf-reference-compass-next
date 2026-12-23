@@ -190,6 +190,8 @@ async function readJsonResponseSafe<T>(
 
 export type ChavrutaRoomHookReturn = ReturnType<typeof useChavrutaRoom>;
 
+export type MobileRoomPanelMode = 'collapsed' | 'half' | 'full';
+
 export interface ChavrutaGroupRoomWorkspaceProps {
   open: boolean;
   onClose: () => void;
@@ -202,6 +204,8 @@ export interface ChavrutaGroupRoomWorkspaceProps {
   initialVisibility?: RoomVisibility | undefined;
   onRequestDafJump?: (syncedDaf: SyncedDafState) => void;
   onFullWidthChange?: (fullWidth: boolean) => void;
+  mobilePanelMode?: MobileRoomPanelMode;
+  onMobilePanelModeChange?: (mode: MobileRoomPanelMode) => void;
 }
 
 type LobbySubMode = 'browse' | 'create' | 'prejoin';
@@ -219,6 +223,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   initialVisibility,
   onRequestDafJump,
   onFullWidthChange,
+  mobilePanelMode: controlledMobilePanelMode,
+  onMobilePanelModeChange,
 }) => {
   const activeLang = normalizeChavrutaLang(uiLang ?? 'ka');
   const s = useMemo(() => getRoomStrings(activeLang), [activeLang]);
@@ -266,7 +272,18 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
 
   // Active room UI state
   const [layoutMode, setLayoutMode] = useState<'spotlight' | 'gallery'>('gallery');
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [internalMobilePanelMode, setInternalMobilePanelMode] = useState<MobileRoomPanelMode>('half');
+  const mobilePanelMode: MobileRoomPanelMode =
+    controlledMobilePanelMode ?? internalMobilePanelMode;
+  const setMobilePanelMode = useCallback(
+    (next: MobileRoomPanelMode) => {
+      setInternalMobilePanelMode(next);
+      onMobilePanelModeChange?.(next);
+    },
+    [onMobilePanelModeChange]
+  );
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(mobilePanelMode === 'full');
+  const isMobileCollapsed = mobilePanelMode === 'collapsed';
   const [sideTab, setSideTab] = useState<ActiveSideTab>('chat');
   const [showTopDetails, setShowTopDetails] = useState<boolean>(true);
   const [videoCollapsed, setVideoCollapsed] = useState<boolean>(false);
@@ -359,8 +376,28 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       gSettings.byokEnabled && gSettings.apiKey.trim().length > 0
         ? gSettings.apiKey.trim()
         : undefined;
-    room.startRabbi(formatPassageContextText(passageContext), userKey);
-  }, [room.startRabbi, passageContext]);
+    if (
+      room.isModerator &&
+      passageContext.tractateId &&
+      passageContext.dafId &&
+      passageContext.folioLabel &&
+      (!room.syncedDaf ||
+        room.syncedDaf.tractateId !== passageContext.tractateId ||
+        room.syncedDaf.dafId !== passageContext.dafId ||
+        room.syncedDaf.folioLabel !== passageContext.folioLabel)
+    ) {
+      room.syncDafToRoom({
+        tractateId: passageContext.tractateId,
+        dafId: passageContext.dafId,
+        folioLabel: passageContext.folioLabel,
+      });
+    }
+    room.startRabbi(
+      formatPassageContextText(passageContext),
+      userKey,
+      passageContext.folioLabel
+    );
+  }, [room.isModerator, room.startRabbi, room.syncDafToRoom, room.syncedDaf, passageContext]);
 
   const rabbiAvatarSync = useAvatarSync({
     state: room.rabbi.expression,
@@ -399,17 +436,33 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const toggleFullscreen = useCallback(() => {
     setIsFullscreen((prev) => {
       const next = !prev;
+      setMobilePanelMode(next ? 'full' : 'half');
       onFullWidthChange?.(next);
       return next;
     });
-  }, [onFullWidthChange]);
+  }, [onFullWidthChange, setMobilePanelMode]);
 
-  const stopPrejoinPreview = useCallback(() => {
+  const cycleMobilePanelMode = useCallback(() => {
+    const next: MobileRoomPanelMode =
+      mobilePanelMode === 'collapsed'
+        ? 'half'
+        : mobilePanelMode === 'half'
+          ? 'full'
+          : 'collapsed';
+    setMobilePanelMode(next);
+    const shouldFull = next === 'full';
+    setIsFullscreen(shouldFull);
+    onFullWidthChange?.(shouldFull);
+  }, [mobilePanelMode, onFullWidthChange, setMobilePanelMode]);
+
+  const stopPrejoinPreview = useCallback((): boolean => {
     const active = prejoinStreamRef.current;
     prejoinStreamRef.current = null;
+    let stoppedAny = false;
     if (active) {
       for (const t of active.getTracks()) {
         try {
+          if (t.readyState === 'live') stoppedAny = true;
           t.stop();
         } catch {
           // ignore
@@ -420,6 +473,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       if (cur && cur !== active) {
         for (const t of cur.getTracks()) {
           try {
+            if (t.readyState === 'live') stoppedAny = true;
             t.stop();
           } catch {
             // ignore
@@ -428,7 +482,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       }
       return null;
     });
+    return stoppedAny;
   }, []);
+
+  const stopPrejoinPreviewAndSettle = useCallback(async () => {
+    const hadLiveTrack = stopPrejoinPreview();
+    if (hadLiveTrack) {
+      // Allow mobile OS camera hardware to release before LiveKit calls getUserMedia.
+      await new Promise((resolve) => setTimeout(resolve, 220));
+    }
+  }, [stopPrejoinPreview]);
 
   useEffect(() => {
     const el = prejoinVideoRef.current;
@@ -598,7 +661,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         setLobbyError(formatRoomError(json.code, res.status, json.message));
         return;
       }
-      stopPrejoinPreview();
+      if (prejoinCamOn) {
+        await stopPrejoinPreviewAndSettle();
+      } else {
+        stopPrejoinPreview();
+      }
       if (json.room?.id && json.participantId && json.participantToken) {
         setOwnedRooms((prev) => {
           const next: Record<string, OwnedRoomCredential> = {
@@ -754,7 +821,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         setLobbyError(formatRoomError(json.code, res.status, json.message));
         return;
       }
-      stopPrejoinPreview();
+      if (prejoinCamOn) {
+        await stopPrejoinPreviewAndSettle();
+      } else {
+        stopPrejoinPreview();
+      }
       if (json.room?.id && json.participantId && json.participantToken) {
         setOwnedRooms((prev) => {
           const existing = prev[json.room.id] ?? matchedOwned;
@@ -1326,7 +1397,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         {/* MOBILE CLEAN SINGLE-LINE HEADER (< lg) */}
         <div
           data-testid="chavruta-mobile-header"
-          className="flex lg:hidden shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/22 bg-[#12141A]/96 px-3 min-h-[48px]"
+          data-mobile-panel-mode={mobilePanelMode}
+          className={`flex lg:hidden shrink-0 items-center justify-between gap-2 border-[#C69E4B]/22 bg-[#12141A]/96 px-3 min-h-[48px] ${
+            isMobileCollapsed ? 'border-b-0' : 'border-b'
+          }`}
         >
           <div className="flex min-w-0 items-center gap-2 text-[13px]">
             <span
@@ -1341,13 +1415,42 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               <Lock className="h-3.5 w-3.5 shrink-0 text-[#DEC078]" aria-label={s.locked} />
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <span
               aria-label="Room duration"
               className="font-mono text-[12px] text-[#DFC27C] tabular-nums"
             >
               {formatRoomDuration(elapsedSeconds)}
             </span>
+            <button
+              type="button"
+              data-testid="chavruta-mobile-panel-size-btn"
+              onClick={cycleMobilePanelMode}
+              title={
+                mobilePanelMode === 'collapsed'
+                  ? `${s.cyclePanelSize}: ${s.panelModeHalf}`
+                  : mobilePanelMode === 'half'
+                    ? `${s.cyclePanelSize}: ${s.panelModeFull}`
+                    : `${s.cyclePanelSize}: ${s.panelModeCollapsed}`
+              }
+              aria-label={
+                mobilePanelMode === 'collapsed'
+                  ? `${s.cyclePanelSize}: ${s.panelModeHalf}`
+                  : mobilePanelMode === 'half'
+                    ? `${s.cyclePanelSize}: ${s.panelModeFull}`
+                    : `${s.cyclePanelSize}: ${s.panelModeCollapsed}`
+              }
+              aria-pressed={mobilePanelMode !== 'half'}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#C69E4B]/35 bg-[#1B1E26] text-[#E4CFA3] hover:border-[#C69E4B]/65 cursor-pointer"
+            >
+              {mobilePanelMode === 'collapsed' ? (
+                <ChevronUp className="h-5 w-5" aria-hidden="true" />
+              ) : mobilePanelMode === 'half' ? (
+                <Maximize2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Minimize2 className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
             <button
               type="button"
               data-testid="chavruta-mobile-actions-btn"
@@ -1365,7 +1468,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         <nav
           data-testid="chavruta-mobile-tabs"
           aria-label={s.studyRoomTitle}
-          className="grid lg:hidden shrink-0 grid-cols-3 border-b border-[#C69E4B]/20 bg-[#0E1015]/95 px-2 py-1 gap-1"
+          className={`${isMobileCollapsed ? 'hidden' : 'grid lg:hidden'} shrink-0 grid-cols-3 border-b border-[#C69E4B]/20 bg-[#0E1015]/95 px-2 py-1 gap-1`}
         >
           <button
             type="button"
@@ -1701,8 +1804,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               data-testid="chavruta-room-notice"
               className={
                 isCalmMediaOnly
-                  ? 'flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/25 bg-[#1B1811]/90 px-2.5 py-1 text-[10.5px] text-[#E4CFA3]'
-                  : 'flex shrink-0 items-center justify-between gap-2 border-b border-rose-400/35 bg-rose-950/60 px-2.5 py-1 text-[10.5px] text-rose-100'
+                  ? `${isMobileCollapsed ? 'hidden lg:flex' : 'flex'} shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/25 bg-[#1B1811]/90 px-2.5 py-1 text-[10.5px] text-[#E4CFA3]`
+                  : `${isMobileCollapsed ? 'hidden lg:flex' : 'flex'} shrink-0 items-center justify-between gap-2 border-b border-rose-400/35 bg-rose-950/60 px-2.5 py-1 text-[10.5px] text-rose-100`
               }
             >
               <div className="min-w-0 flex-1 break-words space-y-0.5">
@@ -1762,7 +1865,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             data-testid="chavruta-room-visual-offer-bar"
             role="region"
             aria-label={s.visualOfferTitle}
-            className="shrink-0 flex items-center justify-between gap-2 border-b border-[#C69E4B]/30 bg-[#1B1914]/95 px-2.5 py-1 text-[10.5px] text-[#F6EFE0]"
+            className={`${isMobileCollapsed ? 'hidden lg:flex' : 'flex'} shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/30 bg-[#1B1914]/95 px-2.5 py-1 text-[10.5px] text-[#F6EFE0]`}
           >
             <div className="flex min-w-0 items-center gap-1.5">
               <ImageIcon className="h-3 w-3 shrink-0 text-[#DEC078]" />
@@ -1793,7 +1896,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         )}
 
         {/* Main Body: Focused Mobile Tabs (< lg) / Side-by-side Split (lg+) */}
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden">
+        <div className={`${isMobileCollapsed ? 'hidden lg:flex' : 'flex'} min-h-0 flex-1 flex-col lg:flex-row overflow-hidden`}>
           {/* 1. VIDEO / PARTICIPANTS SECTION */}
           <div
             className={`min-h-0 flex-col overflow-hidden transition-all duration-200 ${
@@ -2488,6 +2591,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         </div>
 
         {/* SCULPTED OBSIDIAN & GOLD BOTTOM DOCK (Exact match to Image 2!) */}
+        <div className={isMobileCollapsed ? 'hidden lg:block shrink-0' : 'shrink-0'}>
         <ChavrutaRoomSculptedDock
           strings={s}
           railItems={railItems}
@@ -2510,6 +2614,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           }}
           onLeave={() => {
             setIsFullscreen(false);
+            setMobilePanelMode('half');
             onFullWidthChange?.(false);
             void room.leaveRoom();
           }}
@@ -2519,6 +2624,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           livekitState={livekitBadgeState}
           hostMenuSlot={hostMenuElement}
         />
+        </div>
 
         {/* Audio / Video Device Settings Dialog */}
         {showDeviceSettings && (

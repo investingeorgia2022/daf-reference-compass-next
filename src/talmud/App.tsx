@@ -137,6 +137,7 @@ import {
   type DafSefariaDrawerRequest,
 } from './components/DafSefariaSlideUpDrawer';
 import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
+import { TorahAiWorkspace } from '../features/torahAi/TorahAiWorkspace';
 import {
   CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO,
   CHAVRUTA_MOBILE_SPLIT_MAX_RATIO,
@@ -883,7 +884,7 @@ export function App() {
   }, [selectedTarget, wordExplainStage]);
 
   const [searchHighlightQuery, setSearchHighlightQuery] = useState<string>('');
-  const [workspaceTab, setWorkspaceTab] = useState<'daf' | 'controls' | 'study-hub'>('daf');
+  const [workspaceTab, setWorkspaceTab] = useState<'daf' | 'controls' | 'study-hub' | 'torah-ai'>('daf');
   const [isGlobalBottomSheetOpen, setIsGlobalBottomSheetOpen] = useState<boolean>(false);
   const [sheetDragOffsetY, setSheetDragOffsetY] = useState<number>(0);
   const sheetScrollBodyRef = useRef<HTMLDivElement | null>(null);
@@ -2149,6 +2150,7 @@ export function App() {
     loadChavrutaMobileSplitRatio()
   );
   const [isDraggingMobileSplit, setIsDraggingMobileSplit] = useState<boolean>(false);
+  const [isMobileRoomCollapsed, setIsMobileRoomCollapsed] = useState<boolean>(false);
   const aiSplitContainerRef = useRef<HTMLDivElement | null>(null);
   const aiSplitRatioRef = useRef<number>(aiChavrutaRatio);
   aiSplitRatioRef.current = aiChavrutaRatio;
@@ -5008,12 +5010,14 @@ export function App() {
                     { id: 'daf', icon: '📜', labelKa: 'ხუმაში', title: 'რეალური ხუმაშის ფურცელი' },
                     { id: 'controls', icon: '🧭', labelKa: 'ფარაშა', title: 'წიგნი, 54 ფარაშა, თავი და პარამეტრები' },
                     { id: 'chavruta', icon: '', labelKa: 'Chavruta', title: 'Chavruta AI Rabbi — Real-time Beit Midrash study partner (Imaginary AI, Not a Posek)' },
+                    { id: 'torah-ai', icon: '📖', labelKa: 'თორის AI', title: 'ინტერაქტიული თორის AI რაბი — წყაროებით გადამოწმებული კვლევა' },
                     { id: 'study-hub', icon: '🏛️', labelKa: 'მეფორშიმები', title: 'სეფარიას მეფორშიმები (რაში, რამბანი, იბნ ყეზრა...)' },
                   ] as const)
                 : ([
                     { id: 'daf', icon: '📜', labelKa: 'დაფი', title: 'წმინდა დაფის მთავარი ეკრანი' },
                     { id: 'controls', icon: '🧭', labelKa: 'ტრაქტატი', title: 'კასკადური სარჩევი (სედერი • ტრაქტატი • ფერეკი • მიშნა)' },
                     { id: 'chavruta', icon: '', labelKa: 'Chavruta', title: 'Chavruta AI Rabbi — Real-time Beit Midrash study partner (Imaginary AI, Not a Posek)' },
+                    { id: 'torah-ai', icon: '📖', labelKa: 'თორის AI', title: 'ინტერაქტიული თორის AI რაბი — წყაროებით გადამოწმებული კვლევა' },
                     { id: 'study-hub', icon: '🏛️', labelKa: 'ცენტრი', title: '30+ სასწავლო მოდული და მეფორშიმი' },
                   ] as const)
             ).map((tab) => {
@@ -5050,8 +5054,14 @@ export function App() {
                   type="button"
                   data-raw-btn="true"
                   data-flat-btn="true"
+                  data-testid={tab.id === 'torah-ai' ? 'torah-ai-header-tab' : undefined}
                   onClick={() => {
                     setWorkspaceTab(tab.id);
+                    if (tab.id === 'torah-ai') {
+                      setIsGlobalBottomSheetOpen(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      return;
+                    }
                     if (activeRealm === 'torah') {
                       if (tab.id === 'daf') {
                         setIsGlobalBottomSheetOpen(false);
@@ -5641,6 +5651,23 @@ export function App() {
 
 
 
+      {!isGlobeOpen && workspaceTab === 'torah-ai' && (
+        <div className="pt-[max(3.5rem,calc(env(safe-area-inset-top)+3.25rem))] w-full min-h-[100dvh]">
+          <TorahAiWorkspace
+            initialLang={uiLang}
+            onClose={() => setWorkspaceTab('daf')}
+            onOpenAiSettings={() => setIsSettingsModalOpen(true)}
+            onOpenLocalTalmud={(tractateId, dafId) => {
+              const targetId = tractateId.toLowerCase().replace(/_/g, '-');
+              setSelectedTractateId(targetId);
+              setSelectedDafId(dafId);
+              navigateRealm('talmud');
+              setWorkspaceTab('daf');
+            }}
+          />
+        </div>
+      )}
+
       {/* MAIN TZURAT HADAF 3D FOLIO CANVAS — TALMUD, TANAKH, HALAKHA SCHOOLS, BLESSINGS OR CALENDAR */}
       {!isGlobeOpen && (
       <main
@@ -5651,6 +5678,8 @@ export function App() {
           scrollPaddingTop: '64px',
         }}
         className={`w-full max-w-[1920px] mx-auto transition-all ${
+          workspaceTab === 'torah-ai' ? 'hidden' : ''
+        } ${
           isMobileChavrutaSplitActive ||
           isDafMobileFullscreen ||
           (activeRealm === 'sefaria-ka' && !isAiChavrutaOpen)
@@ -5682,7 +5711,9 @@ export function App() {
           data-global-realm-pane="true"
           style={
             isMobileChavrutaSplitActive
-              ? { flex: `0 0 ${Number((mobileChavrutaRatio * 100).toFixed(2))}%` }
+              ? isMobileRoomCollapsed
+                ? { flex: '0 0 calc(100% - 56px)' }
+                : { flex: `0 0 ${Number((mobileChavrutaRatio * 100).toFixed(2))}%` }
               : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
                 ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
                 : undefined
@@ -6193,6 +6224,7 @@ export function App() {
                   setIsAiChavrutaOpen(false);
                 }}
                 passageContext={resolvedGlobalChavrutaContext}
+                onMobileRoomCollapsedChange={setIsMobileRoomCollapsed}
                 getPdfCanvas={getRegisteredChavrutaPdfCanvas}
                 uiLang={uiLang}
                 onLanguageChange={(nextLang) => setUiLang(nextLang as UILang)}

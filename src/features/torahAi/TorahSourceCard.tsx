@@ -1,0 +1,197 @@
+import React, { useState } from 'react';
+import { Bookmark, BookmarkCheck, BookOpen, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
+import type { TorahAiStrings } from './torahAiI18n';
+import type { VerifiedTorahCitation } from './torahAiTypes';
+
+interface TorahSourceCardProps {
+  citation: VerifiedTorahCitation;
+  strings: TorahAiStrings;
+  isSaved: boolean;
+  onSave: (citation: VerifiedTorahCitation) => void;
+  onOpenLocalTalmud?: ((tractateId: string, dafId: string) => void) | undefined;
+}
+
+function safeHttpsSefariaUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'www.sefaria.org' || parsed.hostname === 'sefaria.org')
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fallback below
+  }
+  return 'https://www.sefaria.org';
+}
+
+export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
+  citation,
+  strings,
+  isSaved,
+  onSave,
+  onOpenLocalTalmud,
+}) => {
+  const [expanded, setExpanded] = useState(false);
+
+  const locationParts: string[] = [];
+  if (citation.book) locationParts.push(citation.book);
+  if (citation.chapter) locationParts.push(`Ch. ${citation.chapter}`);
+  if (citation.daf) locationParts.push(citation.daf);
+  if (citation.siman) {
+    locationParts.push(citation.seif ? `${citation.siman}:${citation.seif}` : `Siman ${citation.siman}`);
+  }
+
+  const traditionLabel =
+    citation.tradition === 'sephardic'
+      ? strings.sephardic
+      : citation.tradition === 'ashkenazi'
+        ? strings.ashkenazi
+        : null;
+
+  const hasOriginalHe = Boolean(citation.heText && citation.heText.trim().length > 0);
+  const href = safeHttpsSefariaUrl(citation.sourceUrl);
+
+  return (
+    <article
+      data-testid={`torah-source-card-${citation.sourceId}`}
+      className="border-b border-border/80 pb-4 pt-3 last:border-b-0"
+    >
+      {/* Clean unboxed metadata row — zero static pills */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground tabular-nums">
+        <span className="font-semibold text-[var(--study-accent)]">[{citation.index}]</span>
+        <span aria-hidden="true">·</span>
+        <span>{strings.rulingLabels[citation.rulingKind]}</span>
+        {citation.sourceLayer && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              {citation.sourceLayer === 'original'
+                ? strings.sourceLayerOriginal
+                : strings.sourceLayerInterpretation}
+            </span>
+          </>
+        )}
+        <span aria-hidden="true">·</span>
+        <span>
+          {citation.quoteType === 'direct' ? strings.directQuote : strings.paraphrase}
+        </span>
+        {traditionLabel && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{traditionLabel}</span>
+          </>
+        )}
+        <span aria-hidden="true">·</span>
+        <span>{citation.retrievalOrigin === 'pgvector' ? 'Corpus' : 'Sefaria'}</span>
+      </div>
+
+      {/* Primary canonical citation title */}
+      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-sm font-semibold text-foreground leading-snug">
+          {citation.canonicalRef}
+        </h4>
+        {citation.heRef && (
+          <span
+            dir="rtl"
+            className="text-sm font-serif text-foreground/85 leading-snug"
+          >
+            {citation.heRef}
+          </span>
+        )}
+      </div>
+
+      {locationParts.length > 0 && (
+        <p className="mt-0.5 text-[11.5px] text-muted-foreground tabular-nums">
+          {locationParts.join(' · ')}
+          {citation.author ? ` · ${citation.author}` : ''}
+        </p>
+      )}
+
+      {/* Direct verified quotation excerpt */}
+      {citation.quoteType === 'direct' && citation.quotedText && (
+        <blockquote
+          dir={/[\u0590-\u05FF]/.test(citation.quotedText) ? 'rtl' : 'ltr'}
+          className="mt-2 border-y border-border/60 py-2 text-[13.5px] font-serif leading-relaxed text-foreground/90"
+        >
+          “{citation.quotedText}”
+        </blockquote>
+      )}
+
+      {/* Expandable Hebrew original text */}
+      {hasOriginalHe && expanded && (
+        <div
+          dir="rtl"
+          data-testid={`torah-source-he-text-${citation.sourceId}`}
+          className="mt-2.5 rounded-md border border-border/70 bg-muted/40 p-3 text-[15px] font-serif leading-[1.85] text-foreground whitespace-pre-wrap"
+        >
+          {citation.heText}
+        </div>
+      )}
+
+      {/* English excerpt fallback when expanded and Hebrew absent */}
+      {!hasOriginalHe && expanded && citation.enText && (
+        <div
+          dir="ltr"
+          className="mt-2.5 rounded-md border border-border/70 bg-muted/40 p-3 text-[13.5px] leading-relaxed text-foreground whitespace-pre-wrap"
+        >
+          {citation.enText}
+        </div>
+      )}
+
+      {/* Action bar (single-line accessible controls) */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+        {(hasOriginalHe || citation.enText) && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="inline-flex min-h-[36px] items-center gap-1 font-medium text-foreground/85 hover:text-[var(--study-accent)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span>{expanded ? strings.hideHebrew : strings.showHebrew}</span>
+          </button>
+        )}
+
+        {citation.localTalmud && onOpenLocalTalmud && (
+          <button
+            type="button"
+            onClick={() =>
+              onOpenLocalTalmud(citation.localTalmud!.tractateId, citation.localTalmud!.dafId)
+            }
+            data-testid={`torah-source-open-reader-${citation.sourceId}`}
+            className="inline-flex min-h-[36px] items-center gap-1 font-medium text-[var(--study-accent)] hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>{strings.openInReader}</span>
+          </button>
+        )}
+
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-[36px] items-center gap-1 font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap shrink-0"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+          <span>{strings.openSefaria}</span>
+        </a>
+
+        <button
+          type="button"
+          onClick={() => onSave(citation)}
+          data-testid={`torah-source-save-${citation.sourceId}`}
+          className={`inline-flex min-h-[36px] items-center gap-1 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            isSaved
+              ? 'text-[var(--study-accent)]'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {isSaved ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+          <span>{isSaved ? strings.saved : strings.saveRef}</span>
+        </button>
+      </div>
+    </article>
+  );
+};

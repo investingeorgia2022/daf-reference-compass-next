@@ -1,0 +1,386 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import {
+  isQuoteSupportedBySource,
+  parseRefMetadata,
+  safeStreamProseLength,
+  sanitizeSefariaUrl,
+  TORAH_META_DELIMITER,
+  TORAH_META_END_DELIMITER,
+  validateAndBuildTorahAnswer,
+} from '../server/torahCitationValidator';
+import {
+  buildSefariaSearchQuery,
+  extractCandidateRefs,
+  retrieveVerifiedTorahSources,
+} from '../server/torahRetrieval';
+import {
+  checkTorahRateLimit,
+  isValidUuid,
+  resetTorahRateLimitsForTest,
+  verifyTorahBearerUser,
+} from '../server/torahAiAuth';
+import {
+  resolveTorahProvider,
+  streamTorahAiResponse,
+  TorahProviderError,
+} from '../server/torahAiStream';
+import { handleTorahSessionsGet, handleTorahSessionsPost } from '../routes/api/torah/sessions';
+import { handleTorahAskPost } from '../routes/api/torah/ask';
+import { handleTorahSourcesGet } from '../routes/api/torah/sources';
+import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
+import type { RetrievedTorahSource, TorahSseEvent } from '../features/torahAi/torahAiTypes';
+
+function makeSource(overrides: Partial<RetrievedTorahSource> = {}): RetrievedTorahSource {
+  return {
+    sourceId: 'S1',
+    corpus: 'talmud',
+    canonicalRef: 'Berakhot 2a',
+    heRef: 'ברכות ב׳ א׳',
+    book: 'Berakhot',
+    daf: '2a',
+    tradition: 'general',
+    rulingKind: 'din',
+    heText: 'מֵאֵימָתַי קוֹרִין אֶת שְׁמַע בְּעַרְבִית מִשָּׁעָה שֶׁהַכֹּהֲנִים נִכְנָסִים לֶאֱכוֹל בִּתְרוּמָתָן',
+    enText: 'From when do we recite Shema in the evening? From the time that priests enter to eat their terumah.',
+    sourceUrl: 'https://www.sefaria.org/Berakhot_2a',
+    retrievalOrigin: 'sefaria',
+    score: 0.9,
+    localTalmud: { tractateId: 'Berakhot', dafId: '2a' },
+    ...overrides,
+  };
+}
+
+describe('torahCitationValidator', () => {
+  it('validates direct quotations strictly and downgrades fabricated quotes to paraphrase', () => {
+    const src = makeSource();
+    expect(isQuoteSupportedBySource('מאימתי קורין את שמע בערבית', src)).toBe(true);
+    expect(isQuoteSupportedBySource('Completely invented Hebrew phrase שלא כתוב בשום מקום', src)).toBe(false);
+
+    const rawOutput = [
+      'საღამოს კრიათ შემა იწყება იმ დროიდან, როცა კოჰენები თერუმას საჭმელად შედიან [S1].',
+      'არარსებული წყარო [S99].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        confidence: 'high',
+        citations: [
+          {
+            sourceId: 'S1',
+            quoteType: 'direct',
+            quotedText: 'מאימתי קורין את שמע בערבית',
+            rulingKind: 'din',
+          },
+          {
+            sourceId: 'S99',
+            quoteType: 'direct',
+            quotedText: 'fake quote',
+          },
+        ],
+        opinions: {
+          hasDifference: true,
+          sephardic: 'შულხან არუხი განმარტავს ძირითად დროს.',
+          ashkenazi: 'რემ״ა და მიშნა ბერურა განმარტავენ ტრადიციას.',
+        },
+        rulingBreakdown: {
+          din: 'კრიათ შემა სავალდებულოა (დინი).',
+          minhag: 'გავრცელებული წესი.',
+        },
+        followUps: ['როდის მთავრდება დრო?'],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\n');
+
+    const result = validateAndBuildTorahAnswer({
+      rawOutput,
+      retrievedSources: [src],
+      lang: 'ka',
+      provider: 'gemini',
+      model: 'gemini-flash-latest',
+      pgvectorCount: 0,
+      sefariaCount: 1,
+    });
+
+    expect(result.citations).toHaveLength(1);
+    expect(result.citations[0]?.canonicalRef).toBe('Berakhot 2a');
+    expect(result.citations[0]?.quoteType).toBe('direct');
+    expect(result.retrievalMeta.droppedUnverifiedRefs).toContain('S99');
+    expect(result.answer).not.toContain('[S99]');
+    expect(result.answer).toContain('[1]');
+    expect(result.verificationStatus).toBe('partial');
+    expect(result.opinions.hasDifference).toBe(true);
+    expect(result.rulingBreakdown.din).toContain('კრიათ შემა');
+    expect(result.followUps).toHaveLength(1);
+  });
+
+  it('downgrades unverified direct quote text on a real source to paraphrase', () => {
+    const src = makeSource();
+    const result = validateAndBuildTorahAnswer({
+      rawOutput: `Explanation [S1].\n${TORAH_META_DELIMITER}\n{"citations":[{"sourceId":"S1","quoteType":"direct","quotedText":"This quote definitely is not present anywhere in the retrieved passage"}]}\n${TORAH_META_END_DELIMITER}`,
+      retrievedSources: [src],
+      lang: 'en',
+      provider: 'gemini',
+      model: 'gemini-flash-latest',
+      pgvectorCount: 1,
+      sefariaCount: 0,
+    });
+    expect(result.citations[0]?.quoteType).toBe('paraphrase');
+    expect(result.citations[0]?.quotedText).toBeUndefined();
+  });
+
+  it('forces insufficient status and explicit uncertainty when no retrieved passages exist', () => {
+    const result = validateAndBuildTorahAnswer({
+      rawOutput: 'I cannot confirm this from verified sources [S1].',
+      retrievedSources: [],
+      lang: 'ka',
+      provider: 'gemini',
+      model: 'gemini-flash-latest',
+      pgvectorCount: 0,
+      sefariaCount: 0,
+    });
+    expect(result.verificationStatus).toBe('insufficient');
+    expect(result.citations).toHaveLength(0);
+    expect(result.uncertaintyNote).toBeTruthy();
+    expect(result.answer).not.toContain('[S1]');
+  });
+
+  it('sanitizes unsafe URLs and prevents javascript:/data: links', () => {
+    expect(sanitizeSefariaUrl('javascript:alert(1)', 'Berakhot 2a')).toBe(
+      'https://www.sefaria.org/Berakhot_2a',
+    );
+    expect(sanitizeSefariaUrl('data:text/html,<script>', 'Genesis 1:1')).toBe(
+      'https://www.sefaria.org/Genesis_1%3A1',
+    );
+    expect(sanitizeSefariaUrl('https://www.sefaria.org/Shabbat_21b', 'Shabbat 21b')).toBe(
+      'https://www.sefaria.org/Shabbat_21b',
+    );
+  });
+
+  it('parses daf, siman/seif, and local Talmud targets cleanly', () => {
+    const talmudMeta = parseRefMetadata('Berakhot 2a');
+    expect(talmudMeta.daf).toBe('2a');
+    expect(talmudMeta.localTalmud).toEqual({ tractateId: 'Berakhot', dafId: '2a' });
+
+    const saMeta = parseRefMetadata('Shulchan Arukh, Orach Chayim 253:1');
+    expect(saMeta.siman).toBe('253');
+    expect(saMeta.seif).toBe('1');
+  });
+
+  it('holds back partial metadata delimiter prefixes during SSE streaming', () => {
+    expect(safeStreamProseLength('Hello world [[TORAH_M')).toBe('Hello world '.length);
+    expect(safeStreamProseLength(`Hello world\n${TORAH_META_DELIMITER}{}`)).toBe('Hello world\n'.length);
+    expect(safeStreamProseLength('Plain answer text')).toBe('Plain answer text'.length);
+  });
+});
+
+describe('torahRetrieval hybrid pgvector + Sefaria fallback', () => {
+  it('extracts canonical refs and Georgian/Hebrew concept search queries', () => {
+    expect(extractCandidateRefs('Compare Berakhot 2a and Orach Chayim 253:1')).toContain('Berakhot 2a');
+    expect(buildSefariaSearchQuery('რა წესია მეზუზის დაკიდება?', 'halacha')).toContain('mezuzah');
+    expect(buildSefariaSearchQuery('מה הדין של שהיה וחזרה בשבת', 'halacha')).toContain('שהיה');
+  });
+
+  it('falls back seamlessly to live Sefaria when pgvector returns empty or fails', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Berakhot 2a evening Shema',
+      scope: 'talmud',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => {
+          throw new Error('relation torah_source_chunks does not exist');
+        },
+        sefariaLookup: async ({ ref }) => ({
+          found: true,
+          ref: ref || 'Berakhot 2a',
+          heRef: 'ברכות ב׳ א׳',
+          textHe: 'מאימתי קורין את שמע בערבית',
+          textEn: 'From when do we recite Shema in the evening?',
+        }),
+      },
+    });
+    expect(result.pgvectorCount).toBe(0);
+    expect(result.sefariaCount).toBeGreaterThanOrEqual(1);
+    expect(result.usedFallback).toBe(true);
+    expect(result.sources[0]?.sourceId).toBe('S1');
+    expect(result.sources[0]?.retrievalOrigin).toBe('sefaria');
+  });
+
+  it('prefers pgvector rows and deduplicates overlapping Sefaria hits', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Berakhot 2a',
+      scope: 'talmud',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [
+          {
+            canonical_ref: 'Berakhot 2a',
+            he_ref: 'ברכות ב׳ א׳',
+            corpus: 'talmud',
+            book: 'Berakhot',
+            daf: '2a',
+            he_text: 'מאימתי קורין את שמע בערבית',
+            score: 0.92,
+          },
+        ],
+        sefariaLookup: async () => ({
+          found: true,
+          ref: 'Berakhot 2a',
+          heRef: 'ברכות ב׳ א׳',
+          textHe: 'duplicate',
+        }),
+      },
+    });
+    expect(result.pgvectorCount).toBe(1);
+    expect(result.sefariaCount).toBe(0);
+    expect(result.sources).toHaveLength(1);
+  });
+});
+
+describe('provider routing, rate limiting, and streaming error handling', () => {
+  beforeEach(() => {
+    resetTorahRateLimitsForTest();
+  });
+
+  it('resolves Gemini BYOK, OpenAI BYOK, or system keys without Lovable AI Gateway', () => {
+    const geminiReq = new Request('https://daf.linguavision.net/api/torah/ask', {
+      headers: { 'X-User-Gemini-Key': 'AIzaUserKey123' },
+    });
+    expect(resolveTorahProvider(geminiReq, 'auto', {}).provider).toBe('gemini');
+    expect(resolveTorahProvider(geminiReq, 'auto', {}).source).toBe('byok');
+
+    const openAiReq = new Request('https://daf.linguavision.net/api/torah/ask', {
+      headers: { 'X-User-OpenAI-Key': 'sk-user-123' },
+    });
+    expect(resolveTorahProvider(openAiReq, 'openai', {}).provider).toBe('openai');
+    expect(resolveTorahProvider(openAiReq, 'auto', {}).provider).toBe('openai');
+
+    const prevGem = process.env['GEMINI_API_KEY'];
+    const prevOpen = process.env['OPENAI_API_KEY'];
+    delete process.env['GEMINI_API_KEY'];
+    delete process.env['OPENAI_API_KEY'];
+    try {
+      const emptyReq = new Request('https://daf.linguavision.net/api/torah/ask');
+      expect(resolveTorahProvider(emptyReq, 'auto', {}).provider).toBe('none');
+    } finally {
+      if (prevGem !== undefined) process.env['GEMINI_API_KEY'] = prevGem;
+      if (prevOpen !== undefined) process.env['OPENAI_API_KEY'] = prevOpen;
+    }
+  });
+
+  it('maps Gemini 429 rate-limit and 401 invalid key errors cleanly', async () => {
+    const provider = {
+      provider: 'gemini' as const,
+      apiKey: 'bad-key',
+      source: 'byok' as const,
+      model: 'gemini-flash-latest',
+      geminiUser: {
+        key: 'bad-key',
+        mode: 'fixed' as const,
+        fixedModel: 'gemini-flash-latest',
+        complexModel: '',
+      },
+    };
+
+    await expect(async () => {
+      for await (const _ of streamTorahAiResponse({
+        provider,
+        systemPrompt: 'sys',
+        history: [],
+        question: 'q',
+        fetchImpl: vi.fn(async () => new Response('unauthorized', { status: 401 })) as unknown as typeof fetch,
+      })) {
+        // consume
+      }
+    }).rejects.toThrow(TorahProviderError);
+
+    await expect(async () => {
+      for await (const _ of streamTorahAiResponse({
+        provider,
+        systemPrompt: 'sys',
+        history: [],
+        question: 'q',
+        fetchImpl: vi.fn(async () => new Response('quota', { status: 429 })) as unknown as typeof fetch,
+      })) {
+        // consume
+      }
+    }).rejects.toMatchObject({ status: 429, code: 'byok_quota_exceeded' });
+  });
+
+  it('enforces sliding-window rate limits', () => {
+    expect(checkTorahRateLimit('ip:1', 2, 60_000, 1000).allowed).toBe(true);
+    expect(checkTorahRateLimit('ip:1', 2, 60_000, 2000).allowed).toBe(true);
+    const blocked = checkTorahRateLimit('ip:1', 2, 60_000, 3000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSec).toBeGreaterThan(0);
+  });
+
+  it('parses SSE events incrementally from a streamed response', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('event: retrieval\ndata: {"type":"retrieval","pgvectorCount":0,"sefariaCount":1,"totalRetrieved":1,"sources":[]}\n\n'));
+        controller.enqueue(encoder.encode('event: delta\ndata: {"type":"delta","text":"Shalom "}\n\n'));
+        controller.enqueue(encoder.encode('event: done\ndata: {"type":"done"}\n\n'));
+        controller.close();
+      },
+    });
+    const events: TorahSseEvent[] = [];
+    await parseTorahSseStream(new Response(body), (e) => events.push(e));
+    expect(events.map((e) => e.type)).toEqual(['retrieval', 'delta', 'done']);
+  });
+});
+
+describe('/api/torah/* authorization and input validation', () => {
+  it('rejects unauthorized GET and POST /api/torah/sessions without valid Bearer JWT', async () => {
+    const getRes = await handleTorahSessionsGet(
+      new Request('https://daf.linguavision.net/api/torah/sessions'),
+    );
+    expect(getRes.status).toBe(401);
+
+    const postRes = await handleTorahSessionsPost(
+      new Request('https://daf.linguavision.net/api/torah/sessions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'create_session', title: 'Test' }),
+      }),
+    );
+    expect(postRes.status).toBe(401);
+
+    const badToken = await verifyTorahBearerUser(
+      new Request('https://daf.linguavision.net/api/torah/sessions', {
+        headers: { Authorization: 'Bearer not-a-jwt' },
+      }),
+    );
+    expect(badToken.ok).toBe(false);
+    if (!badToken.ok) expect(badToken.status).toBe(401);
+  });
+
+  it('rejects cross-origin POST /api/torah/ask and missing question cleanly', async () => {
+    const forbidden = await handleTorahAskPost(
+      new Request('https://daf.linguavision.net/api/torah/ask', {
+        method: 'POST',
+        headers: {
+          origin: 'https://evil.example.com',
+          host: 'daf.linguavision.net',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ question: 'test' }),
+      }),
+    );
+    expect(forbidden.status).toBe(403);
+
+    const emptyQ = await handleTorahAskPost(
+      new Request('https://daf.linguavision.net/api/torah/ask', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ question: '   ' }),
+      }),
+    );
+    expect(emptyQ.status).toBe(400);
+
+    const missingSrcQ = await handleTorahSourcesGet(
+      new Request('https://daf.linguavision.net/api/torah/sources'),
+    );
+    expect(missingSrcQ.status).toBe(400);
+    expect(isValidUuid('550e8400-e29b-41d4-a716-446655440000')).toBe(true);
+    expect(isValidUuid('not-a-uuid')).toBe(false);
+  });
+});

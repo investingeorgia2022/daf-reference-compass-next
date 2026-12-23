@@ -1,0 +1,855 @@
+import { validateNavigateSourceArgs } from '../features/chavruta/sourceNavigation';
+import {
+  classifyAndSegmentSourcePassage,
+  resolveOpinionEntryAttribution,
+  type TorahAttributionStatus,
+  type TorahPassageComposition,
+} from '../features/torahAi/torahOpinionAttribution';
+import type {
+  RetrievedTorahSource,
+  TorahActiveProvider,
+  TorahAiLang,
+  TorahDailyHalachaItem,
+  TorahLayerSummary,
+  TorahOpinionConflict,
+  TorahOpinionEntry,
+  TorahPositionBasis,
+  TorahQuoteType,
+  TorahRulingBreakdown,
+  TorahRulingKind,
+  TorahStructuredAnswer,
+  TorahStudyLevel,
+  TorahStudyMode,
+  TorahTeacherEvaluation,
+  TorahTraditionComparison,
+  TorahVerificationStatus,
+  VerifiedTorahCitation,
+} from '../features/torahAi/torahAiTypes';
+
+export const TORAH_META_DELIMITER = '[[TORAH_META_JSON]]';
+export const TORAH_META_END_DELIMITER = '[[/TORAH_META_JSON]]';
+
+const ALLOWED_RULING_KINDS = new Set<TorahRulingKind>([
+  'din',
+  'minhag',
+  'segulah',
+  'practice',
+  'disputed',
+  'aggadah',
+  'commentary',
+]);
+
+const DEFAULT_UNCERTAINTY: Record<TorahAiLang, string> = {
+  ka: 'მოცემულ კითხვაზე გადამოწმებული წყაროები არასაკმარისია. ზუსტი ჰალახური დასკვნისთვის გთხოვთ გადაამოწმოთ პირველწყაროები ან მიმართოთ კვალიფიციურ რაბის.',
+  he: 'המקורות המאומתים שנמצאו אינם מספיקים לפסיקה מלאה. מומלץ לבדוק במקורות הראשוניים או להתייעץ עם רב מוסמך.',
+  en: 'Retrieved verified sources are insufficient to confirm every point. Please verify the primary texts or consult a qualified rabbi.',
+};
+
+const NO_SOURCE_UNCERTAINTY: Record<TorahAiLang, string> = {
+  ka: 'მოცემულ კითხვაზე გადამოწმებულ ბაზასა და Sefaria-ში შესაბამისი ტექსტი ვერ მოიძებნა, ამიტომ ციტატების გამოგონების თავიდან ასაცილებლად პასუხი შეზღუდულია.',
+  he: 'לא נמצא טקסט תואם במאגר המאומת או בספריא, ולכן לא הובאו ציטוטים כדי למנוע ייחוס לא מדויק.',
+  en: 'No matching verified passage was found in the corpus or live Sefaria, so citations are intentionally omitted rather than invented.',
+};
+
+const DEFAULT_CLARIFICATION: Record<TorahAiLang, string> = {
+  ka: 'გთხოვთ დააზუსტოთ კონკრეტული ტრაქტატი, თავი, სიმანი ან სეფარდული/აშკენაზური ტრადიცია, რომლის მიხედვითაც გსურთ წყაროს გადამოწმება?',
+  he: 'האם תוכלו לחדד את המסכת, הפרק, הסימן או המסורת (ספרדית/אשכנזית) שלפיה תרצו שאאמת את המקורות?',
+  en: 'Could you specify the tractate, chapter, siman, or custom (Sephardic/Ashkenazi) so I can verify the exact primary source?',
+};
+
+const PROSE_CANONICAL_REF_PATTERN =
+  /\b(?:(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3})\b/gi;
+
+/** Validates external URLs strictly against HTTPS Sefaria URLs (prevents javascript:/data: injection). */
+export function sanitizeSefariaUrl(raw: string | undefined | null, fallbackRef: string): string {
+  const candidate = (raw || '').trim();
+  if (candidate) {
+    try {
+      const parsed = new URL(candidate);
+      if (
+        parsed.protocol === 'https:' &&
+        (parsed.hostname === 'www.sefaria.org' || parsed.hostname === 'sefaria.org')
+      ) {
+        return parsed.toString();
+      }
+    } catch {
+      // Fall through to canonical Sefaria ref URL builder.
+    }
+  }
+  const slug = encodeURIComponent(fallbackRef.trim().replace(/\s+/g, '_'));
+  return `https://www.sefaria.org/${slug}`;
+}
+
+/** Normalizes text for substring quote verification (strips nikud, cantillation, quotes, excess spaces). */
+export function normalizeForQuoteMatch(input: string): string {
+  return input
+    .normalize('NFKD')
+    .replace(/[\u0591-\u05C7]/g, '')
+    .replace(/["'״׳`“”‘’.,;:!?()[\]{}<>—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function isQuoteSupportedBySource(
+  quote: string | undefined,
+  source: RetrievedTorahSource,
+): boolean {
+  const cleanQuote = normalizeForQuoteMatch(quote || '');
+  if (cleanQuote.length < 8) return false;
+  const haystacks = [source.heText, source.enText, source.kaText]
+    .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+    .map(normalizeForQuoteMatch);
+  if (haystacks.length === 0) return false;
+
+  if (haystacks.some((h) => h.includes(cleanQuote))) return true;
+
+  const quoteTokens = cleanQuote.split(' ').filter((w) => w.length >= 2);
+  if (quoteTokens.length < 3) return false;
+  return haystacks.some((h) => {
+    const hTokens = new Set(h.split(' '));
+    let matched = 0;
+    for (const tok of quoteTokens) {
+      if (hTokens.has(tok)) matched += 1;
+    }
+    return matched / quoteTokens.length >= 0.85;
+  });
+}
+
+export function parseRefMetadata(canonicalRef: string): {
+  book: string;
+  chapter?: string | undefined;
+  daf?: string | undefined;
+  siman?: string | undefined;
+  seif?: string | undefined;
+  localTalmud?: { tractateId: string; dafId: string } | undefined;
+} {
+  const clean = canonicalRef.trim();
+  const dafMatch = clean.match(/\b(\d{1,3}[ab])\b/i);
+  const shulchanMatch = clean.match(
+    /(?:shulchan\s+aru?kh|orach\s+chayim|yoreh\s+deah|even\s+haezer|choshen\s+mishpat)[^0-9]*(\d{1,4})(?::(\d{1,3}))?/i,
+  );
+  const chapterVerseMatch = !shulchanMatch ? clean.match(/\b(\d{1,3}):(\d{1,3})\b/) : null;
+  const chapterOnlyMatch =
+    !shulchanMatch && !chapterVerseMatch && !dafMatch ? clean.match(/\b(\d{1,3})\s*$/) : null;
+
+  const book = clean
+    .replace(/\s+\d{1,3}[ab](?::\d{1,3})?$/i, '')
+    .replace(/\s+\d{1,4}(?::\d{1,3})?$/i, '')
+    .trim() || clean;
+
+  let localTalmud: { tractateId: string; dafId: string } | undefined;
+  const nav = validateNavigateSourceArgs({ ref: clean, kind: 'talmud', mode: 'in_app' });
+  if (nav.ok && nav.localTalmud) {
+    localTalmud = {
+      tractateId: nav.localTalmud.tractateId,
+      dafId: nav.localTalmud.dafId,
+    };
+  }
+
+  return {
+    book,
+    daf: dafMatch?.[1]?.toLowerCase(),
+    siman: shulchanMatch?.[1],
+    seif: shulchanMatch?.[2],
+    chapter: chapterVerseMatch?.[1] ?? chapterOnlyMatch?.[1],
+    localTalmud,
+  };
+}
+
+/** Splits streamed model output into visible prose and optional trailing metadata JSON block. */
+export function splitStreamedAnswerAndMeta(rawOutput: string): {
+  prose: string;
+  metaJsonRaw: string | null;
+} {
+  const startIdx = rawOutput.indexOf(TORAH_META_DELIMITER);
+  if (startIdx === -1) {
+    return { prose: rawOutput, metaJsonRaw: null };
+  }
+  const prose = rawOutput.slice(0, startIdx).trimEnd();
+  const afterStart = rawOutput.slice(startIdx + TORAH_META_DELIMITER.length);
+  const endIdx = afterStart.indexOf(TORAH_META_END_DELIMITER);
+  const metaJsonRaw = (endIdx === -1 ? afterStart : afterStart.slice(0, endIdx))
+    .replace(/^```(?:json)?/i, '')
+    .replace(/```$/i, '')
+    .trim();
+  return { prose, metaJsonRaw };
+}
+
+/** Extracts safe prose chunk from a growing buffer without leaking the trailing metadata delimiter. */
+export function safeStreamProseLength(fullText: string): number {
+  const idx = fullText.indexOf(TORAH_META_DELIMITER);
+  if (idx !== -1) return idx;
+  const maxHold = Math.min(fullText.length, TORAH_META_DELIMITER.length - 1);
+  for (let len = maxHold; len > 0; len -= 1) {
+    const suffix = fullText.slice(fullText.length - len);
+    if (TORAH_META_DELIMITER.startsWith(suffix)) {
+      return fullText.length - len;
+    }
+  }
+  return fullText.length;
+}
+
+interface RawMetaCitation {
+  sourceId?: unknown;
+  canonicalRef?: unknown;
+  quoteType?: unknown;
+  quotedText?: unknown;
+  rulingKind?: unknown;
+}
+
+function parseMetaObject(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        return {};
+      }
+    }
+  }
+  return {};
+}
+
+function cleanShortText(value: unknown, maxLen: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, maxLen) : undefined;
+}
+
+function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSource[]): string[] {
+  const byId = new Set(retrieved.map((s) => s.sourceId.toUpperCase()));
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const re = /\[(S\d+)\]/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(prose)) !== null) {
+    const id = (match[1] || '').toUpperCase();
+    if (byId.has(id) && !seen.has(id)) {
+      seen.add(id);
+      found.push(id);
+    }
+  }
+  return found;
+}
+
+function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]): boolean {
+  const normalizedRef = normalizeForQuoteMatch(refText).replace(/\bshulchan arukh\b/g, 'shulchan arukh');
+  for (const src of retrieved) {
+    const hay = normalizeForQuoteMatch(
+      [src.canonicalRef, src.heRef, src.book, src.daf, src.siman, src.seif ? `${src.siman}:${src.seif}` : '', src.enText, src.heText]
+        .filter(Boolean)
+        .join(' '),
+    );
+    if (hay.includes(normalizedRef)) return true;
+    // Allow matching canonical ref with or without Shulchan Arukh prefix when siman+seif matches
+    const bareSection = normalizedRef.replace(/^shulchan aruk?h\s+/, '');
+    if (bareSection.length >= 6 && hay.includes(bareSection)) return true;
+    // Allow Mishnah Berurah siman reference when parent siman matches retrieved Mishnah Berurah
+    const mbMatch = normalizedRef.match(/^mishnah berurah\s+(\d+)/);
+    if (mbMatch && hay.includes(`mishnah berurah ${mbMatch[1]}`)) return true;
+  }
+  return false;
+}
+
+function stripUnverifiedProseRefs(
+  prose: string,
+  retrieved: RetrievedTorahSource[],
+): { cleaned: string; droppedProseRefs: string[] } {
+  const droppedProseRefs: string[] = [];
+  const cleaned = prose.replace(PROSE_CANONICAL_REF_PATTERN, (match) => {
+    if (isProseRefGrounded(match, retrieved)) return match;
+    const trimmed = match.trim();
+    if (trimmed && !droppedProseRefs.includes(trimmed)) {
+      droppedProseRefs.push(trimmed);
+    }
+    return '';
+  });
+  return {
+    cleaned: cleaned
+      .replace(/\(\s*\)/g, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/[ \t]+([.,;:])/g, '$1')
+      .trim(),
+    droppedProseRefs,
+  };
+}
+
+function filterVerifiedSourceIds(raw: unknown, verifiedIds: Set<string>): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const id = item.trim().toUpperCase();
+    if (verifiedIds.has(id) && !out.includes(id)) {
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function validateOpinionEntries(
+  raw: unknown,
+  verifiedIds: Set<string>,
+  citById: Map<string, VerifiedTorahCitation>,
+  traditionBucket: 'sephardic' | 'ashkenazi' | 'shared' | 'disputed',
+): TorahOpinionEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TorahOpinionEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
+    if (sourceIds.length === 0) continue;
+    const primaryCit = citById.get(sourceIds[0]!)!;
+    const explanation = cleanShortText(rec['explanation'], 520);
+    if (!explanation) continue;
+    const authority =
+      cleanShortText(rec['authority'], 120) || primaryCit.author || primaryCit.book;
+    const workTitle = cleanShortText(rec['workTitle'], 140) || primaryCit.book;
+    const location =
+      cleanShortText(rec['location'], 120) ||
+      (primaryCit.siman
+        ? primaryCit.seif
+          ? `${primaryCit.siman}:${primaryCit.seif}`
+          : primaryCit.siman
+        : primaryCit.daf || primaryCit.chapter || primaryCit.canonicalRef);
+    const basis: TorahPositionBasis = rec['basis'] === 'explicit' ? 'explicit' : 'inferred';
+    const attribution = resolveOpinionEntryAttribution({
+      authority,
+      traditionBucket,
+      citation: {
+        canonicalRef: primaryCit.canonicalRef,
+        author: primaryCit.author,
+        book: primaryCit.book,
+        tradition: primaryCit.tradition,
+        heText: primaryCit.heText,
+      },
+      maxExcerptLen: 420,
+    });
+    out.push({
+      authority,
+      workTitle,
+      location,
+      originalText: attribution.originalText,
+      mechaberExcerpt: attribution.mechaberExcerpt,
+      remaExcerpt: attribution.remaExcerpt,
+      explanation,
+      basis,
+      attributionStatus: attribution.attributionStatus,
+      passageComposition: attribution.passageComposition,
+      excerptAuthority: attribution.excerptAuthority,
+      sourceIds,
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+function resolveLegacyTraditionStatus(
+  side: 'sephardic' | 'ashkenazi',
+  summary: string | undefined,
+  sourceIds: string[],
+  citById: Map<string, VerifiedTorahCitation>,
+): {
+  verified: boolean;
+  attributionStatus?: TorahAttributionStatus | undefined;
+  passageComposition?: TorahPassageComposition | undefined;
+} {
+  if (!summary) return { verified: false };
+  if (sourceIds.length === 0) {
+    return { verified: false, attributionStatus: 'unverified' };
+  }
+  const matched = sourceIds
+    .map((id) => citById.get(id.toUpperCase()))
+    .filter((c): c is VerifiedTorahCitation => Boolean(c));
+  if (matched.length === 0) {
+    return { verified: false, attributionStatus: 'unverified' };
+  }
+
+  let hasMixed = false;
+  let hasMechaberOnly = false;
+  let hasRemaOnly = false;
+  let hasUncertain = false;
+
+  for (const cit of matched) {
+    const seg = classifyAndSegmentSourcePassage({
+      canonicalRef: cit.canonicalRef,
+      author: cit.author,
+      book: cit.book,
+      heText: cit.heText,
+      enText: cit.enText,
+    });
+    if (seg.composition === 'mixed_mechaber_rema') {
+      hasMixed = true;
+    } else if (seg.composition === 'mechaber_only') {
+      hasMechaberOnly = true;
+      if (side === 'ashkenazi') hasUncertain = true;
+    } else if (seg.composition === 'rema_only') {
+      hasRemaOnly = true;
+      if (side === 'sephardic') hasUncertain = true;
+    } else if (seg.composition === 'uncertain') {
+      hasUncertain = true;
+    } else if (
+      (side === 'sephardic' && cit.tradition === 'ashkenazi') ||
+      (side === 'ashkenazi' && cit.tradition === 'sephardic')
+    ) {
+      hasUncertain = true;
+    }
+  }
+
+  const passageComposition: TorahPassageComposition | undefined = hasMixed
+    ? 'mixed_mechaber_rema'
+    : hasMechaberOnly && hasRemaOnly
+      ? 'mixed_mechaber_rema'
+      : hasMechaberOnly
+        ? 'mechaber_only'
+        : hasRemaOnly
+          ? 'rema_only'
+          : hasUncertain
+            ? 'uncertain'
+            : undefined;
+
+  const attributionStatus: TorahAttributionStatus = hasMixed
+    ? 'mixed'
+    : hasUncertain
+      ? 'uncertain'
+      : 'attributed';
+
+  return { verified: true, attributionStatus, passageComposition };
+}
+
+function validateTeacherEvaluation(
+  raw: unknown,
+  verifiedIds: Set<string>,
+  studyLevel: TorahStudyLevel,
+  revealAnswer: boolean,
+): TorahTeacherEvaluation | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const phase = rec['phase'] === 'evaluated' ? 'evaluated' : 'prompt';
+  const isCorrect = typeof rec['isCorrect'] === 'boolean' ? rec['isCorrect'] : undefined;
+  const whatWasCorrect = cleanShortText(rec['whatWasCorrect'], 420);
+  const whatWasIncomplete = cleanShortText(rec['whatWasIncomplete'], 420);
+  const hint = cleanShortText(rec['hint'], 420);
+  const fullAnswer = cleanShortText(rec['fullAnswer'], 900);
+  const followUpQuestion = cleanShortText(rec['followUpQuestion'], 300);
+  const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
+  if (!hint && !whatWasCorrect && !whatWasIncomplete && !followUpQuestion && !fullAnswer) {
+    return undefined;
+  }
+  return {
+    phase,
+    studyLevel,
+    isCorrect,
+    whatWasCorrect,
+    whatWasIncomplete,
+    hint,
+    fullAnswer,
+    answerRevealed: revealAnswer,
+    followUpQuestion,
+    sourceIds,
+  };
+}
+
+function validateDailyHalachot(
+  raw: unknown,
+  verifiedIds: Set<string>,
+  citById: Map<string, VerifiedTorahCitation>,
+): TorahDailyHalachaItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TorahDailyHalachaItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
+    if (sourceIds.length === 0) continue;
+    const primaryCit = citById.get(sourceIds[0]!)!;
+    const title = cleanShortText(rec['title'], 160) || primaryCit.canonicalRef;
+    const explanation = cleanShortText(rec['explanation'], 700);
+    if (!explanation) continue;
+    const rawKind = typeof rec['rulingKind'] === 'string' ? rec['rulingKind'] : '';
+    const rulingKind: TorahRulingKind = ALLOWED_RULING_KINDS.has(rawKind as TorahRulingKind)
+      ? (rawKind as TorahRulingKind)
+      : primaryCit.rulingKind;
+    out.push({
+      index: out.length + 1,
+      title,
+      rulingKind,
+      canonicalRef: primaryCit.canonicalRef,
+      originalHebrew: primaryCit.heText ? primaryCit.heText.slice(0, 600) : undefined,
+      explanation,
+      practicalImplications: cleanShortText(rec['practicalImplications'], 420),
+      comprehensionQuestion: cleanShortText(rec['comprehensionQuestion'], 280),
+      sourceIds,
+    });
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
+/**
+ * Validates model output strictly against retrieved sources.
+ * - Drops any citation ID or ref not present in `retrievedSources`.
+ * - Strips unverified canonical references written directly inside prose (e.g. invented tractates/chapters).
+ * - Verifies direct quotes against source text; downgrades unsupported direct quotes to paraphrase.
+ * - Validates Sephardic/Ashkenazi/Shared/Disputed opinion entries, teacher evaluations, and daily Halachot.
+ * - Never fabricates citations when `retrievedSources` is empty.
+ */
+export function validateAndBuildTorahAnswer(params: {
+  rawOutput: string;
+  retrievedSources: RetrievedTorahSource[];
+  lang: TorahAiLang;
+  provider: TorahActiveProvider;
+  model: string;
+  pgvectorCount: number;
+  sefariaCount: number;
+  mode?: TorahStudyMode | undefined;
+  studyLevel?: TorahStudyLevel | undefined;
+  revealAnswer?: boolean | undefined;
+}): TorahStructuredAnswer {
+  const { prose, metaJsonRaw } = splitStreamedAnswerAndMeta(params.rawOutput);
+  const meta = parseMetaObject(metaJsonRaw);
+  const sourceById = new Map<string, RetrievedTorahSource>();
+  const sourceByRef = new Map<string, RetrievedTorahSource>();
+
+  for (const src of params.retrievedSources) {
+    sourceById.set(src.sourceId.toUpperCase(), src);
+    sourceByRef.set(src.canonicalRef.trim().toLowerCase(), src);
+  }
+
+  const droppedUnverifiedRefs: string[] = [];
+  const verifiedCitations: VerifiedTorahCitation[] = [];
+  const seenIds = new Set<string>();
+
+  const rawCitations = Array.isArray(meta['citations'])
+    ? (meta['citations'] as RawMetaCitation[])
+    : [];
+
+  for (const rawCit of rawCitations) {
+    if (!rawCit || typeof rawCit !== 'object') continue;
+    const rawId = typeof rawCit.sourceId === 'string' ? rawCit.sourceId.trim().toUpperCase() : '';
+    const rawRef = typeof rawCit.canonicalRef === 'string' ? rawCit.canonicalRef.trim() : '';
+
+    const matched =
+      (rawId && sourceById.get(rawId)) ||
+      (rawRef && sourceByRef.get(rawRef.toLowerCase())) ||
+      undefined;
+
+    if (!matched) {
+      if (rawId || rawRef) {
+        droppedUnverifiedRefs.push(rawRef || rawId);
+      }
+      continue;
+    }
+
+    if (seenIds.has(matched.sourceId)) continue;
+    seenIds.add(matched.sourceId);
+
+    const requestedQuoteType: TorahQuoteType =
+      rawCit.quoteType === 'direct' ? 'direct' : 'paraphrase';
+    const quotedText = cleanShortText(rawCit.quotedText, 480);
+    const quoteSupported =
+      requestedQuoteType === 'direct' && isQuoteSupportedBySource(quotedText, matched);
+    const finalQuoteType: TorahQuoteType = quoteSupported ? 'direct' : 'paraphrase';
+
+    const rawKind = typeof rawCit.rulingKind === 'string' ? rawCit.rulingKind : '';
+    const rulingKind: TorahRulingKind = ALLOWED_RULING_KINDS.has(rawKind as TorahRulingKind)
+      ? (rawKind as TorahRulingKind)
+      : matched.rulingKind;
+
+    verifiedCitations.push({
+      sourceId: matched.sourceId,
+      index: verifiedCitations.length + 1,
+      canonicalRef: matched.canonicalRef,
+      heRef: matched.heRef,
+      book: matched.book,
+      chapter: matched.chapter,
+      daf: matched.daf,
+      siman: matched.siman,
+      seif: matched.seif,
+      author: matched.author,
+      corpus: matched.corpus,
+      tradition: matched.tradition,
+      rulingKind,
+      sourceLayer: matched.sourceLayer,
+      authorityRank: matched.authorityRank,
+      quoteType: finalQuoteType,
+      quotedText: quoteSupported ? quotedText : undefined,
+      heText: matched.heText,
+      enText: matched.enText,
+      kaText: matched.kaText,
+      excerpt: matched.heText?.slice(0, 320) || matched.enText?.slice(0, 320) || matched.kaText?.slice(0, 320),
+      verified: true,
+      retrievalOrigin: matched.retrievalOrigin,
+      sourceUrl: sanitizeSefariaUrl(matched.sourceUrl, matched.canonicalRef),
+      localTalmud: matched.localTalmud,
+    });
+  }
+
+  // If the model referenced [S1] inline in prose without populating metadata JSON, bind those real retrieved IDs cleanly.
+  if (verifiedCitations.length === 0 && params.retrievedSources.length > 0) {
+    const inlineIds = inferUsedSourceIdsFromProse(prose, params.retrievedSources);
+    for (const id of inlineIds) {
+      const matched = sourceById.get(id);
+      if (!matched || seenIds.has(matched.sourceId)) continue;
+      seenIds.add(matched.sourceId);
+      verifiedCitations.push({
+        sourceId: matched.sourceId,
+        index: verifiedCitations.length + 1,
+        canonicalRef: matched.canonicalRef,
+        heRef: matched.heRef,
+        book: matched.book,
+        chapter: matched.chapter,
+        daf: matched.daf,
+        siman: matched.siman,
+        seif: matched.seif,
+        author: matched.author,
+        corpus: matched.corpus,
+        tradition: matched.tradition,
+        rulingKind: matched.rulingKind,
+        sourceLayer: matched.sourceLayer,
+        authorityRank: matched.authorityRank,
+        quoteType: 'paraphrase',
+        heText: matched.heText,
+        enText: matched.enText,
+        kaText: matched.kaText,
+        excerpt: matched.heText?.slice(0, 320) || matched.enText?.slice(0, 320) || matched.kaText?.slice(0, 320),
+        verified: true,
+        retrievalOrigin: matched.retrievalOrigin,
+        sourceUrl: sanitizeSefariaUrl(matched.sourceUrl, matched.canonicalRef),
+        localTalmud: matched.localTalmud,
+      });
+    }
+  }
+
+  // Strip any bracketed fake/unretrieved source IDs (e.g. [S99]) from rendered prose.
+  const idCleanedProse = prose
+    .replace(/\[(S\d+)\]/gi, (full, id: string) => {
+      const upper = id.toUpperCase();
+      if (!sourceById.has(upper)) {
+        if (!droppedUnverifiedRefs.includes(upper)) droppedUnverifiedRefs.push(upper);
+        return '';
+      }
+      const cit = verifiedCitations.find((c) => c.sourceId === upper);
+      return cit ? `[${cit.index}]` : full;
+    })
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+
+  // Strip any canonical references written directly in prose that are not backed by retrieved sources.
+  const { cleaned: sanitizedAnswer, droppedProseRefs } = stripUnverifiedProseRefs(
+    idCleanedProse,
+    params.retrievedSources,
+  );
+  for (const droppedRef of droppedProseRefs) {
+    if (!droppedUnverifiedRefs.includes(droppedRef)) {
+      droppedUnverifiedRefs.push(droppedRef);
+    }
+  }
+
+  const verifiedIds = new Set(verifiedCitations.map((c) => c.sourceId.toUpperCase()));
+  const citById = new Map(verifiedCitations.map((c) => [c.sourceId.toUpperCase(), c]));
+
+  const rawOpinions =
+    meta['opinions'] && typeof meta['opinions'] === 'object' && !Array.isArray(meta['opinions'])
+      ? (meta['opinions'] as Record<string, unknown>)
+      : {};
+  const sephardic = cleanShortText(rawOpinions['sephardic'], 600);
+  const ashkenazi = cleanShortText(rawOpinions['ashkenazi'], 600);
+  const opinionNotes = cleanShortText(rawOpinions['notes'], 400);
+  const explicitSephIds = filterVerifiedSourceIds(rawOpinions['sephardicSourceIds'], verifiedIds);
+  const explicitAshkIds = filterVerifiedSourceIds(rawOpinions['ashkenaziSourceIds'], verifiedIds);
+  const sephardicSourceIds = explicitSephIds;
+  const ashkenaziSourceIds = explicitAshkIds;
+  const sephMeta = resolveLegacyTraditionStatus('sephardic', sephardic, sephardicSourceIds, citById);
+  const ashkMeta = resolveLegacyTraditionStatus('ashkenazi', ashkenazi, ashkenaziSourceIds, citById);
+  const sephardicEntries = validateOpinionEntries(
+    rawOpinions['sephardicEntries'],
+    verifiedIds,
+    citById,
+    'sephardic',
+  );
+  const ashkenaziEntries = validateOpinionEntries(
+    rawOpinions['ashkenaziEntries'],
+    verifiedIds,
+    citById,
+    'ashkenazi',
+  );
+  const sharedEntries = validateOpinionEntries(
+    rawOpinions['sharedEntries'],
+    verifiedIds,
+    citById,
+    'shared',
+  );
+  const disputedEntries = validateOpinionEntries(
+    rawOpinions['disputedEntries'],
+    verifiedIds,
+    citById,
+    'disputed',
+  );
+  const opinions: TorahTraditionComparison = {
+    hasDifference: Boolean(
+      rawOpinions['hasDifference'] ||
+        (sephardic && ashkenazi) ||
+        (sephardicEntries.length > 0 && ashkenaziEntries.length > 0) ||
+        disputedEntries.length > 0,
+    ),
+    sephardic,
+    sephardicSourceIds: sephardicSourceIds.length > 0 ? sephardicSourceIds : undefined,
+    sephardicVerified: sephardic ? sephMeta.verified : undefined,
+    sephardicAttributionStatus: sephMeta.attributionStatus,
+    sephardicPassageComposition: sephMeta.passageComposition,
+    ashkenazi,
+    ashkenaziSourceIds: ashkenaziSourceIds.length > 0 ? ashkenaziSourceIds : undefined,
+    ashkenaziVerified: ashkenazi ? ashkMeta.verified : undefined,
+    ashkenaziAttributionStatus: ashkMeta.attributionStatus,
+    ashkenaziPassageComposition: ashkMeta.passageComposition,
+    sephardicEntries: sephardicEntries.length > 0 ? sephardicEntries : undefined,
+    ashkenaziEntries: ashkenaziEntries.length > 0 ? ashkenaziEntries : undefined,
+    sharedEntries: sharedEntries.length > 0 ? sharedEntries : undefined,
+    disputedEntries: disputedEntries.length > 0 ? disputedEntries : undefined,
+    notes: opinionNotes,
+  };
+
+  const rawRulings =
+    meta['rulingBreakdown'] &&
+    typeof meta['rulingBreakdown'] === 'object' &&
+    !Array.isArray(meta['rulingBreakdown'])
+      ? (meta['rulingBreakdown'] as Record<string, unknown>)
+      : {};
+  const rulingBreakdown: TorahRulingBreakdown = {
+    din: cleanShortText(rawRulings['din'], 420),
+    minhag: cleanShortText(rawRulings['minhag'], 420),
+    segulah: cleanShortText(rawRulings['segulah'], 420),
+    practice: cleanShortText(rawRulings['practice'], 420),
+    disputed: cleanShortText(rawRulings['disputed'], 420),
+  };
+
+  const rawConflicts = Array.isArray(meta['conflicts']) ? (meta['conflicts'] as unknown[]) : [];
+  const conflicts: TorahOpinionConflict[] = [];
+  for (const item of rawConflicts) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const topic = cleanShortText(rec['topic'], 180);
+    const summary = cleanShortText(rec['summary'], 420);
+    if (!topic || !summary) continue;
+    const authorities = Array.isArray(rec['authorities'])
+      ? (rec['authorities'] as unknown[])
+          .filter((a): a is string => typeof a === 'string' && a.trim().length > 1)
+          .map((a) => a.trim().slice(0, 80))
+          .slice(0, 6)
+      : [];
+    const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
+    conflicts.push({ topic, authorities, summary, sourceIds });
+    if (conflicts.length >= 4) break;
+  }
+
+  const rawLayers =
+    meta['layerSummary'] &&
+    typeof meta['layerSummary'] === 'object' &&
+    !Array.isArray(meta['layerSummary'])
+      ? (meta['layerSummary'] as Record<string, unknown>)
+      : {};
+  const layerSummaryCandidate: TorahLayerSummary = {
+    original: cleanShortText(rawLayers['original'], 420),
+    interpretation: cleanShortText(rawLayers['interpretation'], 420),
+    aiExplanation: cleanShortText(rawLayers['aiExplanation'], 420),
+  };
+  const layerSummary =
+    layerSummaryCandidate.original ||
+    layerSummaryCandidate.interpretation ||
+    layerSummaryCandidate.aiExplanation
+      ? layerSummaryCandidate
+      : undefined;
+
+  const followUps = Array.isArray(meta['followUps'])
+    ? (meta['followUps'] as unknown[])
+        .filter((f): f is string => typeof f === 'string' && f.trim().length > 2)
+        .map((f) => f.trim().slice(0, 180))
+        .slice(0, 4)
+    : [];
+
+  let verificationStatus: TorahVerificationStatus;
+  let uncertaintyNote = cleanShortText(meta['uncertaintyNote'], 500);
+  let clarificationQuestion = cleanShortText(meta['clarificationQuestion'], 280);
+
+  if (params.retrievedSources.length === 0 || verifiedCitations.length === 0) {
+    verificationStatus = 'insufficient';
+    uncertaintyNote =
+      uncertaintyNote ||
+      (params.retrievedSources.length === 0
+        ? NO_SOURCE_UNCERTAINTY[params.lang]
+        : DEFAULT_UNCERTAINTY[params.lang]);
+    clarificationQuestion = clarificationQuestion || DEFAULT_CLARIFICATION[params.lang];
+  } else if (
+    droppedUnverifiedRefs.length > 0 ||
+    meta['confidence'] === 'low' ||
+    meta['confidence'] === 'medium'
+  ) {
+    verificationStatus = 'partial';
+    uncertaintyNote = uncertaintyNote || DEFAULT_UNCERTAINTY[params.lang];
+  } else {
+    verificationStatus = 'verified';
+  }
+
+  const confidenceLabel: 'high' | 'medium' | 'low' =
+    verificationStatus === 'verified'
+      ? 'high'
+      : verificationStatus === 'partial'
+        ? 'medium'
+        : 'low';
+
+  const activeMode: TorahStudyMode = params.mode ?? 'qa';
+  const activeLevel: TorahStudyLevel = params.studyLevel ?? 'intermediate';
+  const teacherEvaluation =
+    activeMode === 'teacher' || meta['teacherEvaluation']
+      ? validateTeacherEvaluation(
+          meta['teacherEvaluation'],
+          verifiedIds,
+          activeLevel,
+          Boolean(params.revealAnswer),
+        )
+      : undefined;
+  const dailyHalachot =
+    activeMode === 'daily_halachot' || Array.isArray(meta['dailyHalachot'])
+      ? validateDailyHalachot(meta['dailyHalachot'], verifiedIds, citById)
+      : [];
+
+  return {
+    answer: sanitizedAnswer || NO_SOURCE_UNCERTAINTY[params.lang],
+    mode: activeMode,
+    studyLevel: activeLevel,
+    verificationStatus,
+    confidenceLabel,
+    uncertaintyNote,
+    clarificationQuestion,
+    citations: verifiedCitations,
+    opinions,
+    rulingBreakdown,
+    conflicts: conflicts.length > 0 ? conflicts : undefined,
+    layerSummary,
+    teacherEvaluation,
+    dailyHalachot: dailyHalachot.length > 0 ? dailyHalachot : undefined,
+    followUps,
+    provider: params.provider,
+    model: params.model,
+    retrievalMeta: {
+      pgvectorCount: params.pgvectorCount,
+      sefariaCount: params.sefariaCount,
+      totalRetrieved: params.retrievedSources.length,
+      droppedUnverifiedRefs,
+      droppedProseRefs: droppedProseRefs.length > 0 ? droppedProseRefs : undefined,
+    },
+  };
+}

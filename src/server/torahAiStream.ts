@@ -1,0 +1,541 @@
+import type {
+  RetrievedTorahSource,
+  TorahActiveProvider,
+  TorahAiLang,
+  TorahHistoryTurn,
+  TorahProviderPreference,
+  TorahStudyLevel,
+  TorahStudyMode,
+  TorahTopicScope,
+} from '../features/torahAi/torahAiTypes';
+import { readTorahEnv } from './torahAiAuth';
+import {
+  FALLBACK_MODEL,
+  isAllowByokEnabled,
+  modelChain,
+  readUserGemini,
+  resolveGeminiKey,
+  type UserGemini,
+} from './geminiRouter';
+import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
+import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
+
+const STREAM_TIMEOUT_MS = 45_000;
+
+export class TorahProviderError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(message: string, status: number, code: string) {
+    super(message);
+    this.name = 'TorahProviderError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface ResolvedTorahProvider {
+  provider: TorahActiveProvider;
+  apiKey: string;
+  source: 'byok' | 'system' | 'none';
+  model: string;
+  geminiUser?: UserGemini;
+}
+
+export function resolveTorahProvider(
+  request: Request,
+  preference: TorahProviderPreference,
+  runtimeEnv?: unknown,
+): ResolvedTorahProvider {
+  const allowByok = isAllowByokEnabled(runtimeEnv);
+  const sysGemini = readTorahEnv('GEMINI_API_KEY', runtimeEnv);
+  const sysOpenAi = readTorahEnv('OPENAI_API_KEY', runtimeEnv);
+
+  const geminiResolved = resolveGeminiKey(request, sysGemini, allowByok);
+  const openAiResolved = resolveOpenAiKey(request, sysOpenAi, allowByok);
+  const geminiUser = readUserGemini(request, allowByok) ?? {
+    key: geminiResolved.apiKey,
+    mode: 'auto' as const,
+    fixedModel: FALLBACK_MODEL,
+    complexModel: '',
+  };
+  const openAiModel = resolveOpenAiModel(request.headers.get(OPENAI_MODEL_HEADER_NAME));
+
+  const tryOpenAi = (): ResolvedTorahProvider | null =>
+    openAiResolved.apiKey
+      ? {
+          provider: 'openai',
+          apiKey: openAiResolved.apiKey,
+          source: openAiResolved.source,
+          model: openAiModel,
+        }
+      : null;
+
+  const tryGemini = (): ResolvedTorahProvider | null =>
+    geminiResolved.apiKey
+      ? {
+          provider: 'gemini',
+          apiKey: geminiResolved.apiKey,
+          source: geminiResolved.source,
+          model: modelChain(geminiUser, 'balanced')[0] || FALLBACK_MODEL,
+          geminiUser: { ...geminiUser, key: geminiResolved.apiKey },
+        }
+      : null;
+
+  if (preference === 'openai') {
+    const picked = tryOpenAi();
+    if (picked) return picked;
+  }
+  if (preference === 'gemini') {
+    const picked = tryGemini();
+    if (picked) return picked;
+  }
+
+  // Auto: prefer BYOK key over system key, then Gemini primary, then OpenAI fallback
+  if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
+  if (openAiResolved.source === 'byok' && openAiResolved.apiKey) return tryOpenAi()!;
+  return tryGemini() ?? tryOpenAi() ?? { provider: 'none', apiKey: '', source: 'none', model: '' };
+}
+
+function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
+  if (sources.length === 0) {
+    return 'RETRIEVED_SOURCES: NONE (0 verified passages were found in the corpus or live Sefaria).';
+  }
+  return sources
+    .map((s) => {
+      const layer = s.sourceLayer ?? 'original';
+      const rank = s.authorityRank ?? 100;
+      const parts = [
+        `[${s.sourceId}] ${s.canonicalRef}${s.heRef ? ` (${s.heRef})` : ''}`,
+        `corpus=${s.corpus} | layer=${layer} | rank=${rank} | tradition=${s.tradition} | rulingKind=${s.rulingKind} | origin=${s.retrievalOrigin}`,
+      ];
+      if (s.heText) parts.push(`HE: ${s.heText.slice(0, 1400)}`);
+      if (s.enText) parts.push(`EN: ${s.enText.slice(0, 1100)}`);
+      if (s.kaText) parts.push(`KA: ${s.kaText.slice(0, 1100)}`);
+      return parts.join('\n');
+    })
+    .join('\n\n---\n\n');
+}
+
+export function buildTorahRabbiSystemPrompt(params: {
+  lang: TorahAiLang;
+  scope: TorahTopicScope;
+  retrievedSources: RetrievedTorahSource[];
+  mode?: TorahStudyMode | undefined;
+  studyLevel?: TorahStudyLevel | undefined;
+  revealAnswer?: boolean | undefined;
+  lessonTopic?: string | undefined;
+}): string {
+  const mode = params.mode ?? 'qa';
+  const studyLevel = params.studyLevel ?? 'intermediate';
+  const revealAnswer = Boolean(params.revealAnswer);
+
+  const langLabel =
+    params.lang === 'he'
+      ? 'Hebrew (עברית)'
+      : params.lang === 'en'
+        ? 'English'
+        : 'Georgian (ქართული)';
+
+  const georgianPhoneticRule =
+    params.lang === 'ka'
+      ? '- Write natural literary Georgian. When transliterating Hebrew/Aramaic terms, use exact phonetic Georgian letters (פ/פּ=ფ, ט=ტ, ק=კ, ח/כ/ך=ხ, ע=ყ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ) and keep key original Hebrew quotes inside Hebrew script.'
+      : '';
+
+  const modeInstructions: string[] = [];
+  if (mode === 'teacher') {
+    modeInstructions.push(
+      '',
+      `ACTIVE MODE: SMART CHAVRUTA TEACHER (studyLevel=${studyLevel}, revealAnswer=${revealAnswer ? 'true' : 'false'})`,
+      '- You are an interactive Chavruta study partner guiding the student step by step.',
+      '- Adapt depth, vocabulary, and conceptual nuance to the requested study level (beginner: clear foundations; intermediate: textual reasoning & commentaries; advanced: sugya structure, Rishonim/Acharonim disputes).',
+      '- When introducing a passage or starting a step (phase="prompt"): present a verified source from RETRIEVED_SOURCES, explain the key idea concisely, and ask ONE thoughtful question for the student to answer. Do NOT spoil the full answer.',
+      '- When evaluating a student\'s reply (phase="evaluated"): state accurately what was correct, what was incomplete or imprecise, and give a constructive HINT before giving the full answer.',
+      revealAnswer
+        ? '- The student explicitly asked to reveal the full answer: provide a clear, source-grounded explanation in both prose and teacherEvaluation.fullAnswer, plus a deeper follow-up question.'
+        : '- Do NOT give away the complete answer in prose yet; keep prose focused on feedback + a guiding hint + a follow-up question (put the full explanation ONLY inside teacherEvaluation.fullAnswer for optional later reveal).',
+    );
+  } else if (mode === 'daily_halachot') {
+    modeInstructions.push(
+      '',
+      `ACTIVE MODE: TWO HALACHOT DAILY LESSON${params.lessonTopic ? ` (topic=${params.lessonTopic})` : ''}`,
+      '- Teach EXACTLY TWO verified Halachot strictly grounded in RETRIEVED_SOURCES.',
+      '- If fewer than two distinct verified sources support Halachot on this topic, include ONLY the Halachot actually backed by RETRIEVED_SOURCES and honestly explain insufficient evidence. NEVER fabricate a ruling.',
+      '- For each Halacha: include a concise title, rulingKind (din/minhag/segulah/practice/disputed), exact canonicalRef matching a retrieved source, clear explanation in the response language, practical implications, and one comprehension question.',
+      '- Mention original Hebrew text only from RETRIEVED_SOURCES; the server verifies and attaches original Hebrew verbatim.',
+    );
+  }
+
+  return [
+    'You are an erudite, humble, scholarly Torah AI Rabbi assisting learners across Tanakh, Mishnah, Talmud (Bavli and Yerushalmi), Halacha (Rambam, Tur, Shulchan Arukh, Rema), Rishonim, Acharonim, Responsa, and Kabbalah.',
+    `Primary response language: ${langLabel}.`,
+    `Active topic scope: ${params.scope}.`,
+    georgianPhoneticRule,
+    '',
+    'CRITICAL STAGE-2 ACCURACY & VERIFICATION RULES (NON-NEGOTIABLE):',
+    '1. Cite ONLY passages explicitly listed in RETRIEVED_SOURCES below using their bracketed IDs (e.g. [S1], [S2]).',
+    '2. NEVER invent, guess, or fabricate references, quotations, tractate numbers, chapter numbers, simanim, se\'ifim, URLs, or rabbinic opinions that are not grounded in RETRIEVED_SOURCES. Do NOT mention unretrieved canonical citations in prose.',
+    '3. Prioritize primary authoritative sources by rank (Tanakh → Mishnah → Bavli/Yerushalmi → Rambam → Tur → Shulchan Arukh/Rema → major commentaries → responsa).',
+    '4. Always distinguish clearly across all 5 Halachic categories:',
+    '   - Din (explicit binding halachic ruling)',
+    '   - Minhag (custom / community tradition)',
+    '   - Segulah (spiritual practice / merit)',
+    '   - Recommended practice (hanhagah / pious practice)',
+    '   - Disputed / unresolved halachic question (machloket)',
+    '5. When relevant to halacha or custom, present Sephardic (e.g. Shulchan Arukh, Beit Yosef, Yalkut Yosef, Yabia Omer) and Ashkenazic (e.g. Rema, Mishnah Berurah, Aruch HaShulchan, Igrot Moshe) positions SEPARATELY, plus any Shared/common positions and Disputed positions. Every opinion entry MUST include verified [S#] IDs and basis ("explicit" when directly stated in the source, "inferred" when deduced). Never assume all Sephardic or Ashkenazic communities follow one uniform practice.',
+    '6. Explicitly distinguish three layers in both prose and metadata: (a) Original primary source text, (b) Later interpretation / commentary / responsa, and (c) Your AI explanation/synthesis.',
+    '7. When authorities disagree or sources conflict, NEVER flatten the dispute into one universal answer — explain the disagreement and identify each authority involved.',
+    '8. If RETRIEVED_SOURCES is NONE or lacks sufficient evidence, explicitly state insufficient evidence and provide a helpful clarifying question asking for the exact tractate, siman, or tradition.',
+    '9. Distinguish direct quotations (exact substring copied verbatim from RETRIEVED_SOURCES) from paraphrases.',
+    '10. Keep a warm, respectful Beit Midrash tone. You are an AI study companion, never a final Posek for practical binding rulings.',
+    ...modeInstructions,
+    '',
+    'OUTPUT FORMAT (IMPORTANT FOR STREAMING):',
+    '- First stream your clear, well-structured answer in prose with inline [S1], [S2] markers where backed by RETRIEVED_SOURCES. Do NOT print JSON during the prose section.',
+    `- At the very end of your response, append a single metadata block delimited EXACTLY by ${TORAH_META_DELIMITER} and ${TORAH_META_END_DELIMITER} containing valid JSON matching this schema:`,
+    '{',
+    '  "confidence": "high" | "medium" | "low",',
+    '  "uncertaintyNote": "optional brief note if any point is unverified or partial",',
+    '  "clarificationQuestion": "optional clarifying question when evidence is insufficient",',
+    '  "citations": [{ "sourceId": "S1", "quoteType": "direct" | "paraphrase", "quotedText": "exact short quote copied verbatim from source when direct", "rulingKind": "din" | "minhag" | "segulah" | "practice" | "disputed" | "aggadah" | "commentary" }],',
+    '  "opinions": {',
+    '    "hasDifference": true | false,',
+    '    "sephardic": "concise separate Sephardic position or empty",',
+    '    "sephardicSourceIds": ["S1"],',
+    '    "ashkenazi": "concise separate Ashkenazic position or empty",',
+    '    "ashkenaziSourceIds": ["S2"],',
+    '    "sephardicEntries": [{ "authority": "Authority name", "workTitle": "Work", "location": "Siman:Seif", "explanation": "concise position", "basis": "explicit" | "inferred", "sourceIds": ["S1"] }],',
+    '    "ashkenaziEntries": [{ "authority": "Authority name", "workTitle": "Work", "location": "Siman:Seif", "explanation": "concise position", "basis": "explicit" | "inferred", "sourceIds": ["S2"] }],',
+    '    "sharedEntries": [{ "authority": "Authorities/sources", "workTitle": "Work", "location": "Ref", "explanation": "shared position", "basis": "explicit" | "inferred", "sourceIds": ["S1"] }],',
+    '    "disputedEntries": [{ "authority": "Authority name", "workTitle": "Work", "location": "Ref", "explanation": "disputed point", "basis": "explicit" | "inferred", "sourceIds": ["S1"] }],',
+    '    "notes": "optional"',
+    '  },',
+    '  "rulingBreakdown": { "din": "optional", "minhag": "optional", "segulah": "optional", "practice": "optional", "disputed": "optional" },',
+    '  "conflicts": [{ "topic": "brief dispute topic", "authorities": ["Authority A", "Authority B"], "summary": "concise explanation of the disagreement", "sourceIds": ["S1", "S2"] }],',
+    '  "layerSummary": { "original": "what the primary source explicitly states", "interpretation": "what later commentaries/responsa add", "aiExplanation": "brief synthesis or practical study takeaway" },',
+    ...(mode === 'teacher'
+      ? [
+          '  "teacherEvaluation": { "phase": "prompt" | "evaluated", "isCorrect": true | false, "whatWasCorrect": "optional", "whatWasIncomplete": "optional", "hint": "constructive hint before full answer", "fullAnswer": "complete grounded answer kept for explicit reveal", "followUpQuestion": "deeper next question", "sourceIds": ["S1"] },',
+        ]
+      : []),
+    ...(mode === 'daily_halachot'
+      ? [
+          '  "dailyHalachot": [{ "title": "Halacha title", "rulingKind": "din" | "minhag" | "segulah" | "practice" | "disputed", "explanation": "clear explanation", "practicalImplications": "practical takeaway", "comprehensionQuestion": "one check question", "sourceIds": ["S1"] }],',
+        ]
+      : []),
+    '  "followUps": ["2 to 3 concise relevant follow-up questions in the primary language"]',
+    '}',
+    '',
+    'RETRIEVED_SOURCES:',
+    buildSourcesContextBlock(params.retrievedSources),
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function buildConversationContents(history: TorahHistoryTurn[], question: string): Array<{
+  role: 'user' | 'model';
+  parts: Array<{ text: string }>;
+}> {
+  const safeHistory = history.slice(-10).map((turn) => ({
+    role: (turn.role === 'assistant' ? 'model' : 'user') as 'user' | 'model',
+    parts: [{ text: turn.content.slice(0, 3500) }],
+  }));
+  return [...safeHistory, { role: 'user', parts: [{ text: question.slice(0, 4000) }] }];
+}
+
+function sanitizeErrorSnippet(raw: string): string {
+  return raw
+    .replace(/AIza[A-Za-z0-9_-]{10,}/g, '[redacted]')
+    .replace(/sk-[A-Za-z0-9_-]{8,}/g, '[redacted]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+}
+
+/** Streams text chunks from Gemini SSE endpoint with automatic Flash fallback. */
+async function* streamFromGemini(
+  provider: ResolvedTorahProvider,
+  systemPrompt: string,
+  history: TorahHistoryTurn[],
+  question: string,
+  fetchImpl: typeof fetch,
+  onModelSelected: (model: string) => void,
+  externalSignal?: AbortSignal,
+): AsyncGenerator<string, void, void> {
+  const user = provider.geminiUser!;
+  const chain = modelChain(user, 'balanced');
+  const contents = buildConversationContents(history, question);
+  let lastError: TorahProviderError | null = null;
+
+  for (const model of chain) {
+    if (externalSignal?.aborted) return;
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-goog-api-key': provider.apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 2800,
+            },
+          }),
+          signal: controller.signal,
+        },
+      );
+
+      if (res.status === 401 || res.status === 403) {
+        throw new TorahProviderError(
+          provider.source === 'byok'
+            ? 'Your Gemini API key was rejected or lacks permission.'
+            : 'Server Gemini API key is invalid or unauthorized.',
+          res.status,
+          provider.source === 'byok' ? 'byok_invalid_key' : 'invalid_key',
+        );
+      }
+      if (res.status === 429) {
+        lastError = new TorahProviderError(
+          'Gemini rate limit reached. Please wait a moment and try again.',
+          429,
+          provider.source === 'byok' ? 'byok_quota_exceeded' : 'rate_limited',
+        );
+        continue;
+      }
+      if (!res.ok || !res.body) {
+        const bodyText = await res.text().catch(() => '');
+        if (/API_KEY|PERMISSION_DENIED/i.test(bodyText)) {
+          throw new TorahProviderError('Invalid Gemini API key.', 401, 'invalid_key');
+        }
+        lastError = new TorahProviderError(
+          `Gemini request failed (${res.status}): ${sanitizeErrorSnippet(bodyText)}`,
+          res.status >= 500 ? 503 : 502,
+          'provider_error',
+        );
+        continue;
+      }
+
+      onModelSelected(model);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let emittedAny = false;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const jsonText = trimmed.slice(5).trim();
+          if (!jsonText || jsonText === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(jsonText) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+            };
+            const chunk = (parsed.candidates?.[0]?.content?.parts ?? [])
+              .map((p) => p.text ?? '')
+              .join('');
+            if (chunk) {
+              emittedAny = true;
+              yield chunk;
+            }
+          } catch {
+            // Skip malformed SSE fragment
+          }
+        }
+      }
+
+      if (emittedAny) return;
+      lastError = new TorahProviderError('Gemini returned an empty response.', 502, 'empty_response');
+    } catch (err) {
+      if (externalSignal?.aborted) return;
+      if (err instanceof TorahProviderError && (err.status === 401 || err.status === 403)) {
+        throw err;
+      }
+      if (err instanceof TorahProviderError) {
+        lastError = err;
+      } else {
+        lastError = new TorahProviderError(
+          'Gemini stream interrupted or timed out.',
+          504,
+          'provider_timeout',
+        );
+      }
+    } finally {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  throw lastError ?? new TorahProviderError('Gemini provider failed.', 502, 'provider_error');
+}
+
+/** Streams text chunks from OpenAI Chat Completions SSE endpoint. */
+async function* streamFromOpenAi(
+  provider: ResolvedTorahProvider,
+  systemPrompt: string,
+  history: TorahHistoryTurn[],
+  question: string,
+  fetchImpl: typeof fetch,
+  onModelSelected: (model: string) => void,
+  externalSignal?: AbortSignal,
+): AsyncGenerator<string, void, void> {
+  if (externalSignal?.aborted) return;
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...history.slice(-10).map((t) => ({ role: t.role, content: t.content.slice(0, 3500) })),
+    { role: 'user', content: question.slice(0, 4000) },
+  ];
+
+  try {
+    const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${provider.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: provider.model,
+        stream: true,
+        temperature: 0.2,
+        max_tokens: 2600,
+        messages,
+      }),
+      signal: controller.signal,
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      throw new TorahProviderError(
+        provider.source === 'byok'
+          ? 'Your OpenAI API key was rejected.'
+          : 'Server OpenAI API key is invalid or unauthorized.',
+        res.status,
+        provider.source === 'byok' ? 'byok_invalid_key' : 'invalid_key',
+      );
+    }
+    if (res.status === 429) {
+      throw new TorahProviderError(
+        'OpenAI rate limit reached. Please wait a moment and try again.',
+        429,
+        provider.source === 'byok' ? 'byok_quota_exceeded' : 'rate_limited',
+      );
+    }
+    if (!res.ok || !res.body) {
+      const bodyText = await res.text().catch(() => '');
+      throw new TorahProviderError(
+        `OpenAI request failed (${res.status}): ${sanitizeErrorSnippet(bodyText)}`,
+        res.status >= 500 ? 503 : 502,
+        'provider_error',
+      );
+    }
+
+    onModelSelected(provider.model);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let emittedAny = false;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const jsonText = trimmed.slice(5).trim();
+        if (!jsonText || jsonText === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(jsonText) as {
+            choices?: Array<{ delta?: { content?: string } }>;
+          };
+          const chunk = parsed.choices?.[0]?.delta?.content ?? '';
+          if (chunk) {
+            emittedAny = true;
+            yield chunk;
+          }
+        } catch {
+          // Skip malformed SSE fragment
+        }
+      }
+    }
+
+    if (!emittedAny) {
+      throw new TorahProviderError('OpenAI returned an empty response.', 502, 'empty_response');
+    }
+  } catch (err) {
+    if (externalSignal?.aborted) return;
+    if (err instanceof TorahProviderError) throw err;
+    throw new TorahProviderError(
+      'OpenAI stream interrupted or timed out.',
+      504,
+      'provider_timeout',
+    );
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+export async function* streamTorahAiResponse(params: {
+  provider: ResolvedTorahProvider;
+  systemPrompt: string;
+  history: TorahHistoryTurn[];
+  question: string;
+  signal?: AbortSignal | undefined;
+  fetchImpl?: typeof fetch;
+  onModelSelected?: (model: string) => void;
+}): AsyncGenerator<string, void, void> {
+  const fetchImpl = params.fetchImpl ?? fetch;
+  const onModel = params.onModelSelected ?? (() => undefined);
+
+  if (params.provider.provider === 'gemini') {
+    yield* streamFromGemini(
+      params.provider,
+      params.systemPrompt,
+      params.history,
+      params.question,
+      fetchImpl,
+      onModel,
+      params.signal,
+    );
+    return;
+  }
+  if (params.provider.provider === 'openai') {
+    yield* streamFromOpenAi(
+      params.provider,
+      params.systemPrompt,
+      params.history,
+      params.question,
+      fetchImpl,
+      onModel,
+      params.signal,
+    );
+    return;
+  }
+  throw new TorahProviderError(
+    'No AI provider key is configured on the server. Add GEMINI_API_KEY (or OPENAI_API_KEY) or enter your own API key in Settings.',
+    503,
+    'missing_key',
+  );
+}

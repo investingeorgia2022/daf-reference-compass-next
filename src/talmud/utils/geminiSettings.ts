@@ -162,7 +162,7 @@ export function geminiHeaders(): Record<string, string> {
   };
 }
 
-/** Returns true when a URL is a same-origin /api/talmud/ or /api/chavruta/ endpoint eligible for BYOK headers. */
+/** Returns true when a URL is a same-origin /api/talmud/, /api/chavruta/, or /api/torah/ endpoint eligible for BYOK headers. */
 export function shouldAttachGeminiHeaders(url: string, currentOrigin?: string): boolean {
   if (!url) return false;
   let path = url;
@@ -177,10 +177,14 @@ export function shouldAttachGeminiHeaders(url: string, currentOrigin?: string): 
       return false;
     }
   }
-  return path.includes('/api/talmud/') || path.includes('/api/chavruta/');
+  return (
+    path.includes('/api/talmud/') ||
+    path.includes('/api/chavruta/') ||
+    path.includes('/api/torah/')
+  );
 }
 
-/** Adds the user's Gemini headers to every same-origin /api/talmud/* and /api/chavruta/* request when BYOK is enabled. Idempotent. */
+/** Adds the user's Gemini headers to every same-origin /api/talmud/*, /api/chavruta/*, and /api/torah/* request when BYOK is enabled. Idempotent. */
 export function installGeminiFetchHeaders() {
   if (typeof window === 'undefined' || (window as any).__geminiFetchPatched) return;
   (window as any).__geminiFetchPatched = true;

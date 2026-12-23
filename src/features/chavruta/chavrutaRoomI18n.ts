@@ -17,6 +17,10 @@ export interface ChavrutaRoomStrings {
   expand: string;
   videoSection: string;
   videoTab: string;
+  panelModeCollapsed: string;
+  panelModeHalf: string;
+  panelModeFull: string;
+  cyclePanelSize: string;
   moreActions: string;
   roomInfo: string;
   primaryLink: string;
@@ -240,6 +244,10 @@ const KA_STRINGS: ChavrutaRoomStrings = {
   expand: 'გაშლა',
   videoSection: 'ვიდეო / მონაწილეები',
   videoTab: 'ვიდეო',
+  panelModeCollapsed: 'ჩაკეცილი',
+  panelModeHalf: 'ნახევარი ეკრანი',
+  panelModeFull: 'სრული ეკრანი',
+  cyclePanelSize: 'პანელის ზომის შეცვლა',
   moreActions: 'მენიუ',
   roomInfo: 'ოთახის დეტალები',
   primaryLink: 'ძირითადი',
@@ -458,6 +466,10 @@ const EN_STRINGS: ChavrutaRoomStrings = {
   expand: 'Expand',
   videoSection: 'Video / Participants',
   videoTab: 'Video',
+  panelModeCollapsed: 'Collapsed',
+  panelModeHalf: 'Half screen',
+  panelModeFull: 'Full screen',
+  cyclePanelSize: 'Cycle panel size',
   moreActions: 'More',
   roomInfo: 'Room details',
   primaryLink: 'Primary',
@@ -676,6 +688,10 @@ const HE_STRINGS: ChavrutaRoomStrings = {
   expand: 'הרחבה',
   videoSection: 'וידאו / משתתפים',
   videoTab: 'וידאו',
+  panelModeCollapsed: 'מכווץ',
+  panelModeHalf: 'חצי מסך',
+  panelModeFull: 'מסך מלא',
+  cyclePanelSize: 'שנה גודל חלונית',
   moreActions: 'עוד',
   roomInfo: 'פרטי החדר',
   primaryLink: 'ראשי',

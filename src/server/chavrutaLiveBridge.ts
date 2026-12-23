@@ -333,7 +333,7 @@ export async function lookupSefariaSourceServer(
       body: JSON.stringify({
         query: searchPhrase,
         type: "text",
-        size: 5,
+        size: 8,
         source_proj: true,
       }),
       signal: controller.signal,

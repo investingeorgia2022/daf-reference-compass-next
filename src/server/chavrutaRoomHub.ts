@@ -5,6 +5,14 @@ import {
   type LiveBridgeClientSocket,
 } from './chavrutaLiveBridge';
 import {
+  MAX_RABBI_AUTO_RETRIES,
+  RABBI_AUTO_RETRY_DELAYS_MS,
+  buildGroupRabbiStartPrompt,
+  isRetryableRabbiError,
+  resolveEffectiveFolioLabel,
+  resolveRoomDafSourceLookup,
+} from './chavrutaRabbiRoomContext';
+import {
   CHAVRUTA_ROOM_MAX_PARTICIPANTS,
   canParticipantShareScreen,
   extractInviteCodeFromInput,
@@ -101,6 +109,11 @@ interface InternalRabbiHandle {
   usingUserKey: boolean;
   hasConnectedOnce: boolean;
   fallbackAttempted: boolean;
+  activePassageText: string;
+  activeFolioLabel: string;
+  retryCount: number;
+  manualStop: boolean;
+  retryTimer: ReturnType<typeof setTimeout> | null;
 }
 
 interface InternalRoom {
@@ -505,6 +518,7 @@ function parseClientEvent(raw: string): RoomClientEvent | null {
     }
     case 'rabbi:start': {
       const passageText = typeof obj['passageText'] === 'string' ? obj['passageText'].slice(0, 20_000) : undefined;
+      const folioLabel = typeof obj['folioLabel'] === 'string' ? sanitizeRoomTitle(obj['folioLabel']) : undefined;
       let userApiKey: string | undefined;
       if (typeof obj['userApiKey'] === 'string') {
         const trimmed = obj['userApiKey'].trim();
@@ -515,6 +529,7 @@ function parseClientEvent(raw: string): RoomClientEvent | null {
       return {
         type: 'rabbi:start',
         ...(passageText ? { passageText } : {}),
+        ...(folioLabel ? { folioLabel } : {}),
         ...(userApiKey ? { userApiKey } : {}),
       };
     }
@@ -2154,13 +2169,24 @@ class ChavrutaRoomHub {
     passageText?: string,
     userApiKey?: string | null,
     isFallbackAttempt = false,
-    env?: unknown
+    env?: unknown,
+    explicitFolioLabel?: string | null,
+    retryAttempt = 0
   ): void {
+    const effectiveFolio = resolveEffectiveFolioLabel({
+      syncedFolioLabel: room.syncedDaf.folioLabel,
+      explicitFolioLabel,
+      passageText,
+    });
+    const cleanPassage = (passageText ?? '').trim();
+
     if (room.rabbiHandle) {
-      if (passageText) {
+      room.rabbiHandle.activeFolioLabel = effectiveFolio;
+      if (cleanPassage) {
+        room.rabbiHandle.activePassageText = cleanPassage;
         room.rabbiHandle.sendToBridge({
           type: 'client_text',
-          text: `The group is studying ${room.syncedDaf.folioLabel}. ${passageText}`,
+          text: `The group is currently studying **${effectiveFolio}**. ${cleanPassage}`,
         });
       }
       return;
@@ -2182,7 +2208,12 @@ class ChavrutaRoomHub {
       return;
     }
 
-    this.setRabbiStatus(room, 'connecting', null, null);
+    this.setRabbiStatus(
+      room,
+      'connecting',
+      retryAttempt > 0 ? 'კავშირის აღდგენა…' : null,
+      null
+    );
 
     let onBridgeMessage: ((raw: string) => void) | null = null;
     let onBridgeClose: (() => void) | null = null;
@@ -2196,6 +2227,10 @@ class ChavrutaRoomHub {
       closeBridge() {
         if (bridgeClosed) return;
         bridgeClosed = true;
+        if (handle.retryTimer !== null) {
+          clearTimeout(handle.retryTimer);
+          handle.retryTimer = null;
+        }
         onBridgeClose?.();
       },
       activeOutputMessageId: null,
@@ -2205,6 +2240,44 @@ class ChavrutaRoomHub {
       usingUserKey,
       hasConnectedOnce: false,
       fallbackAttempted: isFallbackAttempt,
+      activePassageText: cleanPassage,
+      activeFolioLabel: effectiveFolio,
+      retryCount: retryAttempt,
+      manualStop: false,
+      retryTimer: null,
+    };
+
+    const scheduleAutoRetry = (reason?: string) => {
+      if (handle.manualStop || handle.retryCount >= MAX_RABBI_AUTO_RETRIES) return false;
+      const nextAttempt = handle.retryCount + 1;
+      const delayMs =
+        RABBI_AUTO_RETRY_DELAYS_MS[Math.min(handle.retryCount, RABBI_AUTO_RETRY_DELAYS_MS.length - 1)] ??
+        1800;
+      bridgeClosed = true;
+      if (room.rabbiHandle === handle) {
+        room.rabbiHandle = null;
+      }
+      if (handle.retryTimer !== null) {
+        clearTimeout(handle.retryTimer);
+        handle.retryTimer = null;
+      }
+      onBridgeClose?.();
+      this.setRabbiStatus(room, 'connecting', reason || 'კავშირის აღდგენა…', 'reconnecting');
+      const timer = setTimeout(() => {
+        if (room.closedAt || room.rabbiHandle) return;
+        this.startRabbiSession(
+          room,
+          cleanServerKey || serverApiKeyOverride,
+          handle.activePassageText || undefined,
+          usingUserKey ? cleanUserKey : null,
+          handle.fallbackAttempted,
+          env,
+          handle.activeFolioLabel,
+          nextAttempt
+        );
+      }, delayMs);
+      handle.retryTimer = timer;
+      return true;
     };
 
     const virtualSocket: LiveBridgeClientSocket = {
@@ -2220,20 +2293,25 @@ class ChavrutaRoomHub {
         switch (type) {
           case 'ready':
             handle.hasConnectedOnce = true;
+            handle.retryCount = 0;
             this.setRabbiStatus(room, 'connected', null, null);
-            pushChatMessage(room, {
-              id: generateId('sys'),
-              senderId: 'system',
-              senderName: 'System',
-              kind: 'system',
-              text: 'რაბი აბრაამი შეუერთდა ოთახს — ყველა მონაწილეს ერთდროულად ესმის.',
-              timestamp: Date.now(),
-            });
+            if (retryAttempt === 0) {
+              pushChatMessage(room, {
+                id: generateId('sys'),
+                senderId: 'system',
+                senderName: 'System',
+                kind: 'system',
+                text: 'რაბი აბრაამი შეუერთდა ოთახს — ყველა მონაწილეს ერთდროულად ესმის.',
+                timestamp: Date.now(),
+              });
+            }
             handle.sendToBridge({
               type: 'client_text',
-              text: `You are joining a LIVE GROUP Chavruta study room ("${room.title}") with multiple learners studying ${room.syncedDaf.folioLabel} together (like Zoom). Keep your answers warm, scholarly, concise, and clear for a group. Address each speaker by name when shown in brackets like [Name]:. ${
-                passageText ? `\n\nCurrent passage:\n${passageText}` : ''
-              }`,
+              text: buildGroupRabbiStartPrompt({
+                roomTitle: room.title,
+                folioLabel: handle.activeFolioLabel,
+                passageText: handle.activePassageText,
+              }),
             });
             if (room.attachedContexts.some((c) => c.enabled)) {
               handle.sendToBridge({
@@ -2242,6 +2320,25 @@ class ChavrutaRoomHub {
               });
             }
             break;
+          case 'lookup_daf_source': {
+            const callId = typeof msg['id'] === 'string' ? msg['id'].trim() : '';
+            if (!callId) break;
+            const category = typeof msg['category'] === 'string' ? msg['category'] : 'all';
+            const query = typeof msg['query'] === 'string' ? msg['query'] : undefined;
+            const lookupRes = resolveRoomDafSourceLookup({
+              passageText: handle.activePassageText,
+              folioLabel: handle.activeFolioLabel,
+              category,
+              query,
+            });
+            handle.sendToBridge({
+              type: 'tool_response',
+              id: callId,
+              name: 'lookup_daf_source',
+              response: lookupRes as unknown as Record<string, unknown>,
+            });
+            break;
+          }
           case 'audio':
             if (typeof msg['data'] === 'string' && msg['data']) {
               broadcast(room, { type: 'rabbi:audio', data: msg['data'] });
@@ -2355,7 +2452,9 @@ class ChavrutaRoomHub {
             break;
           }
           case 'go_away':
-            this.setRabbiStatus(room, 'rotating', 'AI session is rotating — host can restart Rabbi.', 'go_away');
+            if (!scheduleAutoRetry('AI სესია ახლდება…')) {
+              this.setRabbiStatus(room, 'rotating', 'AI სესია ახლდება — შეგიძლიათ ხელახლა ჩართოთ რაბი.', 'go_away');
+            }
             break;
           case 'error': {
             const rawCode = typeof msg['code'] === 'string' ? msg['code'] : null;
@@ -2386,7 +2485,19 @@ class ChavrutaRoomHub {
                 text: 'პირადი გასაღებით კავშირი ვერ მოხერხდა — გადაირთო სერვერის გასაღებზე.',
                 timestamp: Date.now(),
               });
-              this.startRabbiSession(room, cleanServerKey, passageText, null, true, env);
+              this.startRabbiSession(
+                room,
+                cleanServerKey,
+                handle.activePassageText || undefined,
+                null,
+                true,
+                env,
+                handle.activeFolioLabel,
+                0
+              );
+              return;
+            }
+            if (isRetryableRabbiError(rawCode, errMsg) && scheduleAutoRetry('კავშირის აღდგენა…')) {
               return;
             }
             const normalizedCode =
@@ -2406,6 +2517,9 @@ class ChavrutaRoomHub {
           }
           case 'closed':
             if (room.rabbiHandle === handle) {
+              if (!handle.manualStop && room.rabbiState.status !== 'error' && scheduleAutoRetry('კავშირის აღდგენა…')) {
+                return;
+              }
               room.rabbiHandle = null;
               if (room.rabbiState.status !== 'error') {
                 this.setRabbiStatus(room, 'disconnected', null, null);
@@ -2443,6 +2557,7 @@ class ChavrutaRoomHub {
     const active = room.rabbiHandle;
     room.rabbiHandle = null;
     if (active) {
+      active.manualStop = true;
       active.sendToBridge({ type: 'close' });
       active.closeBridge();
     }
@@ -2987,6 +3102,7 @@ class ChavrutaRoomHub {
           'daf_sync'
         );
         if (room.rabbiHandle) {
+          room.rabbiHandle.activeFolioLabel = ev.folioLabel;
           room.rabbiHandle.sendToBridge({
             type: 'text_realtime',
             text: `Host ${actor.name} switched the shared Vilna Daf to ${ev.folioLabel}${
@@ -3006,7 +3122,15 @@ class ChavrutaRoomHub {
           });
           return;
         }
-        this.startRabbiSession(room, apiKeyOverride, ev.passageText, ev.userApiKey ?? null, false, env);
+        this.startRabbiSession(
+          room,
+          apiKeyOverride,
+          ev.passageText,
+          ev.userApiKey ?? null,
+          false,
+          env,
+          ev.folioLabel
+        );
         break;
 
       case 'context:attach': {

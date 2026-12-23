@@ -1,0 +1,659 @@
+import { createClient } from '@supabase/supabase-js';
+import type {
+  RetrievedTorahSource,
+  TorahCorpusKind,
+  TorahRulingKind,
+  TorahSourceLayer,
+  TorahTopicScope,
+  TorahTradition,
+} from '../features/torahAi/torahAiTypes';
+import { lookupSefariaSourceServer, type SefariaLookupResult } from './chavrutaLiveBridge';
+import { readTorahEnv } from './torahAiAuth';
+import { parseRefMetadata, sanitizeSefariaUrl } from './torahCitationValidator';
+
+const MAX_RETRIEVED_SOURCES = 8;
+const PGVECTOR_TIMEOUT_MS = 4_500;
+const SEFARIA_TIMEOUT_MS = 5_500;
+
+interface PgvectorRow {
+  id?: string;
+  corpus?: string;
+  canonical_ref?: string;
+  he_ref?: string | null;
+  book?: string;
+  chapter?: string | null;
+  daf?: string | null;
+  siman?: string | null;
+  seif?: string | null;
+  author?: string | null;
+  tradition?: string | null;
+  ruling_kind?: string | null;
+  he_text?: string | null;
+  en_text?: string | null;
+  ka_text?: string | null;
+  source_url?: string | null;
+  score?: number | null;
+}
+
+export interface RetrievalDeps {
+  pgvectorQuery?: (params: {
+    query: string;
+    scope: TorahTopicScope;
+    embedding: number[] | null;
+    limit: number;
+  }) => Promise<PgvectorRow[]>;
+  sefariaLookup?: (args: {
+    ref?: string;
+    query?: string;
+    maxChars?: number;
+  }) => Promise<SefariaLookupResult>;
+  embedQuery?: (query: string) => Promise<number[] | null>;
+}
+
+export interface RetrievalOutput {
+  sources: RetrievedTorahSource[];
+  pgvectorCount: number;
+  sefariaCount: number;
+  usedFallback: boolean;
+}
+
+function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
+  const clean = (raw || '').toLowerCase();
+  if (
+    clean === 'torah' ||
+    clean === 'talmud' ||
+    clean === 'halacha' ||
+    clean === 'rishonim' ||
+    clean === 'acharonim' ||
+    clean === 'kabbalah'
+  ) {
+    return clean;
+  }
+  return 'sefaria';
+}
+
+export function normalizeTradition(raw?: string | null, ref = ''): TorahTradition {
+  const clean = (raw || '').toLowerCase();
+  if (clean === 'sephardic' || clean === 'ashkenazi') return clean;
+  if (
+    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf hachaim|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
+      ref,
+    )
+  ) {
+    return 'sephardic';
+  }
+  if (
+    /rema|ramah|mishnah berurah|biur halacha|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
+      ref,
+    )
+  ) {
+    return 'ashkenazi';
+  }
+  return 'general';
+}
+
+export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingKind {
+  const clean = (raw || '').toLowerCase();
+  if (
+    clean === 'din' ||
+    clean === 'minhag' ||
+    clean === 'segulah' ||
+    clean === 'practice' ||
+    clean === 'disputed' ||
+    clean === 'aggadah' ||
+    clean === 'commentary'
+  ) {
+    return clean;
+  }
+  if (/machloket|disput|מחלוקת/i.test(ref)) return 'disputed';
+  if (/segul|סגול/i.test(ref)) return 'segulah';
+  if (/minhag|מנהג/i.test(ref)) return 'minhag';
+  if (/shulchan aru?kh|mishnah berurah|mishneh torah|rambam|tur|arukh hashulchan|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(ref)) {
+    return 'din';
+  }
+  if (/zohar|tikunei|etz chayim|kabbal/i.test(ref)) return 'commentary';
+  return 'commentary';
+}
+
+/**
+ * Assigns authoritative tier rank (lower = higher primary authority):
+ * 10 Tanakh → 20 Mishnah/Tosefta → 30 Bavli/Yerushalmi → 40 Rambam/Rif →
+ * 50 Tur → 60 Shulchan Arukh/Rema → 70 Major Commentaries/Nosei Keilim →
+ * 80 Responsa → 90 Kabbalah/other → 100 fallback.
+ */
+export function computeAuthorityRank(ref: string, corpus?: string): number {
+  const clean = ref.trim();
+  if (/^(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|I+ Samuel|I+ Kings|Isaiah|Jeremiah|Ezekiel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Psalms|Proverbs|Job|Song of Songs|Ruth|Lamentations|Ecclesiastes|Esther|Daniel|Ezra|Nehemiah|I+ Chronicles)\b/i.test(clean) || /^בראשית|שמות|ויקרא|במדבר|דברים|תהילים|משלי|ישעיהו|ירמיהו|יחזקאל/.test(clean)) {
+    return 10;
+  }
+  if (/\b(Mishnah|Tosefta|Pirkei Avot)\b|משנה|אבות/i.test(clean) && !/Mishnah Berurah|משנה ברורה/i.test(clean)) {
+    return 20;
+  }
+  if (/\b(Jerusalem Talmud|Yerushalmi)\b|ירושלמי/i.test(clean)) {
+    return 30;
+  }
+  if (
+    /^(Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]/i.test(
+      clean,
+    )
+  ) {
+    return 30;
+  }
+  if (/\b(Mishneh Torah|Rambam|Rif|Alfasi)\b|משנה תורה|רמב״ם|רי״ף/i.test(clean)) {
+    return 40;
+  }
+  if (/\b(Tur|Arba'?ah Turim)\b|טור\s/i.test(clean)) {
+    return 50;
+  }
+  // Check Responsa (80) and Commentaries/Nosei Keilim (70) BEFORE bare section names (Orach Chayim / Yoreh Deah / ...)
+  // so "Igrot Moshe, Orach Chayim 1:96" and "Yabia Omer, Orach Chayim 6:22" are never misranked as Shulchan Arukh (60).
+  if (
+    /\b(Igrot Moshe|Yabia Omer|Yalkut Yosef|Tzitz Eliezer|Teshuvot|Responsa|Shu"?t|Radvaz|Chatam Sofer|Noda BiYehudah|Minchat Yitzchak|Shevet HaLevi)\b|שו״ת|אגרות משה|יביע אומר|ילקוט יוסף|ציץ אליעזר|חתם סופר|נודע ביהודה/i.test(
+      clean,
+    )
+  ) {
+    return 80;
+  }
+  if (
+    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf HaChaim|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|ערוך השולחן|מגן אברהם|כף החיים|חזון איש/i.test(
+      clean,
+    )
+  ) {
+    return 70;
+  }
+  if (/\b(Shulchan Aru?kh|Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Rema)\b|שולחן ערוך|רמ״א/i.test(clean)) {
+    return 60;
+  }
+  if (/\b(Zohar|Tikunei|Etz Chayim|Ben Ish Chai)\b|זוהר|קבלה/i.test(clean) || corpus === 'kabbalah') {
+    return 90;
+  }
+  if (corpus === 'torah') return 15;
+  if (corpus === 'talmud') return 32;
+  if (corpus === 'halacha') return 62;
+  if (corpus === 'rishonim') return 70;
+  if (corpus === 'acharonim') return 78;
+  return 100;
+}
+
+/** Separates primary canonical source texts from later interpretations/commentaries/responsa. */
+export function classifySourceLayer(ref: string, corpus?: string): TorahSourceLayer {
+  const rank = computeAuthorityRank(ref, corpus);
+  // Tanakh (10), Mishnah (20), Talmud (30), Rambam/Rif (40), Tur (50), Shulchan Arukh/Rema (60)
+  return rank <= 60 ? 'original' : 'interpretation';
+}
+
+function normalizeSectionShorthand(raw: string): string {
+  return raw
+    .replace(/\bOC\b/gi, 'Orach Chayim')
+    .replace(/\bYD\b/gi, 'Yoreh Deah')
+    .replace(/\bEH\b/gi, 'Even HaEzer')
+    .replace(/\bCM\b/gi, 'Choshen Mishpat')
+    .replace(/\bMB\b/gi, 'Mishnah Berurah')
+    .replace(/\bSA\b/gi, 'Shulchan Arukh')
+    .replace(/\bMT\b/gi, 'Mishneh Torah');
+}
+
+/** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa. */
+export function extractCandidateRefs(query: string): string[] {
+  const normalizedQuery = normalizeSectionShorthand(query);
+  const candidates: string[] = [];
+  const patterns = [
+    // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
+    /\b((?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}(?:[ab]|:\d{1,3})?)\b/gi,
+    // Talmud Yerushalmi / Jerusalem Talmud
+    /\b((?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z' ]+\s+\d{1,3}(?:[ab]|:\d{1,3}))\b/gi,
+    // Mishnah (excluding Mishnah Berurah)
+    /\b(Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2})\b/gi,
+    // Talmud Bavli
+    /\b(Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]\b/gi,
+    // Tanakh
+    /\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel|Job|Ecclesiastes|Song of Songs|Ruth|Lamentations|Esther|Daniel)\s+\d{1,3}(?::\d{1,3})?\b/gi,
+    // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
+    /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    // Rambam / Mishneh Torah
+    /\b(Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}(?::\d{1,2})?)\b/gi,
+    // Mishnah Berurah, Kaf HaChaim, Pirkei Avot
+    /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    /\b(Kaf HaChaim(?:\s+on\s+Shulchan Arukh,?\s+[A-Za-z ]+)?\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    /\b(Pirkei Avot\s+\d{1,2}(?::\d{1,2})?)\b/gi,
+    // Major Responsa
+    /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    // Hebrew Bavli ref (e.g. ברכות ב׳ א׳)
+    /([\u0590-\u05FF]+\s+[\u0590-\u05FF"״׳']{1,4}\s+[אב])(?![\u0590-\u05FF])/g,
+  ];
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(normalizedQuery)) !== null) {
+      let ref = (m[0] || '').replace(/,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+      if (/^Yerushalmi\s+/i.test(ref)) {
+        ref = ref.replace(/^Yerushalmi\s+/i, 'Jerusalem Talmud ');
+      }
+      if (/^Rema\s+/i.test(ref)) {
+        ref = ref.replace(/^Rema\s+/i, 'Shulchan Arukh, ');
+      }
+      const lower = ref.toLowerCase();
+      // Skip bare refs already contained inside a richer commentary/codified candidate (e.g. "Berakhot 2a" inside "Rashi on Berakhot 2a")
+      if (ref && !candidates.some((c) => c.toLowerCase() === lower || c.toLowerCase().includes(lower))) {
+        candidates.push(ref);
+      }
+    }
+  }
+  return candidates.slice(0, 6);
+}
+
+/** Builds paired Sephardic/Ashkenazi complementary refs when a halachic Shulchan Arukh siman is referenced. */
+export function buildPairedTraditionRefs(existingRefs: string[], query: string, scope: TorahTopicScope): string[] {
+  const isHalachic =
+    scope === 'halacha' ||
+    /shulchan aru?kh|orach chayim|yoreh deah|even haezer|choshen mishpat|sephard|ashkenaz|rema|mishnah berurah|ჰალახ|სეფარდ|აშკენაზ|მინჰაგ|დინი|הלכה|ספרד|אשכנז|רמ״א/i.test(
+      query,
+    );
+  if (!isHalachic) return [];
+
+  const paired: string[] = [];
+  const lowerSet = new Set(existingRefs.map((r) => r.toLowerCase()));
+
+  for (const ref of existingRefs) {
+    const ocMatch = ref.match(/Orach Chayim\s+(\d{1,4})/i);
+    if (ocMatch) {
+      const siman = ocMatch[1];
+      const mbRef = `Mishnah Berurah ${siman}`;
+      const saRef = `Shulchan Arukh, Orach Chayim ${siman}:1`;
+      if (!lowerSet.has(mbRef.toLowerCase()) && !existingRefs.some((r) => /mishnah berurah/i.test(r))) {
+        paired.push(mbRef);
+        lowerSet.add(mbRef.toLowerCase());
+      }
+      if (!lowerSet.has(saRef.toLowerCase()) && !existingRefs.some((r) => /shulchan aru?kh/i.test(r))) {
+        paired.push(saRef);
+        lowerSet.add(saRef.toLowerCase());
+      }
+    }
+    const mbMatch = ref.match(/Mishnah Berurah\s+(\d{1,4})/i);
+    if (mbMatch) {
+      const saRef = `Shulchan Arukh, Orach Chayim ${mbMatch[1]}:1`;
+      if (!lowerSet.has(saRef.toLowerCase()) && !existingRefs.some((r) => /shulchan aru?kh/i.test(r))) {
+        paired.push(saRef);
+        lowerSet.add(saRef.toLowerCase());
+      }
+    }
+  }
+  return paired.slice(0, 2);
+}
+
+/** Sorts retrieved sources so authoritative primary texts precede secondary/later commentaries while honoring relevance. */
+export function sortSourcesByAuthority(sources: RetrievedTorahSource[]): RetrievedTorahSource[] {
+  return [...sources].sort((a, b) => {
+    const rankA = a.authorityRank ?? computeAuthorityRank(a.canonicalRef, a.corpus);
+    const rankB = b.authorityRank ?? computeAuthorityRank(b.canonicalRef, b.corpus);
+    // Keep high-similarity pgvector matches competitive, otherwise order strictly by primary authority tier
+    const effectiveA = rankA - a.score * 18;
+    const effectiveB = rankB - b.score * 18;
+    if (effectiveA !== effectiveB) return effectiveA - effectiveB;
+    return rankA - rankB;
+  });
+}
+
+/** Extracts focused Hebrew/English topic search terms for Sefaria Search fallback. */
+export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): string {
+  const cleaned = query
+    .replace(/[?!.,;:()[\]{}"'״׳]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Keep Hebrew phrases intact when present (Sefaria indexes Hebrew natively with highest precision).
+  const hebrewTokens = cleaned.match(/[\u0590-\u05FF]{2,}/g);
+  if (hebrewTokens && hebrewTokens.length > 0) {
+    return hebrewTokens.slice(0, 6).join(' ');
+  }
+
+  // Known Georgian/English Torah concept hints → canonical Sefaria search anchors
+  const lower = cleaned.toLowerCase();
+  if (/მეზუზ|mezuz/.test(lower)) return 'Shulchan Arukh Yoreh Deah 285 mezuzah';
+  if (/შაბათ|shabbat|sabbath|השהיה|חזרה/.test(lower)) return 'Shabbat cooking shehiyah chazarah Orach Chayim 253';
+  if (/კრიათ შემა|shema|קריאת שמע/.test(lower)) return 'Berakhot 2a Shema evening';
+  if (/სეგულ|segul|მინჰაგ|minhag|დინი|\bdin\b/.test(lower)) return 'Shulchan Arukh minhag din custom';
+  if (/კაბალ|kabbal|ზოჰარ|zohar/.test(lower)) return 'Zohar';
+  if (/ლოცვ|prayer|tefil/.test(lower)) return 'Orach Chayim 89 prayer';
+  if (/კაშრუთ|kashrut|kosher|meat.*milk/.test(lower)) return 'Yoreh Deah 87 meat milk';
+
+  const stop = new Set([
+    'what', 'how', 'does', 'the', 'and', 'for', 'with', 'about', 'from', 'into',
+    'between', 'compare', 'difference', 'rule', 'rules', 'say', 'says', 'please',
+    'რა', 'როგორ', 'რატომ', 'არის', 'და', 'ან', 'თუ', 'რომ', 'შესახებ', 'ამბობს',
+    'განსხვავება', 'შორის', 'განმარტავს', 'მიხედვით',
+  ]);
+  const tokens = cleaned
+    .split(' ')
+    .filter((w) => w.length >= 3 && !stop.has(w.toLowerCase()))
+    .slice(0, 6);
+  const scopePrefix =
+    scope === 'halacha'
+      ? 'Shulchan Arukh '
+      : scope === 'kabbalah'
+        ? 'Zohar '
+        : '';
+  return `${scopePrefix}${tokens.join(' ')}`.trim().slice(0, 140);
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(fallback);
+      });
+  });
+}
+
+async function defaultEmbedQuery(
+  query: string,
+  geminiApiKey?: string,
+): Promise<number[] | null> {
+  const key = (geminiApiKey || '').trim();
+  if (!key) return null;
+  try {
+    const res = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-goog-api-key': key,
+        },
+        body: JSON.stringify({
+          model: 'models/text-embedding-004',
+          content: { parts: [{ text: query.slice(0, 1500) }] },
+          outputDimensionality: 768,
+        }),
+      },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { embedding?: { values?: number[] } };
+    const values = body.embedding?.values;
+    return Array.isArray(values) && values.length === 768 ? values : null;
+  } catch {
+    return null;
+  }
+}
+
+async function defaultPgvectorQuery(params: {
+  query: string;
+  scope: TorahTopicScope;
+  embedding: number[] | null;
+  limit: number;
+  runtimeEnv?: unknown;
+}): Promise<PgvectorRow[]> {
+  const supabaseUrl =
+    readTorahEnv('SUPABASE_URL', params.runtimeEnv) ||
+    readTorahEnv('VITE_SUPABASE_URL', params.runtimeEnv);
+  const supabaseKey =
+    readTorahEnv('SUPABASE_PUBLISHABLE_KEY', params.runtimeEnv) ||
+    readTorahEnv('VITE_SUPABASE_PUBLISHABLE_KEY', params.runtimeEnv);
+
+  if (!supabaseUrl || !supabaseKey) return [];
+
+  const client = createClient(supabaseUrl, supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data, error } = await client.rpc('match_torah_sources', {
+    query_text: params.query.slice(0, 400),
+    query_embedding: params.embedding,
+    corpus_filter: params.scope === 'all' ? null : params.scope,
+    match_count: params.limit,
+  });
+  if (error || !Array.isArray(data)) return [];
+  return data as PgvectorRow[];
+}
+
+function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource | null {
+  const ref = (row.canonical_ref || '').trim();
+  if (!ref) return null;
+  const heText = row.he_text?.trim() || undefined;
+  const enText = row.en_text?.trim() || undefined;
+  const kaText = row.ka_text?.trim() || undefined;
+  if (!heText && !enText && !kaText) return null;
+  const parsedMeta = parseRefMetadata(ref);
+  const corpus = normalizeCorpus(row.corpus);
+  return {
+    sourceId: `S${index + 1}`,
+    corpus,
+    canonicalRef: ref,
+    heRef: row.he_ref || undefined,
+    book: row.book || parsedMeta.book,
+    chapter: row.chapter || parsedMeta.chapter,
+    daf: row.daf || parsedMeta.daf,
+    siman: row.siman || parsedMeta.siman,
+    seif: row.seif || parsedMeta.seif,
+    author: row.author || undefined,
+    tradition: normalizeTradition(row.tradition, ref),
+    rulingKind: normalizeRulingKind(row.ruling_kind, ref),
+    sourceLayer: classifySourceLayer(ref, corpus),
+    authorityRank: computeAuthorityRank(ref, corpus),
+    heText,
+    enText,
+    kaText,
+    sourceUrl: sanitizeSefariaUrl(row.source_url, ref),
+    retrievalOrigin: 'pgvector',
+    score: typeof row.score === 'number' ? row.score : 0.7,
+    localTalmud: parsedMeta.localTalmud,
+  };
+}
+
+function mapSefariaResult(
+  result: SefariaLookupResult,
+  fallbackRef: string,
+  index: number,
+  corpusHint: Exclude<TorahCorpusKind, 'all'>,
+): RetrievedTorahSource | null {
+  if (!result.found) return null;
+  const ref = (result.ref || fallbackRef || '').trim();
+  if (!ref) return null;
+  const heText = result.textHe?.trim() ? result.textHe.slice(0, 2600) : undefined;
+  const enText = result.textEn?.trim() ? result.textEn.slice(0, 2200) : undefined;
+  // Never accept an empty Sefaria search hit without actual retrieved text for verification
+  if (!heText && !enText) return null;
+  const parsedMeta = parseRefMetadata(ref);
+  const inferredCorpus: Exclude<TorahCorpusKind, 'all'> =
+    /shulchan aru?kh|orach chayim|yoreh deah|even haezer|choshen mishpat|mishnah berurah|mishneh torah|rambam|tur|arukh hashulchan|kaf hachaim|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(
+      ref,
+    )
+      ? 'halacha'
+      : /zohar|kabbal|etz chayim/i.test(ref)
+        ? 'kabbalah'
+        : parsedMeta.localTalmud || /jerusalem talmud|yerushalmi|mishnah/i.test(ref)
+          ? 'talmud'
+          : corpusHint;
+  return {
+    sourceId: `S${index + 1}`,
+    corpus: inferredCorpus,
+    canonicalRef: ref,
+    heRef: result.heRef,
+    book: parsedMeta.book,
+    chapter: parsedMeta.chapter,
+    daf: parsedMeta.daf,
+    siman: parsedMeta.siman,
+    seif: parsedMeta.seif,
+    tradition: normalizeTradition(undefined, ref),
+    rulingKind: normalizeRulingKind(undefined, ref),
+    sourceLayer: classifySourceLayer(ref, inferredCorpus),
+    authorityRank: computeAuthorityRank(ref, inferredCorpus),
+    heText,
+    enText,
+    sourceUrl: sanitizeSefariaUrl(undefined, ref),
+    retrievalOrigin: 'sefaria',
+    score: 0.75,
+    localTalmud: parsedMeta.localTalmud,
+  };
+}
+
+/**
+ * Hybrid retrieval orchestrator:
+ * 1) Queries Supabase pgvector (match_torah_sources) when configured.
+ * 2) Falls back to / supplements from live Sefaria Texts + Search verification (including paired Sephardic/Ashkenazi refs).
+ * 3) Rejects empty-text hits, deduplicates by canonical ref, sorts by authoritative primary-source hierarchy, and assigns S1..S8.
+ */
+export async function retrieveVerifiedTorahSources(params: {
+  query: string;
+  scope: TorahTopicScope;
+  maxSources?: number | undefined;
+  geminiApiKey?: string | undefined;
+  runtimeEnv?: unknown;
+  deps?: RetrievalDeps | undefined;
+}): Promise<RetrievalOutput> {
+  const limit = Math.min(Math.max(params.maxSources ?? MAX_RETRIEVED_SOURCES, 1), 10);
+  const query = params.query.trim().slice(0, 500);
+  if (!query) {
+    return { sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false };
+  }
+
+  const embedFn = params.deps?.embedQuery
+    ? params.deps.embedQuery
+    : (q: string) => defaultEmbedQuery(q, params.geminiApiKey);
+  const pgFn = params.deps?.pgvectorQuery
+    ? params.deps.pgvectorQuery
+    : (p: { query: string; scope: TorahTopicScope; embedding: number[] | null; limit: number }) =>
+        defaultPgvectorQuery({ ...p, runtimeEnv: params.runtimeEnv });
+  const sefariaFn = params.deps?.sefariaLookup ?? lookupSefariaSourceServer;
+
+  // Step 1: pgvector hybrid search (never throws; gracefully empty if table unseeded/unavailable)
+  const embedding = await withTimeout(embedFn(query), 2_200, null);
+  const pgRows = await withTimeout(
+    pgFn({ query, scope: params.scope, embedding, limit }),
+    PGVECTOR_TIMEOUT_MS,
+    [],
+  );
+
+  const combined: RetrievedTorahSource[] = [];
+  const seenRefs = new Set<string>();
+  let pgvectorCount = 0;
+
+  for (const row of pgRows) {
+    const mapped = mapPgvectorRow(row, combined.length);
+    if (!mapped) continue;
+    const key = mapped.canonicalRef.toLowerCase();
+    if (seenRefs.has(key)) continue;
+    seenRefs.add(key);
+    combined.push(mapped);
+    pgvectorCount += 1;
+    if (combined.length >= limit) break;
+  }
+
+  // Step 2: Live Sefaria fallback/supplement whenever explicit refs exist or pgvector returned < 4 results
+  const candidateRefs = extractCandidateRefs(query);
+  const pairedRefs = buildPairedTraditionRefs(
+    [...candidateRefs, ...combined.map((s) => s.canonicalRef)],
+    query,
+    params.scope,
+  );
+  const allDirectRefs = [...candidateRefs];
+  for (const pRef of pairedRefs) {
+    if (!allDirectRefs.some((r) => r.toLowerCase() === pRef.toLowerCase())) {
+      allDirectRefs.push(pRef);
+    }
+  }
+
+  const needSefaria = combined.length < Math.min(4, limit) || allDirectRefs.length > 0;
+  let sefariaCount = 0;
+  const corpusHint: Exclude<TorahCorpusKind, 'all'> =
+    params.scope === 'all' ? 'sefaria' : params.scope;
+
+  if (needSefaria) {
+    const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult }>> = [];
+
+    for (const ref of allDirectRefs) {
+      if (seenRefs.has(ref.toLowerCase())) continue;
+      lookups.push(
+        withTimeout(
+          sefariaFn({ ref, maxChars: 2400 }).then((res) => ({ ref, res })),
+          SEFARIA_TIMEOUT_MS,
+          { ref, res: { found: false } },
+        ),
+      );
+    }
+
+    if (lookups.length === 0 || combined.length === 0) {
+      const searchPhrase = buildSefariaSearchQuery(query, params.scope);
+      if (searchPhrase) {
+        lookups.push(
+          withTimeout(
+            sefariaFn({ query: searchPhrase, maxChars: 2400 }).then((res) => ({
+              ref: searchPhrase,
+              res,
+            })),
+            SEFARIA_TIMEOUT_MS,
+            { ref: searchPhrase, res: { found: false } },
+          ),
+        );
+      }
+    }
+
+    const settled = await Promise.all(lookups);
+    const secondaryCandidates: string[] = [];
+
+    for (const { ref, res } of settled) {
+      if (res.found) {
+        const mapped = mapSefariaResult(res, ref, combined.length, corpusHint);
+        if (mapped && !seenRefs.has(mapped.canonicalRef.toLowerCase())) {
+          seenRefs.add(mapped.canonicalRef.toLowerCase());
+          combined.push(mapped);
+          sefariaCount += 1;
+        }
+      }
+      if (Array.isArray(res.sources)) {
+        for (const extra of res.sources) {
+          const extraRef = (extra.ref || '').trim();
+          if (extraRef && !seenRefs.has(extraRef.toLowerCase()) && !secondaryCandidates.includes(extraRef)) {
+            secondaryCandidates.push(extraRef);
+          }
+        }
+      }
+    }
+
+    // Prioritize secondary Sefaria hits by primary authority tier before fetching their full text (up to 3)
+    const secondaryRefs = secondaryCandidates
+      .sort((a, b) => computeAuthorityRank(a, corpusHint) - computeAuthorityRank(b, corpusHint))
+      .slice(0, 3);
+
+    if (combined.length < limit && secondaryRefs.length > 0) {
+      const extraSettled = await Promise.all(
+        secondaryRefs.map((ref) =>
+          withTimeout(
+            sefariaFn({ ref, maxChars: 1800 }).then((res) => ({ ref, res })),
+            SEFARIA_TIMEOUT_MS,
+            { ref, res: { found: false } },
+          ),
+        ),
+      );
+      for (const { ref, res } of extraSettled) {
+        if (combined.length >= limit) break;
+        const mapped = mapSefariaResult(res, ref, combined.length, corpusHint);
+        if (mapped && !seenRefs.has(mapped.canonicalRef.toLowerCase())) {
+          seenRefs.add(mapped.canonicalRef.toLowerCase());
+          combined.push(mapped);
+          sefariaCount += 1;
+        }
+      }
+    }
+  }
+
+  // Sort by authoritative primary-source hierarchy, then re-index sourceIds sequentially (S1, S2, ...)
+  const ranked = sortSourcesByAuthority(combined).slice(0, limit).map((src, i) => ({
+    ...src,
+    sourceId: `S${i + 1}`,
+  }));
+
+  return {
+    sources: ranked,
+    pgvectorCount,
+    sefariaCount,
+    usedFallback: pgvectorCount === 0 && sefariaCount > 0,
+  };
+}

@@ -219,7 +219,7 @@ describe("client geminiSettings BYOK storage", () => {
     expect(window.sessionStorage.getItem("talmud-gemini-byok-session-v1")).toBeNull();
   });
 
-  it("attaches BYOK headers to same-origin /api/talmud/* and /api/chavruta/* requests only", () => {
+  it("attaches BYOK headers to same-origin /api/talmud/*, /api/chavruta/*, and /api/torah/* requests only", () => {
     expect(
       shouldAttachGeminiHeaders("/api/chavruta/analyze-context", "https://daf.linguavision.net"),
     ).toBe(true);
@@ -232,6 +232,15 @@ describe("client geminiSettings BYOK storage", () => {
     expect(
       shouldAttachGeminiHeaders("/api/talmud/sefaria", "https://daf.linguavision.net"),
     ).toBe(true);
+    expect(
+      shouldAttachGeminiHeaders("/api/torah/ask", "https://daf.linguavision.net"),
+    ).toBe(true);
+    expect(
+      shouldAttachGeminiHeaders(
+        "https://evil.example.com/api/torah/ask",
+        "https://daf.linguavision.net",
+      ),
+    ).toBe(false);
     expect(
       shouldAttachGeminiHeaders(
         "https://evil.example.com/api/chavruta/analyze-context",
