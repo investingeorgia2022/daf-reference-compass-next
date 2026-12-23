@@ -16,7 +16,10 @@ import {
   routeRoomWsToDurableObject,
 } from '@/server/chavrutaRoomDO';
 import {
+  SupabaseRoomStore,
   hashParticipantToken,
+  readCloudflareRequestEnv,
+  registerChavrutaRuntimeEnv,
   type ChavrutaRoomStore,
   type ParticipantPatch,
   type PersistedParticipantRecord,
@@ -70,6 +73,15 @@ class FakeChavrutaRoomStore implements ChavrutaRoomStore {
     return out;
   }
 
+  async listAllRooms(limit = 500): Promise<PersistedRoomWithParticipants[]> {
+    const out: PersistedRoomWithParticipants[] = [];
+    for (const [id, room] of Array.from(this.rooms.entries()).slice(0, limit)) {
+      const list = Array.from(this.participants.get(id)?.values() ?? []).map((p) => ({ ...p }));
+      out.push({ room: { ...room }, participants: list });
+    }
+    return out;
+  }
+
   async updateRoom(roomId: string, patch: RoomPatch): Promise<void> {
     const room = this.rooms.get(roomId);
     if (!room) return;
@@ -106,6 +118,13 @@ class FakeChavrutaRoomStore implements ChavrutaRoomStore {
   async deleteRoom(roomId: string): Promise<void> {
     this.rooms.delete(roomId);
     this.participants.delete(roomId);
+  }
+
+  async deleteAllRooms(): Promise<{ deletedCount: number; roomIds: string[] }> {
+    const roomIds = Array.from(this.rooms.keys());
+    this.rooms.clear();
+    this.participants.clear();
+    return { deletedCount: roomIds.length, roomIds };
   }
 }
 import { createChavrutaRoomHub, getLiveKitRoomName } from '@/server/chavrutaRoomHub';
@@ -1047,5 +1066,286 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     expect(httpLeave).toMatchObject({ ok: true, left: true });
     const persistedAfterAll = await store.getRoomById('LeaveRoom');
     expect(persistedAfterAll?.participants).toHaveLength(0);
+  });
+
+  it('preserves non-string CHAVRUTA_ROOMS Durable Object binding through readCloudflareRequestEnv', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const cluster = createMockDoCluster({
+      store,
+      env: { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' },
+      now: () => Date.now(),
+    });
+    const fakeNs = cluster.createIsolateEnv()['CHAVRUTA_ROOMS'] as DurableObjectNamespaceLike;
+
+    registerChavrutaRuntimeEnv({
+      SUPABASE_URL: 'https://example.supabase.co',
+      CHAVRUTA_ROOMS: fakeNs,
+    });
+
+    const req = new Request('https://daf.linguavision.net/api/talmud/rooms-join', {
+      method: 'POST',
+    }) as Request & { runtime?: { cloudflare?: { env?: Record<string, unknown> } } };
+    req.runtime = {
+      cloudflare: {
+        env: {
+          SUPABASE_URL: 'https://example.supabase.co',
+          CHAVRUTA_ROOMS: fakeNs,
+        },
+      },
+    };
+
+    const extracted = readCloudflareRequestEnv(req);
+    expect(extracted?.['CHAVRUTA_ROOMS']).toBe(fakeNs);
+
+    const notified = await notifyRoomDurableObject(extracted, 'bind-check-room', {
+      type: 'refresh_state',
+    });
+    expect(notified).toBe(true);
+  });
+
+  it('cleans up participant on hibernation webSocketClose wrapper mismatch and reconciles on ping', async () => {
+    let currentNow = Date.now();
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('HibCloseRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isoA = cluster.createIsolateEnv();
+    const isoB = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get('do_hibcloseroom')!;
+
+    const hostConn = await connectClient({
+      isolateEnv: isoA,
+      recordLookup: getRecord,
+      roomId: 'HibCloseRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv: isoB,
+      recordLookup: getRecord,
+      roomId: 'HibCloseRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    // Simulate hibernation returning a distinct JS wrapper with matching connectedAt attachment
+    const guestAttachment = guestConn.serverWs.deserializeAttachment();
+    const wrapperWs = new MockWebSocket();
+    wrapperWs.serializeAttachment(guestAttachment);
+    await getRecord().instance.webSocketClose(wrapperWs, 1001, 'hibernation_close');
+
+    const afterClose = await store.getRoomById('HibCloseRoom');
+    expect(afterClose?.participants.map((p) => p.id)).toEqual([fixtures.host.id]);
+    expect(
+      hostConn.clientWs.sent.some(
+        (e) => e.type === 'participant_left' && e.participantId === fixtures.guest.id
+      )
+    ).toBe(true);
+
+    // Simulate a missed internal control push when a new user joins Supabase directly
+    const lateUserToken = 'late-user-token-123456';
+    await store.addParticipant(
+      {
+        id: 'pt_late_user',
+        roomId: 'HibCloseRoom',
+        name: 'LateLearner',
+        role: 'participant',
+        muted: true,
+        videoOn: false,
+        screenSharing: false,
+        handRaisedAt: null,
+        isSpotlight: false,
+        hasRabbiFloor: false,
+        tokenHash: hashParticipantToken(lateUserToken),
+        connected: true,
+        joinedAt: currentNow + 5000,
+        lastSeenAt: currentNow + 12000,
+      },
+      currentNow + 60_000
+    );
+
+    // Advance clock past 10s ping reconciliation window and send ping from host
+    currentNow += 12_000;
+    await hostConn.send({ type: 'ping' });
+    // Flush background reconciliation microtasks
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(
+      hostConn.clientWs.sent.some(
+        (e) => e.type === 'participant_joined' && e.participant.id === 'pt_late_user'
+      )
+    ).toBe(true);
+  });
+
+  it('reuses device-saved participantId across 3x leave/rejoin without duplicates and preserves creator host role', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const hub = createChavrutaRoomHub({ store, now: () => Date.now() });
+
+    const created = await hub.createRoom(
+      {
+        title: 'Resume Test',
+        displayName: 'HostA',
+        visibility: 'public',
+        lang: 'ka',
+        studyLevel: 'intermediate',
+        initialDaf: { tractateId: 'berakhot', dafId: '2a', folioLabel: 'Berakhot 2a' },
+      },
+      null,
+      env
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const { room, participantId, participantToken } = created.data;
+
+    // Guest joins once
+    const guestJoin = await hub.joinRoom({
+      roomIdOrCode: room.id,
+      displayName: 'GuestB',
+      env,
+    });
+    expect(guestJoin.ok).toBe(true);
+    if (!guestJoin.ok) return;
+
+    // Guest rejoins 3 times using saved resumeParticipantId + resumeToken
+    for (let i = 0; i < 3; i += 1) {
+      const rejoined = await hub.joinRoom({
+        roomIdOrCode: room.id,
+        displayName: 'GuestB',
+        resumeParticipantId: guestJoin.data.participantId,
+        resumeToken: guestJoin.data.participantToken,
+        env,
+      });
+      expect(rejoined.ok).toBe(true);
+      if (!rejoined.ok) return;
+      expect(rejoined.data.participantId).toBe(guestJoin.data.participantId);
+      expect(rejoined.data.participantToken).toBe(guestJoin.data.participantToken);
+    }
+
+    // Host leaves and rejoins with creator reclaimToken -> must regain host without duplicating
+    const hostLeave = await hub.leaveParticipant({
+      roomId: room.id,
+      participantId,
+      participantToken,
+      env,
+    });
+    expect(hostLeave.ok).toBe(true);
+
+    const hostRejoin = await hub.joinRoom({
+      roomIdOrCode: room.id,
+      displayName: 'HostA',
+      reclaimToken: participantToken,
+      env,
+    });
+    expect(hostRejoin.ok).toBe(true);
+    if (!hostRejoin.ok) return;
+    expect(hostRejoin.data.role).toBe('host');
+
+    const persisted = await store.getRoomById(room.id);
+    expect(persisted?.participants).toHaveLength(2);
+    expect(persisted?.room.hostId).toBe(hostRejoin.data.participantId);
+  });
+
+  it('preserves _creatorTokenHash on cold SupabaseRoomStore rabbiState updates', async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    const coldFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'PATCH') {
+        patches.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes('select=rabbi_state')) {
+        return new Response(
+          JSON.stringify([{ rabbi_state: { status: 'disconnected', _creatorTokenHash: 'saved-hash-xyz' } }]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response('[]', { status: 200 });
+    };
+
+    const store = new SupabaseRoomStore({
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'test-service-role-key',
+      fetchImpl: coldFetch,
+    });
+
+    await store.updateRoom('rm_cold', {
+      updatedAt: 123456,
+      rabbiState: {
+        status: 'connected',
+        expression: 'listening',
+        errorMessage: null,
+        errorCode: null,
+        floorParticipantId: null,
+        floorParticipantName: null,
+        syncedRefLabel: null,
+      },
+    });
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.['rabbi_state']).toMatchObject({
+      status: 'connected',
+      _creatorTokenHash: 'saved-hash-xyz',
+    });
+  });
+
+  it('deletes all public, private, and expired rooms via hub admin helpers and clears cache', async () => {
+    const now = Date.now();
+    const store = new FakeChavrutaRoomStore();
+    const hub = createChavrutaRoomHub({ store, now: () => now });
+    const env = {};
+
+    const pub = await hub.createRoom(
+      {
+        title: 'Public',
+        displayName: 'A',
+        visibility: 'public',
+        lang: 'ka',
+        studyLevel: 'intermediate',
+        initialDaf: { tractateId: 'berakhot', dafId: '2a', folioLabel: 'Berakhot 2a' },
+      },
+      null,
+      env
+    );
+    const priv = await hub.createRoom(
+      {
+        title: 'Private',
+        displayName: 'B',
+        visibility: 'private',
+        lang: 'ka',
+        studyLevel: 'intermediate',
+        initialDaf: { tractateId: 'berakhot', dafId: '2b', folioLabel: 'Berakhot 2b' },
+      },
+      null,
+      env
+    );
+    expect(pub.ok && priv.ok).toBe(true);
+    if (!pub.ok || !priv.ok) return;
+
+    await store.updateRoom(priv.data.room.id, {
+      updatedAt: now,
+      expiresAt: now - 10_000,
+    });
+
+    const summary = await hub.getAllRoomsSummary(env);
+    expect(summary.ok).toBe(true);
+    if (!summary.ok) return;
+    expect(summary.summary).toEqual({
+      total: 2,
+      publicCount: 1,
+      privateCount: 1,
+      expiredCount: 1,
+    });
+
+    const deleted = await hub.deleteAllRoomsByAdmin(env);
+    expect(deleted.ok).toBe(true);
+    if (!deleted.ok) return;
+    expect(deleted.deletedCount).toBe(2);
+    expect(await store.listAllRooms()).toHaveLength(0);
+    expect(await hub.listPublicRoomsAsync(env)).toHaveLength(0);
   });
 });

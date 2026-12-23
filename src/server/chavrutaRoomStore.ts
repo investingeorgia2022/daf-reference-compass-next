@@ -86,6 +86,7 @@ export interface ChavrutaRoomStore {
   getRoomById(roomId: string): Promise<PersistedRoomWithParticipants | null>;
   getRoomByInviteCode(inviteCode: string): Promise<PersistedRoomWithParticipants | null>;
   listPublicRooms(now: number): Promise<PersistedRoomWithParticipants[]>;
+  listAllRooms(limit?: number): Promise<PersistedRoomWithParticipants[]>;
   updateRoom(roomId: string, patch: RoomPatch): Promise<void>;
   addParticipant(participant: PersistedParticipantRecord, roomExpiresAt: number): Promise<void>;
   updateParticipant(
@@ -95,6 +96,7 @@ export interface ChavrutaRoomStore {
   ): Promise<void>;
   removeParticipant(roomId: string, participantId: string): Promise<void>;
   deleteRoom(roomId: string): Promise<void>;
+  deleteAllRooms(): Promise<{ deletedCount: number; roomIds: string[] }>;
 }
 
 export class RoomStoreError extends Error {
@@ -114,6 +116,7 @@ export function hashParticipantToken(token: string): string {
 }
 
 const RUNTIME_ENV_KEY = '__chavrutaRuntimeEnv__';
+const RUNTIME_ROOMS_BINDING_KEY = '__chavrutaRoomsNamespace__';
 const ALLOWED_RUNTIME_ENV_KEYS = [
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
@@ -123,6 +126,7 @@ const ALLOWED_RUNTIME_ENV_KEYS = [
   'CHAVRUTA_LIVE_WS_RELAY_URL',
   'CHAVRUTA_ROOM_WS_RELAY_URL',
   'CHAVRUTA_ROOM_HTTP_RELAY_URL',
+  'CHAVRUTA_ADMIN_KEY',
   'LIVEKIT_URL',
   'LIVEKIT_API_KEY',
   'LIVEKIT_API_SECRET',
@@ -133,9 +137,19 @@ export type ChavrutaRuntimeEnvKey = (typeof ALLOWED_RUNTIME_ENV_KEYS)[number];
 
 const GLOBAL_CF_ENV_KEY = '__env__';
 
+function isDurableObjectNamespaceLike(candidate: unknown): boolean {
+  return Boolean(
+    candidate &&
+      typeof candidate === 'object' &&
+      typeof (candidate as { idFromName?: unknown }).idFromName === 'function' &&
+      typeof (candidate as { get?: unknown }).get === 'function'
+  );
+}
+
 /**
  * Syncs whitelisted Cloudflare Worker `env` bindings onto a global fallback map
- * so server API routes and WS upgrade handlers share the exact same runtime configuration.
+ * so server API routes and WS upgrade handlers share the exact same runtime configuration,
+ * while preserving the non-string `CHAVRUTA_ROOMS` Durable Object binding separately.
  */
 export function registerChavrutaRuntimeEnv(env: unknown): void {
   if (!env || typeof env !== 'object') return;
@@ -152,11 +166,53 @@ export function registerChavrutaRuntimeEnv(env: unknown): void {
     }
   }
   g[RUNTIME_ENV_KEY] = existing;
+  if (isDurableObjectNamespaceLike(src['CHAVRUTA_ROOMS'])) {
+    g[RUNTIME_ROOMS_BINDING_KEY] = src['CHAVRUTA_ROOMS'];
+  }
+}
+
+/**
+ * Reads the raw `CHAVRUTA_ROOMS` Durable Object binding without discarding non-string objects.
+ */
+export function readChavrutaRoomsBinding(
+  overrideEnv?: unknown,
+  request?: Request | null
+): unknown {
+  const pickFrom = (candidate: unknown): unknown => {
+    if (!candidate || typeof candidate !== 'object') return undefined;
+    const ns = (candidate as Record<string, unknown>)['CHAVRUTA_ROOMS'];
+    return isDurableObjectNamespaceLike(ns) ? ns : undefined;
+  };
+
+  const fromOverride = pickFrom(overrideEnv);
+  if (fromOverride) return fromOverride;
+
+  if (request && typeof request === 'object') {
+    const reqAny = request as unknown as {
+      runtime?: { cloudflare?: { env?: unknown } };
+      context?: { cloudflare?: { env?: unknown }; env?: unknown };
+      cloudflare?: { env?: unknown };
+    };
+    const fromReq =
+      pickFrom(reqAny.runtime?.cloudflare?.env) ??
+      pickFrom(reqAny.cloudflare?.env) ??
+      pickFrom(reqAny.context?.cloudflare?.env) ??
+      pickFrom(reqAny.context?.env);
+    if (fromReq) return fromReq;
+  }
+
+  const g = globalThis as Record<string, unknown>;
+  const fromGlobalEnv = pickFrom(g[GLOBAL_CF_ENV_KEY]);
+  if (fromGlobalEnv) return fromGlobalEnv;
+
+  const fromRegistered = g[RUNTIME_ROOMS_BINDING_KEY];
+  return isDurableObjectNamespaceLike(fromRegistered) ? fromRegistered : undefined;
 }
 
 /**
  * Extracts Cloudflare Worker bindings attached by Nitro (`request.runtime.cloudflare.env`
- * or `globalThis.__env__`) so route handlers always pass live per-request env bindings.
+ * or `globalThis.__env__`) so route handlers always pass live per-request env bindings,
+ * including the `CHAVRUTA_ROOMS` Durable Object namespace object.
  */
 export function readCloudflareRequestEnv(request?: Request | null): Record<string, unknown> | undefined {
   const merged: Record<string, unknown> = {};
@@ -168,6 +224,9 @@ export function readCloudflareRequestEnv(request?: Request | null): Record<strin
       if (typeof val === 'string' && val.trim().length > 0) {
         merged[key] = val.trim();
       }
+    }
+    if (isDurableObjectNamespaceLike(src['CHAVRUTA_ROOMS'])) {
+      merged['CHAVRUTA_ROOMS'] = src['CHAVRUTA_ROOMS'];
     }
   };
 
@@ -185,6 +244,10 @@ export function readCloudflareRequestEnv(request?: Request | null): Record<strin
     copyAllowed(reqAny.context?.cloudflare?.env);
     copyAllowed(reqAny.cloudflare?.env);
     copyAllowed(reqAny.runtime?.cloudflare?.env);
+  }
+
+  if (!merged['CHAVRUTA_ROOMS'] && isDurableObjectNamespaceLike(g[RUNTIME_ROOMS_BINDING_KEY])) {
+    merged['CHAVRUTA_ROOMS'] = g[RUNTIME_ROOMS_BINDING_KEY];
   }
 
   if (Object.keys(merged).length > 0) {
@@ -227,7 +290,8 @@ export async function ensureChavrutaRuntimeEnv(
     Boolean(readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', reqEnv)) &&
     Boolean(readChavrutaEnv('LIVEKIT_URL', reqEnv)) &&
     Boolean(readChavrutaEnv('LIVEKIT_API_KEY', reqEnv)) &&
-    Boolean(readChavrutaEnv('LIVEKIT_API_SECRET', reqEnv));
+    Boolean(readChavrutaEnv('LIVEKIT_API_SECRET', reqEnv)) &&
+    Boolean(readChavrutaRoomsBinding(reqEnv, request));
   if (hasAllRequired) {
     return reqEnv;
   }
@@ -342,6 +406,22 @@ export class InMemoryRoomStore implements ChavrutaRoomStore {
     return out;
   }
 
+  async listAllRooms(limit = 500): Promise<PersistedRoomWithParticipants[]> {
+    const safeLimit = Math.max(1, Math.min(1000, Math.floor(limit)));
+    const out: PersistedRoomWithParticipants[] = [];
+    const sorted = Array.from(this.rooms.values()).sort((a, b) => b.createdAt - a.createdAt);
+    for (const room of sorted.slice(0, safeLimit)) {
+      const pMap = this.participantsByRoom.get(room.id);
+      const participants = pMap
+        ? Array.from(pMap.values())
+            .map(cloneParticipant)
+            .sort((a, b) => a.joinedAt - b.joinedAt)
+        : [];
+      out.push({ room: cloneRoom(room), participants });
+    }
+    return out;
+  }
+
   async updateRoom(roomId: string, patch: RoomPatch): Promise<void> {
     const room = this.rooms.get(roomId);
     if (!room) return;
@@ -403,6 +483,14 @@ export class InMemoryRoomStore implements ChavrutaRoomStore {
     }
     this.participantsByRoom.delete(roomId);
     this.rooms.delete(roomId);
+  }
+
+  async deleteAllRooms(): Promise<{ deletedCount: number; roomIds: string[] }> {
+    const roomIds = Array.from(this.rooms.keys());
+    this.inviteIndex.clear();
+    this.participantsByRoom.clear();
+    this.rooms.clear();
+    return { deletedCount: roomIds.length, roomIds };
   }
 }
 
@@ -797,6 +885,28 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
     }));
   }
 
+  async listAllRooms(limit = 500): Promise<PersistedRoomWithParticipants[]> {
+    const safeLimit = Math.max(1, Math.min(1000, Math.floor(limit)));
+    const res = await this.request(
+      `chavruta_rooms?order=created_at.desc&limit=${encodeURIComponent(String(safeLimit))}&select=*`
+    );
+    const rows = (await res.json()) as DbRoomRow[];
+    if (rows.length === 0) return [];
+    const pMap = new Map<string, PersistedParticipantRecord[]>();
+    const allIds = rows.map((r) => r.id);
+    for (let i = 0; i < allIds.length; i += 50) {
+      const batch = allIds.slice(i, i + 50);
+      const batchMap = await this.fetchParticipantsForRooms(batch);
+      for (const [rid, list] of batchMap.entries()) {
+        pMap.set(rid, list);
+      }
+    }
+    return rows.map((row) => ({
+      room: rowToRoom(row),
+      participants: pMap.get(row.id) ?? [],
+    }));
+  }
+
   async updateRoom(roomId: string, patch: RoomPatch): Promise<void> {
     const body: Record<string, unknown> = {
       updated_at: patch.updatedAt,
@@ -809,7 +919,23 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
       this.creatorTokenHashes.set(roomId, patch.creatorTokenHash);
     }
     if (patch.rabbiState !== undefined) {
-      const hashToKeep = patch.creatorTokenHash ?? this.creatorTokenHashes.get(roomId);
+      let hashToKeep = patch.creatorTokenHash ?? this.creatorTokenHashes.get(roomId);
+      if (!hashToKeep) {
+        // Cold isolate guard: never silently wipe _creatorTokenHash when updating rabbiState
+        try {
+          const existingRes = await this.request(
+            `chavruta_rooms?id=eq.${encodeURIComponent(roomId)}&limit=1&select=rabbi_state`
+          );
+          const existingRows = (await existingRes.json()) as Array<{ rabbi_state?: Record<string, unknown> }>;
+          const rawExisting = existingRows[0]?.rabbi_state?.['_creatorTokenHash'];
+          if (typeof rawExisting === 'string' && rawExisting.trim().length > 0) {
+            hashToKeep = rawExisting.trim();
+            this.creatorTokenHashes.set(roomId, hashToKeep);
+          }
+        } catch {
+          // Proceed best-effort if pre-read fails; caller may still have explicit creatorTokenHash
+        }
+      }
       body['rabbi_state'] = hashToKeep
         ? { ...patch.rabbiState, _creatorTokenHash: hashToKeep }
         : patch.rabbiState;
@@ -882,6 +1008,47 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
       method: 'DELETE',
       headers: { Prefer: 'return=minimal' },
     });
+  }
+
+  async deleteAllRooms(): Promise<{ deletedCount: number; roomIds: string[] }> {
+    const deletedIds: string[] = [];
+    const seen = new Set<string>();
+    const MAX_BATCHES = 20;
+    for (let batchIdx = 0; batchIdx < MAX_BATCHES; batchIdx += 1) {
+      const res = await this.request('chavruta_rooms?select=id&limit=100');
+      const rows = (await res.json()) as Array<{ id?: unknown }>;
+      const batchIds = rows
+        .map((r) => (typeof r?.id === 'string' ? r.id.trim() : ''))
+        .filter((id) => id.length > 0 && !seen.has(id));
+      if (batchIds.length === 0) break;
+      for (const id of batchIds) {
+        seen.add(id);
+      }
+      for (let i = 0; i < batchIds.length; i += 50) {
+        const chunk = batchIds.slice(i, i + 50);
+        const encodedList = chunk.map((id) => `"${id.replace(/"/g, '')}"`).join(',');
+        await this.request(
+          `chavruta_room_participants?room_id=in.(${encodeURIComponent(encodedList)})`,
+          {
+            method: 'DELETE',
+            headers: { Prefer: 'return=minimal' },
+          }
+        );
+        await this.request(
+          `chavruta_rooms?id=in.(${encodeURIComponent(encodedList)})`,
+          {
+            method: 'DELETE',
+            headers: { Prefer: 'return=minimal' },
+          }
+        );
+        for (const id of chunk) {
+          this.creatorTokenHashes.delete(id);
+          deletedIds.push(id);
+        }
+      }
+      if (rows.length < 100) break;
+    }
+    return { deletedCount: deletedIds.length, roomIds: deletedIds };
   }
 }
 

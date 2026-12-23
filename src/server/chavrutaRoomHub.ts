@@ -16,6 +16,7 @@ import {
   type CreateRoomPayload,
   type JoinRoomMediaInfo,
   type JoinRoomResponse,
+  type RoomAdminSummary,
   type RoomChatMessage,
   type RoomClientEvent,
   type RoomErrorCode,
@@ -1025,6 +1026,8 @@ class ChavrutaRoomHub {
     roomIdOrCode: string;
     displayName: string;
     reclaimToken?: string;
+    resumeParticipantId?: string;
+    resumeToken?: string;
     env?: unknown;
   }): Promise<{ ok: true; data: JoinRoomResponse } | RoomHubFailure> {
     const displayName = sanitizeDisplayName(params.displayName);
@@ -1082,7 +1085,18 @@ class ChavrutaRoomHub {
       Boolean(room.creatorTokenHash) &&
       tokensEqual(room.creatorTokenHash!, candidateReclaim);
 
-    if (room.settings.isLocked && !isReclaimingCreator) {
+    const candidateResumeId =
+      typeof params.resumeParticipantId === 'string' ? params.resumeParticipantId.trim() : '';
+    const candidateResumeToken =
+      typeof params.resumeToken === 'string' ? params.resumeToken.trim() : '';
+    const resumedPersisted =
+      candidateResumeId && candidateResumeToken
+        ? persisted.participants.find(
+            (p) => p.id === candidateResumeId && tokensEqual(p.tokenHash, candidateResumeToken)
+          ) ?? null
+        : null;
+
+    if (room.settings.isLocked && !isReclaimingCreator && !resumedPersisted) {
       return {
         ok: false,
         status: 403,
@@ -1090,11 +1104,13 @@ class ChavrutaRoomHub {
         message: 'This room is currently locked by the host.',
       };
     }
+
     // Prune stale ghost rows and disconnected duplicates across ALL persisted rows
     // (including ones skipped during hydrateRoom) BEFORE checking capacity or assigning roles.
     const normalizedDisplayName = displayName.trim().toLowerCase();
     const staleIdSet = new Set<string>();
     for (const existing of persisted.participants) {
+      if (resumedPersisted && existing.id === resumedPersisted.id) continue;
       const liveRecord = room.participants.get(existing.id);
       if (liveRecord?.socket) continue;
       const lastSeen = Math.max(liveRecord?.lastSeenAt ?? 0, existing.lastSeenAt || existing.joinedAt);
@@ -1104,12 +1120,13 @@ class ChavrutaRoomHub {
       const isStale = isDisconnected
         ? age > STALE_DISCONNECTED_PARTICIPANT_MS
         : age > STALE_DISCONNECTED_PARTICIPANT_MS * 2;
-      const isDeadReclaimedHost = isReclaimingCreator && existing.role === 'host';
+      const isDeadReclaimedHost = isReclaimingCreator && existing.role === 'host' && sameName;
       if (isStale || (isDisconnected && sameName) || isDeadReclaimedHost) {
         staleIdSet.add(existing.id);
       }
     }
     for (const existing of room.participants.values()) {
+      if (resumedPersisted && existing.id === resumedPersisted.id) continue;
       if (existing.socket) continue;
       const age = now - (existing.lastSeenAt || existing.joinedAt);
       const isDisconnected = !existing.connected;
@@ -1117,7 +1134,7 @@ class ChavrutaRoomHub {
       const isStale = isDisconnected
         ? age > STALE_DISCONNECTED_PARTICIPANT_MS
         : age > STALE_DISCONNECTED_PARTICIPANT_MS * 2;
-      const isDeadReclaimedHost = isReclaimingCreator && existing.role === 'host';
+      const isDeadReclaimedHost = isReclaimingCreator && existing.role === 'host' && sameName;
       if (isStale || (isDisconnected && sameName) || isDeadReclaimedHost) {
         staleIdSet.add(existing.id);
       }
@@ -1126,6 +1143,117 @@ class ChavrutaRoomHub {
       room.participants.delete(staleId);
       broadcast(room, { type: 'participant:left', participantId: staleId });
       await store.removeParticipant(room.id, staleId).catch(() => undefined);
+    }
+
+    const nextExpiresAt = now + this.roomTtlMs;
+
+    // Device-saved identity resume: reuse existing participantId + token instead of duplicating.
+    if (resumedPersisted) {
+      const hasRemainingOtherHost = Array.from(room.participants.values()).some(
+        (p) => p.id !== resumedPersisted.id && p.role === 'host'
+      );
+      const assignedRole: RoomRole =
+        isReclaimingCreator || resumedPersisted.role === 'host' || !hasRemainingOtherHost
+          ? 'host'
+          : resumedPersisted.role;
+
+      const existingLive = room.participants.get(resumedPersisted.id);
+      const record: InternalParticipantRecord = existingLive
+        ? {
+            ...existingLive,
+            role: assignedRole,
+            lastSeenAt: now,
+            connected: Boolean(existingLive.socket),
+          }
+        : {
+            id: resumedPersisted.id,
+            name: resumedPersisted.name,
+            role: assignedRole,
+            muted: resumedPersisted.muted,
+            videoOn: resumedPersisted.videoOn,
+            screenSharing: false,
+            handRaisedAt: resumedPersisted.handRaisedAt,
+            isSpotlight: resumedPersisted.isSpotlight,
+            hasRabbiFloor:
+              resumedPersisted.hasRabbiFloor ||
+              (assignedRole === 'host' && !room.rabbiState.floorParticipantId),
+            joinedAt: resumedPersisted.joinedAt,
+            lastSeenAt: now,
+            tokenHash: resumedPersisted.tokenHash,
+            socket: null,
+            connected: false,
+          };
+
+      try {
+        await store.updateParticipant(room.id, record.id, {
+          role: assignedRole,
+          screenSharing: false,
+          lastSeenAt: now,
+          ...(existingLive?.socket ? {} : { connected: false }),
+        });
+        if (assignedRole === 'host') {
+          for (const existing of room.participants.values()) {
+            if (existing.id !== record.id && existing.role === 'host') {
+              existing.role = 'cohost';
+              broadcast(room, {
+                type: 'participant:updated',
+                participant: toPublicParticipant(existing),
+              });
+              await store
+                .updateParticipant(room.id, existing.id, { role: 'cohost', lastSeenAt: now })
+                .catch(() => undefined);
+            }
+          }
+          await store.updateRoom(room.id, {
+            hostId: record.id,
+            updatedAt: now,
+            expiresAt: nextExpiresAt,
+            closedAt: null,
+            ...(room.creatorTokenHash ? { creatorTokenHash: room.creatorTokenHash } : {}),
+          });
+        } else {
+          await store.updateRoom(room.id, {
+            updatedAt: now,
+            expiresAt: nextExpiresAt,
+            closedAt: null,
+          });
+        }
+      } catch (err) {
+        if (err instanceof RoomStoreError) {
+          return { ok: false, status: err.status, code: err.code, message: err.message };
+        }
+        return {
+          ok: false,
+          status: 503,
+          code: 'room_store_unavailable',
+          message: 'Failed to resume room session right now. Please try again.',
+        };
+      }
+
+      if (assignedRole === 'host') {
+        room.hostId = record.id;
+      }
+      room.participants.set(record.id, record);
+      room.updatedAt = now;
+      room.expiresAt = nextExpiresAt;
+      room.closedAt = null;
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = null;
+      }
+
+      return {
+        ok: true,
+        data: {
+          ok: true,
+          room: toPublicSummary(room),
+          inviteCode: room.inviteCode,
+          participantId: record.id,
+          participantToken: candidateResumeToken,
+          role: assignedRole,
+          media: { configured: isLiveKitConfigured(params.env) },
+        },
+      };
     }
 
     if (room.participants.size >= CHAVRUTA_ROOM_MAX_PARTICIPANTS) {
@@ -1143,7 +1271,6 @@ class ChavrutaRoomHub {
     const participantId = generateId('pt');
     const participantToken = generateToken();
     const participantTokenHash = hashParticipantToken(participantToken);
-    const nextExpiresAt = now + this.roomTtlMs;
     const record: InternalParticipantRecord = {
       id: participantId,
       name: displayName,
@@ -1562,6 +1689,92 @@ class ChavrutaRoomHub {
     return { ok: true, deleted: true };
   }
 
+  async getAllRoomsSummary(
+    env?: unknown
+  ): Promise<{ ok: true; summary: RoomAdminSummary; roomIds: string[] } | RoomHubFailure> {
+    try {
+      const store = this.getStore(env);
+      const all = await store.listAllRooms(500);
+      const now = this.nowFn();
+      let publicCount = 0;
+      let privateCount = 0;
+      let expiredCount = 0;
+      const roomIds: string[] = [];
+      for (const entry of all) {
+        roomIds.push(entry.room.id);
+        if (entry.room.visibility === 'public') publicCount += 1;
+        else privateCount += 1;
+        if (isRoomExpired(entry.room, now)) expiredCount += 1;
+      }
+      return {
+        ok: true,
+        summary: {
+          total: all.length,
+          publicCount,
+          privateCount,
+          expiredCount,
+        },
+        roomIds,
+      };
+    } catch (err) {
+      if (err instanceof RoomStoreError) {
+        return { ok: false, status: err.status, code: err.code, message: err.message };
+      }
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Could not read rooms from persistent storage.',
+      };
+    }
+  }
+
+  async deleteAllRoomsByAdmin(
+    env?: unknown
+  ): Promise<{ ok: true; deletedCount: number; roomIds: string[] } | RoomHubFailure> {
+    try {
+      const store = this.getStore(env);
+      const result = await store.deleteAllRooms();
+      const deletedSet = new Set(result.roomIds);
+      for (const [roomId, room] of this.rooms.entries()) {
+        if (deletedSet.has(roomId) || result.deletedCount === 0) {
+          if (room.cleanupTimer) {
+            clearTimeout(room.cleanupTimer);
+            room.cleanupTimer = null;
+          }
+          this.stopRabbiSession(room, false);
+          for (const p of room.participants.values()) {
+            sendJson(p.socket, { type: 'kicked', reason: 'Room deleted by administrator.' });
+            try {
+              p.socket?.close(4410, 'room_deleted');
+            } catch {
+              // ignore
+            }
+          }
+          this.inviteIndex.delete(room.inviteCode.toUpperCase());
+          this.rooms.delete(roomId);
+          deletedSet.add(roomId);
+        }
+      }
+      this.inviteIndex.clear();
+      return {
+        ok: true,
+        deletedCount: result.deletedCount,
+        roomIds: Array.from(deletedSet),
+      };
+    } catch (err) {
+      if (err instanceof RoomStoreError) {
+        return { ok: false, status: err.status, code: err.code, message: err.message };
+      }
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Failed to delete rooms from persistent storage.',
+      };
+    }
+  }
+
   async leaveParticipant(params: {
     roomId: string;
     participantId: string;
@@ -1664,7 +1877,24 @@ class ChavrutaRoomHub {
     }
 
     // Remove synchronously from persistent store so immediate rejoins/syncs never see a ghost
-    await store.removeParticipant(roomId, participantId).catch(() => undefined);
+    try {
+      await store.removeParticipant(roomId, participantId);
+    } catch (err) {
+      console.error(
+        `[chavruta-room-hub] ${JSON.stringify({
+          event: 'leave_remove_participant_failed',
+          roomId,
+          participantId,
+          error: err instanceof Error ? err.message : 'unknown',
+        })}`
+      );
+      return {
+        ok: false,
+        status: 503,
+        code: 'room_store_unavailable',
+        message: 'Could not remove participant from room storage.',
+      };
+    }
 
     if (persisted && persisted.room.hostId === participantId && !newHostId) {
       const remaining = persisted.participants
@@ -1691,12 +1921,17 @@ class ChavrutaRoomHub {
       }
     }
 
+    const creatorHash = localRoom?.creatorTokenHash ?? persisted?.room.creatorTokenHash;
     if (newHostId) {
       await store
         .updateParticipant(roomId, newHostId, { role: 'host', lastSeenAt: now })
         .catch(() => undefined);
       await store
-        .updateRoom(roomId, { hostId: newHostId, updatedAt: now })
+        .updateRoom(roomId, {
+          hostId: newHostId,
+          updatedAt: now,
+          ...(creatorHash ? { creatorTokenHash: creatorHash } : {}),
+        })
         .catch(() => undefined);
     } else if (persisted) {
       await store.updateRoom(roomId, { updatedAt: now }).catch(() => undefined);
@@ -1918,7 +2153,8 @@ class ChavrutaRoomHub {
     serverApiKeyOverride: string | null,
     passageText?: string,
     userApiKey?: string | null,
-    isFallbackAttempt = false
+    isFallbackAttempt = false,
+    env?: unknown
   ): void {
     if (room.rabbiHandle) {
       if (passageText) {
@@ -1932,8 +2168,7 @@ class ChavrutaRoomHub {
 
     const cleanUserKey = (userApiKey ?? '').trim();
     const cleanServerKey =
-      (serverApiKeyOverride ?? '').trim() ||
-      (typeof process !== 'undefined' ? (process.env['GEMINI_API_KEY'] ?? '').trim() : '');
+      (serverApiKeyOverride ?? '').trim() || readChavrutaEnv('GEMINI_API_KEY', env);
     const selectedKey = cleanUserKey || cleanServerKey;
     const usingUserKey = Boolean(cleanUserKey);
 
@@ -2151,7 +2386,7 @@ class ChavrutaRoomHub {
                 text: 'პირადი გასაღებით კავშირი ვერ მოხერხდა — გადაირთო სერვერის გასაღებზე.',
                 timestamp: Date.now(),
               });
-              this.startRabbiSession(room, cleanServerKey, passageText, null, true);
+              this.startRabbiSession(room, cleanServerKey, passageText, null, true, env);
               return;
             }
             const normalizedCode =
@@ -2771,7 +3006,7 @@ class ChavrutaRoomHub {
           });
           return;
         }
-        this.startRabbiSession(room, apiKeyOverride, ev.passageText, ev.userApiKey ?? null);
+        this.startRabbiSession(room, apiKeyOverride, ev.passageText, ev.userApiKey ?? null, false, env);
         break;
 
       case 'context:attach': {

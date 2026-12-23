@@ -49,6 +49,7 @@ import {
   sanitizeDisplayName,
   sanitizeRoomTitle,
   type JoinRoomResponse,
+  type RoomAdminSummary,
   type RoomPublicSummary,
   type RoomVisibility,
   type SyncedDafState,
@@ -88,6 +89,8 @@ const OWNED_ROOM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 interface OwnedRoomCredential {
   participantId: string;
   participantToken: string;
+  creatorToken?: string;
+  isCreator?: boolean;
   inviteCode?: string;
   createdAt: number;
 }
@@ -107,6 +110,14 @@ function loadOwnedRooms(): Record<string, OwnedRoomCredential> {
       const participantId = typeof rec['participantId'] === 'string' ? rec['participantId'] : '';
       const participantToken =
         typeof rec['participantToken'] === 'string' ? rec['participantToken'] : '';
+      const creatorToken =
+        typeof rec['creatorToken'] === 'string' && rec['creatorToken'].trim()
+          ? rec['creatorToken'].trim()
+          : undefined;
+      const isCreator =
+        typeof rec['isCreator'] === 'boolean'
+          ? rec['isCreator']
+          : Boolean(creatorToken);
       const inviteCode =
         typeof rec['inviteCode'] === 'string' && rec['inviteCode'].trim()
           ? rec['inviteCode'].trim().toUpperCase()
@@ -116,6 +127,8 @@ function loadOwnedRooms(): Record<string, OwnedRoomCredential> {
         cleaned[id] = {
           participantId,
           participantToken,
+          ...(creatorToken ? { creatorToken } : {}),
+          ...(typeof rec['isCreator'] === 'boolean' ? { isCreator } : {}),
           ...(inviteCode ? { inviteCode } : {}),
           createdAt,
         };
@@ -220,6 +233,13 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   );
   const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
   const [deletingRoomId, setDeletingRoomId] = useState<string | null>(null);
+  // Admin bulk-delete state (key stays strictly in React memory, never localStorage)
+  const [showAdminPanel, setShowAdminPanel] = useState<boolean>(false);
+  const [adminKeyInput, setAdminKeyInput] = useState<string>('');
+  const [adminBusy, setAdminBusy] = useState<boolean>(false);
+  const [adminSummary, setAdminSummary] = useState<RoomAdminSummary | null>(null);
+  const [adminConfirmStep, setAdminConfirmStep] = useState<boolean>(false);
+  const [adminNotice, setAdminNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   // Create form
   const [displayName, setDisplayName] = useState<string>(() => loadStoredDisplayName());
@@ -556,6 +576,8 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             [json.room.id]: {
               participantId: json.participantId,
               participantToken: json.participantToken,
+              creatorToken: json.participantToken,
+              isCreator: true,
               inviteCode: (json.inviteCode || '').trim().toUpperCase(),
               createdAt: Date.now(),
             },
@@ -581,7 +603,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       leaveIfActive = false
     ) => {
       const resolved = creds ?? ownedRooms[targetRoomId];
-      if (!targetRoomId || !resolved?.participantId || !resolved?.participantToken) {
+      const deleteToken =
+        (resolved as OwnedRoomCredential | undefined)?.creatorToken ?? resolved?.participantToken;
+      if (!targetRoomId || !resolved?.participantId || !deleteToken) {
         setLobbyError(s.errRoomStorageUnavailable);
         return;
       }
@@ -592,7 +616,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           method: 'DELETE',
           headers: {
             'content-type': 'application/json',
-            authorization: `Bearer ${resolved.participantToken}`,
+            authorization: `Bearer ${deleteToken}`,
           },
           body: JSON.stringify({
             roomId: targetRoomId,
@@ -660,18 +684,30 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     setLobbyError(null);
     try {
       const normalizedTarget = targetCode.trim().toUpperCase();
-      const matchedOwned =
-        ownedRooms[targetCode] ??
-        Object.values(ownedRooms).find(
-          (entry) => entry.inviteCode && entry.inviteCode.toUpperCase() === normalizedTarget
+      const matchedEntry =
+        (ownedRooms[targetCode] ? ([targetCode, ownedRooms[targetCode]!] as const) : undefined) ??
+        Object.entries(ownedRooms).find(
+          ([roomId, entry]) =>
+            roomId.toLowerCase() === targetCode.toLowerCase() ||
+            (entry.inviteCode && entry.inviteCode.toUpperCase() === normalizedTarget)
         );
+      const matchedOwned = matchedEntry?.[1];
+      const reclaimToken =
+        matchedOwned?.creatorToken ??
+        (matchedOwned?.isCreator !== false ? matchedOwned?.participantToken : undefined);
       const res = await fetch('/api/talmud/rooms-join', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           roomIdOrCode: targetCode,
           displayName: cleanName,
-          ...(matchedOwned?.participantToken ? { reclaimToken: matchedOwned.participantToken } : {}),
+          ...(reclaimToken ? { reclaimToken } : {}),
+          ...(matchedOwned?.participantId && matchedOwned?.participantToken
+            ? {
+                resumeParticipantId: matchedOwned.participantId,
+                resumeToken: matchedOwned.participantToken,
+              }
+            : {}),
         }),
       });
       const parsed = await readJsonResponseSafe<
@@ -687,6 +723,29 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         return;
       }
       stopPrejoinPreview();
+      if (json.room?.id && json.participantId && json.participantToken) {
+        setOwnedRooms((prev) => {
+          const existing = prev[json.room.id] ?? matchedOwned;
+          const preservedCreatorToken =
+            existing?.creatorToken ??
+            (existing?.isCreator !== false ? existing?.participantToken : undefined);
+          const next: Record<string, OwnedRoomCredential> = {
+            ...prev,
+            [json.room.id]: {
+              participantId: json.participantId,
+              participantToken: json.participantToken,
+              ...(preservedCreatorToken ? { creatorToken: preservedCreatorToken } : {}),
+              isCreator: Boolean(preservedCreatorToken) || existing?.isCreator === true,
+              inviteCode: (json.inviteCode || existing?.inviteCode || '').trim().toUpperCase(),
+              createdAt: existing?.createdAt ?? Date.now(),
+            },
+          };
+          saveOwnedRooms(next);
+          return next;
+        });
+      }
+      // On rejoin (including creator rejoin), keep AI Rabbi in manual standby until host clicks Start
+      autoStartPendingRef.current = false;
       await room.enterRoom(json, cleanName, !prejoinMicOn, prejoinCamOn);
     } catch {
       setLobbyError(s.errRoomStorageUnavailable);
@@ -694,6 +753,96 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       setBusySubmit(false);
     }
   };
+
+  const closeAdminPanel = useCallback(() => {
+    setShowAdminPanel(false);
+    setAdminKeyInput('');
+    setAdminConfirmStep(false);
+    setAdminNotice(null);
+    setAdminSummary(null);
+  }, []);
+
+  const handleAdminAction = useCallback(
+    async (action: 'summary' | 'delete_all') => {
+      const trimmedKey = adminKeyInput.trim();
+      if (!trimmedKey) {
+        setAdminNotice({ kind: 'error', text: s.adminInvalidKey });
+        return;
+      }
+      if (action === 'delete_all' && !adminConfirmStep) {
+        setAdminConfirmStep(true);
+        setAdminNotice(null);
+        return;
+      }
+      setAdminBusy(true);
+      setAdminNotice(null);
+      try {
+        const res = await fetch('/api/talmud/rooms-admin', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${trimmedKey}`,
+          },
+          body: JSON.stringify(
+            action === 'delete_all'
+              ? { action: 'delete_all', confirm: 'DELETE_ALL_ROOMS' }
+              : { action: 'summary' }
+          ),
+        });
+        const parsed = await readJsonResponseSafe<{
+          ok?: boolean;
+          code?: string;
+          message?: string;
+          summary?: RoomAdminSummary;
+          deletedCount?: number;
+        }>(res, s.invalidApiResponse, s.invalidJsonResponse);
+        if (!parsed.ok) {
+          setAdminNotice({ kind: 'error', text: parsed.message });
+          return;
+        }
+        const data = parsed.data;
+        if (!res.ok || !data.ok) {
+          const msg =
+            data.code === 'admin_not_configured'
+              ? s.adminNotConfigured
+              : data.code === 'unauthorized'
+                ? s.adminInvalidKey
+                : data.message || s.errRoomStorageUnavailable;
+          setAdminNotice({ kind: 'error', text: msg });
+          setAdminConfirmStep(false);
+          return;
+        }
+        if (action === 'summary' && data.summary) {
+          setAdminSummary(data.summary);
+          setAdminConfirmStep(false);
+        } else if (action === 'delete_all') {
+          const count = typeof data.deletedCount === 'number' ? data.deletedCount : 0;
+          setOwnedRooms({});
+          saveOwnedRooms({});
+          setPublicRooms([]);
+          setAdminSummary({ total: 0, publicCount: 0, privateCount: 0, expiredCount: 0 });
+          setAdminConfirmStep(false);
+          setAdminNotice({ kind: 'ok', text: s.adminDeletedResult(count) });
+          void fetchPublicRooms();
+        }
+      } catch {
+        setAdminNotice({ kind: 'error', text: s.errRoomStorageUnavailable });
+      } finally {
+        setAdminBusy(false);
+      }
+    },
+    [
+      adminConfirmStep,
+      adminKeyInput,
+      fetchPublicRooms,
+      s.adminDeletedResult,
+      s.adminInvalidKey,
+      s.adminNotConfigured,
+      s.errRoomStorageUnavailable,
+      s.invalidApiResponse,
+      s.invalidJsonResponse,
+    ]
+  );
 
   const handleCopyInviteLink = useCallback(async () => {
     const code = room.roomMeta?.inviteCode;
@@ -2366,17 +2515,44 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             <p className="truncate text-[10.5px] text-[#B7B0A1]">{s.studyRoomsSubtitle}</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            stopPrejoinPreview();
-            onClose();
-          }}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/30 bg-[#181B22] text-[#DFC27C] hover:bg-white/10 cursor-pointer"
-          aria-label={s.close}
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {subMode === 'browse' && (
+            <button
+              type="button"
+              data-testid="chavruta-admin-toggle"
+              onClick={() => {
+                if (showAdminPanel) {
+                  closeAdminPanel();
+                } else {
+                  setShowAdminPanel(true);
+                  setAdminNotice(null);
+                  setAdminConfirmStep(false);
+                }
+              }}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border cursor-pointer ${
+                showAdminPanel
+                  ? 'border-[#E4CFA3]/70 bg-[#C69E4B]/25 text-[#FFF6DC]'
+                  : 'border-[#C69E4B]/25 bg-[#181B22] text-[#B7B0A1] hover:text-[#DFC27C] hover:bg-white/10'
+              }`}
+              title={s.adminTools}
+              aria-label={s.adminTools}
+            >
+              <Shield className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              closeAdminPanel();
+              stopPrejoinPreview();
+              onClose();
+            }}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/30 bg-[#181B22] text-[#DFC27C] hover:bg-white/10 cursor-pointer"
+            aria-label={s.close}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3.5">
@@ -2395,6 +2571,92 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             className="rounded-xl border border-rose-400/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-100"
           >
             {lobbyError}
+          </div>
+        )}
+
+        {showAdminPanel && subMode === 'browse' && (
+          <div
+            data-testid="chavruta-admin-panel"
+            className="rounded-xl border border-[#C69E4B]/35 bg-[#12141A] p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#E4CFA3]">
+                <Shield className="h-3.5 w-3.5 text-[#C69E4B]" />
+                <span>{s.adminTools}</span>
+              </div>
+              <button
+                type="button"
+                onClick={closeAdminPanel}
+                className="flex h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-[#181B22] text-[#B7B0A1] hover:text-white cursor-pointer"
+                aria-label={s.close}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+            <label className="block space-y-1 text-[11px]">
+              <span className="text-[#B7B0A1]">{s.adminKeyLabel}</span>
+              <input
+                type="password"
+                autoComplete="off"
+                data-testid="chavruta-admin-key-input"
+                value={adminKeyInput}
+                onChange={(e) => {
+                  setAdminKeyInput(e.target.value);
+                  setAdminConfirmStep(false);
+                }}
+                placeholder={s.adminKeyPlaceholder}
+                className="h-8 w-full rounded-lg border border-[#C69E4B]/28 bg-[#090B0E] px-2.5 text-xs text-[#F6EFE0] focus:border-[#C69E4B]/70 focus:outline-none"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="chavruta-admin-summary-btn"
+                disabled={adminBusy || !adminKeyInput.trim()}
+                onClick={() => void handleAdminAction('summary')}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#C69E4B]/35 bg-[#181B22] px-3 text-[11px] font-medium text-[#E4CFA3] hover:bg-[#222630] disabled:opacity-45 cursor-pointer"
+              >
+                {adminBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                <span>{s.adminCheckRooms}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="chavruta-admin-delete-all-btn"
+                disabled={adminBusy || !adminKeyInput.trim()}
+                onClick={() => void handleAdminAction('delete_all')}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold disabled:opacity-45 cursor-pointer ${
+                  adminConfirmStep
+                    ? 'border-rose-400/80 bg-rose-600/40 text-rose-50'
+                    : 'border-rose-400/35 bg-rose-950/40 text-rose-200 hover:bg-rose-500/25'
+                }`}
+              >
+                {adminBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                <span>{adminConfirmStep ? s.adminDeleteAllConfirm : s.adminDeleteAll}</span>
+              </button>
+            </div>
+            {adminSummary && (
+              <p
+                data-testid="chavruta-admin-summary"
+                className="font-mono text-[11px] text-[#E4CFA3]/90 tabular-nums"
+              >
+                {s.adminSummaryText(
+                  adminSummary.total,
+                  adminSummary.publicCount,
+                  adminSummary.privateCount,
+                  adminSummary.expiredCount
+                )}
+              </p>
+            )}
+            {adminNotice && (
+              <p
+                role={adminNotice.kind === 'error' ? 'alert' : 'status'}
+                className={`text-[11px] ${
+                  adminNotice.kind === 'error' ? 'text-rose-200' : 'text-emerald-300'
+                }`}
+              >
+                {adminNotice.text}
+              </p>
+            )}
           </div>
         )}
 
@@ -2499,7 +2761,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        {Boolean(ownedRooms[item.id]) && (
+                        {Boolean(
+                          ownedRooms[item.id] &&
+                            (Boolean(ownedRooms[item.id]?.creatorToken) ||
+                              ownedRooms[item.id]?.isCreator !== false)
+                        ) && (
                           <button
                             type="button"
                             data-testid={`chavruta-lobby-delete-room-${item.id}`}

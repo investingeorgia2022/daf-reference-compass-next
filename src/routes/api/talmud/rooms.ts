@@ -78,6 +78,12 @@ export const Route = createFileRoute('/api/talmud/rooms')({
       },
       POST: async ({ request }) => {
         const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        if (!isAllowedRequestOrigin(request, requestEnv)) {
+          return json(
+            { ok: false, code: 'unauthorized', message: 'Request origin is not allowed.' },
+            403
+          );
+        }
         const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms', requestEnv);
         if (proxied) return proxied;
 

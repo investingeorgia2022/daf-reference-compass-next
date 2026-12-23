@@ -205,6 +205,18 @@ export interface ChavrutaRoomStrings {
   errStartRabbiFirst: string;
   errRabbiMicFailed: string;
   errRoomStorageUnavailable: string;
+
+  // Admin Tools
+  adminTools: string;
+  adminKeyLabel: string;
+  adminKeyPlaceholder: string;
+  adminCheckRooms: string;
+  adminDeleteAll: string;
+  adminDeleteAllConfirm: string;
+  adminDeletedResult: (count: number) => string;
+  adminSummaryText: (total: number, pub: number, priv: number, expired: number) => string;
+  adminInvalidKey: string;
+  adminNotConfigured: string;
 }
 
 const KA_STRINGS: ChavrutaRoomStrings = {
@@ -404,6 +416,18 @@ const KA_STRINGS: ChavrutaRoomStrings = {
   errStartRabbiFirst: 'ჯერ ჩართეთ საერთო AI რაბი.',
   errRabbiMicFailed: 'მიკროფონზე წვდომა ვერ მოხერხდა რაბისთან სასაუბროდ.',
   errRoomStorageUnavailable: 'ოთახების საცავი დროებით მიუწვდომელია.',
+
+  adminTools: 'ადმინი',
+  adminKeyLabel: 'ადმინისტრატორის გასაღები',
+  adminKeyPlaceholder: 'შეიყვანეთ სერვერის გასაღები…',
+  adminCheckRooms: 'რაოდენობის ნახვა',
+  adminDeleteAll: 'ყველა ოთახის წაშლა',
+  adminDeleteAllConfirm: 'დადასტურება: წაიშალოს ყველა',
+  adminDeletedResult: (count) => `წაიშალა ${count} ოთახი.`,
+  adminSummaryText: (total, pub, priv, expired) =>
+    `სულ: ${total} · საჯარო: ${pub} · დახურული: ${priv} · ვადაგასული: ${expired}`,
+  adminInvalidKey: 'ადმინისტრატორის გასაღები არასწორია.',
+  adminNotConfigured: 'სერვერზე CHAVRUTA_ADMIN_KEY არ არის კონფიგურირებული.',
 };
 
 const EN_STRINGS: ChavrutaRoomStrings = {
@@ -603,6 +627,18 @@ const EN_STRINGS: ChavrutaRoomStrings = {
   errStartRabbiFirst: 'Start the shared AI Rabbi first.',
   errRabbiMicFailed: 'Could not access microphone to speak with the Rabbi.',
   errRoomStorageUnavailable: 'Room storage is temporarily unavailable.',
+
+  adminTools: 'Admin',
+  adminKeyLabel: 'Administrator key',
+  adminKeyPlaceholder: 'Enter server admin key…',
+  adminCheckRooms: 'Check room count',
+  adminDeleteAll: 'Delete all rooms',
+  adminDeleteAllConfirm: 'Confirm: delete all',
+  adminDeletedResult: (count) => `Deleted ${count} rooms.`,
+  adminSummaryText: (total, pub, priv, expired) =>
+    `Total: ${total} · Public: ${pub} · Private: ${priv} · Expired: ${expired}`,
+  adminInvalidKey: 'Invalid administrator key.',
+  adminNotConfigured: 'CHAVRUTA_ADMIN_KEY is not configured on the server.',
 };
 
 const HE_STRINGS: ChavrutaRoomStrings = {
@@ -800,6 +836,18 @@ const HE_STRINGS: ChavrutaRoomStrings = {
   errStartRabbiFirst: 'הפעל תחילה את רב AI המשותף.',
   errRabbiMicFailed: 'לא ניתן לגשת למיקרופון לשיחה עם הרב.',
   errRoomStorageUnavailable: 'אחסון החדרים אינו זמין זמנית.',
+
+  adminTools: 'מנהל',
+  adminKeyLabel: 'מפתח מנהל',
+  adminKeyPlaceholder: 'הזן מפתח מנהל שרת…',
+  adminCheckRooms: 'בדיקת כמות חדרים',
+  adminDeleteAll: 'מחיקת כל החדרים',
+  adminDeleteAllConfirm: 'אישור: מחק הכל',
+  adminDeletedResult: (count) => `נמחקו ${count} חדרים.`,
+  adminSummaryText: (total, pub, priv, expired) =>
+    `סה"כ: ${total} · ציבוריים: ${pub} · פרטיים: ${priv} · פגי תוקף: ${expired}`,
+  adminInvalidKey: 'מפתח מנהל שגוי.',
+  adminNotConfigured: 'CHAVRUTA_ADMIN_KEY אינו מוגדר בשרת.',
 };
 
 const RU_OVERRIDES: Partial<ChavrutaRoomStrings> = {

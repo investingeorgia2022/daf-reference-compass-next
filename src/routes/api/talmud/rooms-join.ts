@@ -4,6 +4,7 @@ import {
   ensureChavrutaRuntimeEnv,
   tryProxyRoomApiToRelay,
 } from '@/server/chavrutaRoomStore';
+import { isAllowedRequestOrigin } from '@/server/geminiRouter';
 import { notifyRoomDurableObject } from '@/server/chavrutaRoomDO';
 
 function json(body: unknown, status = 200): Response {
@@ -21,16 +22,24 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
     handlers: {
       POST: async ({ request }) => {
         const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        if (!isAllowedRequestOrigin(request, requestEnv)) {
+          return json(
+            { ok: false, code: 'unauthorized', message: 'Request origin is not allowed.' },
+            403
+          );
+        }
         const proxied = await tryProxyRoomApiToRelay(request, '/api/talmud/rooms-join', requestEnv);
         if (proxied) return proxied;
 
-        let body: { roomIdOrCode?: unknown; displayName?: unknown; reclaimToken?: unknown };
+        let body: {
+          roomIdOrCode?: unknown;
+          displayName?: unknown;
+          reclaimToken?: unknown;
+          resumeParticipantId?: unknown;
+          resumeToken?: unknown;
+        };
         try {
-          body = (await request.json()) as {
-            roomIdOrCode?: unknown;
-            displayName?: unknown;
-            reclaimToken?: unknown;
-          };
+          body = (await request.json()) as typeof body;
         } catch {
           return json(
             { ok: false, code: 'invalid_request', message: 'Invalid JSON request body.' },
@@ -43,6 +52,15 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
         const reclaimToken =
           typeof body?.reclaimToken === 'string' && body.reclaimToken.trim().length > 0
             ? body.reclaimToken.trim()
+            : undefined;
+        const resumeParticipantId =
+          typeof body?.resumeParticipantId === 'string' &&
+          body.resumeParticipantId.trim().length > 0
+            ? body.resumeParticipantId.trim()
+            : undefined;
+        const resumeToken =
+          typeof body?.resumeToken === 'string' && body.resumeToken.trim().length > 0
+            ? body.resumeToken.trim()
             : undefined;
         if (!roomIdOrCode.trim()) {
           return json(
@@ -62,6 +80,9 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
           roomIdOrCode,
           displayName,
           ...(reclaimToken ? { reclaimToken } : {}),
+          ...(resumeParticipantId && resumeToken
+            ? { resumeParticipantId, resumeToken }
+            : {}),
           env: requestEnv,
         });
         if (!res.ok) {

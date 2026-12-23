@@ -430,6 +430,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef<number>(0);
+  const recentlyLeftIdsRef = useRef<Map<string, number>>(new Map());
   const followHostRef = useRef<boolean>(followHost);
   const onRemoteDafSyncRef = useRef(options.onRemoteDafSync);
   const onRemoteNavigateSourceRef = useRef(options.onRemoteNavigateSource);
@@ -1332,7 +1333,21 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             allowParticipantScreenShare: snap.settings.allowParticipantScreenShare !== false,
           });
           setSyncedDaf(snap.syncedDaf);
-          setParticipants(snap.participants);
+          const nowMs = Date.now();
+          for (const [leftId, ts] of recentlyLeftIdsRef.current.entries()) {
+            if (nowMs - ts > 30_000) {
+              recentlyLeftIdsRef.current.delete(leftId);
+            }
+          }
+          const filteredParticipants =
+            event.type === 'room_state' && event.reason !== 'reconnect'
+              ? snap.participants.filter((p) => {
+                  if (event.selfId && p.id === event.selfId) return true;
+                  const leftAt = recentlyLeftIdsRef.current.get(p.id);
+                  return leftAt === undefined || nowMs - leftAt > 10_000;
+                })
+              : snap.participants;
+          setParticipants(filteredParticipants);
           setChat(snap.chat);
           setRabbi(snap.rabbi);
           setAttachedContexts(Array.isArray(snap.attachedContexts) ? snap.attachedContexts : []);
@@ -1350,6 +1365,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         }
         case 'participant:joined':
         case 'participant_joined':
+          recentlyLeftIdsRef.current.delete(event.participant.id);
           setParticipants((prev) =>
             prev.some((p) => p.id === event.participant.id)
               ? prev.map((p) => (p.id === event.participant.id ? event.participant : p))
@@ -1365,6 +1381,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           break;
         case 'participant:left':
         case 'participant_left': {
+          recentlyLeftIdsRef.current.set(event.participantId, Date.now());
           setParticipants((prev) =>
             prev
               .filter((p) => p.id !== event.participantId)
@@ -1403,7 +1420,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           break;
         }
         case 'participant:updated':
-        case 'participant_updated':
+        case 'participant_updated': {
+          const leftAt = recentlyLeftIdsRef.current.get(event.participant.id);
+          if (leftAt !== undefined && Date.now() - leftAt <= 30_000) {
+            // Never resurrect a participant that just left from a delayed update frame
+            break;
+          }
           setParticipants((prev) =>
             prev.some((p) => p.id === event.participant.id)
               ? prev.map((p) => (p.id === event.participant.id ? event.participant : p))
@@ -1427,6 +1449,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             });
           }
           break;
+        }
         case 'room:settings':
           setSettings({
             ...event.settings,
@@ -1802,6 +1825,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       manualLeaveRef.current = false;
       activeRoomIdRef.current = joinData.room.id;
       reconnectAttemptRef.current = 0;
+      recentlyLeftIdsRef.current.clear();
       const creds: ActiveRoomCredentials = {
         roomId: joinData.room.id,
         inviteCode: joinData.inviteCode,
@@ -1854,20 +1878,33 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       pingTimerRef.current = null;
     }
     // Signal departure IMMEDIATELY over both WS and keepalive HTTP before media teardowns
+    recentlyLeftIdsRef.current.clear();
     const ws = wsRef.current;
     wsRef.current = null;
     if (ws) {
+      let sentLeaveFrame = false;
       try {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'room:leave' }));
+          sentLeaveFrame = true;
         }
       } catch {
         // ignore
       }
-      try {
-        ws.close(1000, 'user_left');
-      } catch {
-        // ignore
+      if (sentLeaveFrame) {
+        window.setTimeout(() => {
+          try {
+            ws.close(1000, 'user_left');
+          } catch {
+            // ignore
+          }
+        }, 180);
+      } else {
+        try {
+          ws.close(1000, 'user_left');
+        } catch {
+          // ignore
+        }
       }
     }
     if (activeCreds) {
@@ -1875,12 +1912,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         action: 'leave',
         roomId: activeCreds.roomId,
         participantId: activeCreds.participantId,
-        participantToken: activeCreds.participantToken,
       });
       try {
         void fetch('/api/talmud/rooms', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${activeCreds.participantToken}`,
+          },
           body: payload,
           keepalive: true,
         }).catch(() => undefined);

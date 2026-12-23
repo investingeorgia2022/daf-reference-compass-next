@@ -46,6 +46,7 @@ import {
   RoomStoreError,
   hashParticipantToken,
   readChavrutaEnv,
+  readChavrutaRoomsBinding,
   registerChavrutaRuntimeEnv,
   resolveChavrutaRoomStore,
   type ChavrutaRoomStore,
@@ -135,6 +136,7 @@ interface StoredRoomState {
   activeVisual: VisualArtifact | null;
   rabbiState: RoomRabbiState;
   creatorTokenHash?: string | undefined;
+  recentlyRemovedIds?: Record<string, number> | undefined;
   createdAt: number;
   updatedAt: number;
   expiresAt: number;
@@ -179,8 +181,7 @@ export function normalizeDurableObjectRoomKey(roomId: string): string {
 }
 
 export function getChavrutaRoomsNamespace(env: unknown): DurableObjectNamespaceLike | null {
-  if (!env || typeof env !== 'object') return null;
-  const candidate = (env as Record<string, unknown>)['CHAVRUTA_ROOMS'];
+  const candidate = readChavrutaRoomsBinding(env);
   if (
     candidate &&
     typeof candidate === 'object' &&
@@ -526,9 +527,11 @@ export class ChavrutaRoomDurableObject {
   private roomState: StoredRoomState | null = null;
   private readonly sockets = new Map<string, DurableObjectWebSocketLike>();
   private readonly socketToParticipant = new Map<DurableObjectWebSocketLike, string>();
+  private readonly socketConnectedAt = new Map<string, number>();
   private readonly recentlyRemovedIds = new Map<string, number>();
   private rabbiHandle: ActiveRabbiHandle | null = null;
   private loadedFromStorage = false;
+  private lastStoreSyncAt = 0;
 
   constructor(
     ctx: DurableObjectStateLike,
@@ -567,6 +570,15 @@ export class ChavrutaRoomDurableObject {
       const saved = await this.ctx.storage.get<StoredRoomState>(DO_STORAGE_STATE_KEY);
       if (saved && saved.id) {
         this.roomState = saved;
+        if (saved.recentlyRemovedIds && typeof saved.recentlyRemovedIds === 'object') {
+          const now = this.nowFn();
+          const ttl = Math.max(this.stalePresenceMs, 120_000);
+          for (const [id, ts] of Object.entries(saved.recentlyRemovedIds)) {
+            if (typeof ts === 'number' && Number.isFinite(ts) && now - ts <= ttl) {
+              this.recentlyRemovedIds.set(id, ts);
+            }
+          }
+        }
       }
       this.loadedFromStorage = true;
       // Rebuild active socket map after Durable Object hibernation wake-up
@@ -576,6 +588,9 @@ export class ChavrutaRoomDurableObject {
           if (att?.participantId) {
             this.sockets.set(att.participantId, ws);
             this.socketToParticipant.set(ws, att.participantId);
+            if (typeof att.connectedAt === 'number' && Number.isFinite(att.connectedAt)) {
+              this.socketConnectedAt.set(att.participantId, att.connectedAt);
+            }
           }
         }
       }
@@ -588,6 +603,17 @@ export class ChavrutaRoomDurableObject {
 
   private async saveRoomState(): Promise<void> {
     if (!this.roomState) return;
+    const now = this.nowFn();
+    const ttl = Math.max(this.stalePresenceMs, 120_000);
+    const serializedRemoved: Record<string, number> = {};
+    for (const [id, ts] of this.recentlyRemovedIds.entries()) {
+      if (now - ts <= ttl) {
+        serializedRemoved[id] = ts;
+      } else {
+        this.recentlyRemovedIds.delete(id);
+      }
+    }
+    this.roomState.recentlyRemovedIds = serializedRemoved;
     await this.ctx.storage.put(DO_STORAGE_STATE_KEY, this.roomState);
   }
 
@@ -611,6 +637,11 @@ export class ChavrutaRoomDurableObject {
       }
     }
 
+    const persistedIsNewer =
+      !existing ||
+      persisted.room.updatedAt >= existing.updatedAt ||
+      persisted.room.hostId !== existing.hostId;
+
     for (const p of persisted.participants) {
       if (this.recentlyRemovedIds.has(p.id) && !this.sockets.has(p.id)) {
         continue;
@@ -628,7 +659,7 @@ export class ChavrutaRoomDurableObject {
       participants[p.id] = {
         id: p.id,
         name: p.name,
-        role: local?.role ?? p.role,
+        role: persistedIsNewer ? p.role : (local?.role ?? p.role),
         muted: hasLiveSocket && local ? local.muted : p.muted,
         videoOn: hasLiveSocket && local ? local.videoOn : p.videoOn,
         screenSharing: hasLiveSocket && local ? local.screenSharing : Boolean(p.screenSharing),
@@ -681,9 +712,46 @@ export class ChavrutaRoomDurableObject {
     const store = this.getStore();
     const persisted = await store.getRoomById(roomId);
     if (!persisted) return null;
+    this.lastStoreSyncAt = this.nowFn();
     const merged = this.mergePersistedRoom(persisted);
     await this.saveRoomState();
     return merged;
+  }
+
+  private async reconcileWithStore(roomId: string): Promise<StoredRoomState | null> {
+    const prevState = this.roomState;
+    const prevHostId = prevState?.hostId ?? '';
+    const prevIds = new Set(Object.keys(prevState?.participants ?? {}));
+    const prevRoles = new Map(
+      Object.values(prevState?.participants ?? {}).map((p) => [p.id, p.role])
+    );
+
+    const refreshed = await this.hydrateFromStore(roomId);
+    if (!refreshed) return null;
+
+    for (const prevId of prevIds) {
+      if (!refreshed.participants[prevId]) {
+        this.broadcast({ type: 'participant_left', participantId: prevId });
+      }
+    }
+    for (const p of Object.values(refreshed.participants)) {
+      if (!prevIds.has(p.id)) {
+        this.broadcast({ type: 'participant_joined', participant: toPublicParticipant(p) });
+      } else if (prevRoles.get(p.id) !== p.role) {
+        this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(p) });
+      }
+    }
+
+    if (prevHostId && prevHostId !== refreshed.hostId) {
+      this.electRabbiPublisher(refreshed);
+      await this.saveRoomState();
+      this.broadcast({
+        type: 'room_state',
+        snapshot: this.toSnapshot(refreshed),
+        reason: 'mutation',
+      });
+    }
+    return refreshed;
   }
 
   private isExpired(state: StoredRoomState, now = this.nowFn()): boolean {
@@ -816,10 +884,28 @@ export class ChavrutaRoomDurableObject {
     errorMessage: string | null = null,
     errorCode: string | null = null
   ): void {
+    const prevStatus = state.rabbiState.status;
     state.rabbiState.status = status;
     state.rabbiState.errorMessage = errorMessage;
     state.rabbiState.errorCode = errorCode;
     this.broadcast({ type: 'rabbi:status', status, errorMessage, errorCode });
+    if (
+      prevStatus !== status &&
+      (status === 'connected' ||
+        status === 'disconnected' ||
+        status === 'error' ||
+        status === 'rotating')
+    ) {
+      const store = this.getStore();
+      this.persistBackground(
+        store.updateRoom(state.id, {
+          rabbiState: { ...state.rabbiState },
+          ...(state.creatorTokenHash ? { creatorTokenHash: state.creatorTokenHash } : {}),
+          updatedAt: this.nowFn(),
+        }),
+        'do_rabbi_status'
+      );
+    }
   }
 
   private createWebSocketPair(): { 0: DurableObjectWebSocketLike; 1: DurableObjectWebSocketLike } {
@@ -1003,6 +1089,8 @@ export class ChavrutaRoomDurableObject {
 
     this.sockets.set(participantId, serverWs);
     this.socketToParticipant.set(serverWs, participantId);
+    this.socketConnectedAt.set(participantId, now);
+    this.lastStoreSyncAt = now;
 
     this.recentlyRemovedIds.delete(participantId);
     participant.connected = true;
@@ -1026,12 +1114,14 @@ export class ChavrutaRoomDurableObject {
       }
     }
 
-    // If the recorded host is missing or not live (no socket and stale), promote this live participant
+    // If the recorded host is missing or not live (no socket and not freshly connected), promote this live participant
     let promotedSelfHost = false;
     const currentHost = state.participants[state.hostId];
     const currentHostLive = Boolean(
       currentHost &&
-        (this.sockets.has(currentHost.id) || now - currentHost.lastSeenAt <= 15_000)
+        (this.sockets.has(currentHost.id) ||
+          (!this.recentlyRemovedIds.has(currentHost.id) &&
+            now - currentHost.lastSeenAt <= 15_000))
     );
     if (!currentHostLive && participant.role !== 'host') {
       participant.role = 'host';
@@ -1135,60 +1225,23 @@ export class ChavrutaRoomDurableObject {
       if (ws) {
         this.socketToParticipant.delete(ws);
         this.sockets.delete(targetId);
+        this.socketConnectedAt.delete(targetId);
         try {
           ws.close(1000, 'user_left');
         } catch {
           // ignore
         }
       }
-      this.recentlyRemovedIds.set(targetId, this.nowFn());
-      if (this.roomState.participants[targetId]) {
-        await this.removeParticipant(this.roomState, targetId);
-      } else {
-        this.broadcast({
-          type: 'participant_left',
-          participantId: targetId,
-          ...(payload.newHostId ? { newHostId: payload.newHostId } : {}),
-        });
-      }
+      await this.removeParticipant(this.roomState, targetId, payload.newHostId);
       return new Response(JSON.stringify({ ok: true, removed: targetId }), {
         status: 200,
         headers: { 'content-type': 'application/json; charset=utf-8' },
       });
     }
 
-    const prevHostId = this.roomState.hostId;
-    const prevIds = new Set(Object.keys(this.roomState.participants));
-    const prevRoles = new Map(
-      Object.values(this.roomState.participants).map((p) => [p.id, p.role])
-    );
-
-    const refreshed = await this.hydrateFromStore(this.roomState.id);
+    const refreshed = await this.reconcileWithStore(this.roomState.id);
     if (!refreshed) {
       return new Response(JSON.stringify({ ok: true, missing: true }), { status: 200 });
-    }
-
-    for (const prevId of prevIds) {
-      if (!refreshed.participants[prevId]) {
-        this.broadcast({ type: 'participant_left', participantId: prevId });
-      }
-    }
-    for (const p of Object.values(refreshed.participants)) {
-      if (!prevIds.has(p.id)) {
-        this.broadcast({ type: 'participant_joined', participant: toPublicParticipant(p) });
-      } else if (prevRoles.get(p.id) !== p.role) {
-        this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(p) });
-      }
-    }
-
-    if (prevHostId !== refreshed.hostId) {
-      this.electRabbiPublisher(refreshed);
-      await this.saveRoomState();
-      this.broadcast({
-        type: 'room_state',
-        snapshot: this.toSnapshot(refreshed),
-        reason: 'mutation',
-      });
     }
 
     return new Response(JSON.stringify({ ok: true }), {
@@ -1229,10 +1282,14 @@ export class ChavrutaRoomDurableObject {
           store.updateParticipant(state.id, actor.id, { connected: true, lastSeenAt: now }),
           'do_heartbeat'
         );
+        if (now - this.lastStoreSyncAt > 10_000) {
+          this.lastStoreSyncAt = now;
+          this.persistBackground(this.reconcileWithStore(state.id), 'do_ping_reconcile');
+        }
         return;
 
       case 'sync:participants': {
-        const refreshed = await this.hydrateFromStore(state.id).catch(() => state);
+        const refreshed = await this.reconcileWithStore(state.id).catch(() => state);
         if (refreshed) {
           this.electRabbiPublisher(refreshed);
           await this.saveRoomState();
@@ -1248,8 +1305,15 @@ export class ChavrutaRoomDurableObject {
 
       case 'room:leave': {
         this.socketToParticipant.delete(ws);
-        if (this.sockets.get(actor.id) === ws) {
+        const att = ws.deserializeAttachment?.() as SocketAttachment | undefined;
+        const activeWs = this.sockets.get(actor.id);
+        const isCurrent =
+          activeWs === ws ||
+          (typeof att?.connectedAt === 'number' &&
+            this.socketConnectedAt.get(actor.id) === att.connectedAt);
+        if (isCurrent) {
           this.sockets.delete(actor.id);
+          this.socketConnectedAt.delete(actor.id);
         }
         await this.removeParticipant(state, actor.id);
         try {
@@ -1759,14 +1823,22 @@ export class ChavrutaRoomDurableObject {
 
   async webSocketClose(ws: DurableObjectWebSocketLike, _code?: number, _reason?: string): Promise<void> {
     await this.ensureLoaded();
-    const participantId =
-      this.socketToParticipant.get(ws) ??
-      (ws.deserializeAttachment?.() as SocketAttachment | undefined)?.participantId;
+    const att = ws.deserializeAttachment?.() as SocketAttachment | undefined;
+    const participantId = this.socketToParticipant.get(ws) ?? att?.participantId;
     this.socketToParticipant.delete(ws);
     if (!participantId || !this.roomState) return;
-    // Guard against closing a superseded socket after fast reconnect
-    if (this.sockets.get(participantId) !== ws) return;
+    // Guard against closing a superseded socket after fast reconnect, while tolerating
+    // hibernation wake-ups that return a distinct JS wrapper for the same socket attachment.
+    const currentWs = this.sockets.get(participantId);
+    const currentConnectedAt = this.socketConnectedAt.get(participantId);
+    const matchesCurrent =
+      currentWs === ws ||
+      (typeof att?.connectedAt === 'number' &&
+        typeof currentConnectedAt === 'number' &&
+        att.connectedAt === currentConnectedAt);
+    if (currentWs && !matchesCurrent) return;
     this.sockets.delete(participantId);
+    this.socketConnectedAt.delete(participantId);
     await this.removeParticipant(this.roomState, participantId);
   }
 
@@ -1818,12 +1890,34 @@ export class ChavrutaRoomDurableObject {
     }
   }
 
-  private async removeParticipant(state: StoredRoomState, participantId: string): Promise<void> {
+  private async removeParticipant(
+    state: StoredRoomState,
+    participantId: string,
+    explicitNewHostId?: string
+  ): Promise<void> {
     const participant = state.participants[participantId];
     const now = this.nowFn();
     this.recentlyRemovedIds.set(participantId, now);
     this.sockets.delete(participantId);
-    if (!participant) return;
+    this.socketConnectedAt.delete(participantId);
+
+    const store = this.getStore();
+    if (!participant) {
+      // Still broadcast removal and scrub Supabase in case local state was stale
+      this.broadcast({
+        type: 'participant_left',
+        participantId,
+        ...(explicitNewHostId ? { newHostId: explicitNewHostId } : {}),
+      });
+      await this.saveRoomState();
+      await store.removeParticipant(state.id, participantId).catch((err) => {
+        console.error(
+          '[chavruta-room-do] Persist error (do_remove_missing_participant):',
+          err instanceof Error ? err.message : 'unknown'
+        );
+      });
+      return;
+    }
 
     delete state.participants[participantId];
 
@@ -1832,8 +1926,9 @@ export class ChavrutaRoomDurableObject {
       this.setRabbiFloor(state, nextHost ? nextHost.id : null);
     }
 
-    let newHostId: string | undefined;
+    let newHostId: string | undefined = explicitNewHostId;
     if (state.hostId === participantId) {
+      const preferred = explicitNewHostId ? state.participants[explicitNewHostId] : undefined;
       const candidates = Object.values(state.participants).sort((a, b) => {
         const aLive = this.sockets.has(a.id);
         const bLive = this.sockets.has(b.id);
@@ -1842,7 +1937,7 @@ export class ChavrutaRoomDurableObject {
         if (b.role === 'cohost' && a.role !== 'cohost') return 1;
         return a.joinedAt - b.joinedAt;
       });
-      const promoted = candidates[0];
+      const promoted = preferred ?? candidates[0];
       if (promoted) {
         promoted.role = 'host';
         state.hostId = promoted.id;
@@ -1878,7 +1973,6 @@ export class ChavrutaRoomDurableObject {
 
     await this.saveRoomState();
 
-    const store = this.getStore();
     await Promise.all([
       store.removeParticipant(state.id, participantId),
       ...(newHostId

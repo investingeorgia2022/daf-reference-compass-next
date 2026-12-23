@@ -29,6 +29,8 @@ export type RoomErrorCode =
   | 'room_full'
   | 'room_store_unavailable'
   | 'livekit_not_configured'
+  | 'admin_not_configured'
+  | 'forbidden'
   | 'invalid_request'
   | 'unauthorized';
 export type RoomRabbiStatus =
@@ -90,6 +92,13 @@ export interface RoomPublicSummary {
   dafLabel: string;
   hasRabbiActive: boolean;
   createdAt: number;
+}
+
+export interface RoomAdminSummary {
+  total: number;
+  publicCount: number;
+  privateCount: number;
+  expiredCount: number;
 }
 
 export interface RoomRabbiState {
