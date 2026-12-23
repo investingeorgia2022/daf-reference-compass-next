@@ -317,10 +317,67 @@ export function getParticipantInitials(name: string): string {
   return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
 }
 
+/**
+ * Verified production Cloudflare Worker origin already used by this repository
+ * for real-time WebSocket relay (`useGeminiLiveChavruta.ts`).
+ */
+export const DEFAULT_CHAVRUTA_BACKUP_ORIGIN =
+  'https://daf-reference-compass-next.investingeorgia2022.workers.dev';
+
+/**
+ * Resolves the configured HTTPS backup origin (from VITE_CHAVRUTA_ALT_INVITE_ORIGIN
+ * if provided and valid, otherwise the verified Cloudflare Worker origin).
+ */
+export function getConfiguredBackupOrigin(overrideOrigin?: string): string {
+  const envRaw =
+    overrideOrigin !== undefined
+      ? overrideOrigin
+      : ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.[
+          'VITE_CHAVRUTA_ALT_INVITE_ORIGIN'
+        ] ?? '');
+  const candidate = (envRaw || DEFAULT_CHAVRUTA_BACKUP_ORIGIN).trim();
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Fall through to verified default
+  }
+  return DEFAULT_CHAVRUTA_BACKUP_ORIGIN;
+}
+
 export function buildRoomInviteUrl(inviteCode: string): string {
   if (typeof window === 'undefined') return `?${CHAVRUTA_ROOM_QUERY_PARAM}=${encodeURIComponent(inviteCode)}`;
   const url = new URL(window.location.href);
   url.searchParams.set(CHAVRUTA_ROOM_QUERY_PARAM, inviteCode);
+  return url.toString();
+}
+
+/**
+ * Builds an explicit manual backup URL on the verified production origin
+ * preserving the invite code (or current room query param) with zero redirects.
+ */
+export function buildRoomBackupInviteUrl(
+  inviteCode?: string,
+  backupOriginOverride?: string
+): string {
+  const origin = getConfiguredBackupOrigin(backupOriginOverride);
+  const url = new URL(origin);
+  if (typeof window !== 'undefined') {
+    try {
+      const current = new URL(window.location.href);
+      url.pathname = current.pathname || '/';
+      current.searchParams.forEach((value, key) => {
+        url.searchParams.set(key, value);
+      });
+    } catch {
+      // Keep root path
+    }
+  }
+  if (inviteCode && inviteCode.trim()) {
+    url.searchParams.set(CHAVRUTA_ROOM_QUERY_PARAM, inviteCode.trim());
+  }
   return url.toString();
 }
 

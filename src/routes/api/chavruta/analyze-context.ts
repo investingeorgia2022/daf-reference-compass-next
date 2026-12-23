@@ -181,7 +181,8 @@ export const Route = createFileRoute('/api/chavruta/analyze-context')({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAllowedRequestOrigin(request)) {
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        if (!isAllowedRequestOrigin(request, requestEnv)) {
           return json({ ok: false, code: 'forbidden_origin', message: 'Request origin is not allowed.' }, 403);
         }
 
@@ -235,7 +236,6 @@ export const Route = createFileRoute('/api/chavruta/analyze-context')({
         const langCode = typeof body['lang'] === 'string' ? body['lang'].trim().toLowerCase() : 'ka';
         const outputLang = LANG_NAMES[langCode] ?? 'Georgian (ქართული)';
 
-        const requestEnv = await ensureChavrutaRuntimeEnv(request);
         const userGemini = readUserGemini(request, isAllowByokEnabled(requestEnv));
         const serverApiKey = readChavrutaEnv('GEMINI_API_KEY', requestEnv);
         if (!userGemini && !serverApiKey) {

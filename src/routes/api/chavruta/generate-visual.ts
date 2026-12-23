@@ -2,10 +2,12 @@ import { createFileRoute } from '@tanstack/react-router';
 import { GoogleGenAI } from '@google/genai/web';
 import {
   geminiGenerateJson,
+  isAllowByokEnabled,
   isAllowedRequestOrigin,
   readUserGemini,
   resolveGeminiKey,
 } from '../../../server/geminiRouter';
+import { ensureChavrutaRuntimeEnv, readChavrutaEnv } from '../../../server/chavrutaRoomStore';
 import {
   MAX_VISUAL_PROMPT_CHARS,
   normalizeVisualKind,
@@ -298,18 +300,31 @@ async function runStructuredJson<T>(
   request: Request,
   prompt: string,
   systemInstruction: string,
-  schema: Record<string, unknown>
+  schema: Record<string, unknown>,
+  requestEnv?: unknown
 ): Promise<T> {
-  const userGemini = readUserGemini(request);
+  const allowByok = isAllowByokEnabled(requestEnv);
+  const userGemini = readUserGemini(request, allowByok);
   if (userGemini?.key) {
-    return geminiGenerateJson<T>(
+    const raw = await geminiGenerateJson(
       userGemini,
       'balanced',
-      prompt,
-      `${systemInstruction}\nReturn strictly valid JSON matching the requested schema.`
+      `${systemInstruction}\nReturn strictly valid JSON matching the requested schema.`,
+      prompt
     );
+    const trimmed = raw.trim();
+    try {
+      return JSON.parse(trimmed) as T;
+    } catch {
+      const match = trimmed.match(/\{[\s\S]*\}/);
+      if (!match) {
+        throw Object.assign(new Error('empty_model_output'), { status: 502 });
+      }
+      return JSON.parse(match[0]) as T;
+    }
   }
-  const resolved = resolveGeminiKey(request);
+  const serverApiKey = readChavrutaEnv('GEMINI_API_KEY', requestEnv);
+  const resolved = resolveGeminiKey(request, serverApiKey, allowByok);
   if (!resolved.apiKey) {
     throw Object.assign(new Error('missing_gemini_key'), { status: 503 });
   }
@@ -339,7 +354,8 @@ export const Route = createFileRoute('/api/chavruta/generate-visual')({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAllowedRequestOrigin(request)) {
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        if (!isAllowedRequestOrigin(request, requestEnv)) {
           return jsonResponse({ ok: false, error: 'forbidden_origin' }, 403);
         }
 
@@ -388,7 +404,8 @@ export const Route = createFileRoute('/api/chavruta/generate-visual')({
                 request,
                 `Topic: "${effectiveTopic}"\nUser request: "${prompt}"\nActive folio: "${folioLabel}"`,
                 `Generate 2-3 concise, high-precision Wikimedia Commons search queries (mostly English plus optional Hebrew term) to find real educational photographs, historical maps, museum models, or diagrams illustrating this Jewish/Talmudic/biblical topic. Avoid generic filler words. Also write a 1-sentence introductory caption in ${langName(language)}.`,
-                IMAGE_QUERY_SCHEMA
+                IMAGE_QUERY_SCHEMA,
+                requestEnv
               );
               if (Array.isArray(planned.queries) && planned.queries.length > 0) {
                 searchQueries = planned.queries
@@ -463,7 +480,8 @@ export const Route = createFileRoute('/api/chavruta/generate-visual')({
 Design a clear, step-by-step animated SVG schematic (viewBoxWidth 720, viewBoxHeight 440, 3 to 6 progressive steps, 12 to 65 clean geometric SVG elements with generous padding and legible labels >= 12px that never overlap).
 Every element must have a "step" integer (1..steps.length) showing when it enters. Use animate: "fade", "draw", or "pulse" purposefully to teach sequence (e.g., tying tzitzit knots, Temple courts layout, Shabbat 39 melachot categories, sukkah walls, mikveh layers, halachic measurement comparisons).
 All visible titles, captions, labels, and sourceNote strings MUST be written in ${langName(language)} (with optional brief Hebrew terms where accurate). Include a calm epistemicNote clarifying this is an illustrative learning schematic, not a binding halachic ruling (psak).`,
-              DIAGRAM_SCHEMA
+              DIAGRAM_SCHEMA,
+              requestEnv
             );
 
             const diagram = sanitizeDiagramSpec(rawDiagram);
@@ -492,7 +510,8 @@ All visible titles, captions, labels, and sourceNote strings MUST be written in 
             `You are a careful historical-geographic guide for Talmudic and Biblical study.
 Return real-world geographic coordinates (WGS84 latitude/longitude) for authentic locations directly connected to the topic (e.g., Jerusalem / Temple Mount, Tiberias, Zippori, Sura / Iraq, Pumbedita / Fallujah area, Mount Sinai traditional site, Jordan River, Hebron, Beersheba, etc.).
 Never invent absurd coordinates. Provide 1 to 10 verified pins, optional ordered routes between pins if the topic describes a journey or comparison, an appropriate zoom (6–13), and clear descriptions in ${langName(language)} (with optional Hebrew names in hebrewLabel). Add an epistemicNote noting when historical site identifications are approximate or debated among scholars.`,
-            MAP_SCHEMA
+            MAP_SCHEMA,
+            requestEnv
           );
 
           const map = sanitizeMapData(rawMap);

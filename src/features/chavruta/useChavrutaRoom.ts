@@ -69,6 +69,7 @@ export interface ActiveRoomCredentials {
   inviteCode: string;
   participantId: string;
   participantToken: string;
+  reclaimToken?: string;
   displayName: string;
   initialMuted: boolean;
   initialVideoOn: boolean;
@@ -80,6 +81,7 @@ export interface UseChavrutaRoomOptions {
   onRemoteDafSync?: (syncedDaf: SyncedDafState) => void;
   onRemoteNavigateSource?: (ref: string, kind: string, mode: string) => void;
   onKicked?: (reason?: string) => void;
+  onCredentialsRefreshed?: (next: ActiveRoomCredentials) => void;
 }
 
 function makeClientId(prefix: string): string {
@@ -430,14 +432,27 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef<number>(0);
+  const autoRejoinAttemptedRef = useRef<boolean>(false);
+  const rejoinInFlightRef = useRef<
+    Promise<
+      | { ok: true; creds: ActiveRoomCredentials }
+      | { ok: false; fatal: true; message: string }
+      | { ok: false; fatal: false }
+    > | null
+  >(null);
   const recentlyLeftIdsRef = useRef<Map<string, number>>(new Map());
+  const isMicOnRef = useRef<boolean>(isMicOn);
+  const isCameraOnRef = useRef<boolean>(isCameraOn);
   const followHostRef = useRef<boolean>(followHost);
   const onRemoteDafSyncRef = useRef(options.onRemoteDafSync);
   const onRemoteNavigateSourceRef = useRef(options.onRemoteNavigateSource);
   const onKickedRef = useRef(options.onKicked);
+  const onCredentialsRefreshedRef = useRef(options.onCredentialsRefreshed);
   const remoteAudioContainerRef = useRef<HTMLDivElement | null>(null);
   const selectedVideoInputIdRef = useRef<string>(selectedVideoInputId);
 
+  isMicOnRef.current = isMicOn;
+  isCameraOnRef.current = isCameraOn;
   followHostRef.current = followHost;
   livekitConnectedRef.current = livekitConnected;
   selectedVideoInputIdRef.current = selectedVideoInputId;
@@ -451,6 +466,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   onRemoteDafSyncRef.current = options.onRemoteDafSync;
   onRemoteNavigateSourceRef.current = options.onRemoteNavigateSource;
   onKickedRef.current = options.onKicked;
+  onCredentialsRefreshedRef.current = options.onCredentialsRefreshed;
 
   const roomMetaLangRef = useRef<string>(roomMeta?.lang || 'ka');
   roomMetaLangRef.current = roomMeta?.lang || 'ka';
@@ -1702,6 +1718,81 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     ]
   );
 
+  const refreshRoomSession = useCallback(async (creds: ActiveRoomCredentials) => {
+    if (rejoinInFlightRef.current) {
+      return rejoinInFlightRef.current;
+    }
+    const task = (async (): Promise<
+      | { ok: true; creds: ActiveRoomCredentials }
+      | { ok: false; fatal: true; message: string }
+      | { ok: false; fatal: false }
+    > => {
+      try {
+        const res = await fetch('/api/talmud/rooms-join', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            roomIdOrCode: creds.roomId || creds.inviteCode,
+            displayName: creds.displayName,
+            resumeParticipantId: creds.participantId,
+            resumeToken: creds.participantToken,
+            ...(creds.reclaimToken ? { reclaimToken: creds.reclaimToken } : {}),
+          }),
+        });
+        let data: (JoinRoomResponse & { code?: string; message?: string }) | null = null;
+        try {
+          data = (await res.json()) as JoinRoomResponse & { code?: string; message?: string };
+        } catch {
+          data = null;
+        }
+        if (res.status === 404 || res.status === 410) {
+          return {
+            ok: false,
+            fatal: true,
+            message:
+              res.status === 410
+                ? 'ეს ოთახი ვადაგასულია ან დახურულია — სთხოვეთ მასპინძელს ახალი ბმული ან შექმენით ახალი ოთახი.'
+                : 'აქტიური ოთახი ვერ მოიძებნა — შეამოწმეთ მოწვევის ბმული ან შექმენით ახალი ოთახი.',
+          };
+        }
+        if (res.status === 403 && data?.code === 'room_locked') {
+          return {
+            ok: false,
+            fatal: true,
+            message: 'ოთახი დაბლოკილია მასპინძლის მიერ.',
+          };
+        }
+        if (!res.ok || !data?.ok || !data.participantId || !data.participantToken) {
+          return { ok: false, fatal: false };
+        }
+        const nextCreds: ActiveRoomCredentials = {
+          roomId: data.room?.id || creds.roomId,
+          inviteCode: data.inviteCode || creds.inviteCode,
+          participantId: data.participantId,
+          participantToken: data.participantToken,
+          ...(creds.reclaimToken ? { reclaimToken: creds.reclaimToken } : {}),
+          displayName: creds.displayName,
+          initialMuted: !isMicOnRef.current,
+          initialVideoOn: isCameraOnRef.current,
+          media: data.media ?? creds.media,
+        };
+        if (!manualLeaveRef.current && activeRoomIdRef.current === creds.roomId) {
+          activeRoomIdRef.current = nextCreds.roomId;
+          credentialsRef.current = nextCreds;
+          setCredentials(nextCreds);
+          onCredentialsRefreshedRef.current?.(nextCreds);
+        }
+        return { ok: true, creds: nextCreds };
+      } catch {
+        return { ok: false, fatal: false };
+      } finally {
+        rejoinInFlightRef.current = null;
+      }
+    })();
+    rejoinInFlightRef.current = task;
+    return task;
+  }, []);
+
   const openSocket = useCallback(
     (creds: ActiveRoomCredentials) => {
       if (reconnectTimerRef.current !== null) {
@@ -1726,11 +1817,13 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       socket.onopen = () => {
         wsEverOpenedRef.current = true;
         reconnectAttemptRef.current = 0;
+        autoRejoinAttemptedRef.current = false;
+        setErrorMessage(null);
         setConnectionStatus('connected');
         sendEvent({
           type: 'media:state',
-          muted: creds.initialMuted,
-          videoOn: creds.initialVideoOn,
+          muted: !isMicOnRef.current,
+          videoOn: isCameraOnRef.current,
         });
         if (pingTimerRef.current !== null) {
           window.clearInterval(pingTimerRef.current);
@@ -1786,8 +1879,33 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         }
         const attempt = reconnectAttemptRef.current + 1;
         reconnectAttemptRef.current = attempt;
-        // Stop retrying fast if the initial WS handshake never succeeded (e.g. 503/403 on custom domain).
+        // Stop retrying fast if the initial WS handshake never succeeded (e.g. deleted participant row -> 401 or WS unavailable).
         if (!wsEverOpenedRef.current && attempt >= 2) {
+          if (!autoRejoinAttemptedRef.current) {
+            autoRejoinAttemptedRef.current = true;
+            setConnectionStatus('reconnecting');
+            void refreshRoomSession(creds).then((result) => {
+              if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) return;
+              if (result.ok) {
+                reconnectAttemptRef.current = 0;
+                openSocket(result.creds);
+                if (result.creds.media.configured && !livekitConnectedRef.current) {
+                  void connectLiveKit(result.creds);
+                }
+                return;
+              }
+              if (result.fatal) {
+                setConnectionStatus('error');
+                setErrorMessage(result.message);
+                return;
+              }
+              setConnectionStatus('error');
+              setErrorMessage(
+                'ამ დომეინზე ოთახის რეალურ დროში WebSocket კავშირი მიუწვდომელია (შეამოწმეთ სერვერის WS მხარდაჭერა ან CHAVRUTA_ROOM_WS_RELAY_URL).'
+              );
+            });
+            return;
+          }
           setConnectionStatus('error');
           setErrorMessage(
             'ამ დომეინზე ოთახის რეალურ დროში WebSocket კავშირი მიუწვდომელია (შეამოწმეთ სერვერის WS მხარდაჭერა ან CHAVRUTA_ROOM_WS_RELAY_URL).'
@@ -1803,7 +1921,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         const delay = Math.min(8000, 700 * 2 ** (attempt - 1));
         reconnectTimerRef.current = window.setTimeout(() => {
           if (!manualLeaveRef.current) {
-            openSocket(creds);
+            openSocket(credentialsRef.current ?? creds);
           }
         }, delay);
       };
@@ -1812,7 +1930,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         // Handled in onclose
       };
     },
-    [applyServerEvent, sendEvent]
+    [applyServerEvent, connectLiveKit, refreshRoomSession, sendEvent]
   );
 
   const enterRoom = useCallback(
@@ -1820,17 +1938,23 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       joinData: JoinRoomResponse,
       displayName: string,
       initialMuted: boolean,
-      initialVideoOn: boolean
+      initialVideoOn: boolean,
+      enterOpts?: { reclaimToken?: string }
     ) => {
       manualLeaveRef.current = false;
       activeRoomIdRef.current = joinData.room.id;
       reconnectAttemptRef.current = 0;
+      autoRejoinAttemptedRef.current = false;
+      rejoinInFlightRef.current = null;
       recentlyLeftIdsRef.current.clear();
+      isMicOnRef.current = !initialMuted;
+      isCameraOnRef.current = initialVideoOn;
       const creds: ActiveRoomCredentials = {
         roomId: joinData.room.id,
         inviteCode: joinData.inviteCode,
         participantId: joinData.participantId,
         participantToken: joinData.participantToken,
+        ...(enterOpts?.reclaimToken ? { reclaimToken: enterOpts.reclaimToken } : {}),
         displayName,
         initialMuted,
         initialVideoOn,
@@ -1867,6 +1991,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const leaveRoom = useCallback(async () => {
     manualLeaveRef.current = true;
     activeRoomIdRef.current = null;
+    autoRejoinAttemptedRef.current = false;
+    rejoinInFlightRef.current = null;
     const activeCreds = credentialsRef.current;
     credentialsRef.current = null;
     if (reconnectTimerRef.current !== null) {
@@ -2258,17 +2384,28 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   }, [isScreenSharing, sendEvent, sendWebRtcOfferForScreen, stopScreenShareInternal]);
 
   const retryConnection = useCallback(() => {
-    if (!credentials) return;
+    const activeCreds = credentialsRef.current ?? credentials;
+    if (!activeCreds || rejoinInFlightRef.current) return;
     manualLeaveRef.current = false;
     reconnectAttemptRef.current = 0;
+    autoRejoinAttemptedRef.current = true;
     setErrorMessage(null);
     setMediaNotice(null);
     setConnectionStatus('connecting');
-    openSocket(credentials);
-    if (credentials.media.configured && !livekitConnectedRef.current) {
-      void connectLiveKit(credentials);
-    }
-  }, [connectLiveKit, credentials, openSocket]);
+    void refreshRoomSession(activeCreds).then((result) => {
+      if (manualLeaveRef.current || activeRoomIdRef.current !== activeCreds.roomId) return;
+      if (!result.ok && result.fatal) {
+        setConnectionStatus('error');
+        setErrorMessage(result.message);
+        return;
+      }
+      const nextCreds = result.ok ? result.creds : activeCreds;
+      openSocket(nextCreds);
+      if (nextCreds.media.configured && !livekitConnectedRef.current) {
+        void connectLiveKit(nextCreds);
+      }
+    });
+  }, [connectLiveKit, credentials, openSocket, refreshRoomSession]);
 
   const toggleSpeakToRabbi = useCallback(async () => {
     ensurePlaybackQueue().unlock();

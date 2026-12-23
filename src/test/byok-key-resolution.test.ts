@@ -15,6 +15,7 @@ import {
   hasActiveByokKey,
   loadGeminiSettings,
   saveGeminiSettings,
+  shouldAttachGeminiHeaders,
 } from "@/talmud/utils/geminiSettings";
 
 describe("isAllowByokEnabled", () => {
@@ -216,5 +217,29 @@ describe("client geminiSettings BYOK storage", () => {
     expect(hasActiveByokKey()).toBe(false);
     expect(geminiHeaders()).toEqual({});
     expect(window.sessionStorage.getItem("talmud-gemini-byok-session-v1")).toBeNull();
+  });
+
+  it("attaches BYOK headers to same-origin /api/talmud/* and /api/chavruta/* requests only", () => {
+    expect(
+      shouldAttachGeminiHeaders("/api/chavruta/analyze-context", "https://daf.linguavision.net"),
+    ).toBe(true);
+    expect(
+      shouldAttachGeminiHeaders(
+        "https://daf.linguavision.net/api/chavruta/generate-visual",
+        "https://daf.linguavision.net",
+      ),
+    ).toBe(true);
+    expect(
+      shouldAttachGeminiHeaders("/api/talmud/sefaria", "https://daf.linguavision.net"),
+    ).toBe(true);
+    expect(
+      shouldAttachGeminiHeaders(
+        "https://evil.example.com/api/chavruta/analyze-context",
+        "https://daf.linguavision.net",
+      ),
+    ).toBe(false);
+    expect(
+      shouldAttachGeminiHeaders("/api/other/route", "https://daf.linguavision.net"),
+    ).toBe(false);
   });
 });

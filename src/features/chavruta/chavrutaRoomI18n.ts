@@ -16,6 +16,13 @@ export interface ChavrutaRoomStrings {
   collapse: string;
   expand: string;
   videoSection: string;
+  videoTab: string;
+  moreActions: string;
+  roomInfo: string;
+  primaryLink: string;
+  backupLink: string;
+  openBackupUrl: string;
+  backupLinkHint: string;
   scrollLeft: string;
   scrollRight: string;
   toggleDetailsStrip: string;
@@ -232,6 +239,13 @@ const KA_STRINGS: ChavrutaRoomStrings = {
   collapse: 'ჩაკეცვა',
   expand: 'გაშლა',
   videoSection: 'ვიდეო / მონაწილეები',
+  videoTab: 'ვიდეო',
+  moreActions: 'მენიუ',
+  roomInfo: 'ოთახის დეტალები',
+  primaryLink: 'ძირითადი',
+  backupLink: 'სარეზერვო',
+  openBackupUrl: 'სარეზერვო მისამართზე გადასვლა',
+  backupLinkHint: 'თუ daf.linguavision.net არ იხსნება 5G/iPhone-ზე, გამოიყენეთ სარეზერვო ბმული',
   scrollLeft: 'მარცხნივ',
   scrollRight: 'მარჯვნივ',
   toggleDetailsStrip: 'დაფი და AI რაბი',
@@ -443,6 +457,13 @@ const EN_STRINGS: ChavrutaRoomStrings = {
   collapse: 'Collapse',
   expand: 'Expand',
   videoSection: 'Video / Participants',
+  videoTab: 'Video',
+  moreActions: 'More',
+  roomInfo: 'Room details',
+  primaryLink: 'Primary',
+  backupLink: 'Backup',
+  openBackupUrl: 'Open backup address',
+  backupLinkHint: 'If daf.linguavision.net fails to resolve on 5G/iPhone, use the backup link',
   scrollLeft: 'Scroll left',
   scrollRight: 'Scroll right',
   toggleDetailsStrip: 'Daf & AI Rabbi',
@@ -654,6 +675,13 @@ const HE_STRINGS: ChavrutaRoomStrings = {
   collapse: 'כיווץ',
   expand: 'הרחבה',
   videoSection: 'וידאו / משתתפים',
+  videoTab: 'וידאו',
+  moreActions: 'עוד',
+  roomInfo: 'פרטי החדר',
+  primaryLink: 'ראשי',
+  backupLink: 'גיבוי',
+  openBackupUrl: 'פתיחה בכתובת גיבוי',
+  backupLinkHint: 'אם daf.linguavision.net אינו נפתח ברשת 5G/אייפון, השתמשו בקישור הגיבוי',
   scrollLeft: 'גלול שמאלה',
   scrollRight: 'גלול ימינה',
   toggleDetailsStrip: 'דף ורב AI',

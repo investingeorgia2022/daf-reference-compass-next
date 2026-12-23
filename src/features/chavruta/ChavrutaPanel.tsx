@@ -3564,6 +3564,10 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         onToggleSource={live.toggleContextSource}
         onToggleSaveLocally={live.toggleSaveSourceLocally}
         onRemoveSource={live.removeContextSource}
+        onOpenGeminiSettings={() => {
+          setShowContextDrawer(false);
+          setShowSettings(true);
+        }}
       />
       <ChavrutaVisualStudio
         open={live.visualOpen}

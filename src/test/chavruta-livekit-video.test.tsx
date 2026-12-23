@@ -480,4 +480,48 @@ describe('ChavrutaGroupRoomWorkspace Glassmorphism & RTL', () => {
     expect(container.textContent).toContain('გასვლა');
     expect(container.textContent).toContain('კარგი კავშირი');
   });
+
+  it('renders mobile header, 3 tabs, actions sheet, backup invite switcher, and error backup link', () => {
+    const errorRoom = {
+      ...makeMockRoom(),
+      connectionStatus: 'error' as const,
+      errorMessage: 'WebSocket failed',
+    };
+    const { getByTestId, queryByTestId } = render(
+      <ChavrutaGroupRoomWorkspace
+        open
+        onClose={vi.fn()}
+        room={errorRoom}
+        passageContext={{
+          tractateId: 'berakhot',
+          tractateNameHe: 'ברכות',
+          dafId: '2a',
+          folioLabel: 'Berakhot 2a',
+          gemaraTextHe: '',
+          rashiTextHe: '',
+          tosafotTextHe: '',
+          marginalia: [],
+        } as unknown as ChavrutaPassageContext}
+        getPdfCanvas={() => null}
+        uiLang="ka"
+      />
+    );
+
+    expect(getByTestId('chavruta-mobile-header')).toBeTruthy();
+    expect(getByTestId('chavruta-mobile-tabs')).toBeTruthy();
+    expect(getByTestId('chavruta-notice-backup-link')).toBeTruthy();
+
+    fireEvent.click(getByTestId('chavruta-mobile-tab-participants'));
+    expect(getByTestId('chavruta-invite-mode-primary')).toBeTruthy();
+    expect(getByTestId('chavruta-invite-mode-backup')).toBeTruthy();
+    fireEvent.click(getByTestId('chavruta-invite-mode-backup'));
+    const inviteInput = getByTestId('chavruta-room-invite-card').querySelector('input');
+    expect(inviteInput?.value).toContain('workers.dev');
+
+    expect(queryByTestId('chavruta-mobile-actions-sheet')).toBeNull();
+    fireEvent.click(getByTestId('chavruta-mobile-actions-btn'));
+    expect(getByTestId('chavruta-mobile-actions-sheet')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(queryByTestId('chavruta-mobile-actions-sheet')).toBeNull();
+  });
 });

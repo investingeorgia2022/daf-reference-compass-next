@@ -4945,11 +4945,13 @@ export function App() {
             ? '0 4px 22px rgba(56, 189, 248, 0.28), 0 2px 10px rgba(2, 8, 25, 0.62), inset 0 -1px 0 rgba(186, 230, 253, 0.56)'
             : '0 4px 22px rgba(198, 158, 75, 0.22), 0 2px 10px rgba(0, 0, 0, 0.58), inset 0 -1px 0 rgba(212, 180, 106, 0.52)',
         }}
-        className={`fixed top-0 left-0 right-0 z-[95] w-full max-w-[100vw] box-border px-2 sm:px-4 lg:px-6 rounded-b-[20px] sm:rounded-b-[24px] border-b-[1.5px] ${
+        className={`fixed top-0 left-0 right-0 z-[95] w-full max-w-[100vw] box-border px-1.5 sm:px-4 lg:px-6 rounded-b-[20px] sm:rounded-b-[24px] border-b-[1.5px] ${
           isClassicPalette ? 'border-[#38BDF8]/80 text-[#F0F9FF]' : 'border-[#C69E4B]/80 text-[#F5F2EB]'
         } ${
-          isScrolledCompact ? 'py-1.5 sm:py-1.5' : 'py-1.5 sm:py-2'
-        } backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-3 transition-all duration-500 ease-in-out ${
+          isScrolledCompact
+            ? 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 sm:py-1.5'
+            : 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 sm:py-2'
+        } backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-3 transition-all duration-500 ease-in-out ${
           activeRealm === 'sefaria-ka' ||
           (!isMobileChavrutaSplitActive &&
             (barsHidden ||
@@ -4991,10 +4993,10 @@ export function App() {
               : 'bg-gradient-to-b from-[#0B0C0F]/95 to-[#1E2028]/68 border border-[#C69E4B]/28'
           }`}
         >
-          <div className="w-full flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap scroll-smooth rounded-full px-1 py-0.5">
+          <div className="w-full flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap scroll-smooth rounded-full px-0.5 sm:px-1 py-0.5 [mask-image:linear-gradient(to_right,transparent,black_6px,black_calc(100%-10px),transparent)] sm:[mask-image:none]">
           {/* Tab Concept Switcher styled to match bottom dock pills */}
           <div
-            className={`inline-flex items-center gap-1 p-0.5 rounded-full shrink-0 ${
+            className={`inline-flex items-center gap-0.5 sm:gap-1 p-0.5 rounded-full shrink-0 ${
               isClassicPalette
                 ? 'border border-[#38BDF8]/28 bg-[#051029]/82'
                 : 'border border-[#C69E4B]/26 bg-[#111318]/80'
@@ -5029,14 +5031,14 @@ export function App() {
                         return next;
                       });
                     }}
-                    className={`h-[30px] sm:h-[34px] px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 transition-all duration-300 cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`h-[30px] sm:h-[34px] px-2 sm:px-3 rounded-full border text-[10.5px] sm:text-xs font-extrabold inline-flex items-center gap-1 transition-all duration-300 cursor-pointer whitespace-nowrap shrink-0 ${
                       isAiChavrutaOpen
                         ? 'bg-gradient-to-b from-amber-400 to-amber-500 border-amber-200 text-stone-950 shadow-[0_0_14px_rgba(245,198,92,0.45)]'
                         : 'border-[#D4A44A]/45 bg-[#1C1E25]/88 hover:bg-[#2A2D37] text-[#F2D89D]'
                     }`}
                     title={tab.title}
                   >
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                     <span>{tab.labelKa}</span>
                   </button>
                 );
@@ -5090,16 +5092,18 @@ export function App() {
                         }
                       : undefined
                   }
-                  className={`h-[30px] sm:h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap border ${
+                  className={`h-[30px] sm:h-[34px] px-2 sm:px-3 rounded-full text-[10.5px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
                     active
                       ? 'border-[#C69E4B]/90 text-[#E4CFA3]'
                       : 'border-transparent text-[#E6DFD1]/90 hover:text-white hover:bg-[#D4A44A]/15'
                   }`}
                 >
                   <span className="inline-flex items-center gap-1">
-                    <AnimatedGlobeIconWrapper duration={6}>
-                      <span className="text-xs select-none">{tab.icon}</span>
-                    </AnimatedGlobeIconWrapper>
+                    <span className="hidden sm:inline-flex">
+                      <AnimatedGlobeIconWrapper duration={6}>
+                        <span className="text-xs select-none">{tab.icon}</span>
+                      </AnimatedGlobeIconWrapper>
+                    </span>
                     <span>{tab.labelKa}</span>
                   </span>
                 </button>

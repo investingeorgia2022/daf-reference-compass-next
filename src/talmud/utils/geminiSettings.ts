@@ -162,14 +162,32 @@ export function geminiHeaders(): Record<string, string> {
   };
 }
 
-/** Adds the user's Gemini headers to every same-origin /api/talmud/* request when BYOK is enabled. Idempotent. */
+/** Returns true when a URL is a same-origin /api/talmud/ or /api/chavruta/ endpoint eligible for BYOK headers. */
+export function shouldAttachGeminiHeaders(url: string, currentOrigin?: string): boolean {
+  if (!url) return false;
+  let path = url;
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      const origin =
+        currentOrigin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+      if (origin && parsed.origin !== origin) return false;
+      path = parsed.pathname;
+    } catch {
+      return false;
+    }
+  }
+  return path.includes('/api/talmud/') || path.includes('/api/chavruta/');
+}
+
+/** Adds the user's Gemini headers to every same-origin /api/talmud/* and /api/chavruta/* request when BYOK is enabled. Idempotent. */
 export function installGeminiFetchHeaders() {
   if (typeof window === 'undefined' || (window as any).__geminiFetchPatched) return;
   (window as any).__geminiFetchPatched = true;
   const orig = window.fetch.bind(window);
   const patchedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes('/api/talmud/')) {
+    if (shouldAttachGeminiHeaders(url)) {
       const extra = geminiHeaders();
       if (Object.keys(extra).length) {
         const headers = new Headers(

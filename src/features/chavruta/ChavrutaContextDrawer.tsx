@@ -32,6 +32,7 @@ export interface ChavrutaContextDrawerProps {
   onToggleSource: (id: string, enabled: boolean) => void;
   onToggleSaveLocally?: (id: string, savedLocally: boolean) => { ok: boolean; warning?: string } | void;
   onRemoveSource: (id: string) => void;
+  onOpenGeminiSettings?: () => void;
 }
 
 const SOURCE_TYPE_LABEL: Record<ContextSourceType, string> = {
@@ -54,6 +55,7 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
   onToggleSource,
   onToggleSaveLocally,
   onRemoveSource,
+  onOpenGeminiSettings,
 }) => {
   const [title, setTitle] = useState('');
   const [rawText, setRawText] = useState('');
@@ -64,6 +66,7 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
   const [stage, setStage] = useState<'idle' | 'reading' | 'analyzing' | 'done'>('idle');
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -110,6 +113,7 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
       return;
     }
     setErrorMsg(null);
+    setErrorCode(null);
     setNotice(null);
     setStage('analyzing');
     try {
@@ -128,12 +132,14 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
       });
       const data = (await response.json().catch(() => null)) as {
         ok?: boolean;
+        code?: string;
         message?: string;
         source?: AttachedContextSource;
       } | null;
 
       if (!response.ok || !data?.ok || !data.source) {
         setStage('idle');
+        setErrorCode(data?.code ?? null);
         setErrorMsg(data?.message || 'ტექსტის ანალიზი ვერ მოხერხდა. სცადეთ თავიდან.');
         return;
       }
@@ -270,7 +276,7 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
                     placeholder="მაგ., ლექციის ჩანაწერი ან სტატია"
                     disabled={isBusy}
                     maxLength={120}
-                    className="h-10 rounded-lg border border-amber-200/20 bg-[#121a2e] px-3 text-[13px] text-[#f5f0e3] placeholder:text-amber-100/35 focus:border-amber-300/60 focus:outline-none"
+                    className="h-10 rounded-lg border border-amber-200/20 bg-[#121a2e] px-3 text-[16px] sm:text-[13px] text-[#f5f0e3] placeholder:text-amber-100/35 focus:border-amber-300/60 focus:outline-none"
                   />
                 </div>
 
@@ -336,7 +342,7 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
                     placeholder="ჩასვით დიდი ტექსტი, კომენტარი, სტატია ან ლექციის კონსპექტი…"
                     disabled={isBusy}
                     rows={8}
-                    className="min-h-[170px] w-full resize-y rounded-lg border border-amber-200/20 bg-[#121a2e] p-3 text-[13px] leading-relaxed text-[#f5f0e3] placeholder:text-amber-100/35 focus:border-amber-300/60 focus:outline-none"
+                    className="min-h-[170px] w-full resize-y rounded-lg border border-amber-200/20 bg-[#121a2e] p-3 text-[16px] sm:text-[13px] leading-relaxed text-[#f5f0e3] placeholder:text-amber-100/35 focus:border-amber-300/60 focus:outline-none"
                   />
                 </div>
 
@@ -352,12 +358,12 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
                     placeholder="მაგ., შეადარე რაშის მოსაზრებას მიმდინარე დაფზე"
                     disabled={isBusy}
                     maxLength={240}
-                    className="h-10 rounded-lg border border-amber-200/20 bg-[#121a2e] px-3 text-[12.5px] text-[#f5f0e3] placeholder:text-amber-100/35 focus:border-amber-300/60 focus:outline-none"
+                    className="h-10 rounded-lg border border-amber-200/20 bg-[#121a2e] px-3 text-[16px] sm:text-[12.5px] text-[#f5f0e3] placeholder:text-amber-100/35 focus:border-amber-300/60 focus:outline-none"
                   />
                 </div>
 
                 {!isRoomMode && (
-                  <label className="flex min-h-[40px] items-center justify-between gap-3 border-t border-amber-200/10 pt-3 text-[12.5px] text-amber-100/85 cursor-pointer">
+                  <label className="flex min-h-[44px] items-center justify-between gap-3 border-t border-amber-200/10 pt-3 text-[12.5px] text-amber-100/85 cursor-pointer">
                     <span>შენახვა ბრაუზერში (გვერდის განახლების შემდეგაც)</span>
                     <input
                       type="checkbox"
@@ -370,9 +376,27 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
                 )}
 
                 {errorMsg && (
-                  <p role="alert" className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-3 py-2 text-[12px] text-rose-100">
-                    {errorMsg}
-                  </p>
+                  <div
+                    role="alert"
+                    data-testid="chavruta-context-error"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/35 bg-rose-500/12 px-3 py-2 text-[12px] text-rose-100"
+                  >
+                    <span className="min-w-0 flex-1">{errorMsg}</span>
+                    {onOpenGeminiSettings &&
+                      (errorCode === 'missing_api_key' ||
+                        errorCode === 'byok_invalid_key' ||
+                        errorCode === 'byok_forbidden' ||
+                        /api.?key|გასაღებ/i.test(errorMsg)) && (
+                        <button
+                          type="button"
+                          data-testid="chavruta-context-open-key-settings"
+                          onClick={onOpenGeminiSettings}
+                          className="inline-flex min-h-[36px] shrink-0 items-center rounded-md border border-amber-300/55 bg-amber-400/20 px-3 text-[11.5px] font-semibold text-amber-100 hover:bg-amber-400/30 whitespace-nowrap cursor-pointer"
+                        >
+                          გასაღების დამატება
+                        </button>
+                      )}
+                  </div>
                 )}
                 {notice && !errorMsg && (
                   <p className="rounded-lg border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-[12px] text-amber-100">

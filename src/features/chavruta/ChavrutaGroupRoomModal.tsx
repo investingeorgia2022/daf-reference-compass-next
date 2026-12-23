@@ -9,6 +9,7 @@ import {
   Copy,
   Crosshair,
   Crown,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   KeyRound,
@@ -23,6 +24,7 @@ import {
   Minimize2,
   MonitorOff,
   MonitorUp,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Send,
@@ -43,9 +45,11 @@ import {
 } from 'lucide-react';
 import {
   CHAVRUTA_ROOM_MAX_PARTICIPANTS,
+  buildRoomBackupInviteUrl,
   buildRoomInviteUrl,
   copyTextToClipboard,
   extractInviteCodeFromInput,
+  getConfiguredBackupOrigin,
   sanitizeDisplayName,
   sanitizeRoomTitle,
   type JoinRoomResponse,
@@ -272,15 +276,41 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [showDeviceSettings, setShowDeviceSettings] = useState<boolean>(false);
   const [showGeminiSettings, setShowGeminiSettings] = useState<boolean>(false);
   const [showContextDrawer, setShowContextDrawer] = useState<boolean>(false);
+  const [mobileRoomTab, setMobileRoomTab] = useState<'video' | 'chat' | 'participants'>('video');
+  const [mobileActionsOpen, setMobileActionsOpen] = useState<boolean>(false);
+  const [inviteLinkMode, setInviteLinkMode] = useState<'primary' | 'backup'>('primary');
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
   const [dafSyncEnabled, setDafSyncEnabled] = useState<boolean>(() => loadDafSyncEnabled());
   const [chatDraft, setChatDraft] = useState<string>('');
   const [chatTarget, setChatTarget] = useState<'room' | 'rabbi'>('room');
-  const [copiedInvite, setCopiedInvite] = useState<'link' | 'code' | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState<'link' | 'backup' | 'code' | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const hostMenuRef = useRef<HTMLDivElement | null>(null);
+  const prevChatLenRef = useRef<number>(room.chat.length);
   const autoStartPendingRef = useRef<boolean>(false);
+
+  // Track unread chat messages when user is viewing another mobile tab
+  useEffect(() => {
+    const nextLen = room.chat.length;
+    if (mobileRoomTab === 'chat') {
+      setUnreadChatCount(0);
+    } else if (nextLen > prevChatLenRef.current) {
+      setUnreadChatCount((c) => c + (nextLen - prevChatLenRef.current));
+    }
+    prevChatLenRef.current = nextLen;
+  }, [room.chat.length, mobileRoomTab]);
+
+  // Dismiss mobile actions sheet on Escape
+  useEffect(() => {
+    if (!mobileActionsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileActionsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileActionsOpen]);
 
   // Real room elapsed duration timer
   useEffect(() => {
@@ -587,7 +617,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         });
       }
       autoStartPendingRef.current = true;
-      await room.enterRoom(json, cleanName, !prejoinMicOn, prejoinCamOn);
+      await room.enterRoom(json, cleanName, !prejoinMicOn, prejoinCamOn, {
+        reclaimToken: json.participantToken,
+      });
       setRoomTitle('');
     } catch {
       setLobbyError(s.errRoomStorageUnavailable);
@@ -746,7 +778,13 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       }
       // On rejoin (including creator rejoin), keep AI Rabbi in manual standby until host clicks Start
       autoStartPendingRef.current = false;
-      await room.enterRoom(json, cleanName, !prejoinMicOn, prejoinCamOn);
+      await room.enterRoom(
+        json,
+        cleanName,
+        !prejoinMicOn,
+        prejoinCamOn,
+        reclaimToken ? { reclaimToken } : undefined
+      );
     } catch {
       setLobbyError(s.errRoomStorageUnavailable);
     } finally {
@@ -844,14 +882,24 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
     ]
   );
 
-  const handleCopyInviteLink = useCallback(async () => {
-    const code = room.roomMeta?.inviteCode;
-    if (!code) return;
-    const url = buildRoomInviteUrl(code);
-    await copyTextToClipboard(url);
-    setCopiedInvite('link');
-    window.setTimeout(() => setCopiedInvite((cur) => (cur === 'link' ? null : cur)), 2200);
-  }, [room.roomMeta?.inviteCode]);
+  const handleCopyInviteLink = useCallback(
+    async (modeOverride?: 'primary' | 'backup') => {
+      const code = room.roomMeta?.inviteCode;
+      if (!code) return;
+      const mode = modeOverride ?? inviteLinkMode;
+      const url = mode === 'backup' ? buildRoomBackupInviteUrl(code) : buildRoomInviteUrl(code);
+      await copyTextToClipboard(url);
+      setCopiedInvite(mode === 'backup' ? 'backup' : 'link');
+      window.setTimeout(
+        () =>
+          setCopiedInvite((cur) =>
+            cur === (mode === 'backup' ? 'backup' : 'link') ? null : cur
+          ),
+        2200
+      );
+    },
+    [inviteLinkMode, room.roomMeta?.inviteCode]
+  );
 
   const handleCopyInviteCode = useCallback(async () => {
     const code = room.roomMeta?.inviteCode;
@@ -864,24 +912,40 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  const handleShareInviteLink = useCallback(async () => {
-    const code = room.roomMeta?.inviteCode;
-    if (!code) return;
-    const url = buildRoomInviteUrl(code);
-    if (canNativeShare) {
-      try {
-        await navigator.share({
-          title: room.roomMeta?.title || s.studyRoomTitle,
-          text: `${s.inviteCodeLabel}: ${code}`,
-          url,
-        });
-        return;
-      } catch {
-        // Fallback to copy below.
+  const handleShareInviteLink = useCallback(
+    async (modeOverride?: 'primary' | 'backup') => {
+      const code = room.roomMeta?.inviteCode;
+      if (!code) return;
+      const mode = modeOverride ?? inviteLinkMode;
+      const url = mode === 'backup' ? buildRoomBackupInviteUrl(code) : buildRoomInviteUrl(code);
+      if (canNativeShare) {
+        try {
+          await navigator.share({
+            title: room.roomMeta?.title || s.studyRoomTitle,
+            text: `${s.inviteCodeLabel}: ${code}`,
+            url,
+          });
+          return;
+        } catch {
+          // Fallback to copy below.
+        }
       }
-    }
-    await handleCopyInviteLink();
-  }, [canNativeShare, handleCopyInviteLink, room.roomMeta?.inviteCode, room.roomMeta?.title, s.inviteCodeLabel, s.studyRoomTitle]);
+      await handleCopyInviteLink(mode);
+    },
+    [
+      canNativeShare,
+      handleCopyInviteLink,
+      inviteLinkMode,
+      room.roomMeta?.inviteCode,
+      room.roomMeta?.title,
+      s.inviteCodeLabel,
+      s.studyRoomTitle,
+    ]
+  );
+
+  const backupOrigin = getConfiguredBackupOrigin();
+  const isOnBackupOrigin =
+    typeof window !== 'undefined' && window.location.origin === backupOrigin;
 
   const handleSendChatOrQuestion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1255,12 +1319,114 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         aria-label={s.studyRoomTitle}
         className={`flex h-full min-h-0 w-full flex-col overflow-hidden bg-[radial-gradient(125%_110%_at_50%_0%,#23262E_0%,#14171D_48%,#090B0E_100%)] text-[#F6EFE0] ${
           isFullscreen
-            ? 'fixed inset-0 z-[430]'
+            ? 'fixed inset-0 z-[430] pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]'
             : 'rounded-2xl border border-[#C69E4B]/40 shadow-[0_20px_54px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(228,207,163,0.22)]'
         }`}
       >
-        {/* ULTRA-COMPACT SINGLE-LINE TOP BAR (replaces Image 3 tall stacked area!) */}
-        <header className="flex shrink-0 items-center justify-between gap-1.5 border-b border-[#C69E4B]/25 bg-[#12141A]/95 px-2 py-1 min-h-[34px]">
+        {/* MOBILE CLEAN SINGLE-LINE HEADER (< lg) */}
+        <div
+          data-testid="chavruta-mobile-header"
+          className="flex lg:hidden shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/22 bg-[#12141A]/96 px-3 min-h-[48px]"
+        >
+          <div className="flex min-w-0 items-center gap-2 text-[13px]">
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full ${statusDotColor}`}
+              title={statusLabel}
+              aria-label={statusLabel}
+            />
+            <span className="truncate font-semibold text-[#F6EFE0]">
+              {room.roomMeta.title}
+            </span>
+            {room.settings.isLocked && (
+              <Lock className="h-3.5 w-3.5 shrink-0 text-[#DEC078]" aria-label={s.locked} />
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span
+              aria-label="Room duration"
+              className="font-mono text-[12px] text-[#DFC27C] tabular-nums"
+            >
+              {formatRoomDuration(elapsedSeconds)}
+            </span>
+            <button
+              type="button"
+              data-testid="chavruta-mobile-actions-btn"
+              onClick={() => setMobileActionsOpen(true)}
+              aria-label={s.moreActions}
+              aria-expanded={mobileActionsOpen}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#C69E4B]/30 bg-[#1B1E26] text-[#E4CFA3] hover:border-[#C69E4B]/60 cursor-pointer"
+            >
+              <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* MOBILE FOCUSED TAB SWITCHER (< lg) */}
+        <nav
+          data-testid="chavruta-mobile-tabs"
+          aria-label={s.studyRoomTitle}
+          className="grid lg:hidden shrink-0 grid-cols-3 border-b border-[#C69E4B]/20 bg-[#0E1015]/95 px-2 py-1 gap-1"
+        >
+          <button
+            type="button"
+            data-testid="chavruta-mobile-tab-video"
+            aria-pressed={mobileRoomTab === 'video'}
+            onClick={() => {
+              setMobileRoomTab('video');
+              setVideoCollapsed(false);
+            }}
+            className={`min-h-[44px] rounded-lg text-[12.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              mobileRoomTab === 'video'
+                ? 'bg-[#C69E4B]/22 text-[#FFF6DC] border border-[#C69E4B]/50'
+                : 'text-[#B7B0A1] hover:text-[#E4CFA3] border border-transparent'
+            }`}
+          >
+            {s.videoTab}
+          </button>
+          <button
+            type="button"
+            data-testid="chavruta-mobile-tab-chat"
+            aria-pressed={mobileRoomTab === 'chat'}
+            onClick={() => {
+              setMobileRoomTab('chat');
+              setSideTab('chat');
+              setSideCollapsed(false);
+              setUnreadChatCount(0);
+            }}
+            className={`min-h-[44px] rounded-lg text-[12.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+              mobileRoomTab === 'chat'
+                ? 'bg-[#C69E4B]/22 text-[#FFF6DC] border border-[#C69E4B]/50'
+                : 'text-[#B7B0A1] hover:text-[#E4CFA3] border border-transparent'
+            }`}
+          >
+            <span>{s.chatTab}</span>
+            {unreadChatCount > 0 && mobileRoomTab !== 'chat' && (
+              <span className="font-mono text-[10.5px] text-[#E4CFA3] tabular-nums">
+                ({unreadChatCount})
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            data-testid="chavruta-mobile-tab-participants"
+            aria-pressed={mobileRoomTab === 'participants'}
+            onClick={() => {
+              setMobileRoomTab('participants');
+              setSideTab('participants');
+              setSideCollapsed(false);
+            }}
+            className={`min-h-[44px] rounded-lg text-[12.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+              mobileRoomTab === 'participants'
+                ? 'bg-[#C69E4B]/22 text-[#FFF6DC] border border-[#C69E4B]/50'
+                : 'text-[#B7B0A1] hover:text-[#E4CFA3] border border-transparent'
+            }`}
+          >
+            {s.participantsTab} ({room.participants.length})
+          </button>
+        </nav>
+
+        {/* DESKTOP ULTRA-COMPACT SINGLE-LINE TOP BAR (lg+) */}
+        <header className="hidden lg:flex shrink-0 items-center justify-between gap-1.5 border-b border-[#C69E4B]/25 bg-[#12141A]/95 px-2 py-1 min-h-[34px]">
           <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C69E4B]/30 bg-[#1B1E26] px-2 py-0.5 text-[10px] font-medium text-[#E4CFA3]">
               <span className={`h-1.5 w-1.5 rounded-full ${statusDotColor}`} aria-hidden="true" />
@@ -1369,11 +1535,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           </div>
         </header>
 
-        {/* COMBINED ULTRA-SLIM SYNCED DAF + AI RABBI BAR (Collapsible!) */}
+        {/* COMBINED ULTRA-SLIM SYNCED DAF + AI RABBI BAR (Desktop lg+ only — mobile moves these to ⋯ sheet & dock) */}
         {showTopDetails && (
           <div
             data-testid="chavruta-top-details-strip"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[#C69E4B]/18 bg-[#151820]/90 px-2.5 py-1 text-[10.5px]"
+            className="hidden lg:flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[#C69E4B]/18 bg-[#151820]/90 px-2.5 py-1 text-[10.5px]"
           >
             {/* Synced Daf compact segment */}
             {room.syncedDaf && (
@@ -1550,7 +1716,18 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     <div className="text-[9.5px] text-[#E4CFA3]">{room.mediaNotice}</div>
                   )}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5 flex-wrap">
+                {room.connectionStatus === 'error' && !isOnBackupOrigin && (
+                  <a
+                    href={buildRoomBackupInviteUrl(room.roomMeta.inviteCode)}
+                    rel="noopener noreferrer"
+                    data-testid="chavruta-notice-backup-link"
+                    className="inline-flex h-6 items-center gap-1 rounded-full border border-amber-300/55 bg-amber-400/20 px-2 text-[10px] font-semibold text-amber-100 hover:bg-amber-400/30 whitespace-nowrap"
+                  >
+                    <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                    <span>{s.backupLink}</span>
+                  </a>
+                )}
                 {(room.connectionStatus === 'error' ||
                   (room.roomMeta.livekitConfigured &&
                     !room.livekitConnected &&
@@ -1558,7 +1735,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   <button
                     type="button"
                     onClick={room.retryConnection}
-                    className="inline-flex h-5 items-center gap-1 rounded-full border border-[#C69E4B]/55 bg-[#C69E4B]/20 px-2 text-[9.5px] font-semibold text-[#F6EFE0] hover:bg-[#C69E4B]/35 cursor-pointer whitespace-nowrap"
+                    className="inline-flex h-6 items-center gap-1 rounded-full border border-[#C69E4B]/55 bg-[#C69E4B]/20 px-2 text-[10px] font-semibold text-[#F6EFE0] hover:bg-[#C69E4B]/35 cursor-pointer whitespace-nowrap"
                   >
                     <RefreshCw className="h-2.5 w-2.5" />
                     <span>{s.retry}</span>
@@ -1615,16 +1792,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           </div>
         )}
 
-        {/* Main Body: Collapsible Video Stage + Collapsible Chat/Participants Drawer */}
+        {/* Main Body: Focused Mobile Tabs (< lg) / Side-by-side Split (lg+) */}
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden">
-          {/* 1. COLLAPSIBLE VIDEO / PARTICIPANTS SECTION */}
+          {/* 1. VIDEO / PARTICIPANTS SECTION */}
           <div
-            className={`flex min-h-0 flex-col overflow-hidden transition-all duration-200 ${
-              videoCollapsed ? 'shrink-0' : 'flex-1'
-            }`}
+            className={`min-h-0 flex-col overflow-hidden transition-all duration-200 ${
+              mobileRoomTab === 'video' ? 'flex flex-1' : 'hidden lg:flex'
+            } ${videoCollapsed ? 'lg:flex-none lg:shrink-0' : 'lg:flex-1'}`}
           >
-            {/* Slim section header with Collapse/Expand toggle */}
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/18 bg-[#121419]/90 px-2.5 py-1 text-[10.5px]">
+            {/* Slim section header with Collapse/Expand toggle (Desktop lg+ only) */}
+            <div className="hidden lg:flex shrink-0 items-center justify-between gap-2 border-b border-[#C69E4B]/18 bg-[#121419]/90 px-2.5 py-1 text-[10.5px]">
               <button
                 type="button"
                 data-testid="chavruta-video-section-toggle"
@@ -1702,7 +1879,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 ) : (
                   <div
                     data-testid="chavruta-rabbi-standby-card"
-                    className="mx-auto flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-[#C69E4B]/30 bg-[#12151C]/92 px-3 py-1.5"
+                    className="hidden lg:flex mx-auto w-full max-w-md items-center justify-between gap-2 rounded-xl border border-[#C69E4B]/30 bg-[#12151C]/92 px-3 py-1.5"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/45 bg-[#1B1F28] text-[#DFC27C]">
@@ -1945,18 +2122,22 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
             )}
           </div>
 
-          {/* 2. COLLAPSIBLE CHAT / PARTICIPANTS DRAWER */}
+          {/* 2. CHAT / PARTICIPANTS DRAWER (Focused tab on mobile, collapsible side rail on lg+) */}
           {sideTab !== 'none' && (
             <aside
-              className={`flex shrink-0 flex-col border-t lg:border-t-0 lg:border-s border-[#C69E4B]/22 bg-[#101217]/95 transition-all duration-200 ${
+              className={`min-h-0 flex-col border-t-0 lg:border-s border-[#C69E4B]/22 bg-[#101217]/95 transition-all duration-200 ${
+                mobileRoomTab === 'chat' || mobileRoomTab === 'participants'
+                  ? 'flex flex-1'
+                  : 'hidden lg:flex'
+              } ${
                 sideCollapsed
-                  ? 'h-[32px] lg:h-auto lg:w-[220px]'
+                  ? 'lg:h-auto lg:w-[220px]'
                   : videoCollapsed
-                    ? 'flex-1 lg:w-[320px]'
-                    : 'h-[215px] lg:h-auto lg:w-[278px]'
+                    ? 'lg:flex-1 lg:w-[320px]'
+                    : 'lg:h-auto lg:w-[278px]'
               }`}
             >
-              <div className="flex shrink-0 items-center border-b border-[#C69E4B]/18 px-1.5 py-1 gap-1 min-h-[32px]">
+              <div className="hidden lg:flex shrink-0 items-center border-b border-[#C69E4B]/18 px-1.5 py-1 gap-1 min-h-[32px]">
                 <button
                   type="button"
                   onClick={() => {
@@ -2007,39 +2188,78 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                   <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
                     <div
                       data-testid="chavruta-room-invite-card"
-                      className="rounded-xl border border-[#C69E4B]/28 bg-[#0B0D12] p-2 space-y-1.5"
+                      className="rounded-xl border border-[#C69E4B]/28 bg-[#0B0D12] p-2.5 space-y-2"
                     >
-                      <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#E4CFA3]">
-                        <span className="inline-flex items-center gap-1">
-                          <Link2 className="h-3 w-3 text-[#C69E4B]" aria-hidden="true" />
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#E4CFA3]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Link2 className="h-3.5 w-3.5 text-[#C69E4B]" aria-hidden="true" />
                           <span>{s.inviteCardTitle}</span>
                         </span>
-                        <span className="font-mono text-[9.5px] text-[#B7B0A1]">
+                        <span className="font-mono text-[10px] text-[#B7B0A1] tabular-nums">
                           {room.roomMeta.inviteCode}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#14171D] p-0.5 text-[10.5px]">
+                        <button
+                          type="button"
+                          data-testid="chavruta-invite-mode-primary"
+                          aria-pressed={inviteLinkMode === 'primary'}
+                          onClick={() => setInviteLinkMode('primary')}
+                          className={`min-h-[32px] rounded-md font-semibold transition-colors cursor-pointer ${
+                            inviteLinkMode === 'primary'
+                              ? 'bg-[#C69E4B]/25 text-[#FFF6DC]'
+                              : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                          }`}
+                        >
+                          {s.primaryLink}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="chavruta-invite-mode-backup"
+                          aria-pressed={inviteLinkMode === 'backup'}
+                          onClick={() => setInviteLinkMode('backup')}
+                          className={`min-h-[32px] rounded-md font-semibold transition-colors cursor-pointer ${
+                            inviteLinkMode === 'backup'
+                              ? 'bg-[#C69E4B]/25 text-[#FFF6DC]'
+                              : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                          }`}
+                        >
+                          {s.backupLink}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5">
                         <input
                           type="text"
                           readOnly
-                          value={buildRoomInviteUrl(room.roomMeta.inviteCode)}
+                          value={
+                            inviteLinkMode === 'backup'
+                              ? buildRoomBackupInviteUrl(room.roomMeta.inviteCode)
+                              : buildRoomInviteUrl(room.roomMeta.inviteCode)
+                          }
                           onFocus={(e) => e.currentTarget.select()}
                           aria-label={s.inviteCardTitle}
-                          className="h-6 min-w-0 flex-1 rounded-md border border-[#C69E4B]/20 bg-[#14171D] px-2 font-mono text-[9.5px] text-[#F6EFE0] focus:border-[#C69E4B]/60 focus:outline-none"
+                          className="h-9 lg:h-6 min-w-0 flex-1 rounded-md border border-[#C69E4B]/20 bg-[#14171D] px-2 font-mono text-[11px] lg:text-[9.5px] text-[#F6EFE0] focus:border-[#C69E4B]/60 focus:outline-none"
                         />
                         <button
                           type="button"
-                          onClick={() => void handleCopyInviteLink()}
-                          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-[#C69E4B]/45 bg-[#C69E4B]/22 px-2 text-[9.5px] font-semibold text-[#F6EFE0] hover:bg-[#C69E4B]/35 cursor-pointer whitespace-nowrap"
+                          onClick={() => void handleCopyInviteLink(inviteLinkMode)}
+                          className="inline-flex h-9 lg:h-6 shrink-0 items-center gap-1 rounded-md border border-[#C69E4B]/45 bg-[#C69E4B]/22 px-2.5 text-[11px] lg:text-[9.5px] font-semibold text-[#F6EFE0] hover:bg-[#C69E4B]/35 cursor-pointer whitespace-nowrap"
                         >
-                          {copiedInvite === 'link' ? (
-                            <Check className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />
+                          {copiedInvite === (inviteLinkMode === 'backup' ? 'backup' : 'link') ? (
+                            <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" />
                           ) : (
-                            <Copy className="h-2.5 w-2.5" aria-hidden="true" />
+                            <Copy className="h-3 w-3" aria-hidden="true" />
                           )}
-                          <span>{copiedInvite === 'link' ? s.linkCopied : s.inviteLink}</span>
+                          <span>
+                            {copiedInvite === (inviteLinkMode === 'backup' ? 'backup' : 'link')
+                              ? s.linkCopied
+                              : s.inviteLink}
+                          </span>
                         </button>
                       </div>
+                      <p className="text-[10.5px] leading-snug text-[#B7B0A1]">
+                        {s.backupLinkHint}
+                      </p>
                     </div>
 
                     {raisedHands.length > 0 && (
@@ -2241,7 +2461,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           {s.chatTargetRabbi}
                         </button>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <input
                           type="text"
                           value={chatDraft}
@@ -2249,15 +2469,15 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                           placeholder={
                             chatTarget === 'rabbi' ? s.askRabbiPlaceholder : s.chatPlaceholder
                           }
-                          className="h-8 min-w-0 flex-1 rounded-full border border-[#C69E4B]/25 bg-[#090B0E] px-3 text-[11px] text-[#F6EFE0] placeholder:text-[#B7B0A1]/50 focus:border-[#C69E4B]/65 focus:outline-none"
+                          className="h-10 lg:h-8 min-w-0 flex-1 rounded-full border border-[#C69E4B]/25 bg-[#090B0E] px-3 text-[16px] lg:text-[11px] text-[#F6EFE0] placeholder:text-[#B7B0A1]/50 focus:border-[#C69E4B]/65 focus:outline-none"
                         />
                         <button
                           type="submit"
                           disabled={!chatDraft.trim()}
                           aria-label={s.send}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/45 bg-[#C69E4B]/22 text-[#E4CFA3] hover:bg-[#C69E4B]/38 disabled:opacity-40 cursor-pointer"
+                          className="flex h-10 w-10 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/45 bg-[#C69E4B]/22 text-[#E4CFA3] hover:bg-[#C69E4B]/38 disabled:opacity-40 cursor-pointer"
                         >
-                          <Send className="h-3 w-3" aria-hidden="true" />
+                          <Send className="h-4 w-4 lg:h-3 lg:w-3" aria-hidden="true" />
                         </button>
                       </div>
                     </form>
@@ -2445,6 +2665,211 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           </div>
         )}
 
+        {/* Mobile Actions Bottom Sheet (⋯) */}
+        {mobileActionsOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={s.moreActions}
+            data-testid="chavruta-mobile-actions-sheet"
+            className="fixed inset-0 z-[455] flex lg:hidden items-end justify-center bg-black/70 backdrop-blur-xs"
+            onClick={() => setMobileActionsOpen(false)}
+          >
+            <div
+              dir={isRtl ? 'rtl' : 'ltr'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-t-3xl border-t border-[#C69E4B]/35 bg-[#12151C] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#F6EFE0] shadow-2xl space-y-2 max-h-[82dvh] overflow-y-auto overscroll-contain"
+            >
+              <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[#C69E4B]/35" aria-hidden="true" />
+              <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/18 pb-2">
+                <div className="min-w-0">
+                  <div className="truncate text-[14px] font-semibold text-[#F6EFE0]">
+                    {room.roomMeta.title}
+                  </div>
+                  <div className="text-[12px] text-[#B7B0A1] tabular-nums">
+                    {statusLabel} · {room.participants.length} {s.participantsTab} · {room.roomMeta.inviteCode}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileActionsOpen(false)}
+                  aria-label={s.close}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#C69E4B]/25 text-[#E4CFA3] cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {room.syncedDaf && (
+                <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/14 py-2 text-[13px]">
+                  <span className="inline-flex min-w-0 items-center gap-2 text-[#E4CFA3]">
+                    <BookOpen className="h-4 w-4 shrink-0 text-[#C69E4B]" aria-hidden="true" />
+                    <span className="truncate">{room.syncedDaf.folioLabel}</span>
+                  </span>
+                  {room.isModerator ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        room.syncDafToRoom({
+                          tractateId: passageContext.tractateId,
+                          dafId: passageContext.dafId,
+                          folioLabel: passageContext.folioLabel,
+                        });
+                        if (isRabbiLive) {
+                          room.sendRabbiSnapshot(getPdfCanvas(), passageContext.folioLabel);
+                        }
+                        setMobileActionsOpen(false);
+                      }}
+                      className="min-h-[40px] shrink-0 rounded-lg border border-[#C69E4B]/45 bg-[#C69E4B]/20 px-3 text-[12px] font-semibold text-[#FFF6DC] cursor-pointer whitespace-nowrap"
+                    >
+                      {s.syncMyDaf}
+                    </button>
+                  ) : !room.followHost || !dafSyncedWithHost ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        room.setFollowHost(true);
+                        if (room.syncedDaf) onRequestDafJump?.(room.syncedDaf);
+                        setMobileActionsOpen(false);
+                      }}
+                      className="min-h-[40px] shrink-0 rounded-lg border border-[#C69E4B]/50 bg-[#C69E4B]/25 px-3 text-[12px] font-semibold text-[#FFF6DC] cursor-pointer whitespace-nowrap"
+                    >
+                      {s.returnToHost}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        room.setFollowHost(false);
+                        setMobileActionsOpen(false);
+                      }}
+                      className="min-h-[40px] shrink-0 px-2 text-[12px] text-[#B7B0A1] cursor-pointer whitespace-nowrap"
+                    >
+                      {s.followingHost}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyInviteLink('primary');
+                    setMobileActionsOpen(false);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-[13px] font-medium text-[#F6EFE0] hover:bg-white/5 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Link2 className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                    <span>{s.copyInviteLink} ({s.primaryLink})</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyInviteLink('backup');
+                    setMobileActionsOpen(false);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-[13px] font-medium text-[#F6EFE0] hover:bg-white/5 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <ExternalLink className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                    <span>{s.copyInviteLink} ({s.backupLink})</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyInviteCode();
+                    setMobileActionsOpen(false);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-[13px] font-medium text-[#F6EFE0] hover:bg-white/5 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Copy className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                    <span>{s.copyInviteCode} · {room.roomMeta.inviteCode}</span>
+                  </span>
+                </button>
+                {canNativeShare && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleShareInviteLink(inviteLinkMode);
+                      setMobileActionsOpen(false);
+                    }}
+                    className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-[13px] font-medium text-[#F6EFE0] hover:bg-white/5 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Share2 className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                      <span>{s.shareInvite}</span>
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutMode((m) => (m === 'spotlight' ? 'gallery' : 'spotlight'));
+                    setMobileActionsOpen(false);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-[13px] font-medium text-[#F6EFE0] hover:bg-white/5 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <LayoutGrid className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                    <span>{layoutMode === 'spotlight' ? s.layoutGallery : s.layoutSpotlight}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleFullscreen();
+                    setMobileActionsOpen(false);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-[13px] font-medium text-[#F6EFE0] hover:bg-white/5 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    {isFullscreen ? (
+                      <Minimize2 className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                    ) : (
+                      <Maximize2 className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                    )}
+                    <span>{isFullscreen ? s.exitFullscreen : s.enterFullscreen}</span>
+                  </span>
+                </button>
+                {room.isModerator && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      setShowGeminiSettings(true);
+                    }}
+                    className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-[13px] font-medium text-[#F6EFE0] hover:bg-white/5 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <KeyRound className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+                      <span>{s.geminiApiKeySettings}</span>
+                    </span>
+                    <span className="text-[11px] text-[#B7B0A1] truncate max-w-[120px]">
+                      {rabbiSubtitle}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {!isOnBackupOrigin && (
+                <a
+                  href={buildRoomBackupInviteUrl(room.roomMeta.inviteCode)}
+                  rel="noopener noreferrer"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#C69E4B]/35 bg-[#C69E4B]/12 px-3 text-[12.5px] font-semibold text-[#E4CFA3]"
+                >
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  <span>{s.openBackupUrl}</span>
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
         <ChavrutaContextDrawer
           open={showContextDrawer}
           onClose={() => setShowContextDrawer(false)}
@@ -2457,6 +2882,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           onAddSource={(source) => ({ ok: room.attachContext(source) })}
           onToggleSource={room.toggleContext}
           onRemoveSource={room.removeContext}
+          onOpenGeminiSettings={() => {
+            setShowContextDrawer(false);
+            setShowGeminiSettings(true);
+          }}
         />
 
         <ChavrutaVisualStudio
