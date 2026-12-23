@@ -10,6 +10,8 @@ import type {
   TorahActiveProvider,
   TorahAiLang,
   TorahDailyHalachaItem,
+  TorahDeepStudyLayer,
+  TorahDeepStudyLayerKind,
   TorahLayerSummary,
   TorahOpinionConflict,
   TorahOpinionEntry,
@@ -18,6 +20,9 @@ import type {
   TorahRulingBreakdown,
   TorahRulingKind,
   TorahStructuredAnswer,
+  TorahStructuredLesson,
+  TorahStructuredLessonCommentary,
+  TorahStructuredLessonTerm,
   TorahStudyLevel,
   TorahStudyMode,
   TorahTeacherEvaluation,
@@ -498,6 +503,97 @@ function validateDailyHalachot(
   return out;
 }
 
+const ALLOWED_DEEP_STUDY_LAYERS = new Set<TorahDeepStudyLayerKind>([
+  'tanakh',
+  'mishnah',
+  'talmud',
+  'rishonim',
+  'shulchan_aruch',
+  'acharonim',
+  'responsa',
+]);
+
+function validateDeepStudyLayers(
+  raw: unknown,
+  verifiedIds: Set<string>,
+): TorahDeepStudyLayer[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TorahDeepStudyLayer[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const rawLayer = typeof rec['layer'] === 'string' ? rec['layer'].trim().toLowerCase() : '';
+    if (!ALLOWED_DEEP_STUDY_LAYERS.has(rawLayer as TorahDeepStudyLayerKind)) continue;
+    const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
+    if (sourceIds.length === 0) continue;
+    const summary = cleanShortText(rec['summary'], 700);
+    if (!summary) continue;
+    const title = cleanShortText(rec['title'], 140) || rawLayer;
+    out.push({
+      layer: rawLayer as TorahDeepStudyLayerKind,
+      title,
+      summary,
+      sourceIds,
+    });
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+function validateStructuredLesson(
+  raw: unknown,
+  verifiedIds: Set<string>,
+  citById: Map<string, VerifiedTorahCitation>,
+): TorahStructuredLesson | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
+  const fallbackIds = sourceIds.length > 0 ? sourceIds : Array.from(verifiedIds).slice(0, 2);
+  if (fallbackIds.length === 0) return undefined;
+  const primaryCit = citById.get(fallbackIds[0]!);
+  const topic = cleanShortText(rec['topic'], 180) || primaryCit?.canonicalRef;
+  if (!topic) return undefined;
+
+  const difficultTerms: TorahStructuredLessonTerm[] = [];
+  if (Array.isArray(rec['difficultTerms'])) {
+    for (const item of rec['difficultTerms']) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const t = item as Record<string, unknown>;
+      const term = cleanShortText(t['term'], 80);
+      const explanation = cleanShortText(t['explanation'], 320);
+      if (term && explanation) difficultTerms.push({ term, explanation });
+      if (difficultTerms.length >= 8) break;
+    }
+  }
+
+  const commentaries: TorahStructuredLessonCommentary[] = [];
+  if (Array.isArray(rec['commentaries'])) {
+    for (const item of rec['commentaries']) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const c = item as Record<string, unknown>;
+      const cIds = filterVerifiedSourceIds(c['sourceIds'], verifiedIds);
+      const summary = cleanShortText(c['summary'], 520);
+      const authority = cleanShortText(c['authority'], 120);
+      if (authority && summary && cIds.length > 0) {
+        commentaries.push({ authority, summary, sourceIds: cIds });
+      }
+      if (commentaries.length >= 5) break;
+    }
+  }
+
+  return {
+    topic,
+    sourceRef: primaryCit?.canonicalRef,
+    hebrewOriginal: primaryCit?.heText ? primaryCit.heText.slice(0, 1200) : undefined,
+    georgianTranslation: cleanShortText(rec['georgianTranslation'], 1200),
+    difficultTerms,
+    commentaries,
+    interpretationComparison: cleanShortText(rec['interpretationComparison'], 800),
+    comprehensionQuestion: cleanShortText(rec['comprehensionQuestion'], 320),
+    sourceIds: fallbackIds,
+  };
+}
+
 /**
  * Validates model output strictly against retrieved sources.
  * - Drops any citation ID or ref not present in `retrievedSources`.
@@ -734,6 +830,7 @@ export function validateAndBuildTorahAnswer(params: {
     segulah: cleanShortText(rawRulings['segulah'], 420),
     practice: cleanShortText(rawRulings['practice'], 420),
     disputed: cleanShortText(rawRulings['disputed'], 420),
+    historical: cleanShortText(rawRulings['historical'], 420),
   };
 
   const rawConflicts = Array.isArray(meta['conflicts']) ? (meta['conflicts'] as unknown[]) : [];
@@ -825,6 +922,14 @@ export function validateAndBuildTorahAnswer(params: {
     activeMode === 'daily_halachot' || Array.isArray(meta['dailyHalachot'])
       ? validateDailyHalachot(meta['dailyHalachot'], verifiedIds, citById)
       : [];
+  const deepStudyLayers =
+    activeMode === 'deep_study' || Array.isArray(meta['deepStudyLayers'])
+      ? validateDeepStudyLayers(meta['deepStudyLayers'], verifiedIds)
+      : [];
+  const structuredLesson =
+    activeMode === 'structured_study' || meta['structuredLesson']
+      ? validateStructuredLesson(meta['structuredLesson'], verifiedIds, citById)
+      : undefined;
 
   return {
     answer: sanitizedAnswer || NO_SOURCE_UNCERTAINTY[params.lang],
@@ -841,6 +946,8 @@ export function validateAndBuildTorahAnswer(params: {
     layerSummary,
     teacherEvaluation,
     dailyHalachot: dailyHalachot.length > 0 ? dailyHalachot : undefined,
+    deepStudyLayers: deepStudyLayers.length > 0 ? deepStudyLayers : undefined,
+    structuredLesson,
     followUps,
     provider: params.provider,
     model: params.model,

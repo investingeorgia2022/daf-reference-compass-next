@@ -35,13 +35,36 @@ export type TorahProviderPreference = 'auto' | 'gemini' | 'openai';
 
 export type TorahActiveProvider = 'gemini' | 'openai' | 'none';
 
-export const TORAH_STUDY_MODES = ['qa', 'teacher', 'daily_halachot'] as const;
+export const TORAH_STUDY_MODES = [
+  'qa',
+  'teacher',
+  'daily_halachot',
+  'deep_study',
+  'compare_opinions',
+  'structured_study',
+] as const;
 export type TorahStudyMode = (typeof TORAH_STUDY_MODES)[number];
 
 export const TORAH_STUDY_LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
 export type TorahStudyLevel = (typeof TORAH_STUDY_LEVELS)[number];
 
 export type TorahPositionBasis = 'explicit' | 'inferred';
+
+export type TorahDeepStudyLayerKind =
+  | 'tanakh'
+  | 'mishnah'
+  | 'talmud'
+  | 'rishonim'
+  | 'shulchan_aruch'
+  | 'acharonim'
+  | 'responsa';
+
+export type TorahStudyEventType =
+  | 'lesson_completed'
+  | 'answer_correct'
+  | 'answer_incorrect'
+  | 'topic_studied'
+  | 'chavruta_discussion_saved';
 
 export interface RetrievedTorahSource {
   /** Opaque citation identifier passed to the model, e.g. S1, S2 */
@@ -163,6 +186,10 @@ export interface TorahTeacherEvaluation {
   hint?: string | undefined;
   fullAnswer?: string | undefined;
   answerRevealed: boolean;
+  /** True when an expected answer is stored server-side and omitted until explicitly revealed. */
+  hasHiddenAnswer?: boolean | undefined;
+  /** Opaque single-use server token allowing guest learners to reveal their own answer. */
+  revealToken?: string | undefined;
   followUpQuestion?: string | undefined;
   sourceIds: string[];
 }
@@ -185,6 +212,37 @@ export interface TorahRulingBreakdown {
   segulah?: string | undefined;
   practice?: string | undefined;
   disputed?: string | undefined;
+  historical?: string | undefined;
+}
+
+export interface TorahDeepStudyLayer {
+  layer: TorahDeepStudyLayerKind;
+  title: string;
+  summary: string;
+  sourceIds: string[];
+}
+
+export interface TorahStructuredLessonTerm {
+  term: string;
+  explanation: string;
+}
+
+export interface TorahStructuredLessonCommentary {
+  authority: string;
+  summary: string;
+  sourceIds: string[];
+}
+
+export interface TorahStructuredLesson {
+  topic: string;
+  sourceRef?: string | undefined;
+  hebrewOriginal?: string | undefined;
+  georgianTranslation?: string | undefined;
+  difficultTerms: TorahStructuredLessonTerm[];
+  commentaries: TorahStructuredLessonCommentary[];
+  interpretationComparison?: string | undefined;
+  comprehensionQuestion?: string | undefined;
+  sourceIds: string[];
 }
 
 export interface TorahOpinionConflict {
@@ -220,6 +278,8 @@ export interface TorahStructuredAnswer {
   layerSummary?: TorahLayerSummary | undefined;
   teacherEvaluation?: TorahTeacherEvaluation | undefined;
   dailyHalachot?: TorahDailyHalachaItem[] | undefined;
+  deepStudyLayers?: TorahDeepStudyLayer[] | undefined;
+  structuredLesson?: TorahStructuredLesson | undefined;
   followUps: string[];
   provider: TorahActiveProvider;
   model: string;
@@ -251,6 +311,8 @@ export interface TorahAiMessageRecord {
   layerSummary?: TorahLayerSummary | undefined;
   teacherEvaluation?: TorahTeacherEvaluation | undefined;
   dailyHalachot?: TorahDailyHalachaItem[] | undefined;
+  deepStudyLayers?: TorahDeepStudyLayer[] | undefined;
+  structuredLesson?: TorahStructuredLesson | undefined;
   followUps: string[];
   provider?: string | undefined;
   model?: string | undefined;
@@ -295,6 +357,97 @@ export interface TorahLessonProgressRecord {
   lastScore?: number | null | undefined;
   notes?: string | null | undefined;
   updatedAt: string;
+}
+
+export interface TorahBookmarkedQuestionRecord {
+  id: string;
+  sessionId?: string | null | undefined;
+  messageId?: string | null | undefined;
+  question: string;
+  answerSummary: string;
+  topicScope: TorahTopicScope;
+  mode: TorahStudyMode;
+  canonicalRefs: string[];
+  note?: string | null | undefined;
+  createdAt: string;
+}
+
+export interface TorahStudyEventRecord {
+  id: string;
+  eventType: TorahStudyEventType;
+  lessonKey?: string | null | undefined;
+  topic: string;
+  topicScope: TorahTopicScope;
+  mode: TorahStudyMode;
+  studyLevel: TorahStudyLevel;
+  metadata?: Record<string, unknown> | undefined;
+  createdAt: string;
+}
+
+export interface TorahRecommendedLesson {
+  lessonKey: string;
+  title: string;
+  scope: TorahTopicScope;
+  mode: TorahStudyMode;
+  prompt: string;
+  reason: string;
+}
+
+export interface TorahLearningProfileSummary {
+  completedLessonsCount: number;
+  inProgressLessonsCount: number;
+  streakDays: number;
+  topicsStudied: string[];
+  correctAnswers: number;
+  incorrectAnswers: number;
+  accuracyPercent: number | null;
+  savedDiscussionsCount: number;
+  recommendedLevel: TorahStudyLevel;
+  recommendedLessons: TorahRecommendedLesson[];
+}
+
+export interface TorahChavrutaHighlight {
+  id: string;
+  quote: string;
+  note?: string | undefined;
+  authorName?: string | undefined;
+  sourceRef?: string | undefined;
+  createdAt: string;
+}
+
+export interface TorahChavrutaSavedDiscussionRecord {
+  id: string;
+  roomId?: string | null | undefined;
+  roomTitle: string;
+  inviteCode?: string | null | undefined;
+  folioLabel?: string | null | undefined;
+  sourceRef?: string | null | undefined;
+  sourceText?: string | null | undefined;
+  highlights: TorahChavrutaHighlight[];
+  messages: Array<{ senderName: string; kind: string; text: string; createdAt?: string }>;
+  summaryNote?: string | null | undefined;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TorahKnowledgeCategory =
+  | 'topics'
+  | 'books'
+  | 'tractates'
+  | 'halacha'
+  | 'primary'
+  | 'commentaries';
+
+export interface TorahKnowledgeNode {
+  id: string;
+  category: TorahKnowledgeCategory;
+  scope: TorahTopicScope;
+  canonicalRef: string;
+  query: string;
+  labels: Record<TorahAiLang, string>;
+  description: Record<TorahAiLang, string>;
+  localTalmud?: { tractateId: string; dafId: string } | undefined;
+  relatedIds: string[];
 }
 
 export interface TorahSseRetrievalEvent {

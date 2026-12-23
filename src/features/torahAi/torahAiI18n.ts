@@ -130,6 +130,105 @@ export interface TorahAiStrings {
   scopes: Record<TorahTopicScope, string>;
   rulingLabels: Record<TorahRulingKind, string>;
   verificationLabels: Record<TorahVerificationStatus, string>;
+  // Stage 5 additions
+  historicalLabel: string;
+  continueLearningTitle: string;
+  continueLearningResume: string;
+  continueLearningIncomplete: string;
+  deepStudyTitle: string;
+  deepStudySubtitle: string;
+  deepStudyLayersTitle: string;
+  deepStudyLayerLabels: {
+    tanakh: string;
+    mishnah: string;
+    talmud: string;
+    rishonim: string;
+    shulchan_aruch: string;
+    acharonim: string;
+    responsa: string;
+  };
+  compareTitle: string;
+  compareSubtitle: string;
+  structuredTitle: string;
+  structuredSubtitle: string;
+  structuredStepLabel: (step: number, total: number) => string;
+  structuredSteps: string[];
+  structuredNextStep: string;
+  structuredPrevStep: string;
+  structuredStartTopic: string;
+  structuredDifficultTerms: string;
+  structuredCommentaries: string;
+  structuredCompareInterpretations: string;
+  structuredComprehensionLabel: string;
+  structuredAnswerPlaceholder: string;
+  structuredEvaluateBtn: string;
+  structuredCompleteBtn: string;
+  structuredSavedMsg: string;
+  structuredTranslationLabel: string;
+  structuredNoTranslationNote: string;
+  bookmarkQuestion: string;
+  questionBookmarked: string;
+  bookmarkedQuestionsTab: string;
+  emptyBookmarks: string;
+  knowledgeNavBtn: string;
+  knowledgeNavTitle: string;
+  knowledgeNavSubtitle: string;
+  knowledgeSearchPlaceholder: string;
+  knowledgeCategories: {
+    all: string;
+    topics: string;
+    books: string;
+    tractates: string;
+    halacha: string;
+    primary: string;
+    commentaries: string;
+  };
+  knowledgeRelated: string;
+  knowledgeOpenSource: string;
+  knowledgeAskRabbi: string;
+  knowledgeDeepStudy: string;
+  knowledgeCompare: string;
+  knowledgeStructured: string;
+  knowledgeLoading: string;
+  knowledgeNoResults: string;
+  knowledgeLoadError: string;
+  profileBtn: string;
+  profileTitle: string;
+  profileSubtitle: string;
+  profileGuestNote: string;
+  profileStreakDays: string;
+  profileCompletedLessons: string;
+  profileAccuracy: string;
+  profileLevel: string;
+  profileTopicsStudied: string;
+  profileSavedSources: string;
+  profileSavedQuestions: string;
+  profileSavedDiscussions: string;
+  profileRecommendedTitle: string;
+  profileHistoryTitle: string;
+  profileNoRecommendations: string;
+  profileNoTopics: string;
+  profileCorrectIncorrect: (correct: number, incorrect: number) => string;
+  chavrutaStudyTab: string;
+  chavrutaStudyTitle: string;
+  chavrutaLookupPlaceholder: string;
+  chavrutaLookupBtn: string;
+  chavrutaHighlightPlaceholder: string;
+  chavrutaHighlightBtn: string;
+  chavrutaHighlightsTitle: string;
+  chavrutaNoHighlights: string;
+  chavrutaAskAboutPassage: string;
+  chavrutaCompareOpinions: string;
+  chavrutaShareNotePlaceholder: string;
+  chavrutaShareNoteBtn: string;
+  chavrutaSaveDiscussion: string;
+  chavrutaDiscussionSaved: string;
+  chavrutaResumeTitle: string;
+  chavrutaNoSavedDiscussions: string;
+  chavrutaMigrationNote: string;
+  chavrutaLoadDiscussion: string;
+  chavrutaDeleteDiscussion: string;
+  chavrutaSignInNote: string;
 }
 
 const KA_STRINGS: TorahAiStrings = {
@@ -237,6 +336,9 @@ const KA_STRINGS: TorahAiStrings = {
     qa: 'კითხვა-პასუხი',
     teacher: 'ხავრუთა მასწავლებელი',
     daily_halachot: '2 ჰალახა დღეში',
+    deep_study: 'სიღრმისეული სწავლა',
+    compare_opinions: 'აზრთა შედარება',
+    structured_study: 'გიდიანი სწავლა',
   },
   levelLabels: {
     beginner: 'დამწყები',
@@ -297,6 +399,114 @@ const KA_STRINGS: TorahAiStrings = {
     partial: 'ნაწილობრივ დადასტურებული',
     insufficient: 'არასაკმარისი წყარო',
   },
+  historicalLabel: 'ისტორიული / განმარტებითი ცნობა',
+  continueLearningTitle: 'სწავლის გაგრძელება',
+  continueLearningResume: 'გაგრძელება',
+  continueLearningIncomplete: 'დაუსრულებელი გაკვეთილი',
+  deepStudyTitle: 'სიღრმისეული მრავალშრიანი სწავლა',
+  deepStudySubtitle: 'თემის კვლევა თანახიდან, მიშნიდან, ბავლი/იერუშალმიდან რიშონიმებამდე, შულხან არუხი & რემამდე, ახარონიმებამდე და რესპონსებამდე',
+  deepStudyLayersTitle: 'წყაროების შრეები',
+  deepStudyLayerLabels: {
+    tanakh: 'თანახი',
+    mishnah: 'მიშნა',
+    talmud: 'თალმუდი (ბავლი / იერუშალმი)',
+    rishonim: 'რიშონიმები',
+    shulchan_aruch: 'შულხან არუხი და რემა',
+    acharonim: 'ახარონიმები',
+    responsa: 'რესპონსები',
+  },
+  compareTitle: 'აზრთა შედარება (სეფარდული და აშკენაზური)',
+  compareSubtitle: 'მხოლოდ გადამოწმებული წყაროებით დადასტურებული განსხვავებები და საერთო პოზიციები',
+  structuredTitle: 'სტრუქტურირებული თორის სწავლა',
+  structuredSubtitle: '9-ნაბიჯიანი გიდიანი პროცესი: წყარო, თარგმანი, ტერმინები, კომენტარები, შემოწმება და პროგრესი',
+  structuredStepLabel: (step, total) => `ნაბიჯი ${step} / ${total}`,
+  structuredSteps: [
+    'თემის არჩევა',
+    'პირველწყარო',
+    'ებრაული და თარგმანი',
+    'რთული ტერმინები',
+    'კომენტარები',
+    'ინტერპრეტაციების შედარება',
+    'გაგების კითხვა',
+    'პასუხის შეფასება',
+    'პროგრესის შენახვა',
+  ],
+  structuredNextStep: 'შემდეგი ნაბიჯი',
+  structuredPrevStep: 'წინა ნაბიჯი',
+  structuredStartTopic: 'გაკვეთილის დაწყება',
+  structuredDifficultTerms: 'რთული ტერმინები',
+  structuredCommentaries: 'შესაბამისი კომენტარები',
+  structuredCompareInterpretations: 'ინტერპრეტაციების შედარება',
+  structuredComprehensionLabel: 'გაგების შესამოწმებელი კითხვა',
+  structuredAnswerPlaceholder: 'დაწერეთ თქვენი პასუხი შეფასებისთვის...',
+  structuredEvaluateBtn: 'პასუხის შეფასება',
+  structuredCompleteBtn: 'გაკვეთილის დასრულებად შენახვა',
+  structuredSavedMsg: 'გაკვეთილის პროგრესი შენახულია.',
+  structuredTranslationLabel: 'თარგმანი / AI განმარტება',
+  structuredNoTranslationNote: 'თარგმანი გამოჩნდება წყაროს ჩატვირთვის შემდეგ.',
+  bookmarkQuestion: 'კითხვის შენახვა',
+  questionBookmarked: 'შენახულია',
+  bookmarkedQuestionsTab: 'კითხვები',
+  emptyBookmarks: 'შენახული კითხვები ჯერ არ არის.',
+  knowledgeNavBtn: 'ბიბლიოთეკა',
+  knowledgeNavTitle: 'თორის ცოდნის ნავიგაცია',
+  knowledgeNavSubtitle: 'დაკავშირებული თემები, წიგნები, ტრაქტატები, ჰალახური საკითხები და კომენტარები',
+  knowledgeSearchPlaceholder: 'მოძებნეთ თემა, ტრაქტატი ან სიმანი...',
+  knowledgeCategories: {
+    all: 'ყველა',
+    topics: 'თემები',
+    books: 'წიგნები და თავები',
+    tractates: 'ტრაქტატები და დაფები',
+    halacha: 'ჰალახური საკითხები',
+    primary: 'პირველწყაროები',
+    commentaries: 'კომენტარები',
+  },
+  knowledgeRelated: 'დაკავშირებული წყაროები',
+  knowledgeOpenSource: 'წყაროს ნახვა',
+  knowledgeAskRabbi: 'ჰკითხე რაბის',
+  knowledgeDeepStudy: 'სიღრმისეული',
+  knowledgeCompare: 'შედარება',
+  knowledgeStructured: 'გიდიანი გაკვეთილი',
+  knowledgeLoading: 'იტვირთება გადამოწმებული წყაროები...',
+  knowledgeNoResults: 'შესაბამისი ჩანაწერი ვერ მოიძებნა.',
+  knowledgeLoadError: 'წყაროს ჩატვირთვა ვერ მოხერხდა.',
+  profileBtn: 'ჩემი პროგრესი',
+  profileTitle: 'პერსონალური სწავლის პროგრესი',
+  profileSubtitle: 'მხოლოდ თქვენს ანგარიშში რეალურად შენახული სწავლის შედეგები',
+  profileGuestNote: 'სწავლის სტატისტიკის, სტრიქის და შენახული კითხვების სანახავად შედით ანგარიშში.',
+  profileStreakDays: 'ყოველდღიური სერია',
+  profileCompletedLessons: 'დასრულებული გაკვეთილები',
+  profileAccuracy: 'სიზუსტე',
+  profileLevel: 'სწავლის დონე',
+  profileTopicsStudied: 'შესწავლილი თემები',
+  profileSavedSources: 'შენახული წყაროები',
+  profileSavedQuestions: 'შენახული კითხვები',
+  profileSavedDiscussions: 'ხავრუთას დისკუსიები',
+  profileRecommendedTitle: 'რეკომენდებული შემდეგი გაკვეთილები',
+  profileHistoryTitle: 'სწავლის ისტორია',
+  profileNoRecommendations: 'ჯერ არ არის რეკომენდაციები.',
+  profileNoTopics: 'ჯერ არცერთი თემა არ არის ჩაწერილი.',
+  profileCorrectIncorrect: (correct, incorrect) => `${correct} სწორი · ${incorrect} არასწორი`,
+  chavrutaStudyTab: 'სწავლა',
+  chavrutaStudyTitle: 'ჭკვიანი ხავრუთა — წყაროს განხილვა',
+  chavrutaLookupPlaceholder: 'მაგ: Berakhot 2a ან Shulchan Arukh OC 253',
+  chavrutaLookupBtn: 'მოძებნა',
+  chavrutaHighlightPlaceholder: 'მონიშნეთ სიტყვა ან ფრაზა გასარჩევად...',
+  chavrutaHighlightBtn: 'მონიშვნა',
+  chavrutaHighlightsTitle: 'მონიშნული ფრაგმენტები',
+  chavrutaNoHighlights: 'ჯერ არცერთი ფრაგმენტი არ არის მონიშნული.',
+  chavrutaAskAboutPassage: 'ჰკითხე AI რაბის',
+  chavrutaCompareOpinions: 'აზრების შედარება',
+  chavrutaShareNotePlaceholder: 'გააზიარეთ კითხვა ან ინტერპრეტაცია...',
+  chavrutaShareNoteBtn: 'გაზიარება',
+  chavrutaSaveDiscussion: 'დისკუსიის შენახვა',
+  chavrutaDiscussionSaved: 'დისკუსია შენახულია.',
+  chavrutaResumeTitle: 'შენახული სესიების გაგრძელება',
+  chavrutaNoSavedDiscussions: 'შენახული ხავრუთას დისკუსიები ჯერ არ არის.',
+  chavrutaMigrationNote: 'დისკუსიების შენახვა საჭიროებს Stage 5 მონაცემთა ბაზის მიგრაციას.',
+  chavrutaLoadDiscussion: 'გახსნა',
+  chavrutaDeleteDiscussion: 'წაშლა',
+  chavrutaSignInNote: 'დისკუსიების შესანახად შედით ანგარიშში.',
 };
 
 const HE_STRINGS: TorahAiStrings = {
@@ -404,6 +614,9 @@ const HE_STRINGS: TorahAiStrings = {
     qa: 'שאלות ותשובות',
     teacher: 'חברותא חכמה',
     daily_halachot: '2 הלכות ביום',
+    deep_study: 'לימוד מעמיק',
+    compare_opinions: 'השוואת דעות',
+    structured_study: 'לימוד מודרך',
   },
   levelLabels: {
     beginner: 'מתחיל',
@@ -464,6 +677,114 @@ const HE_STRINGS: TorahAiStrings = {
     partial: 'אימות חלקי',
     insufficient: 'ראיות לא מספיקות',
   },
+  historicalLabel: 'רקע היסטורי / הסבר',
+  continueLearningTitle: 'המשך לימוד',
+  continueLearningResume: 'המשך',
+  continueLearningIncomplete: 'שיעור בתהליך',
+  deepStudyTitle: 'לימוד מעמיק רב-שכבתי',
+  deepStudySubtitle: 'עיון בסוגיה לאורך הדורות: תנ״ך, משנה, בבלי וירושלמי, ראשונים, שו״ע ורמ״א, אחרונים ושו״ת',
+  deepStudyLayersTitle: 'שכבות המקורות',
+  deepStudyLayerLabels: {
+    tanakh: 'תנ״ך',
+    mishnah: 'משנה',
+    talmud: 'תלמוד (בבלי / ירושלמי)',
+    rishonim: 'ראשונים',
+    shulchan_aruch: 'שולחן ערוך ורמ״א',
+    acharonim: 'אחרונים',
+    responsa: 'שו״ת',
+  },
+  compareTitle: 'השוואת דעות (ספרדים ואשכנזים)',
+  compareSubtitle: 'הצגת הבדלים ודעות משותפות רק כאשר מקורות מאומתים תומכים בכך',
+  structuredTitle: 'לימוד תורה מובנה',
+  structuredSubtitle: 'מסלול מודרך בן 9 שלבים: מקור, תרגום, מונחים, פרשנויות, הערכה ושמירת התקדמות',
+  structuredStepLabel: (step, total) => `שלב ${step} מתוך ${total}`,
+  structuredSteps: [
+    'בחירת נושא',
+    'מקור ראשוני',
+    'עברית ותרגום',
+    'מונחים קשים',
+    'מפרשים',
+    'השוואת פרשנויות',
+    'שאלת הבנה',
+    'הערכת תשובה',
+    'שמירת התקדמות',
+  ],
+  structuredNextStep: 'שלב הבא',
+  structuredPrevStep: 'שלב קודם',
+  structuredStartTopic: 'התחל שיעור',
+  structuredDifficultTerms: 'מונחים קשים',
+  structuredCommentaries: 'מפרשים רלוונטיים',
+  structuredCompareInterpretations: 'השוואת פרשנויות',
+  structuredComprehensionLabel: 'שאלת הבנה',
+  structuredAnswerPlaceholder: 'כתבו את תשובתכם להערכה...',
+  structuredEvaluateBtn: 'בדוק תשובה',
+  structuredCompleteBtn: 'שמור כשיעור שהושלם',
+  structuredSavedMsg: 'התקדמות השיעור נשמרה.',
+  structuredTranslationLabel: 'תרגום / הסבר AI',
+  structuredNoTranslationNote: 'התרגום יוצג לאחר טעינת המקור.',
+  bookmarkQuestion: 'שמור שאלה',
+  questionBookmarked: 'נשמר',
+  bookmarkedQuestionsTab: 'שאלות',
+  emptyBookmarks: 'אין עדיין שאלות שמורות.',
+  knowledgeNavBtn: 'ספרייה',
+  knowledgeNavTitle: 'ניווט בידע תורני',
+  knowledgeNavSubtitle: 'נושאים, ספרים, מסכתות, הלכות, מקורות ראשוניים ומפרשים מקושרים',
+  knowledgeSearchPlaceholder: 'חפשו נושא, מסכת או סימן...',
+  knowledgeCategories: {
+    all: 'הכל',
+    topics: 'נושאים',
+    books: 'ספרים ופרקים',
+    tractates: 'מסכתות ודפים',
+    halacha: 'הלכה',
+    primary: 'מקורות ראשוניים',
+    commentaries: 'מפרשים',
+  },
+  knowledgeRelated: 'מקורות קשורים',
+  knowledgeOpenSource: 'הצג מקור',
+  knowledgeAskRabbi: 'שאל את הרב',
+  knowledgeDeepStudy: 'לימוד מעמיק',
+  knowledgeCompare: 'השווה דעות',
+  knowledgeStructured: 'שיעור מודרך',
+  knowledgeLoading: 'טוען מקורות מאומתים...',
+  knowledgeNoResults: 'לא נמצאו תוצאות.',
+  knowledgeLoadError: 'לא ניתן לטעון את המקור.',
+  profileBtn: 'ההתקדמות שלי',
+  profileTitle: 'התקדמות לימוד אישית',
+  profileSubtitle: 'מבוסס אך ורק על נתוני הלימוד השמורים בחשבונך',
+  profileGuestNote: 'התחברו כדי לעקוב אחר רצף הימים, דיוק, שיעורים שהושלמו ושאלות שמורות.',
+  profileStreakDays: 'רצף יומי',
+  profileCompletedLessons: 'שיעורים שהושלמו',
+  profileAccuracy: 'דיוק תשובות',
+  profileLevel: 'רמת לימוד',
+  profileTopicsStudied: 'נושאים שנלמדו',
+  profileSavedSources: 'מקורות שמורים',
+  profileSavedQuestions: 'שאלות שמורות',
+  profileSavedDiscussions: 'דיוני חברותא',
+  profileRecommendedTitle: 'שיעורים מומלצים להמשך',
+  profileHistoryTitle: 'היסטוריית לימוד',
+  profileNoRecommendations: 'אין עדיין המלצות.',
+  profileNoTopics: 'טרם נרשמו נושאים.',
+  profileCorrectIncorrect: (correct, incorrect) => `${correct} נכונות · ${incorrect} שגויות`,
+  chavrutaStudyTab: 'לימוד',
+  chavrutaStudyTitle: 'חברותא חכמה — לימוד מקור',
+  chavrutaLookupPlaceholder: 'למשל: Berakhot 2a או Shulchan Arukh OC 253',
+  chavrutaLookupBtn: 'חיפוש',
+  chavrutaHighlightPlaceholder: 'הדגישו מילה או משפט לדיון...',
+  chavrutaHighlightBtn: 'הדגשה',
+  chavrutaHighlightsTitle: 'קטעים מודגשים',
+  chavrutaNoHighlights: 'אין עדיין קטעים מודגשים.',
+  chavrutaAskAboutPassage: 'שאל רב AI',
+  chavrutaCompareOpinions: 'השווה דעות',
+  chavrutaShareNotePlaceholder: 'שתפו שאלה או פרשנות...',
+  chavrutaShareNoteBtn: 'שיתוף',
+  chavrutaSaveDiscussion: 'שמור דיון',
+  chavrutaDiscussionSaved: 'הדיון נשמר.',
+  chavrutaResumeTitle: 'המשך דיונים שמורים',
+  chavrutaNoSavedDiscussions: 'אין עדיין דיוני חברותא שמורים.',
+  chavrutaMigrationNote: 'שמירת דיונים דורשת את מיגרציית Stage 5 במסד הנתונים.',
+  chavrutaLoadDiscussion: 'טען',
+  chavrutaDeleteDiscussion: 'מחיקה',
+  chavrutaSignInNote: 'התחברו כדי לשמור ולשחזר דיונים.',
 };
 
 const EN_STRINGS: TorahAiStrings = {
@@ -571,6 +892,9 @@ const EN_STRINGS: TorahAiStrings = {
     qa: 'Q&A Study',
     teacher: 'Smart Chavruta',
     daily_halachot: '2 Halachot Daily',
+    deep_study: 'Deep Study',
+    compare_opinions: 'Compare Opinions',
+    structured_study: 'Guided Study',
   },
   levelLabels: {
     beginner: 'Beginner',
@@ -631,6 +955,114 @@ const EN_STRINGS: TorahAiStrings = {
     partial: 'Partially verified',
     insufficient: 'Insufficient evidence',
   },
+  historicalLabel: 'Historical / explanatory context',
+  continueLearningTitle: 'Continue Learning',
+  continueLearningResume: 'Resume',
+  continueLearningIncomplete: 'In-progress lesson',
+  deepStudyTitle: 'Deep Multi-Layer Study',
+  deepStudySubtitle: 'Explore a topic across Tanakh, Mishnah, Bavli & Yerushalmi, Rishonim, Shulchan Aruch & Rema, Acharonim, and Responsa',
+  deepStudyLayersTitle: 'Source Layers',
+  deepStudyLayerLabels: {
+    tanakh: 'Tanakh',
+    mishnah: 'Mishnah',
+    talmud: 'Talmud (Bavli / Yerushalmi)',
+    rishonim: 'Rishonim',
+    shulchan_aruch: 'Shulchan Aruch & Rema',
+    acharonim: 'Acharonim',
+    responsa: 'Responsa',
+  },
+  compareTitle: 'Compare Opinions (Sephardic & Ashkenazi)',
+  compareSubtitle: 'Distinguishes Sephardic and Ashkenazi approaches only when verified sources support it',
+  structuredTitle: 'Structured Torah Study',
+  structuredSubtitle: '9-step guided flow: source, translation, terms, commentaries, evaluation, and saved progress',
+  structuredStepLabel: (step, total) => `Step ${step} of ${total}`,
+  structuredSteps: [
+    'Select topic',
+    'Original source',
+    'Hebrew & translation',
+    'Difficult terms',
+    'Commentaries',
+    'Compare interpretations',
+    'Comprehension check',
+    'Evaluate response',
+    'Save progress',
+  ],
+  structuredNextStep: 'Next step',
+  structuredPrevStep: 'Previous step',
+  structuredStartTopic: 'Start lesson',
+  structuredDifficultTerms: 'Difficult terms',
+  structuredCommentaries: 'Relevant commentaries',
+  structuredCompareInterpretations: 'Compare interpretations',
+  structuredComprehensionLabel: 'Comprehension question',
+  structuredAnswerPlaceholder: 'Write your answer for evaluation...',
+  structuredEvaluateBtn: 'Evaluate answer',
+  structuredCompleteBtn: 'Save lesson completed',
+  structuredSavedMsg: 'Lesson progress saved.',
+  structuredTranslationLabel: 'Translation / AI explanation',
+  structuredNoTranslationNote: 'Translation appears after loading a verified source.',
+  bookmarkQuestion: 'Bookmark question',
+  questionBookmarked: 'Bookmarked',
+  bookmarkedQuestionsTab: 'Questions',
+  emptyBookmarks: 'No bookmarked questions yet.',
+  knowledgeNavBtn: 'Library',
+  knowledgeNavTitle: 'Torah Knowledge Navigation',
+  knowledgeNavSubtitle: 'Connected topics, books, tractates, halachic subjects, primary sources, and commentaries',
+  knowledgeSearchPlaceholder: 'Search topic, tractate, or siman...',
+  knowledgeCategories: {
+    all: 'All',
+    topics: 'Topics',
+    books: 'Books & Chapters',
+    tractates: 'Tractates & Dapim',
+    halacha: 'Halachic Subjects',
+    primary: 'Primary Sources',
+    commentaries: 'Commentaries',
+  },
+  knowledgeRelated: 'Related sources',
+  knowledgeOpenSource: 'View source',
+  knowledgeAskRabbi: 'Ask Rabbi',
+  knowledgeDeepStudy: 'Deep Study',
+  knowledgeCompare: 'Compare',
+  knowledgeStructured: 'Guided Lesson',
+  knowledgeLoading: 'Loading verified sources...',
+  knowledgeNoResults: 'No matching entries found.',
+  knowledgeLoadError: 'Could not load source.',
+  profileBtn: 'My Progress',
+  profileTitle: 'Personal Learning Progress',
+  profileSubtitle: 'Computed strictly from real saved activity in your account',
+  profileGuestNote: 'Sign in to track daily streak, accuracy, completed lessons, and saved questions.',
+  profileStreakDays: 'Daily streak',
+  profileCompletedLessons: 'Completed lessons',
+  profileAccuracy: 'Accuracy',
+  profileLevel: 'Study level',
+  profileTopicsStudied: 'Topics studied',
+  profileSavedSources: 'Saved sources',
+  profileSavedQuestions: 'Bookmarked questions',
+  profileSavedDiscussions: 'Chavruta discussions',
+  profileRecommendedTitle: 'Recommended next lessons',
+  profileHistoryTitle: 'Study history',
+  profileNoRecommendations: 'No recommendations yet.',
+  profileNoTopics: 'No topics recorded yet.',
+  profileCorrectIncorrect: (correct, incorrect) => `${correct} correct · ${incorrect} incorrect`,
+  chavrutaStudyTab: 'Study',
+  chavrutaStudyTitle: 'Smart Chavruta — Source Study',
+  chavrutaLookupPlaceholder: 'e.g. Berakhot 2a or Shulchan Arukh OC 253',
+  chavrutaLookupBtn: 'Look up',
+  chavrutaHighlightPlaceholder: 'Highlight a word or sentence to discuss...',
+  chavrutaHighlightBtn: 'Highlight',
+  chavrutaHighlightsTitle: 'Highlighted passages',
+  chavrutaNoHighlights: 'No highlighted passages yet.',
+  chavrutaAskAboutPassage: 'Ask AI Rabbi',
+  chavrutaCompareOpinions: 'Compare opinions',
+  chavrutaShareNotePlaceholder: 'Share a question or interpretation...',
+  chavrutaShareNoteBtn: 'Share',
+  chavrutaSaveDiscussion: 'Save discussion',
+  chavrutaDiscussionSaved: 'Discussion saved.',
+  chavrutaResumeTitle: 'Resume saved sessions',
+  chavrutaNoSavedDiscussions: 'No saved Chavruta discussions yet.',
+  chavrutaMigrationNote: 'Saving discussions requires the Stage 5 database migration.',
+  chavrutaLoadDiscussion: 'Open',
+  chavrutaDeleteDiscussion: 'Delete',
+  chavrutaSignInNote: 'Sign in to save and resume discussions.',
 };
 
 export function getTorahAiStrings(lang: TorahAiLang): TorahAiStrings {

@@ -82,9 +82,12 @@ import { useAvatarSync } from './useAvatarSync';
 import { loadGeminiSettings } from '../../talmud/utils/geminiSettings';
 import { GeminiSettingsSection } from '../../talmud/components/GeminiSettingsSection';
 import { ChavrutaContextDrawer } from './ChavrutaContextDrawer';
+import { ChavrutaStudyTab } from './ChavrutaStudyTab';
 import { ChavrutaVisualStudio } from './ChavrutaVisualStudio';
 import { getVisualKindLabel } from './visualTypes';
 import { loadDafSyncEnabled, saveDafSyncEnabled } from './contextTextTypes';
+import { getTorahAiStrings } from '../torahAi/torahAiI18n';
+import { normalizeTorahAiLang } from '../torahAi/torahAiTypes';
 
 const NAME_STORAGE_KEY = 'chavruta-room-display-name-v1';
 const OWNED_ROOMS_STORAGE_KEY = 'chavruta-owned-rooms-v1';
@@ -209,7 +212,7 @@ export interface ChavrutaGroupRoomWorkspaceProps {
 }
 
 type LobbySubMode = 'browse' | 'create' | 'prejoin';
-type ActiveSideTab = 'none' | 'participants' | 'chat';
+type ActiveSideTab = 'none' | 'participants' | 'chat' | 'study';
 
 export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProps> = ({
   open,
@@ -293,7 +296,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [showDeviceSettings, setShowDeviceSettings] = useState<boolean>(false);
   const [showGeminiSettings, setShowGeminiSettings] = useState<boolean>(false);
   const [showContextDrawer, setShowContextDrawer] = useState<boolean>(false);
-  const [mobileRoomTab, setMobileRoomTab] = useState<'video' | 'chat' | 'participants'>('video');
+  const [mobileRoomTab, setMobileRoomTab] = useState<'video' | 'chat' | 'participants' | 'study'>('video');
   const [mobileActionsOpen, setMobileActionsOpen] = useState<boolean>(false);
   const [inviteLinkMode, setInviteLinkMode] = useState<'primary' | 'backup'>('primary');
   const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
@@ -1468,7 +1471,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         <nav
           data-testid="chavruta-mobile-tabs"
           aria-label={s.studyRoomTitle}
-          className={`${isMobileCollapsed ? 'hidden' : 'grid lg:hidden'} shrink-0 grid-cols-3 border-b border-[#C69E4B]/20 bg-[#0E1015]/95 px-2 py-1 gap-1`}
+          className={`${isMobileCollapsed ? 'hidden' : 'grid lg:hidden'} shrink-0 grid-cols-4 border-b border-[#C69E4B]/20 bg-[#0E1015]/95 px-2 py-1 gap-1`}
         >
           <button
             type="button"
@@ -1518,13 +1521,30 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               setSideTab('participants');
               setSideCollapsed(false);
             }}
-            className={`min-h-[44px] rounded-lg text-[12.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+            className={`min-h-[44px] rounded-lg text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
               mobileRoomTab === 'participants'
                 ? 'bg-[#C69E4B]/22 text-[#FFF6DC] border border-[#C69E4B]/50'
                 : 'text-[#B7B0A1] hover:text-[#E4CFA3] border border-transparent'
             }`}
           >
             {s.participantsTab} ({room.participants.length})
+          </button>
+          <button
+            type="button"
+            data-testid="chavruta-mobile-tab-study"
+            aria-pressed={mobileRoomTab === 'study'}
+            onClick={() => {
+              setMobileRoomTab('study');
+              setSideTab('study');
+              setSideCollapsed(false);
+            }}
+            className={`min-h-[44px] rounded-lg text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              mobileRoomTab === 'study'
+                ? 'bg-[#C69E4B]/22 text-[#FFF6DC] border border-[#C69E4B]/50'
+                : 'text-[#B7B0A1] hover:text-[#E4CFA3] border border-transparent'
+            }`}
+          >
+            {getTorahAiStrings(normalizeTorahAiLang(activeLang)).chavrutaStudyTab}
           </button>
         </nav>
 
@@ -2229,7 +2249,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           {sideTab !== 'none' && (
             <aside
               className={`min-h-0 flex-col border-t-0 lg:border-s border-[#C69E4B]/22 bg-[#101217]/95 transition-all duration-200 ${
-                mobileRoomTab === 'chat' || mobileRoomTab === 'participants'
+                mobileRoomTab === 'chat' || mobileRoomTab === 'participants' || mobileRoomTab === 'study'
                   ? 'flex flex-1'
                   : 'hidden lg:flex'
               } ${
@@ -2271,6 +2291,21 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                 </button>
                 <button
                   type="button"
+                  data-testid="chavruta-side-tab-study"
+                  onClick={() => {
+                    setSideTab('study');
+                    setSideCollapsed(false);
+                  }}
+                  className={`flex-1 h-6 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                    sideTab === 'study' && !sideCollapsed
+                      ? 'bg-[#C69E4B]/25 border border-[#C69E4B]/55 text-[#F6EFE0]'
+                      : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                  }`}
+                >
+                  {getTorahAiStrings(normalizeTorahAiLang(activeLang)).chavrutaStudyTab}
+                </button>
+                <button
+                  type="button"
                   data-testid="chavruta-side-section-toggle"
                   onClick={() => setSideCollapsed((v) => !v)}
                   aria-expanded={!sideCollapsed}
@@ -2287,7 +2322,28 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               </div>
 
               {!sideCollapsed &&
-                (sideTab === 'participants' ? (
+                (sideTab === 'study' ? (
+                  <ChavrutaStudyTab
+                    lang={normalizeTorahAiLang(activeLang)}
+                    roomId={room.roomMeta.id}
+                    roomTitle={room.roomMeta.title}
+                    inviteCode={room.roomMeta.inviteCode}
+                    folioLabel={passageContext.folioLabel}
+                    topicContext={formatPassageContextText(passageContext)}
+                    participantName={sanitizeDisplayName(displayName)}
+                    roomChat={room.chat.map((m) => ({
+                      id: m.id,
+                      senderName: m.senderName,
+                      kind: m.kind,
+                      text: m.text,
+                      ...(typeof m.timestamp === 'number'
+                        ? { createdAt: new Date(m.timestamp).toISOString() }
+                        : {}),
+                    }))}
+                    onAskRabbiText={(q) => room.askRabbiText(q)}
+                    onShareToRoomChat={(msg) => room.sendChat(msg)}
+                  />
+                ) : sideTab === 'participants' ? (
                   <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
                     <div
                       data-testid="chavruta-room-invite-card"

@@ -5652,7 +5652,7 @@ export function App() {
 
 
       {!isGlobeOpen && workspaceTab === 'torah-ai' && (
-        <div className="pt-[max(3.5rem,calc(env(safe-area-inset-top)+3.25rem))] w-full min-h-[100dvh]">
+        <div className="fixed inset-x-0 bottom-0 top-[max(3.5rem,calc(env(safe-area-inset-top)+3.25rem))] z-[85] w-full overflow-hidden bg-[#07090D]">
           <TorahAiWorkspace
             initialLang={uiLang}
             onClose={() => setWorkspaceTab('daf')}
@@ -6373,7 +6373,10 @@ export function App() {
       />
 
       {/* UNIFIED STRETCHING BOTTOM NAVIGATION PANEL — SPRING PHYSICS & SLEEK MODERN FILTERING */}
-      {!isGlobeOpen && activeRealm !== 'sefaria-ka' && !isMobileChavrutaSplitActive && (
+      {!isGlobeOpen &&
+        activeRealm !== 'sefaria-ka' &&
+        !isMobileChavrutaSplitActive &&
+        workspaceTab !== 'torah-ai' && (
         <>
           <AnimatePresence>
             {isGlobalBottomSheetOpen && (

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bookmark,
   BookOpen,
   Check,
+  Compass,
   Copy,
   History,
   LogIn,
@@ -12,8 +14,10 @@ import {
   Plus,
   Send,
   Settings,
+  Shield,
   Square,
   Trash2,
+  User,
   Volume2,
   VolumeX,
   X,
@@ -21,13 +25,19 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { DAILY_HALACHA_TOPICS, TEACHER_STARTER_PROMPTS, type DailyHalachaTopic } from './dailyHalachotCatalog';
 import { formatTorahMessageForCopy } from './formatTorahCopy';
+import { buildTorahLearningProfile } from './learningProfile';
 import {
   askTorahStream,
+  bookmarkTorahQuestion,
+  deleteChavrutaDiscussion,
+  deleteTorahBookmarkedQuestion,
   deleteTorahReference,
   deleteTorahSession,
   fetchTorahSessionMessages,
   fetchTorahSessions,
   importGuestTorahSession,
+  recordTorahStudyEvent,
+  revealTeacherAnswer,
   saveTorahLessonProgress,
   saveTorahReference,
 } from './torahAiClient';
@@ -39,17 +49,26 @@ import {
   type TorahAiLang,
   type TorahAiMessageRecord,
   type TorahAiSessionSummary,
+  type TorahBookmarkedQuestionRecord,
+  type TorahChavrutaSavedDiscussionRecord,
   type TorahLessonProgressRecord,
   type TorahProviderPreference,
+  type TorahRecommendedLesson,
   type TorahSavedReferenceRecord,
+  type TorahStudyEventRecord,
   type TorahStudyLevel,
   type TorahStudyMode,
   type TorahTopicScope,
   type VerifiedTorahCitation,
 } from './torahAiTypes';
+import { TorahAccountPanel } from './TorahAccountPanel';
+import { TorahAdminPanel } from './TorahAdminPanel';
 import { TorahAuthModal } from './TorahAuthModal';
+import { TorahKnowledgeNav } from './TorahKnowledgeNav';
 import { TorahOpinionCards } from './TorahOpinionCards';
+import { TorahProgressDashboard } from './TorahProgressDashboard';
 import { TorahSourceCard } from './TorahSourceCard';
+import { TorahStructuredStudyPanel } from './TorahStructuredStudyPanel';
 import { TorahTeacherPanel } from './TorahTeacherPanel';
 import { TwoHalachotCards, TwoHalachotLessonHeader } from './TwoHalachotPanel';
 import { useTorahVoice } from './useTorahVoice';
@@ -98,6 +117,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
   const [sessions, setSessions] = useState<TorahAiSessionSummary[]>([]);
   const [savedRefs, setSavedRefs] = useState<TorahSavedReferenceRecord[]>([]);
   const [lessonProgress, setLessonProgress] = useState<TorahLessonProgressRecord[]>([]);
+  const [bookmarkedQuestions, setBookmarkedQuestions] = useState<TorahBookmarkedQuestionRecord[]>([]);
+  const [studyEvents, setStudyEvents] = useState<TorahStudyEventRecord[]>([]);
+  const [chavrutaDiscussions, setChavrutaDiscussions] = useState<TorahChavrutaSavedDiscussionRecord[]>([]);
+  const [activeView, setActiveView] = useState<'chat' | 'library' | 'profile' | 'account' | 'admin'>('chat');
 
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
@@ -106,11 +129,12 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
   const [lastFailedQuestion, setLastFailedQuestion] = useState<string | null>(null);
 
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [bookmarkedMsgIds, setBookmarkedMsgIds] = useState<Record<string, boolean>>({});
   const [revealedTeacherMsgIds, setRevealedTeacherMsgIds] = useState<Record<string, boolean>>({});
   const [activeCitationMsgId, setActiveCitationMsgId] = useState<string | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarTab, setSidebarTab] = useState<'history' | 'saved' | 'progress'>('history');
+  const [sidebarTab, setSidebarTab] = useState<'history' | 'saved' | 'bookmarks' | 'progress'>('history');
   const [sourcesDrawerOpen, setSourcesDrawerOpen] = useState(false);
 
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -161,6 +185,9 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       setSessions(data.sessions);
       setSavedRefs(data.savedReferences);
       setLessonProgress(data.progress);
+      setBookmarkedQuestions(data.bookmarkedQuestions);
+      setStudyEvents(data.studyEvents);
+      setChavrutaDiscussions(data.chavrutaDiscussions);
     } catch {
       // Non-fatal; keep current view
     }
@@ -197,6 +224,9 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           setSessions([]);
           setSavedRefs([]);
           setLessonProgress([]);
+          setBookmarkedQuestions([]);
+          setStudyEvents([]);
+          setChavrutaDiscussions([]);
         }
       });
       sub = data.subscription;
@@ -233,6 +263,27 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       DAILY_HALACHA_TOPICS[0]!,
     [activeLessonKey],
   );
+
+  const learningProfile = useMemo(
+    () =>
+      buildTorahLearningProfile({
+        progress: lessonProgress,
+        events: studyEvents,
+        sessions,
+        lang,
+      }),
+    [lessonProgress, studyEvents, sessions, lang],
+  );
+
+  const latestStructuredMessage = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m?.role === 'assistant' && (m.structuredLesson || m.teacherEvaluation)) {
+        return m;
+      }
+    }
+    return null;
+  }, [messages]);
 
   const activeCitations = useMemo(() => {
     if (activeCitationMsgId) {
@@ -327,7 +378,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           history: historyPayload,
           mode: effectiveMode,
           studyLevel,
-          lessonTopic: effectiveMode === 'daily_halachot' ? effectiveLessonTopic : undefined,
+          lessonTopic:
+            effectiveMode === 'daily_halachot' ||
+            effectiveMode === 'structured_study' ||
+            effectiveMode === 'deep_study' ||
+            effectiveMode === 'compare_opinions'
+              ? effectiveLessonTopic
+              : undefined,
           sessionId: activeSessionId,
           accessToken,
           signal: controller.signal,
@@ -372,10 +429,18 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         layerSummary: p.layerSummary,
                         teacherEvaluation: p.teacherEvaluation,
                         dailyHalachot: p.dailyHalachot,
+                        deepStudyLayers: p.deepStudyLayers,
+                        structuredLesson: p.structuredLesson,
                         mode: p.mode ?? effectiveMode,
                         studyLevel: p.studyLevel ?? studyLevel,
-                        lessonKey: effectiveMode === 'daily_halachot' ? effectiveLessonKey : undefined,
-                        lessonTopic: effectiveMode === 'daily_halachot' ? effectiveLessonTopic : undefined,
+                        lessonKey:
+                          effectiveMode === 'daily_halachot' || effectiveMode === 'structured_study'
+                            ? effectiveLessonKey
+                            : undefined,
+                        lessonTopic:
+                          effectiveMode === 'daily_halachot' || effectiveMode === 'structured_study'
+                            ? effectiveLessonTopic
+                            : undefined,
                         followUps: p.followUps,
                         provider: p.provider,
                         model: p.model,
@@ -542,6 +607,48 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
     [revealedTeacherMsgIds, s, showToast],
   );
 
+  const handleRevealTeacherAnswer = useCallback(
+    async (msg: TorahAiMessageRecord): Promise<string | null> => {
+      const ev = msg.teacherEvaluation;
+      if (!ev) return null;
+      if (ev.fullAnswer && ev.answerRevealed) return ev.fullAnswer;
+      try {
+        const hasGuestToken = Boolean(ev.revealToken);
+        const canFetchAuthed = Boolean(accessToken && !msg.id.startsWith('assistant-'));
+        if (hasGuestToken || canFetchAuthed) {
+          const fullAnswer = await revealTeacherAnswer({
+            accessToken,
+            messageId: canFetchAuthed ? msg.id : undefined,
+            revealToken: ev.revealToken,
+          });
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === msg.id && m.teacherEvaluation
+                ? {
+                    ...m,
+                    teacherEvaluation: {
+                      ...m.teacherEvaluation,
+                      fullAnswer,
+                      answerRevealed: true,
+                      hasHiddenAnswer: false,
+                      revealToken: undefined,
+                    },
+                  }
+                : m,
+            ),
+          );
+          setRevealedTeacherMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+          return fullAnswer;
+        }
+        return ev.fullAnswer ?? null;
+      } catch {
+        showToast('Could not reveal expected answer.');
+        return null;
+      }
+    },
+    [accessToken, showToast],
+  );
+
   const handleToggleVoice = useCallback(() => {
     voice.toggleListening((transcript) => {
       setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
@@ -623,6 +730,105 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
     handleStartDailyLesson(nextTopic);
   }, [activeLessonKey, handleStartDailyLesson]);
 
+  const handleBookmarkMessage = useCallback(
+    async (msg: TorahAiMessageRecord) => {
+      if (!accessToken) {
+        showToast(s.signInRequiredToSave);
+        setAuthModalOpen(true);
+        return;
+      }
+      const msgIdx = messages.findIndex((m) => m.id === msg.id);
+      const prevUser = msgIdx > 0 ? messages[msgIdx - 1] : null;
+      const questionText =
+        prevUser?.role === 'user' ? prevUser.content : msg.lessonTopic || s.title;
+      try {
+        const saved = await bookmarkTorahQuestion(accessToken, {
+          sessionId: activeSessionId ?? null,
+          messageId: null,
+          question: questionText.slice(0, 600),
+          answerSummary: msg.content.slice(0, 1000),
+          topicScope: scope,
+          mode: msg.mode ?? mode,
+          canonicalRefs: msg.citations.map((c) => c.canonicalRef).slice(0, 10),
+        });
+        setBookmarkedQuestions((prev) => [saved, ...prev]);
+        setBookmarkedMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+        showToast(s.questionBookmarked);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : '';
+        if (code === 'migration_required') {
+          showToast(s.chavrutaMigrationNote);
+        } else {
+          showToast('Could not bookmark question.');
+        }
+      }
+    },
+    [accessToken, activeSessionId, messages, mode, scope, s, showToast],
+  );
+
+  const handleDeleteBookmark = useCallback(
+    async (bookmarkId: string) => {
+      if (!accessToken) return;
+      try {
+        await deleteTorahBookmarkedQuestion(accessToken, bookmarkId);
+        setBookmarkedQuestions((prev) => prev.filter((b) => b.id !== bookmarkId));
+      } catch {
+        showToast('Failed to delete bookmark.');
+      }
+    },
+    [accessToken, showToast],
+  );
+
+  const handleDeleteDiscussion = useCallback(
+    async (discussionId: string) => {
+      if (!accessToken) return;
+      try {
+        await deleteChavrutaDiscussion(accessToken, discussionId);
+        setChavrutaDiscussions((prev) => prev.filter((d) => d.id !== discussionId));
+      } catch {
+        showToast('Failed to delete discussion.');
+      }
+    },
+    [accessToken, showToast],
+  );
+
+  const handleStartRecommendedLesson = useCallback(
+    (lesson: TorahRecommendedLesson) => {
+      setActiveView('chat');
+      setScope(lesson.scope);
+      setMode(lesson.mode);
+      setActiveLessonKey(lesson.lessonKey);
+      void handleSubmitQuestion(lesson.prompt, {
+        modeOverride: lesson.mode,
+        lessonKeyOverride: lesson.lessonKey,
+        lessonTopicOverride: lesson.title,
+      });
+    },
+    [handleSubmitQuestion],
+  );
+
+  const handleCompleteStructuredLesson = useCallback(
+    async (topic: DailyHalachaTopic) => {
+      if (!accessToken) {
+        showToast(s.signInRequiredToSave);
+        setAuthModalOpen(true);
+        return;
+      }
+      await handleSaveLessonProgress(topic.lessonKey, topic.labels[lang], 2);
+      void recordTorahStudyEvent(accessToken, {
+        eventType: 'lesson_completed',
+        lessonKey: topic.lessonKey,
+        topic: topic.labels[lang],
+        topicScope: topic.scope,
+        mode: 'structured_study',
+        studyLevel,
+      }).then((ev) => {
+        if (ev) setStudyEvents((prev) => [ev, ...prev]);
+      });
+    },
+    [accessToken, handleSaveLessonProgress, lang, studyLevel, s, showToast],
+  );
+
   const handleSignOut = useCallback(async () => {
     try {
       await supabase.auth.signOut();
@@ -634,6 +840,9 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
     setSessions([]);
     setSavedRefs([]);
     setLessonProgress([]);
+    setBookmarkedQuestions([]);
+    setStudyEvents([]);
+    setChavrutaDiscussions([]);
   }, []);
 
   const needsKeySettings =
@@ -646,18 +855,18 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
     <section
       dir={isRtl ? 'rtl' : 'ltr'}
       data-testid="torah-ai-workspace"
-      className="relative flex min-h-[calc(100dvh-76px)] w-full flex-col bg-background text-foreground"
+      className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[radial-gradient(ellipse_at_top,_rgba(198,158,75,0.11),_transparent_52%),linear-gradient(180deg,#090B10_0%,#07090D_100%)] text-[#F6EFE0] [--background:#07090D] [--card:#0F131B] [--muted:#171B24] [--border:rgba(198,158,75,0.22)] [--input:rgba(198,158,75,0.28)] [--foreground:#F6EFE0] [--muted-foreground:#B7B0A1] [--primary:#C69E4B] [--primary-foreground:#0B0D12] [--study-accent:#DFC27C] [--ring:rgba(223,194,124,0.45)]"
     >
-      {/* Clean single-row study toolbar */}
-      <div className="sticky top-[56px] z-20 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur-sm sm:px-6">
-        <div className="flex min-w-0 items-center gap-2">
+      {/* Sculpted single-row obsidian-gold study toolbar matching app chrome */}
+      <div className="shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#C69E4B]/24 bg-[#0D1017]/95 px-3 py-2 backdrop-blur-xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] sm:px-5">
+        <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
             data-testid="torah-history-toggle"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C69E4B]/28 bg-[#151923] px-3 text-xs font-medium text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <History className="w-3.5 h-3.5 shrink-0" />
+            <History className="w-3.5 h-3.5 shrink-0 text-[#C69E4B]" />
             <span className="hidden sm:inline">{s.history}</span>
           </button>
 
@@ -665,19 +874,79 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
             type="button"
             onClick={handleNewSession}
             data-testid="torah-new-session-btn"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C69E4B]/28 bg-[#151923] px-3 text-xs font-medium text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <Plus className="w-3.5 h-3.5 shrink-0 text-[#C69E4B]" />
             <span className="hidden sm:inline">{s.newSession}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView((v) => (v === 'library' ? 'chat' : 'library'))}
+            data-testid="torah-library-toggle"
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeView === 'library'
+                ? 'border-[#DFC27C] bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#0B0D12] shadow-[0_0_16px_rgba(198,158,75,0.28)]'
+                : 'border-[#C69E4B]/28 bg-[#151923] text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230]'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{s.knowledgeNavBtn}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView((v) => (v === 'profile' ? 'chat' : 'profile'))}
+            data-testid="torah-profile-toggle"
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeView === 'profile'
+                ? 'border-[#DFC27C] bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#0B0D12] shadow-[0_0_16px_rgba(198,158,75,0.28)]'
+                : 'border-[#C69E4B]/28 bg-[#151923] text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230]'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{s.profileBtn}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView((v) => (v === 'account' ? 'chat' : 'account'))}
+            data-testid="torah-account-toggle"
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeView === 'account'
+                ? 'border-[#DFC27C] bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#0B0D12] shadow-[0_0_16px_rgba(198,158,75,0.28)]'
+                : 'border-[#C69E4B]/28 bg-[#151923] text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230]'
+            }`}
+          >
+            <User className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">
+              {lang === 'he' ? 'חשבון' : lang === 'en' ? 'Account' : 'ანგარიში'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView((v) => (v === 'admin' ? 'chat' : 'admin'))}
+            data-testid="torah-admin-toggle"
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeView === 'admin'
+                ? 'border-[#DFC27C] bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#0B0D12] shadow-[0_0_16px_rgba(198,158,75,0.28)]'
+                : 'border-[#C69E4B]/28 bg-[#151923] text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230]'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">
+              {lang === 'he' ? 'ניהול' : lang === 'en' ? 'Admin' : 'ადმინი'}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setSourcesDrawerOpen((v) => !v)}
             data-testid="torah-sources-toggle"
-            className="inline-flex lg:hidden min-h-[40px] items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
+            className="inline-flex lg:hidden min-h-[36px] items-center gap-1.5 rounded-full border border-[#C69E4B]/28 bg-[#151923] px-3 text-xs font-medium text-[#E4CFA3] hover:border-[#DFC27C]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
           >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#C69E4B]" />
             <span>
               {s.sources}
               {activeCitations.length > 0 ? ` (${activeCitations.length})` : ''}
@@ -690,7 +959,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           <div
             role="group"
             aria-label="Language"
-            className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shrink-0"
+            className="inline-flex items-center rounded-full border border-[#C69E4B]/28 bg-[#121620] p-0.5 shrink-0"
           >
             {(['ka', 'he', 'en'] as const).map((code) => (
               <button
@@ -698,10 +967,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                 type="button"
                 data-testid={`torah-lang-${code}`}
                 onClick={() => setLang(code)}
-                className={`min-h-[32px] px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[30px] px-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   lang === code
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
+                    ? 'bg-[#C69E4B]/26 text-[#FFF6DC] shadow-[inset_0_0_0_1px_rgba(223,194,124,0.45)]'
+                    : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
                 }`}
               >
                 {code === 'ka' ? 'ქარ' : code === 'he' ? 'עב' : 'EN'}
@@ -714,7 +983,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
             aria-label={s.providerLabel}
             value={providerPref}
             onChange={(e) => setProviderPref(e.target.value as TorahProviderPreference)}
-            className="hidden sm:block min-h-[36px] rounded-lg border border-border bg-card px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+            className="hidden sm:block min-h-[34px] rounded-full border border-[#C69E4B]/28 bg-[#151923] px-3 text-xs text-[#E4CFA3] focus:outline-none focus:ring-2 focus:ring-[#DFC27C]/45 cursor-pointer"
           >
             <option value="auto">{s.providerAuto}</option>
             <option value="gemini">Gemini</option>
@@ -726,7 +995,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               type="button"
               onClick={handleSignOut}
               title={userEmail || s.signOut}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C69E4B]/28 bg-[#151923] px-3 text-xs font-medium text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:text-[#FFF6DC] cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden md:inline">{s.signOut}</span>
@@ -736,7 +1005,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               type="button"
               onClick={() => setAuthModalOpen(true)}
               data-testid="torah-signin-btn"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#DFC27C]/70 bg-gradient-to-b from-[#DFC27C] to-[#B78B35] px-3.5 text-xs font-semibold text-[#0B0D12] shadow-[0_0_16px_rgba(198,158,75,0.22)] hover:brightness-105 cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogIn className="w-3.5 h-3.5 shrink-0" />
               <span>{s.signIn}</span>
@@ -748,7 +1017,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               type="button"
               onClick={onClose}
               aria-label={s.close}
-              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer shrink-0"
+              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full border border-[#C69E4B]/22 bg-[#151923] text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:text-[#FFF6DC] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -756,13 +1025,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Main 3-zone editorial layout */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 items-stretch">
+      {/* Main 3-zone sculpted layout with independent column scrolling */}
+      <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 items-stretch overflow-hidden">
         {/* Start-edge Sidebar: Session History & Saved References */}
         {sidebarOpen && (
           <aside
             data-testid="torah-history-sidebar"
-            className="fixed inset-y-0 start-0 z-40 flex w-72 flex-col border-e border-border bg-card p-4 pt-20 shadow-xl lg:static lg:z-0 lg:w-72 lg:pt-4 lg:shadow-none shrink-0"
+            className="fixed inset-y-0 start-0 z-40 flex w-72 flex-col border-e border-[#C69E4B]/22 bg-[#0C0F16] p-4 pt-20 shadow-2xl lg:static lg:z-0 lg:w-72 lg:pt-4 lg:shadow-none shrink-0"
           >
             <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
               <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
@@ -783,6 +1052,16 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   }`}
                 >
                   {s.savedRefs}
+                </button>
+                <button
+                  type="button"
+                  data-testid="torah-bookmarks-tab"
+                  onClick={() => setSidebarTab('bookmarks')}
+                  className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
+                    sidebarTab === 'bookmarks' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                  }`}
+                >
+                  {s.bookmarkedQuestionsTab}
                 </button>
                 <button
                   type="button"
@@ -852,6 +1131,39 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     </div>
                   ))
                 )
+              ) : sidebarTab === 'bookmarks' ? (
+                bookmarkedQuestions.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-muted-foreground">{s.emptyBookmarks}</p>
+                ) : (
+                  bookmarkedQuestions.map((b) => (
+                    <div key={b.id} className="border-b border-border/70 py-2.5 last:border-b-0 flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveView('chat');
+                          setSidebarOpen(false);
+                          void handleSubmitQuestion(b.question);
+                        }}
+                        className="min-w-0 flex-1 text-start cursor-pointer"
+                      >
+                        <p className="line-clamp-2 text-xs font-semibold text-foreground">{b.question}</p>
+                        {b.canonicalRefs.length > 0 && (
+                          <p className="mt-0.5 truncate text-[11px] text-[var(--study-accent)]">
+                            {b.canonicalRefs.join(' · ')}
+                          </p>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteBookmark(b.id)}
+                        aria-label={s.removeRef}
+                        className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )
               ) : sidebarTab === 'progress' ? (
                 lessonProgress.length === 0 ? (
                   <p className="py-6 text-center text-xs text-muted-foreground">{s.emptyProgress}</p>
@@ -894,14 +1206,91 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </aside>
         )}
 
-        {/* Center Main Conversation Column */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          {/* Learning Mode Switcher (AI Rabbi / Smart Chavruta Teacher / Two Halachot Daily) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-3 py-2 sm:px-6">
+        {/* Center Main Column (Chat | Knowledge Library | Learning Profile) */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {activeView === 'library' ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <TorahKnowledgeNav
+                lang={lang}
+                strings={s}
+                onOpenLocalTalmud={onOpenLocalTalmud}
+                onClose={() => setActiveView('chat')}
+                onLaunchStudy={({ prompt, scope: targetScope, mode: targetMode, lessonTopic }) => {
+                  setActiveView('chat');
+                  setScope(targetScope);
+                  setMode(targetMode);
+                  void handleSubmitQuestion(prompt, {
+                    modeOverride: targetMode,
+                    lessonTopicOverride: lessonTopic,
+                  });
+                }}
+              />
+            </div>
+          ) : activeView === 'profile' ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <TorahProgressDashboard
+                lang={lang}
+                strings={s}
+                isAuthenticated={Boolean(accessToken)}
+                profile={learningProfile}
+                savedRefs={savedRefs}
+                bookmarkedQuestions={bookmarkedQuestions}
+                chavrutaDiscussions={chavrutaDiscussions}
+                sessions={sessions}
+                onSignIn={() => setAuthModalOpen(true)}
+                onStartRecommended={handleStartRecommendedLesson}
+                onLoadSession={(sid) => {
+                  setActiveView('chat');
+                  void handleLoadSession(sid);
+                }}
+                onDeleteBookmark={(bid) => void handleDeleteBookmark(bid)}
+                onDeleteDiscussion={(did) => void handleDeleteDiscussion(did)}
+                onClose={() => setActiveView('chat')}
+              />
+            </div>
+          ) : activeView === 'account' ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <TorahAccountPanel
+                lang={lang}
+                userEmail={userEmail}
+                accessToken={accessToken}
+                currentLevel={studyLevel}
+                currentScope={scope}
+                onUpdatePreferences={(prefs) => {
+                  setLang(prefs.uiLang);
+                  setStudyLevel(prefs.studyLevel);
+                  setScope(prefs.defaultScope);
+                }}
+                onDataDeleted={() => {
+                  setSessions([]);
+                  setSavedRefs([]);
+                  setLessonProgress([]);
+                  setBookmarkedQuestions([]);
+                  setStudyEvents([]);
+                  setChavrutaDiscussions([]);
+                  handleNewSession();
+                  setActiveView('chat');
+                }}
+                onSignIn={() => setAuthModalOpen(true)}
+                onClose={() => setActiveView('chat')}
+              />
+            </div>
+          ) : activeView === 'admin' ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <TorahAdminPanel
+                lang={lang}
+                accessToken={accessToken}
+                onClose={() => setActiveView('chat')}
+              />
+            </div>
+          ) : (
+          <>
+          {/* Learning Mode Switcher */}
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[#C69E4B]/18 bg-[#0B0E14]/90 px-3 py-2 sm:px-6">
             <div
               role="tablist"
               aria-label="Study mode"
-              className="inline-flex items-center gap-1 overflow-x-auto no-scrollbar rounded-lg border border-border bg-card/80 p-0.5"
+              className="inline-flex items-center gap-1 overflow-x-auto no-scrollbar rounded-full border border-[#C69E4B]/24 bg-[#121620] p-0.5 max-w-full"
             >
               {TORAH_STUDY_MODES.map((m) => (
                 <button
@@ -911,10 +1300,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   aria-selected={mode === m}
                   data-testid={`torah-mode-${m}`}
                   onClick={() => setMode(m)}
-                  className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[32px] rounded-full px-3 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     mode === m
-                      ? 'bg-primary text-primary-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
+                      ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#0B0D12] shadow-[0_2px_10px_rgba(198,158,75,0.28)]'
+                      : 'text-[#B7B0A1] hover:text-[#FFF6DC]'
                   }`}
                 >
                   {s.modeLabels[m]}
@@ -922,10 +1311,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               ))}
             </div>
 
-            {mode === 'teacher' && (
+            {(mode === 'teacher' || mode === 'structured_study' || mode === 'deep_study') && (
               <div
                 data-testid="torah-level-selector"
-                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card/80 p-0.5"
+                className="inline-flex items-center gap-1 rounded-full border border-[#C69E4B]/24 bg-[#121620] p-0.5"
               >
                 <span className="sr-only">{s.levelSelectorLabel}</span>
                 {TORAH_STUDY_LEVELS.map((lvl) => (
@@ -934,10 +1323,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     type="button"
                     data-testid={`torah-level-${lvl}`}
                     onClick={() => setStudyLevel(lvl)}
-                    className={`min-h-[32px] rounded-md px-2.5 text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[30px] rounded-full px-2.5 text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       studyLevel === lvl
-                        ? 'bg-[var(--study-accent)]/20 text-foreground'
-                        : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-[#C69E4B]/25 text-[#FFF6DC]'
+                        : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
                     }`}
                   >
                     {s.levelLabels[lvl]}
@@ -948,17 +1337,17 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </div>
 
           {/* Topic scope selector bar */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-border/70 px-3 py-2 sm:px-6">
+          <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[#C69E4B]/16 bg-[#090C11]/70 px-3 py-2 sm:px-6">
             {TORAH_TOPIC_SCOPES.map((item) => (
               <button
                 key={item}
                 type="button"
                 data-testid={`torah-scope-${item}`}
                 onClick={() => setScope(item)}
-                className={`min-h-[34px] rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[30px] rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   scope === item
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    ? 'border-[#DFC27C]/70 bg-[#C69E4B]/22 text-[#FFF6DC]'
+                    : 'border-[#C69E4B]/15 bg-[#121620]/70 text-[#B7B0A1] hover:border-[#C69E4B]/38 hover:text-[#E4CFA3]'
                 }`}
               >
                 {s.scopes[item]}
@@ -967,7 +1356,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </div>
 
           {/* Scrollable editorial conversation thread */}
-          <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
             <div className="mx-auto w-full max-w-2xl">
               {!isOnline && (
                 <div
@@ -1020,38 +1409,128 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                 />
               )}
 
+              {mode === 'structured_study' && (
+                <TorahStructuredStudyPanel
+                  lang={lang}
+                  strings={s}
+                  activeTopicKey={activeLessonKey}
+                  studyLevel={studyLevel}
+                  lesson={latestStructuredMessage?.structuredLesson ?? null}
+                  citations={latestStructuredMessage?.citations ?? activeCitations}
+                  evaluation={latestStructuredMessage?.teacherEvaluation}
+                  isStreaming={isStreaming}
+                  canSaveProgress={Boolean(accessToken)}
+                  isCompleted={Boolean(
+                    progressMap.get(activeLessonKey) &&
+                      progressMap.get(activeLessonKey)!.completedHalachot >=
+                        progressMap.get(activeLessonKey)!.totalHalachot,
+                  )}
+                  onSelectTopic={(t) => {
+                    setActiveLessonKey(t.lessonKey);
+                    setScope(t.scope);
+                  }}
+                  onSelectStudyLevel={setStudyLevel}
+                  onStartLesson={(t) => {
+                    setActiveLessonKey(t.lessonKey);
+                    setScope(t.scope);
+                    void handleSubmitQuestion(t.prompt[lang], {
+                      modeOverride: 'structured_study',
+                      lessonKeyOverride: t.lessonKey,
+                      lessonTopicOverride: t.labels[lang],
+                    });
+                  }}
+                  onSubmitAnswer={(ans, t) => {
+                    void handleSubmitQuestion(ans, {
+                      modeOverride: 'teacher',
+                      lessonKeyOverride: t.lessonKey,
+                      lessonTopicOverride: t.labels[lang],
+                    });
+                  }}
+                  onSaveComplete={(t) => void handleCompleteStructuredLesson(t)}
+                  onOpenLocalTalmud={onOpenLocalTalmud}
+                />
+              )}
+
               {messages.length === 0 ? (
                 <div className="py-6 sm:py-12">
+                  {/* Continue Learning quick resume strip */}
+                  {accessToken && (sessions.length > 0 || learningProfile.inProgressLessonsCount > 0) && (
+                    <div
+                      data-testid="torah-continue-learning"
+                      className="mb-6 rounded-xl border border-[var(--study-accent)]/35 bg-card p-3.5 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold text-[var(--study-accent)]">
+                          {s.continueLearningTitle}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs sm:text-sm font-medium text-foreground">
+                          {sessions[0]?.title || learningProfile.recommendedLessons[0]?.title}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (sessions[0]) {
+                            void handleLoadSession(sessions[0].id);
+                          } else if (learningProfile.recommendedLessons[0]) {
+                            handleStartRecommendedLesson(learningProfile.recommendedLessons[0]);
+                          }
+                        }}
+                        className="min-h-[36px] shrink-0 rounded-md bg-primary px-3.5 text-xs font-semibold text-primary-foreground cursor-pointer"
+                      >
+                        {s.continueLearningResume}
+                      </button>
+                    </div>
+                  )}
+
                   <p className="text-xs font-medium tracking-wider text-muted-foreground">
                     {s.modeLabels[mode]} · {s.scopes[scope]}
                   </p>
                   <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-semibold tracking-tight text-foreground text-balance">
-                    {mode === 'teacher' ? s.teacherTitle : mode === 'daily_halachot' ? s.dailyTitle : s.title}
+                    {mode === 'teacher'
+                      ? s.teacherTitle
+                      : mode === 'daily_halachot'
+                        ? s.dailyTitle
+                        : mode === 'deep_study'
+                          ? s.deepStudyTitle
+                          : mode === 'compare_opinions'
+                            ? s.compareTitle
+                            : mode === 'structured_study'
+                              ? s.structuredTitle
+                              : s.title}
                   </h1>
                   <p className="mt-3 max-w-xl text-sm sm:text-[15px] leading-relaxed text-muted-foreground">
-                    {mode === 'teacher' ? s.teacherSubtitle : mode === 'daily_halachot' ? s.dailySubtitle : s.subtitle}
+                    {mode === 'teacher'
+                      ? s.teacherSubtitle
+                      : mode === 'daily_halachot'
+                        ? s.dailySubtitle
+                        : mode === 'deep_study'
+                          ? s.deepStudySubtitle
+                          : mode === 'compare_opinions'
+                            ? s.compareSubtitle
+                            : mode === 'structured_study'
+                              ? s.structuredSubtitle
+                              : s.subtitle}
                   </p>
 
                   {!accessToken && (
                     <p className="mt-3 text-xs text-muted-foreground">{s.guestNotice}</p>
                   )}
 
-                  {mode !== 'daily_halachot' && (
-                    <div className="mt-8 border-t border-border pt-6">
-                      <div className="divide-y divide-border/70">
-                        {(mode === 'teacher' ? TEACHER_STARTER_PROMPTS[lang] : s.starterQuestions).map(
-                          (q) => (
-                            <button
-                              key={q}
-                              type="button"
-                              onClick={() => void handleSubmitQuestion(q)}
-                              className="block w-full py-3.5 text-start text-sm text-foreground/90 hover:text-[var(--study-accent)] transition-colors cursor-pointer leading-relaxed"
-                            >
-                              {q}
-                            </button>
-                          ),
-                        )}
-                      </div>
+                  {mode !== 'daily_halachot' && mode !== 'structured_study' && (
+                    <div className="mt-7 grid gap-2.5">
+                      {(mode === 'teacher' ? TEACHER_STARTER_PROMPTS[lang] : s.starterQuestions).map(
+                        (q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            onClick={() => void handleSubmitQuestion(q)}
+                            className="group block w-full rounded-xl border border-[#C69E4B]/22 bg-[#0F131B]/85 px-4 py-3 text-start text-sm text-[#F6EFE0]/92 hover:border-[#DFC27C]/60 hover:bg-[#161B26] hover:text-[#FFF6DC] transition-all cursor-pointer leading-relaxed shadow-[inset_0_1px_0_rgba(228,207,163,0.06)]"
+                          >
+                            {q}
+                          </button>
+                        ),
+                      )}
                     </div>
                   )}
                 </div>
@@ -1084,7 +1563,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         msg.rulingBreakdown.minhag ||
                         msg.rulingBreakdown.segulah ||
                         msg.rulingBreakdown.practice ||
-                        msg.rulingBreakdown.disputed);
+                        msg.rulingBreakdown.disputed ||
+                        msg.rulingBreakdown.historical);
                     const hasConflicts = Boolean(msg.conflicts && msg.conflicts.length > 0);
                     const hasLayerSummary =
                       msg.layerSummary &&
@@ -1211,16 +1691,55 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                                   <dd className="mt-0.5 text-foreground/85">{msg.rulingBreakdown!.disputed}</dd>
                                 </div>
                               )}
+                              {msg.rulingBreakdown!.historical && (
+                                <div className="sm:col-span-2 border-t border-border/50 pt-2.5">
+                                  <dt className="font-semibold text-foreground">
+                                    {s.historicalLabel}
+                                  </dt>
+                                  <dd className="mt-0.5 text-muted-foreground">
+                                    {msg.rulingBreakdown!.historical}
+                                  </dd>
+                                </div>
+                              )}
                             </dl>
                           </div>
                         )}
 
-                        {/* Smart Chavruta Teacher evaluation / hint / hidden full answer */}
+                        {/* Deep multi-layer study progression (Tanakh → Responsa) */}
+                        {msg.deepStudyLayers && msg.deepStudyLayers.length > 0 && (
+                          <div
+                            data-testid="torah-deep-study-layers"
+                            className="mt-5 border-t border-border/70 pt-4"
+                          >
+                            <h3 className="text-xs font-semibold text-muted-foreground">
+                              {s.deepStudyLayersTitle}
+                            </h3>
+                            <ol className="mt-2.5 space-y-2.5">
+                              {msg.deepStudyLayers.map((layerItem, idx) => (
+                                <li
+                                  key={`${layerItem.layer}-${idx}`}
+                                  className="rounded-lg border border-border/70 bg-background/60 p-3 text-xs leading-relaxed"
+                                >
+                                  <p className="font-semibold text-[var(--study-accent)]">
+                                    {s.deepStudyLayerLabels[layerItem.layer]} · {layerItem.title}{' '}
+                                    <span className="font-normal text-muted-foreground">
+                                      [{layerItem.sourceIds.join(', ')}]
+                                    </span>
+                                  </p>
+                                  <p className="mt-1 text-foreground/90">{layerItem.summary}</p>
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
+
+                        {/* Smart Chavruta Teacher evaluation / hint / server-gated expected answer */}
                         {msg.teacherEvaluation && (
                           <TorahTeacherPanel
                             evaluation={msg.teacherEvaluation}
                             strings={s}
                             onAskFollowUp={(q) => void handleSubmitQuestion(q)}
+                            onRevealRequest={() => handleRevealTeacherAnswer(msg)}
                             onRevealChange={(rev) =>
                               setRevealedTeacherMsgIds((prev) => ({ ...prev, [msg.id]: rev }))
                             }
@@ -1385,6 +1904,24 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                                   : s.voiceReadAloud}
                               </span>
                             </button>
+
+                            <button
+                              type="button"
+                              onClick={() => void handleBookmarkMessage(msg)}
+                              data-testid={`torah-bookmark-${msg.id}`}
+                              className={`inline-flex min-h-[36px] items-center gap-1.5 font-medium cursor-pointer ${
+                                bookmarkedMsgIds[msg.id]
+                                  ? 'text-[var(--study-accent)]'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              <Bookmark className="w-3.5 h-3.5" />
+                              <span>
+                                {bookmarkedMsgIds[msg.id]
+                                  ? s.questionBookmarked
+                                  : s.bookmarkQuestion}
+                              </span>
+                            </button>
                           </div>
                         )}
 
@@ -1450,8 +1987,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Bottom Composer (safe-area aware, 16px mobile input to prevent iOS auto-zoom) */}
-          <div className="border-t border-border bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6">
+          {/* Bottom Composer (cleanly docked at bottom, obsidian-gold capsule styling) */}
+          <div className="shrink-0 border-t border-[#C69E4B]/22 bg-[#0B0E14]/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl sm:px-6">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1460,9 +1997,9 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               className="mx-auto max-w-2xl"
             >
               {retrievalStatus && (
-                <p className="mb-1.5 text-[11.5px] text-muted-foreground">{retrievalStatus}</p>
+                <p className="mb-1.5 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
               )}
-              <div className="flex items-end gap-2 rounded-xl border border-input bg-card p-1.5 focus-within:ring-2 focus-within:ring-ring">
+              <div className="flex items-end gap-2 rounded-2xl border border-[#C69E4B]/32 bg-[#121620] p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(228,207,163,0.06)] focus-within:border-[#DFC27C]/70 focus-within:ring-2 focus-within:ring-[#C69E4B]/25">
                 <textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -1526,17 +2063,19 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               </p>
             </form>
           </div>
+          </>
+          )}
         </div>
 
         {/* End-edge Desktop Verification Rail (~32%) */}
         <aside
           data-testid="torah-sources-rail"
           className={`${
-            sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-xl' : 'hidden lg:flex'
-          } w-80 xl:w-96 flex-col border-s border-border bg-card p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
+            sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden lg:flex'
+          } w-80 xl:w-96 flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-            <h2 className="text-sm font-semibold text-foreground tabular-nums">
+          <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
+            <h2 className="text-sm font-semibold text-[#E4CFA3] tabular-nums">
               {s.sources}
               {activeCitations.length > 0 ? ` (${activeCitations.length})` : ''}
             </h2>

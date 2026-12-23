@@ -1,14 +1,20 @@
 import { geminiHeaders } from '@/talmud/utils/geminiSettings';
 import type {
+  RetrievedTorahSource,
   TorahAiLang,
   TorahAiMessageRecord,
   TorahAiSessionSummary,
+  TorahBookmarkedQuestionRecord,
+  TorahChavrutaHighlight,
+  TorahChavrutaSavedDiscussionRecord,
   TorahHistoryTurn,
   TorahLessonProgressRecord,
   TorahProviderPreference,
   TorahRulingKind,
   TorahSavedReferenceRecord,
   TorahSseEvent,
+  TorahStudyEventRecord,
+  TorahStudyEventType,
   TorahStudyLevel,
   TorahStudyMode,
   TorahTopicScope,
@@ -127,6 +133,10 @@ export async function fetchTorahSessions(accessToken: string): Promise<{
   sessions: TorahAiSessionSummary[];
   savedReferences: TorahSavedReferenceRecord[];
   progress: TorahLessonProgressRecord[];
+  bookmarkedQuestions: TorahBookmarkedQuestionRecord[];
+  studyEvents: TorahStudyEventRecord[];
+  chavrutaDiscussions: TorahChavrutaSavedDiscussionRecord[];
+  stage5MigrationRequired?: boolean;
 }> {
   const res = await fetch('/api/torah/sessions', {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -136,11 +146,19 @@ export async function fetchTorahSessions(accessToken: string): Promise<{
     sessions?: TorahAiSessionSummary[];
     savedReferences?: TorahSavedReferenceRecord[];
     progress?: TorahLessonProgressRecord[];
+    bookmarkedQuestions?: TorahBookmarkedQuestionRecord[];
+    studyEvents?: TorahStudyEventRecord[];
+    chavrutaDiscussions?: TorahChavrutaSavedDiscussionRecord[];
+    stage5MigrationRequired?: boolean;
   };
   return {
     sessions: Array.isArray(body.sessions) ? body.sessions : [],
     savedReferences: Array.isArray(body.savedReferences) ? body.savedReferences : [],
     progress: Array.isArray(body.progress) ? body.progress : [],
+    bookmarkedQuestions: Array.isArray(body.bookmarkedQuestions) ? body.bookmarkedQuestions : [],
+    studyEvents: Array.isArray(body.studyEvents) ? body.studyEvents : [],
+    chavrutaDiscussions: Array.isArray(body.chavrutaDiscussions) ? body.chavrutaDiscussions : [],
+    stage5MigrationRequired: Boolean(body.stage5MigrationRequired),
   };
 }
 
@@ -316,4 +334,217 @@ export async function fetchTorahLessonProgress(
   if (!res.ok) throw new Error(`progress_load_${res.status}`);
   const body = (await res.json()) as { progress?: TorahLessonProgressRecord[] };
   return Array.isArray(body.progress) ? body.progress : [];
+}
+
+export async function fetchTorahSources(params: {
+  query: string;
+  scope?: TorahTopicScope;
+  limit?: number;
+  signal?: AbortSignal;
+}): Promise<{
+  sources: RetrievedTorahSource[];
+  pgvectorCount: number;
+  sefariaCount: number;
+}> {
+  const qs = new URLSearchParams({
+    q: params.query,
+    scope: params.scope ?? 'all',
+    limit: String(params.limit ?? 6),
+  });
+  const init: RequestInit = {};
+  if (params.signal) init.signal = params.signal;
+  const res = await fetch(`/api/torah/sources?${qs.toString()}`, init);
+  if (!res.ok) throw new Error(`sources_load_${res.status}`);
+  const body = (await res.json()) as {
+    sources?: RetrievedTorahSource[];
+    pgvectorCount?: number;
+    sefariaCount?: number;
+  };
+  return {
+    sources: Array.isArray(body.sources) ? body.sources : [],
+    pgvectorCount: Number(body.pgvectorCount) || 0,
+    sefariaCount: Number(body.sefariaCount) || 0,
+  };
+}
+
+export async function bookmarkTorahQuestion(
+  accessToken: string,
+  payload: {
+    sessionId?: string | null;
+    messageId?: string | null;
+    question: string;
+    answerSummary: string;
+    topicScope: TorahTopicScope;
+    mode: TorahStudyMode;
+    canonicalRefs: string[];
+    note?: string | null;
+  },
+): Promise<TorahBookmarkedQuestionRecord> {
+  const res = await fetch('/api/torah/sessions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ action: 'bookmark_question', ...payload }),
+  });
+  if (!res.ok) {
+    let code = `bookmark_save_${res.status}`;
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody.error) code = errBody.error;
+    } catch {
+      // Ignore parse errors
+    }
+    throw new Error(code);
+  }
+  const body = (await res.json()) as { bookmarkedQuestion: TorahBookmarkedQuestionRecord };
+  return body.bookmarkedQuestion;
+}
+
+export async function deleteTorahBookmarkedQuestion(
+  accessToken: string,
+  bookmarkId: string,
+): Promise<void> {
+  const res = await fetch('/api/torah/sessions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ action: 'delete_bookmarked_question', bookmarkId }),
+  });
+  if (!res.ok) throw new Error(`bookmark_delete_${res.status}`);
+}
+
+export async function recordTorahStudyEvent(
+  accessToken: string,
+  payload: {
+    eventType: TorahStudyEventType;
+    lessonKey?: string | null;
+    topic: string;
+    topicScope: TorahTopicScope;
+    mode: TorahStudyMode;
+    studyLevel: TorahStudyLevel;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<TorahStudyEventRecord | null> {
+  const res = await fetch('/api/torah/sessions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ action: 'record_study_event', ...payload }),
+  });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { studyEvent?: TorahStudyEventRecord };
+  return body.studyEvent ?? null;
+}
+
+export async function fetchChavrutaDiscussions(
+  accessToken: string,
+): Promise<{ discussions: TorahChavrutaSavedDiscussionRecord[]; migrationRequired: boolean }> {
+  const res = await fetch('/api/torah/sessions?include=chavruta', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) throw new Error(`chavruta_load_${res.status}`);
+  const body = (await res.json()) as {
+    chavrutaDiscussions?: TorahChavrutaSavedDiscussionRecord[];
+    migrationRequired?: boolean;
+  };
+  return {
+    discussions: Array.isArray(body.chavrutaDiscussions) ? body.chavrutaDiscussions : [],
+    migrationRequired: Boolean(body.migrationRequired),
+  };
+}
+
+export async function saveChavrutaDiscussion(
+  accessToken: string,
+  payload: {
+    roomId?: string | null;
+    roomTitle: string;
+    inviteCode?: string | null;
+    folioLabel?: string | null;
+    sourceRef?: string | null;
+    sourceText?: string | null;
+    highlights: TorahChavrutaHighlight[];
+    messages: Array<{ senderName: string; kind: string; text: string; createdAt?: string }>;
+    summaryNote?: string | null;
+  },
+): Promise<TorahChavrutaSavedDiscussionRecord> {
+  const res = await fetch('/api/torah/sessions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ action: 'save_chavruta_discussion', ...payload }),
+  });
+  if (!res.ok) {
+    let code = `chavruta_save_${res.status}`;
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody.error) code = errBody.error;
+    } catch {
+      // Ignore parse errors
+    }
+    throw new Error(code);
+  }
+  const body = (await res.json()) as { chavrutaDiscussion: TorahChavrutaSavedDiscussionRecord };
+  return body.chavrutaDiscussion;
+}
+
+export async function revealTeacherAnswer(params: {
+  accessToken?: string | null | undefined;
+  messageId?: string | undefined;
+  revealToken?: string | undefined;
+}): Promise<string> {
+  if (params.accessToken && params.messageId && !params.revealToken) {
+    const res = await fetch('/api/torah/sessions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${params.accessToken}`,
+      },
+      body: JSON.stringify({ action: 'reveal_teacher_answer', messageId: params.messageId }),
+    });
+    if (!res.ok) {
+      throw new Error(`reveal_${res.status}`);
+    }
+    const body = (await res.json()) as { fullAnswer?: string };
+    if (!body.fullAnswer) throw new Error('reveal_empty');
+    return body.fullAnswer;
+  }
+
+  if (params.revealToken) {
+    const res = await fetch('/api/torah/ask', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'reveal_teacher_answer', revealToken: params.revealToken }),
+    });
+    if (!res.ok) {
+      throw new Error(`reveal_${res.status}`);
+    }
+    const body = (await res.json()) as { fullAnswer?: string };
+    if (!body.fullAnswer) throw new Error('reveal_empty');
+    return body.fullAnswer;
+  }
+
+  throw new Error('reveal_missing_target');
+}
+
+export async function deleteChavrutaDiscussion(
+  accessToken: string,
+  discussionId: string,
+): Promise<void> {
+  const res = await fetch('/api/torah/sessions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ action: 'delete_chavruta_discussion', discussionId }),
+  });
+  if (!res.ok) throw new Error(`chavruta_delete_${res.status}`);
 }

@@ -4592,20 +4592,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
         </div>
       )}
 
-      {/* Floating Button: Jump to Last Position when returning to a previously read page */}
-      {showJumpToLastPosition && savedLastReadY > 0 && (
-        <div className="fixed bottom-20 sm:bottom-24 left-1/2 -translate-x-1/2 z-[300] pointer-events-auto">
-          <button
-            type="button"
-            onClick={handleJumpToLastPosition}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs shadow-2xl border-2 border-amber-300 backdrop-blur-md transition-all active:scale-95 cursor-pointer"
-            title="ბოლო წაკითხულ ადგილზე გადასვლა"
-          >
-            <RotateCcw className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>ბოლო წაკითხულ ადგილზე გადასვლა</span>
-          </button>
-        </div>
-      )}
+      {/* Main Talmud daf folio canvas */}
 
       {/* MAIN TALMUD DAF FOLIO CANVAS — EXPANDS TO FULL SCREEN WHEN isDafFullViewport IS TRUE */}
       <div

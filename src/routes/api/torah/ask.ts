@@ -27,6 +27,18 @@ import {
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import { retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
+import {
+  consumeGuestTeacherAnswer,
+  redactTeacherEvaluationForClient,
+} from '@/server/torahTeacherRevealStore';
+import {
+  checkQuotaAllowance,
+  createTorahRequestTraceId,
+  loadPlatformSettings,
+  loadUserSubscription,
+  recordPlatformUsageEvent,
+} from '@/server/torahPlatformConfig';
+import type { TorahPlanTier } from '@/features/torahAi/torahPlatformTypes';
 
 const MAX_QUESTION_LEN = 4000;
 const GUEST_RATE_LIMIT_PER_MIN = 12;
@@ -68,7 +80,7 @@ function buildRetrievalQuery(
   mode: string,
   history: TorahHistoryTurn[],
 ): string {
-  if (mode !== 'teacher' || history.length === 0) return question;
+  if ((mode !== 'teacher' && mode !== 'structured_study') || history.length === 0) return question;
   const hasExplicitRef =
     /\b(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Mishneh Torah|Mishnah|Tur)\b/i.test(
       question,
@@ -117,6 +129,36 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     return jsonResponse({ error: 'invalid_json', message: 'Invalid JSON request body.' }, 400);
   }
 
+  if (body['action'] === 'reveal_teacher_answer') {
+    const rateKey = `torah:reveal:ip:${getClientIp(request)}`;
+    const limit = checkTorahRateLimit(rateKey, 20, 60_000);
+    if (!limit.allowed) {
+      return jsonResponse(
+        { error: 'rate_limited', message: 'Too many reveal requests. Please wait.' },
+        429,
+        { 'Retry-After': String(limit.retryAfterSec) },
+      );
+    }
+    const revealToken = typeof body['revealToken'] === 'string' ? body['revealToken'].trim() : '';
+    if (!revealToken || revealToken.length > 128) {
+      return jsonResponse(
+        { error: 'invalid_reveal_token', message: 'Valid revealToken is required.' },
+        400,
+      );
+    }
+    const fullAnswer = consumeGuestTeacherAnswer(revealToken);
+    if (!fullAnswer) {
+      return jsonResponse(
+        {
+          error: 'reveal_unavailable',
+          message: 'Expected answer expired or has already been revealed.',
+        },
+        404,
+      );
+    }
+    return jsonResponse({ ok: true, fullAnswer });
+  }
+
   const question =
     typeof body['question'] === 'string' ? body['question'].trim().slice(0, MAX_QUESTION_LEN) : '';
   if (!question) {
@@ -144,7 +186,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       ? body['sessionId'].trim()
       : undefined;
 
+  const requestId = createTorahRequestTraceId();
+  const requestStartMs = Date.now();
   const authedUser = await tryVerifyTorahBearerUser(request, runtimeEnv);
+  const subjectKey = authedUser ? `user:${authedUser.userId}` : `guest:${getClientIp(request)}`;
   const rateKey = authedUser ? `torah:user:${authedUser.userId}` : `torah:ip:${getClientIp(request)}`;
   const rateLimit = checkTorahRateLimit(
     rateKey,
@@ -155,23 +200,82 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     return jsonResponse(
       {
         error: 'rate_limited',
+        requestId,
         message: 'Too many requests. Please wait before asking another question.',
       },
       429,
-      { 'Retry-After': String(rateLimit.retryAfterSec) },
+      { 'Retry-After': String(rateLimit.retryAfterSec), 'x-request-id': requestId },
     );
   }
 
-  const provider = resolveTorahProvider(request, providerPref, runtimeEnv);
+  // Server-side plan & quota enforcement (never trusts client-supplied plan)
+  const subscription = authedUser
+    ? await loadUserSubscription(authedUser.userId, authedUser.supabase, runtimeEnv)
+    : null;
+  const effectivePlan: TorahPlanTier = subscription ? subscription.entitlements.plan : 'guest';
+  const quotaCheck = await checkQuotaAllowance({
+    subjectKey,
+    plan: effectivePlan,
+    mode,
+    runtimeEnv,
+  });
+  if (!quotaCheck.allowed && quotaCheck.action === 'block') {
+    void recordPlatformUsageEvent({
+      requestId,
+      userId: authedUser?.userId ?? null,
+      subjectKey,
+      plan: effectivePlan,
+      mode,
+      provider: 'none',
+      status: 'quota_blocked',
+      errorCode: quotaCheck.reason ?? 'quota_exceeded',
+      runtimeEnv,
+    });
+    return jsonResponse(
+      {
+        error: 'quota_exceeded',
+        code: 'quota_exceeded',
+        reason: quotaCheck.reason,
+        requestId,
+        enforcementScope: quotaCheck.summary.enforcementScope,
+        message:
+          'Your usage quota has been reached for this period. Please try again later or upgrade your plan.',
+      },
+      429,
+      { 'x-request-id': requestId },
+    );
+  }
+
+  const platformSettings = await loadPlatformSettings(runtimeEnv);
+  const resolvedPref =
+    providerPref === 'auto' ? platformSettings.defaultProvider : providerPref;
+  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv);
+  // Honor admin provider disable flags when credentials are present
+  if (
+    (provider.provider === 'gemini' && !platformSettings.geminiEnabled) ||
+    (provider.provider === 'openai' && !platformSettings.openaiEnabled)
+  ) {
+    const fallback = platformSettings.fallbackProvider;
+    const canFallback =
+      fallback !== 'none' &&
+      fallback !== provider.provider &&
+      ((fallback === 'gemini' && platformSettings.geminiEnabled) ||
+        (fallback === 'openai' && platformSettings.openaiEnabled));
+    provider = canFallback
+      ? resolveTorahProvider(request, fallback, runtimeEnv)
+      : { provider: 'none', apiKey: '', source: 'none', model: '' };
+  }
   if (provider.provider === 'none') {
     return jsonResponse(
       {
         error: 'missing_key',
         code: 'missing_key',
+        requestId,
         message:
           'No AI provider key is configured on the server. Add GEMINI_API_KEY (or OPENAI_API_KEY) or enter your own API key in Settings.',
       },
       503,
+      { 'x-request-id': requestId },
     );
   }
 
@@ -350,6 +454,8 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
                   layer_summary: validated.layerSummary ?? null,
                   teacher_evaluation: validated.teacherEvaluation ?? null,
                   daily_halachot: validated.dailyHalachot ?? [],
+                  structured_lesson: validated.structuredLesson ?? null,
+                  deep_study_layers: validated.deepStudyLayers ?? [],
                   follow_ups: validated.followUps,
                   provider: validated.provider,
                   model: validated.model,
@@ -379,6 +485,36 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
                   : null;
               const msgId = msgPrimary.error ? msgFallback?.data?.id : msgPrimary.data?.id;
               if (msgId) savedMessageId = String(msgId);
+
+              // Record real study event (gracefully ignored if Stage 5 migration not yet applied)
+              try {
+                const evalResult = validated.teacherEvaluation;
+                const eventType =
+                  evalResult?.phase === 'evaluated' && typeof evalResult.isCorrect === 'boolean'
+                    ? evalResult.isCorrect
+                      ? 'answer_correct'
+                      : 'answer_incorrect'
+                    : validated.citations.length > 0
+                      ? 'topic_studied'
+                      : null;
+                if (eventType) {
+                  await authedUser.supabase.from('torah_study_events').insert({
+                    user_id: authedUser.userId,
+                    event_type: eventType,
+                    lesson_key: null,
+                    topic: (lessonTopic || question).slice(0, 140),
+                    topic_scope: scope,
+                    mode,
+                    study_level: studyLevel,
+                    metadata: {
+                      citationCount: validated.citations.length,
+                      verificationStatus: validated.verificationStatus,
+                    },
+                  });
+                }
+              } catch {
+                // Optional analytics table may not be migrated yet
+              }
             }
           } catch {
             // Persistence failure never breaks delivering the verified answer stream
@@ -386,9 +522,29 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         }
 
         if (!streamAbort.signal.aborted) {
+          void recordPlatformUsageEvent({
+            requestId,
+            userId: authedUser?.userId ?? null,
+            subjectKey,
+            plan: effectivePlan,
+            mode,
+            provider: provider.provider,
+            model: selectedModel,
+            status: 'ok',
+            latencyMs: Date.now() - requestStartMs,
+            runtimeEnv,
+          });
+          const safePayload = validated.teacherEvaluation
+            ? {
+                ...validated,
+                teacherEvaluation: redactTeacherEvaluationForClient(validated.teacherEvaluation, {
+                  isPersistedForUser: Boolean(authedUser && savedMessageId),
+                }),
+              }
+            : validated;
           send({
             type: 'sources',
-            payload: validated,
+            payload: safePayload,
             savedSessionId,
             savedMessageId,
           });
@@ -396,6 +552,20 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         }
       } catch (err) {
         if (streamAbort.signal.aborted) return;
+        const isTimeout = err instanceof TorahProviderError && err.code === 'provider_timeout';
+        void recordPlatformUsageEvent({
+          requestId,
+          userId: authedUser?.userId ?? null,
+          subjectKey,
+          plan: effectivePlan,
+          mode,
+          provider: provider.provider,
+          model: provider.model,
+          status: isTimeout ? 'timeout' : 'error',
+          latencyMs: Date.now() - requestStartMs,
+          errorCode: err instanceof TorahProviderError ? err.code : 'internal_error',
+          runtimeEnv,
+        });
         if (err instanceof TorahProviderError) {
           send({
             type: 'error',

@@ -163,6 +163,30 @@ export function buildTorahRabbiSystemPrompt(params: {
       '- For each Halacha: include a concise title, rulingKind (din/minhag/segulah/practice/disputed), exact canonicalRef matching a retrieved source, clear explanation in the response language, practical implications, and one comprehension question.',
       '- Mention original Hebrew text only from RETRIEVED_SOURCES; the server verifies and attaches original Hebrew verbatim.',
     );
+  } else if (mode === 'deep_study') {
+    modeInstructions.push(
+      '',
+      `ACTIVE MODE: DEEP MULTI-LAYER STUDY${params.lessonTopic ? ` (topic=${params.lessonTopic})` : ''}`,
+      '- Trace the topic chronologically through ONLY the layers supported by RETRIEVED_SOURCES: Tanakh → Mishnah → Talmud (Bavli/Yerushalmi) → Rishonim → Shulchan Aruch & Rema (layer="shulchan_aruch") → Acharonim → Responsa.',
+      '- Populate deepStudyLayers ONLY for layers backed by verified [S#] IDs. If a layer has no verified source in RETRIEVED_SOURCES, omit it or note honestly in prose that no retrieved text covers that layer.',
+      '- Include historical or explanatory context separately in rulingBreakdown.historical when relevant.',
+    );
+  } else if (mode === 'compare_opinions') {
+    modeInstructions.push(
+      '',
+      `ACTIVE MODE: COMPARE OPINIONS (SEPHARDIC & ASHKENAZIC)${params.lessonTopic ? ` (topic=${params.lessonTopic})` : ''}`,
+      '- Compare Sephardic and Ashkenazi halachic approaches ONLY when supported by verified sources in RETRIEVED_SOURCES.',
+      '- If retrieved sources do NOT verify a real distinction between Sephardic and Ashkenazi practice, explicitly state that no verified distinction was found in the retrieved sources and NEVER fabricate one.',
+      '- Populate opinions.sephardicEntries, opinions.ashkenaziEntries, opinions.sharedEntries, and opinions.disputedEntries strictly with verified [S#] IDs and exact authority/work/location.',
+    );
+  } else if (mode === 'structured_study') {
+    modeInstructions.push(
+      '',
+      `ACTIVE MODE: GUIDED STRUCTURED TORAH STUDY${params.lessonTopic ? ` (topic=${params.lessonTopic})` : ''}`,
+      '- Present a structured step-by-step lesson strictly grounded in RETRIEVED_SOURCES covering: (1) primary source reference, (2) original Hebrew text verbatim from source, (3) clear Georgian/target-language translation, (4) difficult terms explained, (5) relevant commentaries, (6) comparison of interpretations/opinions, and (7) one comprehension question for the learner.',
+      '- Populate structuredLesson in the trailing metadata JSON strictly using verified [S#] IDs.',
+      '- Keep direct quotations clearly separated from your AI explanations.',
+    );
   }
 
   return [
@@ -175,12 +199,13 @@ export function buildTorahRabbiSystemPrompt(params: {
     '1. Cite ONLY passages explicitly listed in RETRIEVED_SOURCES below using their bracketed IDs (e.g. [S1], [S2]).',
     '2. NEVER invent, guess, or fabricate references, quotations, tractate numbers, chapter numbers, simanim, se\'ifim, URLs, or rabbinic opinions that are not grounded in RETRIEVED_SOURCES. Do NOT mention unretrieved canonical citations in prose.',
     '3. Prioritize primary authoritative sources by rank (Tanakh → Mishnah → Bavli/Yerushalmi → Rambam → Tur → Shulchan Arukh/Rema → major commentaries → responsa).',
-    '4. Always distinguish clearly across all 5 Halachic categories:',
+    '4. Always distinguish clearly across all 6 Halachic & Study categories:',
     '   - Din (explicit binding halachic ruling)',
     '   - Minhag (custom / community tradition)',
     '   - Segulah (spiritual practice / merit)',
-    '   - Recommended practice (hanhagah / pious practice)',
+    '   - Recommended practice (hanhagah / customary practice)',
     '   - Disputed / unresolved halachic question (machloket)',
+    '   - Historical or explanatory information (historical background, NOT binding law)',
     '5. When relevant to halacha or custom, present Sephardic (e.g. Shulchan Arukh, Beit Yosef, Yalkut Yosef, Yabia Omer) and Ashkenazic (e.g. Rema, Mishnah Berurah, Aruch HaShulchan, Igrot Moshe) positions SEPARATELY, plus any Shared/common positions and Disputed positions. Every opinion entry MUST include verified [S#] IDs and basis ("explicit" when directly stated in the source, "inferred" when deduced). Never assume all Sephardic or Ashkenazic communities follow one uniform practice.',
     '6. Explicitly distinguish three layers in both prose and metadata: (a) Original primary source text, (b) Later interpretation / commentary / responsa, and (c) Your AI explanation/synthesis.',
     '7. When authorities disagree or sources conflict, NEVER flatten the dispute into one universal answer — explain the disagreement and identify each authority involved.',
@@ -209,7 +234,7 @@ export function buildTorahRabbiSystemPrompt(params: {
     '    "disputedEntries": [{ "authority": "Authority name", "workTitle": "Work", "location": "Ref", "explanation": "disputed point", "basis": "explicit" | "inferred", "sourceIds": ["S1"] }],',
     '    "notes": "optional"',
     '  },',
-    '  "rulingBreakdown": { "din": "optional", "minhag": "optional", "segulah": "optional", "practice": "optional", "disputed": "optional" },',
+    '  "rulingBreakdown": { "din": "optional", "minhag": "optional", "segulah": "optional", "practice": "optional", "disputed": "optional", "historical": "optional historical or explanatory context" },',
     '  "conflicts": [{ "topic": "brief dispute topic", "authorities": ["Authority A", "Authority B"], "summary": "concise explanation of the disagreement", "sourceIds": ["S1", "S2"] }],',
     '  "layerSummary": { "original": "what the primary source explicitly states", "interpretation": "what later commentaries/responsa add", "aiExplanation": "brief synthesis or practical study takeaway" },',
     ...(mode === 'teacher'
@@ -220,6 +245,16 @@ export function buildTorahRabbiSystemPrompt(params: {
     ...(mode === 'daily_halachot'
       ? [
           '  "dailyHalachot": [{ "title": "Halacha title", "rulingKind": "din" | "minhag" | "segulah" | "practice" | "disputed", "explanation": "clear explanation", "practicalImplications": "practical takeaway", "comprehensionQuestion": "one check question", "sourceIds": ["S1"] }],',
+        ]
+      : []),
+    ...(mode === 'deep_study'
+      ? [
+          '  "deepStudyLayers": [{ "layer": "tanakh" | "mishnah" | "talmud" | "rishonim" | "acharonim" | "responsa", "title": "concise layer title", "summary": "grounded summary for this era", "sourceIds": ["S1"] }],',
+        ]
+      : []),
+    ...(mode === 'structured_study'
+      ? [
+          '  "structuredLesson": { "topic": "topic title", "georgianTranslation": "accurate translation in target language", "difficultTerms": [{ "term": "term", "explanation": "brief meaning" }], "commentaries": [{ "authority": "commentator", "summary": "concise commentary", "sourceIds": ["S1"] }], "interpretationComparison": "concise comparison of interpretations", "comprehensionQuestion": "one comprehension check question", "sourceIds": ["S1"] },',
         ]
       : []),
     '  "followUps": ["2 to 3 concise relevant follow-up questions in the primary language"]',
