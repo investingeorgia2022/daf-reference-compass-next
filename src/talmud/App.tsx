@@ -106,6 +106,7 @@ import { WordSentencePopover } from './components/WordSentencePopover';
 import { SmartStudyPanels } from './components/SmartStudyPanels';
 import { VoiceAndAiNavModal } from './components/VoiceAndAiNavModal';
 import { ShasSearchModal } from './components/ShasSearchModal';
+import { SearchReturnPill } from './components/SearchReturnPill';
 import type { ShasJumpOptions, ShasSearchResultItem } from './types/shasSearch';
 import { SHAS_SECTION_LABELS } from './utils/shasSearchEngine';
 import { SettingsModal, LANGUAGE_OPTIONS } from './components/SettingsModal';
@@ -885,6 +886,8 @@ export function App() {
 
   const [searchHighlightQuery, setSearchHighlightQuery] = useState<string>('');
   const [workspaceTab, setWorkspaceTab] = useState<'daf' | 'controls' | 'study-hub' | 'torah-ai'>('daf');
+  const workspaceTabRef = useRef<'daf' | 'controls' | 'study-hub' | 'torah-ai'>(workspaceTab);
+  workspaceTabRef.current = workspaceTab;
   const [isGlobalBottomSheetOpen, setIsGlobalBottomSheetOpen] = useState<boolean>(false);
   const [sheetDragOffsetY, setSheetDragOffsetY] = useState<number>(0);
   const sheetScrollBodyRef = useRef<HTMLDivElement | null>(null);
@@ -2873,7 +2876,12 @@ export function App() {
     };
 
     const handleDynamicScroll = (e?: Event) => {
-      if (isGlobeOpenRef.current || activeRealmRef.current === 'sefaria-ka') return;
+      if (
+        isGlobeOpenRef.current ||
+        activeRealmRef.current === 'sefaria-ka' ||
+        workspaceTabRef.current === 'torah-ai'
+      )
+        return;
       scheduleCheckDafVisibility();
       if (Date.now() < manualRevealLockUntilRef.current) return;
 
@@ -2936,6 +2944,7 @@ export function App() {
       if (
         isGlobeOpenRef.current ||
         activeRealmRef.current === 'sefaria-ka' ||
+        workspaceTabRef.current === 'torah-ai' ||
         isDafSearchOpenRef.current ||
         isGazeHudOpenRef.current ||
         isAudioSyncOpenRef.current
@@ -2957,6 +2966,7 @@ export function App() {
       if (
         isGlobeOpenRef.current ||
         activeRealmRef.current === 'sefaria-ka' ||
+        workspaceTabRef.current === 'torah-ai' ||
         isDafSearchOpenRef.current ||
         isGazeHudOpenRef.current ||
         isAudioSyncOpenRef.current ||
@@ -2976,6 +2986,7 @@ export function App() {
       if (
         isGlobeOpenRef.current ||
         activeRealmRef.current === 'sefaria-ka' ||
+        workspaceTabRef.current === 'torah-ai' ||
         isDafSearchOpenRef.current ||
         isGazeHudOpenRef.current ||
         isAudioSyncOpenRef.current
@@ -4743,7 +4754,13 @@ export function App() {
   };
 
   const handleNavigateFromVoiceOrAi = useCallback(
-    (tractateId: string, dafId: string, sectionId?: string, highlightQuery?: string) => {
+    (
+      tractateId: string,
+      dafId: string,
+      sectionId?: string,
+      highlightQuery?: string,
+      navOptions?: { skipInitialScroll?: boolean }
+    ) => {
       const cleanTractate =
         TRACTATES.find(
           (tr) =>
@@ -4772,7 +4789,9 @@ export function App() {
       setSelectedTarget(null);
       setWordExplainStage('none');
       setSearchHighlightQuery(highlightQuery ? highlightQuery.trim() : '');
-      setRestoreScrollTrigger((c) => c + 1);
+      if (!navOptions?.skipInitialScroll) {
+        setRestoreScrollTrigger((c) => c + 1);
+      }
 
       const instantBase = getCuratedOrDynamicDaf(
         cleanTractate.id,
@@ -4788,6 +4807,10 @@ export function App() {
             ? instantBase.allCommentaries
             : instantComms,
       });
+
+      if (navOptions?.skipInitialScroll) {
+        return;
+      }
 
       const scrollToTarget = () => {
         if (sectionId) {
@@ -4819,7 +4842,8 @@ export function App() {
         item.tractateId,
         item.dafId,
         sectionMeta?.domSectionId,
-        targetPhrase
+        targetPhrase,
+        { skipInitialScroll: true }
       );
 
       if (typeof window === 'undefined') return;
@@ -9696,6 +9720,9 @@ export function App() {
         isDark={isDark}
         onJumpToResult={handleNavigateFromShasSearch}
       />
+
+      {/* RETURN TO SAVED SEARCH POSITION */}
+      <SearchReturnPill isDark={isDark} />
     </div>
   );
 }

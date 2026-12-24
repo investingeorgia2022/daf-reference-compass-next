@@ -71,6 +71,9 @@ export default defineConfig({
     },
   },
   vite: {
+    build: {
+      cssMinify: "lightningcss",
+    },
     plugins: [
       pdfWorkerDevServePlugin(),
       chavrutaLiveWsDevPlugin(),
@@ -86,6 +89,7 @@ export default defineConfig({
           globDirectory: ".output/public",
           globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,webmanifest}"],
           globIgnores: [
+            "**/assets/aistudio/**",
             "**/assets/rabbi/**",
             "**/pdfjs-cmaps/**",
             "**/pdfjs-fonts/**",

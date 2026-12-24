@@ -1,3 +1,4 @@
+import { GoogleGenAI } from "@google/genai";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   GeminiBusyError,
@@ -11,13 +12,12 @@ import {
   type GeminiKeySource,
   type UserGemini,
 } from "@/server/geminiRouter";
+import { lookupSefariaTranslationContext } from "@/server/sefariaTranslationContext";
 import {
   BASE_SYSTEM,
   MissingAiConfigError,
-  getServerGeminiClient,
   parseJson,
   readJsonBody,
-  serverModelsForTier,
   str,
 } from "@/server/talmudAi";
 import {
@@ -32,21 +32,61 @@ import {
   withRetryAndFallback,
 } from "@/server/translateResilience";
 
+export const TRANSLATE_SERVER_MODELS = ["gemini-helium", "gemini-4-hydrogen"] as const;
+
+const TRANSLATE_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    translation: {
+      type: "string",
+      description:
+        "Faithful, fluent translation only — no notes, headers, markdown fences, or meta-commentary.",
+    },
+  },
+  required: ["translation"],
+} as const;
+
+const SCHOLAR_TRANSLATE_SYSTEM =
+  `${BASE_SYSTEM}\n\n` +
+  "SPECIALIZED TRANSLATION RULES (Talmud, Mishnah, Rashi, Tosafot, Tanakh & Commentaries):\n" +
+  "- Produce clear, natural, accurate literary Georgian (or Hebrew when targetLang is Hebrew). Translation only — no intro phrases, labels, or commentary.\n" +
+  "- Pay special attention to rabbinic abbreviations and expand them naturally in translation (e.g., כדכתיב = როგორც წერია; ת\"ל = ამას გვასწავლის თორა / ნათქვამია; ד\"ה = სიტყვებზე / სათაურით; ת\"ר = ჩვენმა ბრძენებმა გვასწავლეს; ה\"ג = ასეა სწორი წაკითხვა; וכו' = და ა.შ.; פ\"ק = პირველ თავში; ר\"מ = რაბი მეირი; מ\"מ = მაინც / ყოველ შემთხვევაში; מנ\"ל = საიდან ვიცით).\n" +
+  "- Translate biblical book names accurately into Georgian (e.g., בראשית = ბერეშითი, שמות = შემოთი, ויקרא = ვაიკრა, במדבר = ბამიდბარი, דברים = დვარიმი (მეორე რჯული), תהילים = თეჰილიმი (ფსალმუნები), ישעיה = იეშაიას წიგნი).\n" +
+  "- NEVER invent bizarre pseudo-Greek/Latin transliterations or nonsensical word-by-word calques. Translate common Hebrew/Aramaic nouns and verbs accurately by their Talmudic/Mishnaic meaning in context (for example: שיבולים/שיבולות = თავთავები, მარცვლოვანთა თავები; מלילות = მელილოთი / თავთავების წვერები; מולל בידו = ხელით სრესს/ფშვნის; וקטפת = და დაკრიფავ; קשין = ნამჯა/ჩალა/ღეროები).\n" +
+  "- When sefariaVerifiedHebrew or sefariaEnglishHint is provided, use it to resolve abbreviated, truncated, or OCR-damaged characters in hebrewOriginal while remaining faithful to the exact passage being displayed.\n" +
+  "- Output strictly the translation text with no Hebrew/English filler sentences unless keeping a standard canonical proper name or concise term in standard Georgian transliteration.";
+
 const ALLOWED_SOURCE_LANGS = new Set(["auto", "iw", "he", "en", "ka", "ru", "fr", "es", "de"]);
 const ALLOWED_TARGET_LANGS = new Set(["ka", "iw", "he", "en", "ru", "fr", "es", "de"]);
 
-const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour warm cache
-const AI_ATTEMPT_TIMEOUT_MS = 12_000;
+const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours warm cache
+const AI_ATTEMPT_TIMEOUT_MS = 16_000;
 const GOOGLE_PROXY_TIMEOUT_MS = 8_000;
 
-const translateCache = new TtlLruCache<string>({ maxEntries: 300, ttlMs: CACHE_TTL_MS });
+const translateCache = new TtlLruCache<CachedTranslationEntry>({
+  maxEntries: 300,
+  ttlMs: CACHE_TTL_MS,
+});
 const aiLimiter = new ConcurrencyLimiter({ maxConcurrent: 3, maxQueue: 12, waitTimeoutMs: 8_000 });
 const googleLimiter = new ConcurrencyLimiter({
   maxConcurrent: 3,
   maxQueue: 12,
   waitTimeoutMs: 6_000,
 });
-const inFlightDeduper = new InFlightDeduper<string>();
+const inFlightDeduper = new InFlightDeduper<AiTranslateOutcome>();
+
+interface CachedTranslationEntry {
+  translation: string;
+  provider: "ai" | "google";
+  usedSefariaContext?: boolean;
+  model?: string;
+}
+
+interface AiTranslateOutcome {
+  translation: string;
+  model: string;
+  usedSefariaContext: boolean;
+}
 
 function normalizeGoogleLang(raw: string, allowed: Set<string>, fallback: string): string {
   const code = raw.trim().toLowerCase();
@@ -123,9 +163,9 @@ async function translateViaGoogleServer(
 
 function buildUserModelScope(user: UserGemini | null): string {
   if (!user) {
-    return `server:${serverModelsForTier("balanced").join(">")}`;
+    return `server:${TRANSLATE_SERVER_MODELS.join(">")}`;
   }
-  return `user:${modelChain(user, "balanced").join(">")}`;
+  return `user:${modelChain(user, "deep").join(">")}`;
 }
 
 function jsonWithHeaders(
@@ -250,14 +290,30 @@ function translateErrorResponse(err: unknown, source: GeminiKeySource = "system"
   return jsonWithHeaders({ error: "server_error", translation: "" }, 500);
 }
 
+function getInteractionsGeminiClient(apiKey: string): GoogleGenAI {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) throw new MissingAiConfigError();
+  return new GoogleGenAI({
+    apiKey: cleanKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+}
+
 async function runServerAiTranslate(
   prompt: string,
   user: UserGemini | null,
-): Promise<string> {
+  usedSefariaContext: boolean,
+  systemApiKey?: string,
+): Promise<AiTranslateOutcome> {
   if (user) {
-    // User-supplied key uses its own model chain on the user's single key (never rotates system keys).
-    const models = modelChain(user, "balanced");
-    return await withRetryAndFallback<string>({
+    // User-supplied key uses the stronger deep tier chain on the user's single key (never rotates system keys).
+    const models = modelChain(user, "deep");
+    let usedModel = models[0] || "";
+    const translation = await withRetryAndFallback<string>({
       models,
       maxRetriesPerModel: 1,
       maxTotalAttempts: 3,
@@ -266,22 +322,25 @@ async function runServerAiTranslate(
       maxBackoffMs: 1800,
       isValid: (text) => text.trim().length > 0,
       attemptFn: async (model) => {
+        usedModel = model;
         const raw = await geminiGenerateJson(
           { key: user.key, mode: "fixed", fixedModel: model, complexModel: user.complexModel },
-          "balanced",
-          BASE_SYSTEM,
+          "deep",
+          SCHOLAR_TRANSLATE_SYSTEM,
           prompt,
         );
         const parsed = parseJson(raw);
         return typeof parsed["translation"] === "string" ? parsed["translation"].trim() : "";
       },
     });
+    return { translation, model: usedModel, usedSefariaContext };
   }
 
-  // Server project key: fail fast with 503 if missing, never rotate system keys.
-  const ai = getServerGeminiClient();
-  const models = serverModelsForTier("balanced");
-  return await withRetryAndFallback<string>({
+  // Server project key: use modern Interactions API with gemini-helium primary and gemini-4-hydrogen fallback.
+  const ai = getInteractionsGeminiClient(systemApiKey || process.env["GEMINI_API_KEY"] || "");
+  const models: string[] = [...TRANSLATE_SERVER_MODELS];
+  let usedModel: string = TRANSLATE_SERVER_MODELS[0];
+  const translation = await withRetryAndFallback<string>({
     models,
     maxRetriesPerModel: 1,
     maxTotalAttempts: 3,
@@ -290,18 +349,26 @@ async function runServerAiTranslate(
     maxBackoffMs: 2000,
     isValid: (text) => text.trim().length > 0,
     attemptFn: async (model) => {
-      const response = await ai.models.generateContent({
+      usedModel = model;
+      const interaction = await ai.interactions.create({
         model,
-        contents: prompt,
-        config: {
-          systemInstruction: BASE_SYSTEM,
-          responseMimeType: "application/json",
+        system_instruction: SCHOLAR_TRANSLATE_SYSTEM,
+        input: prompt,
+        store: false,
+        generation_config: {
+          thinking_level: "low",
+        },
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: TRANSLATE_RESPONSE_SCHEMA,
         },
       });
-      const parsed = parseJson(response.text ?? "");
+      const parsed = parseJson(interaction.output_text ?? "");
       return typeof parsed["translation"] === "string" ? parsed["translation"].trim() : "";
     },
   });
+  return { translation, model: usedModel, usedSefariaContext };
 }
 
 export const Route = createFileRoute("/api/talmud/translate-professional")({
@@ -314,6 +381,8 @@ export const Route = createFileRoute("/api/talmud/translate-professional")({
         const sectionType = str(body["sectionType"], 40);
         const tractate = str(body["tractate"], 100);
         const daf = str(body["daf"], 20);
+        const headingHe = str(body["headingHe"], 180);
+        const forceRefresh = body["forceRefresh"] === true;
 
         if (body["provider"] === "google") {
           const text = englishHint || hebrewOriginal;
@@ -332,25 +401,33 @@ export const Route = createFileRoute("/api/talmud/translate-professional")({
             modelScope: "google-gtx",
           });
 
-          const cached = translateCache.get(cacheKey);
-          if (cached !== undefined) {
-            return jsonWithHeaders(
-              { translation: cached, provider: "google" },
-              200,
-              { "X-Translate-Cache": "HIT" },
-            );
+          if (!forceRefresh) {
+            const cached = translateCache.get(cacheKey);
+            if (cached !== undefined) {
+              return jsonWithHeaders(
+                { translation: cached.translation, provider: "google" },
+                200,
+                { "X-Translate-Cache": "HIT" },
+              );
+            }
           }
 
           try {
-            const { promise, deduped } = inFlightDeduper.run(cacheKey, () =>
-              googleLimiter.run(() => translateViaGoogleServer(text, sl, tl)),
-            );
-            const translation = await promise;
-            if (translation) {
-              translateCache.set(cacheKey, translation);
+            const { promise, deduped } = inFlightDeduper.run(cacheKey, async () => {
+              const translated = await googleLimiter.run(() =>
+                translateViaGoogleServer(text, sl, tl),
+              );
+              return { translation: translated, model: "google-gtx", usedSefariaContext: false };
+            });
+            const outcome = await promise;
+            if (outcome.translation) {
+              translateCache.set(cacheKey, {
+                translation: outcome.translation,
+                provider: "google",
+              });
             }
             return jsonWithHeaders(
-              { translation, provider: "google" },
+              { translation: outcome.translation, provider: "google" },
               200,
               { "X-Translate-Cache": deduped ? "DEDUPED" : "MISS" },
             );
@@ -370,7 +447,7 @@ export const Route = createFileRoute("/api/talmud/translate-professional")({
         }
 
         if (!hebrewOriginal.trim() && !englishHint.trim()) {
-          return jsonWithHeaders({ translation: "" }, 200);
+          return jsonWithHeaders({ translation: "", provider: "ai" }, 200);
         }
 
         const allowByok = isAllowByokEnabled();
@@ -397,39 +474,104 @@ export const Route = createFileRoute("/api/talmud/translate-professional")({
           sourceLang: "auto",
           targetLang,
           sectionType,
-          modelScope: buildUserModelScope(user),
+          modelScope: `${buildUserModelScope(user)}:${tractate.trim().toLowerCase()}:${daf.trim().toLowerCase()}:${headingHe.trim()}`,
         });
 
-        const cached = translateCache.get(cacheKey);
-        if (cached !== undefined) {
-          return jsonWithHeaders(
-            { translation: cached },
-            200,
-            { "X-Translate-Cache": "HIT" },
-          );
+        if (!forceRefresh) {
+          const cached = translateCache.get(cacheKey);
+          if (cached !== undefined && cached.provider === "ai") {
+            return jsonWithHeaders(
+              {
+                translation: cached.translation,
+                provider: "ai",
+                usedSefariaContext: Boolean(cached.usedSefariaContext),
+                ...(cached.model ? { model: cached.model } : {}),
+              },
+              200,
+              { "X-Translate-Cache": "HIT" },
+            );
+          }
         }
 
-        const task = `Translate the Hebrew/Aramaic original (use the English hint only as help) into fluent, faithful ${targetName}. Expand abbreviations. Translation only, no commentary.`;
-        const prompt = `${task}\n\nReturn JSON only, with exactly this shape:\n{"translation":"string"}\n\nInput:\n${JSON.stringify(
-          {
-            hebrewOriginal,
-            englishHint,
-            sectionType,
-            tractate,
-            daf,
-          },
-        )}`;
-
         try {
-          const { promise, deduped } = inFlightDeduper.run(cacheKey, () =>
-            aiLimiter.run(() => runServerAiTranslate(prompt, user)),
-          );
-          const translation = await promise;
-          if (translation) {
-            translateCache.set(cacheKey, translation);
+          const execute = async (): Promise<AiTranslateOutcome> => {
+            // Enrich Hebrew/Rashi/Tosafot OCR snippets with verified Sefaria context when English hint is absent.
+            let sefariaVerifiedHebrew = "";
+            let sefariaEnglishHint = "";
+            let sefariaRef = "";
+            const hasSubstantialEnglishHint = /[A-Za-z]{4,}/.test(englishHint) && englishHint.length >= 24;
+            if (
+              !hasSubstantialEnglishHint &&
+              hebrewOriginal &&
+              tractate &&
+              daf &&
+              (sectionType === "rashi" ||
+                sectionType === "tosafot" ||
+                sectionType === "gemara" ||
+                sectionType === "mishnah")
+            ) {
+              const ctx = await lookupSefariaTranslationContext({
+                tractate,
+                daf,
+                sectionType,
+                hebrewOriginal,
+                headingHe,
+              });
+              if (ctx) {
+                sefariaRef = ctx.ref;
+                sefariaVerifiedHebrew = ctx.hebrewClean;
+                sefariaEnglishHint = ctx.englishHint;
+              }
+            }
+
+            const usedSefariaContext = Boolean(sefariaVerifiedHebrew || sefariaEnglishHint);
+            const task =
+              `Translate the Hebrew/Aramaic source accurately into fluent, faithful literary ${targetName}. ` +
+              `Use any provided English hint or Sefaria verified context to expand abbreviations, restore missing citations, and avoid literal mistranslations or nonsense transliterations. ` +
+              `Return ONLY the translation inside the JSON field "translation".`;
+
+            const prompt = `${task}\n\nInput:\n${JSON.stringify({
+              hebrewOriginal,
+              englishHint,
+              ...(headingHe ? { headingHe } : {}),
+              ...(sefariaRef ? { sefariaRef } : {}),
+              ...(sefariaVerifiedHebrew ? { sefariaVerifiedHebrew } : {}),
+              ...(sefariaEnglishHint ? { sefariaEnglishHint } : {}),
+              sectionType,
+              tractate,
+              daf,
+            })}`;
+
+            return await aiLimiter.run(() =>
+              runServerAiTranslate(
+                prompt,
+                user,
+                usedSefariaContext,
+                resolvedKey.source === "system" ? resolvedKey.apiKey : undefined,
+              ),
+            );
+          };
+
+          const { promise, deduped } = forceRefresh
+            ? { promise: execute(), deduped: false }
+            : inFlightDeduper.run(cacheKey, execute);
+
+          const outcome = await promise;
+          if (outcome.translation) {
+            translateCache.set(cacheKey, {
+              translation: outcome.translation,
+              provider: "ai",
+              usedSefariaContext: outcome.usedSefariaContext,
+              model: outcome.model,
+            });
           }
           return jsonWithHeaders(
-            { translation },
+            {
+              translation: outcome.translation,
+              provider: "ai",
+              usedSefariaContext: outcome.usedSefariaContext,
+              ...(outcome.model ? { model: outcome.model } : {}),
+            },
             200,
             { "X-Translate-Cache": deduped ? "DEDUPED" : "MISS" },
           );

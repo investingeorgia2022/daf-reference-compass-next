@@ -11,11 +11,18 @@ export function findScrollParent(target: HTMLElement): HTMLElement | null {
 
 function getTopBarObstruction(boundsTop: number, availableHeight: number): number {
   if (typeof document === 'undefined' || availableHeight <= 0) return 0;
-  const panel = document.querySelector('[data-daf-audio-sync-panel="true"]');
-  if (!(panel instanceof HTMLElement)) return 0;
-  const rect = panel.getBoundingClientRect();
-  if (rect.height <= 0 || rect.bottom <= boundsTop) return 0;
-  return Math.max(0, Math.min(availableHeight * 0.65, rect.bottom - boundsTop));
+  const panels = document.querySelectorAll(
+    '[data-daf-audio-sync-panel="true"], [data-daf-search-panel="true"]'
+  );
+  let maxObs = 0;
+  panels.forEach((panel) => {
+    if (!(panel instanceof HTMLElement)) return;
+    const rect = panel.getBoundingClientRect();
+    if (rect.height <= 0 || rect.bottom <= boundsTop) return;
+    const obs = Math.max(0, Math.min(availableHeight * 0.65, rect.bottom - boundsTop));
+    if (obs > maxObs) maxObs = obs;
+  });
+  return maxObs;
 }
 
 export function getTargetScrollTop(target: HTMLElement, container: HTMLElement, anchorRatio = 0.42): number {

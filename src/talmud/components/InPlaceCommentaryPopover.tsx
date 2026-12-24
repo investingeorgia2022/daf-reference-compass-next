@@ -14,8 +14,7 @@ import {
 } from 'lucide-react';
 import {
   sanitizeGeorgianText,
-  translateToGeorgianLive,
-  translateWithTorahTalmudSpecServer,
+  translateWithTorahTalmudSpecWithMeta,
 } from '../utils/georgianTranslator';
 
 export interface InPlaceCommentaryHighlightBox {
@@ -61,6 +60,8 @@ export interface InPlaceCommentaryPopupData {
 interface InPlaceCommentaryPopoverProps {
   data: InPlaceCommentaryPopupData | null;
   isDark: boolean;
+  tractate?: string;
+  daf?: string;
   baseCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   pdfPageRef?: React.RefObject<any>;
   onClose: () => void;
@@ -72,6 +73,8 @@ const MAX_POPUP_WIDTH_DESKTOP = 390;
 export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> = ({
   data,
   isDark,
+  tractate,
+  daf,
   baseCanvasRef,
   pdfPageRef,
   onClose,
@@ -79,9 +82,11 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
   const prefersReducedMotion = useReducedMotion();
   const [activeTab, setActiveTab] = useState<'text' | 'scan'>('text');
   const [translationKa, setTranslationKa] = useState<string>('');
+  const [isMachineFallback, setIsMachineFallback] = useState<boolean>(false);
   const [loadingTrans, setLoadingTrans] = useState<boolean>(false);
   const [transError, setTransError] = useState<boolean>(false);
   const [transRetry, setTransRetry] = useState<number>(0);
+  const forceRefreshNextRef = useRef<boolean>(false);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [lockedPos, setLockedPos] = useState<{ left: number; top: number } | null>(null);
   const [customSize, setCustomSize] = useState<{ width: number; height: number } | null>(null);
@@ -138,12 +143,15 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
   // Load or fetch Georgian translation directly from the displayed Hebrew text
   const dataHe = data?.hebrewText;
   const dataPreKa = data?.initialTranslationKa;
+  const dataHeadingHe = data?.headingHe;
   const dataSecType = data?.sectionType;
   const dataKind = data?.kind;
   useEffect(() => {
     if (!dataId) return;
     const he = (dataHe || '').trim();
     const pre = (dataPreKa || '').trim();
+    const forceRefresh = forceRefreshNextRef.current;
+    forceRefreshNextRef.current = false;
     const isBoilerplatePre =
       !pre ||
       /კომენტარი იხილეთ|ვინც კითხულობს შემას სარეცელზე|რაშის კლასიკური განმარტება|თოსაფოთის შედარებითი ანალიზი|სამი გუშაგობაა ღამე|ლოცვები მამამთავრებმა|ვინც სწავლობს თორას ლიშმა|თორისმიერი ეჭვი მკაცრად წყდება/.test(
@@ -152,8 +160,9 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
 
     // For commentary popups (Rashi / Tosafot / Gemara), always translate the exact displayed
     // Hebrew text so cached/synthetic folio placeholders can never mismatch the scan text.
-    if (dataKind === 'margin' && !isBoilerplatePre && /[\u10A0-\u10FF]/.test(pre)) {
+    if (!forceRefresh && dataKind === 'margin' && !isBoilerplatePre && /[\u10A0-\u10FF]/.test(pre)) {
       setTranslationKa(sanitizeGeorgianText(pre));
+      setIsMachineFallback(false);
       setLoadingTrans(false);
       setTransError(false);
       return;
@@ -165,43 +174,39 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
       } else {
         setTranslationKa('');
       }
+      setIsMachineFallback(false);
       setLoadingTrans(false);
       return;
     }
 
     let cancelled = false;
     setTranslationKa('');
+    setIsMachineFallback(false);
     setLoadingTrans(true);
     setTransError(false);
 
     (async () => {
       try {
-        const res = await translateWithTorahTalmudSpecServer(he, {
+        const res = await translateWithTorahTalmudSpecWithMeta(he, {
           hebrewOriginal: he,
+          headingHe: dataHeadingHe || '',
+          tractate: tractate || '',
+          daf: daf || '',
           sectionType:
             dataSecType ||
             (dataKind === 'rashi' ? 'rashi' : dataKind === 'tosafot' ? 'tosafot' : 'meforshim'),
           targetLang: 'ka',
+          ...(forceRefresh ? { forceRefresh: true } : {}),
         });
-        const clean = sanitizeGeorgianText(res || '');
+        const clean = sanitizeGeorgianText(res?.text || '');
         if (!cancelled && /[\u10A0-\u10FF]/.test(clean)) {
           setTranslationKa(clean);
+          setIsMachineFallback(Boolean(res.isMachineFallback));
           setLoadingTrans(false);
           return;
         }
       } catch {
-        // Fallback below
-      }
-      try {
-        const fallback = await translateToGeorgianLive(he, 'iw');
-        const clean = sanitizeGeorgianText(fallback || '');
-        if (!cancelled && /[\u10A0-\u10FF]/.test(clean)) {
-          setTranslationKa(clean);
-          setLoadingTrans(false);
-          return;
-        }
-      } catch {
-        // Error state
+        // Error state below
       }
       if (!cancelled) {
         setLoadingTrans(false);
@@ -212,7 +217,7 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
     return () => {
       cancelled = true;
     };
-  }, [dataId, dataHe, dataPreKa, dataSecType, dataKind, transRetry]);
+  }, [dataId, dataHe, dataPreKa, dataHeadingHe, dataSecType, dataKind, tractate, daf, transRetry]);
 
   // Escape key closes popup
   useEffect(() => {
@@ -876,11 +881,39 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
               </div>
 
               <div className="pt-2 border-t border-amber-500/20">
-                <div
-                  style={{ fontSize: `${+(10.5 * textZoom).toFixed(2)}px` }}
-                  className="font-extrabold uppercase tracking-wide opacity-70 mb-1"
-                >
-                  ქართული განმარტება / თარგმანი
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <div
+                      style={{ fontSize: `${+(10.5 * textZoom).toFixed(2)}px` }}
+                      className="font-extrabold uppercase tracking-wide opacity-70"
+                    >
+                      ქართული განმარტება / თარგმანი
+                    </div>
+                    {isMachineFallback && !loadingTrans && (
+                      <span
+                        data-machine-translation-badge="true"
+                        className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-500/18 text-amber-800 dark:text-amber-200 border border-amber-500/35"
+                      >
+                        მანქანური თარგმანი
+                      </span>
+                    )}
+                  </div>
+                  {data.hebrewText && !loadingTrans && (
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      data-retranslate-btn="true"
+                      onClick={() => {
+                        forceRefreshNextRef.current = true;
+                        setTransRetry((n) => n + 1);
+                      }}
+                      title="ხელახლა თარგმნა AI-თი"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{isMachineFallback ? 'ხელახლა AI-თი' : 'ხელახლა'}</span>
+                    </button>
+                  )}
                 </div>
                 {loadingTrans ? (
                   <div className="flex items-center gap-1.5 text-xs opacity-75 py-1">
@@ -898,7 +931,10 @@ export const InPlaceCommentaryPopover: React.FC<InPlaceCommentaryPopoverProps> =
                   <button
                     type="button"
                     data-raw-btn="true"
-                    onClick={() => setTransRetry((n) => n + 1)}
+                    onClick={() => {
+                      forceRefreshNextRef.current = true;
+                      setTransRetry((n) => n + 1);
+                    }}
                     className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 underline cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />

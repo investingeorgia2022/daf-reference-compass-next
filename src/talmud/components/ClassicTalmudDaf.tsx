@@ -5572,9 +5572,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             let ka = '';
             try {
               ka = await translateWithTorahTalmudSpecServer(he.slice(0, 5600), {
-                tractateId: dafData.tractateId,
-                dafId: dafData.dafId,
-                dafMarkHe: dafData.dafNumberHe || dafData.dafId,
+                tractate: dafData.tractateId,
+                daf: dafData.dafId,
                 sectionType: 'meforshim',
                 targetLang: 'ka',
                 hebrewOriginal: he.slice(0, 5600),

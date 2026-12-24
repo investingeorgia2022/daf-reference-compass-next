@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { needsPdfPolyfills } from '../utils/pdfPolyfills';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { Loader2, ChevronUp, ChevronDown, GripHorizontal, X, Copy, BookOpen, Check, Trash2 } from 'lucide-react';
+import { Loader2, ChevronUp, ChevronDown, GripHorizontal, X, Copy, BookOpen, Check, Trash2, RotateCcw } from 'lucide-react';
 import {
   DafPageData,
   TalmudSentence,
@@ -16,6 +16,7 @@ import { detectSmallMarkerToken, isCircleMarker, getTorahOrNumber, canJoinMarker
 import { findMarginGutters, normalizeVilnaX, REFERENCE_GUTTERS } from '../utils/vilnaColumnGutters';
 import { assignPrintedSections } from '../utils/vilnaCommentaryStreams';
 import { findScrollParent, scrollToTarget } from '../utils/scrollToTarget';
+import { computeHoverTooltipPosition } from '../utils/tooltipPosition';
 import { readCachedDafPdf, writeCachedDafPdf } from '../utils/dafPdfCache';
 import { dafRenderCacheKey, deleteDafRender, readDafRender, writeDafRender } from '../utils/dafRenderCache';
 import { canvasHasVisibleInk, isMobileMemoryConstrained, shouldTriggerCanvasRecovery } from '../utils/canvasBlankGuard';
@@ -43,7 +44,7 @@ import { shouldJoinSplitWordRuns } from '../utils/splitWordRuns';
 import {
   sanitizeGeorgianText,
   translateToGeorgianLive,
-  translateWithTorahTalmudSpecServer,
+  translateWithTorahTalmudSpecWithMeta,
   normalizeGeorgianJewishTerms,
   stripTalmudicReferenceHintsForTranslation,
 } from '../utils/georgianTranslator';
@@ -275,6 +276,9 @@ interface VilnaHoverTooltipData {
   textHe: string;
   textKa?: string;
   textKaLoading?: boolean;
+  textKaIsMachine?: boolean;
+  textKaSource?: 'ai' | 'google' | 'glossary' | 'none';
+  textKaUsedSefaria?: boolean;
   jumpLabelKa?: string;
   onJump?: () => void;
   secondaryJumpLabelKa?: string;
@@ -2286,10 +2290,22 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const [biblicalCitation, setBiblicalCitation] = useState(null);
   const [inPlacePopup, setInPlacePopup] = useState<InPlaceCommentaryPopupData | null>(null);
   const [hoverTooltip, setHoverTooltip] = useState<VilnaHoverTooltipData | null>(null);
+  const [hoverTooltipRetranslateSeq, setHoverTooltipRetranslateSeq] = useState<number>(0);
+  const hoverTooltipForceRefreshRef = useRef<boolean>(false);
   const hoverEnterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverSpotIdRef = useRef<string | null>(null);
-  const hoverTooltipKaCacheRef = useRef<Map<string, string>>(new Map());
+  const hoverTooltipKaCacheRef = useRef<
+    Map<
+      string,
+      {
+        text: string;
+        source: 'ai' | 'google' | 'glossary' | 'none';
+        isMachineFallback: boolean;
+        usedSefariaContext?: boolean;
+      }
+    >
+  >(new Map());
   const tooltipActionsRef = useRef<{
     jumpToMarker: (h: VilnaPdfHotspot) => void;
     jumpToDibbur: (h: VilnaPdfHotspot, clientX: number, rect: DOMRect | null) => void;
@@ -2330,38 +2346,81 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     hoverSpotIdRef.current = null;
   }, []);
 
-  // Always auto-hide hover tooltip cleanly when pointer leaves both hotspot & tooltip, or on scroll/zoom/Escape
+  // Keep hover tooltip open while hovering/scrolling inside it or crossing from the quote to its scrollbar;
+  // auto-hide cleanly when pointer truly leaves both, or on outside scroll/wheel/Escape.
   useEffect(() => {
     if (typeof window === 'undefined' || !hoverTooltip) return;
     let outsideTimer: ReturnType<typeof setTimeout> | null = null;
+    let pointerDownInTip = false;
     const clearOutside = () => {
       if (outsideTimer) {
         clearTimeout(outsideTimer);
         outsideTimer = null;
       }
     };
-    const isInsideRectWithPad = (r: DOMRect, x: number, y: number, pad = 10) =>
+    const isInsideRectWithPad = (r: DOMRect, x: number, y: number, pad = 12) =>
       x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+    const isEventInsideTooltip = (e: Event): boolean => {
+      const tipEl = document.querySelector('[data-vilna-hover-tooltip="true"]');
+      if (!(tipEl instanceof HTMLElement)) return false;
+      const target = e.target;
+      if (target instanceof Node && tipEl.contains(target)) return true;
+      if (typeof e.composedPath === 'function' && e.composedPath().includes(tipEl)) return true;
+      return false;
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (isEventInsideTooltip(e)) {
+        pointerDownInTip = true;
+        clearOutside();
+        if (hoverLeaveTimerRef.current) {
+          clearTimeout(hoverLeaveTimerRef.current);
+          hoverLeaveTimerRef.current = null;
+        }
+      }
+    };
+    const onMouseUp = () => {
+      pointerDownInTip = false;
+    };
 
     const onGlobalMouseMove = (e: MouseEvent) => {
+      if (pointerDownInTip) {
+        clearOutside();
+        return;
+      }
       const tipEl = document.querySelector('[data-vilna-hover-tooltip="true"]');
       const spotEl = hoverTooltip.sourceSpotId
         ? document.getElementById(`pdf-hotspot-${hoverTooltip.sourceSpotId}`)
         : null;
-      const inTip =
-        tipEl instanceof HTMLElement &&
-        isInsideRectWithPad(tipEl.getBoundingClientRect(), e.clientX, e.clientY, 10);
-      const inSpot =
-        spotEl instanceof HTMLElement &&
-        isInsideRectWithPad(spotEl.getBoundingClientRect(), e.clientX, e.clientY, 6);
-      if (inTip || inSpot) {
+      const tipRect = tipEl instanceof HTMLElement ? tipEl.getBoundingClientRect() : null;
+      const spotRect = spotEl instanceof HTMLElement ? spotEl.getBoundingClientRect() : null;
+      const inTip = tipRect ? isInsideRectWithPad(tipRect, e.clientX, e.clientY, 12) : false;
+      const inSpot = spotRect ? isInsideRectWithPad(spotRect, e.clientX, e.clientY, 8) : false;
+      let inBridge = false;
+      if (tipRect && spotRect) {
+        const bridgeLeft = Math.min(tipRect.left, spotRect.left) - 10;
+        const bridgeRight = Math.max(tipRect.right, spotRect.right) + 10;
+        const bridgeTop = Math.min(tipRect.bottom, spotRect.bottom) - 4;
+        const bridgeBottom = Math.max(tipRect.top, spotRect.top) + 4;
+        inBridge =
+          e.clientX >= bridgeLeft &&
+          e.clientX <= bridgeRight &&
+          e.clientY >= bridgeTop &&
+          e.clientY <= bridgeBottom &&
+          bridgeBottom - bridgeTop <= 140;
+      }
+      if (inTip || inSpot || inBridge) {
         clearOutside();
+        if (hoverLeaveTimerRef.current) {
+          clearTimeout(hoverLeaveTimerRef.current);
+          hoverLeaveTimerRef.current = null;
+        }
         return;
       }
       if (!outsideTimer) {
         outsideTimer = setTimeout(() => {
           setHoverTooltip(null);
-        }, 115);
+        }, 360);
       }
     };
 
@@ -2370,20 +2429,28 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       clearHoverTimers();
       setHoverTooltip(null);
     };
+    const onWheelOrScroll = (e: Event) => {
+      if (pointerDownInTip || isEventInsideTooltip(e)) return;
+      onDismissNow();
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onDismissNow();
     };
 
+    window.addEventListener('mousedown', onMouseDown, { capture: true, passive: true });
+    window.addEventListener('mouseup', onMouseUp, { passive: true });
     window.addEventListener('mousemove', onGlobalMouseMove, { passive: true });
-    window.addEventListener('wheel', onDismissNow, { passive: true });
-    window.addEventListener('scroll', onDismissNow, { passive: true, capture: true });
+    window.addEventListener('wheel', onWheelOrScroll, { passive: true });
+    window.addEventListener('scroll', onWheelOrScroll, { passive: true, capture: true });
     window.addEventListener('keydown', onKeyDown);
     document.addEventListener('mouseleave', onDismissNow);
     return () => {
       clearOutside();
+      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onGlobalMouseMove);
-      window.removeEventListener('wheel', onDismissNow);
-      window.removeEventListener('scroll', onDismissNow, true);
+      window.removeEventListener('wheel', onWheelOrScroll);
+      window.removeEventListener('scroll', onWheelOrScroll, true);
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mouseleave', onDismissNow);
     };
@@ -2395,6 +2462,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     const rawHe = String(hoverTooltip.textHe || '').trim();
     if (!rawHe || !/[\u05D0-\u05EA]/.test(rawHe)) return;
 
+    const forceRefresh = hoverTooltipForceRefreshRef.current;
+    hoverTooltipForceRefreshRef.current = false;
+
     const existingKa = String(hoverTooltip.textKa || '').trim();
     const isGeneric =
       !existingKa ||
@@ -2403,16 +2473,29 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     const heWords = rawHe.split(/\s+/).filter((w) => /[\u05D0-\u05EA]/.test(w)).length;
     const kaWords = existingKa.split(/\s+/).filter((w) => /[\u10A0-\u10FF]/.test(w)).length;
     const isPartialMatch = heWords >= 10 && kaWords < Math.max(4, Math.floor(heWords * 0.45));
-    if (!isGeneric && !isPartialMatch) return;
+    if (!forceRefresh && !isGeneric && !isPartialMatch) return;
 
-    const cacheKey = `${hoverTooltip.kind}:${rawHe}`;
-    const cached = hoverTooltipKaCacheRef.current.get(cacheKey);
-    if (cached) {
-      const targetId = hoverTooltip.id;
-      setHoverTooltip((prev) =>
-        prev && prev.id === targetId ? { ...prev, textKa: cached, textKaLoading: false } : prev
-      );
-      return;
+    const cacheKey = `${hoverTooltip.kind}:${dafData.tractateId}:${dafData.dafId}:${hoverTooltip.headingHe || ''}:${rawHe}`;
+    if (forceRefresh) {
+      hoverTooltipKaCacheRef.current.delete(cacheKey);
+    } else {
+      const cached = hoverTooltipKaCacheRef.current.get(cacheKey);
+      if (cached) {
+        const targetId = hoverTooltip.id;
+        setHoverTooltip((prev) =>
+          prev && prev.id === targetId
+            ? {
+                ...prev,
+                textKa: cached.text,
+                textKaSource: cached.source,
+                textKaIsMachine: cached.isMachineFallback,
+                textKaUsedSefaria: Boolean(cached.usedSefariaContext),
+                textKaLoading: false,
+              }
+            : prev
+        );
+        return;
+      }
     }
 
     let cancelled = false;
@@ -2431,32 +2514,46 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             : 'gemara';
 
     (async () => {
-      let translated = '';
+      let result: {
+        text: string;
+        source: 'ai' | 'google' | 'glossary' | 'none';
+        isMachineFallback: boolean;
+        usedSefariaContext?: boolean;
+      } = { text: '', source: 'none', isMachineFallback: false };
       try {
-        translated = await translateWithTorahTalmudSpecServer(rawHe.slice(0, 4800), {
-          tractateId: dafData.tractateId,
-          dafId: dafData.dafId,
-          dafMarkHe: dafData.dafNumberHe || dafData.dafId,
+        result = await translateWithTorahTalmudSpecWithMeta(rawHe.slice(0, 4800), {
+          tractate: dafData.tractateId,
+          daf: dafData.dafId,
+          headingHe: hoverTooltip.headingHe || '',
           sectionType,
           targetLang: 'ka',
           hebrewOriginal: rawHe.slice(0, 4800),
+          ...(forceRefresh ? { forceRefresh: true } : {}),
         });
       } catch {
-        translated = '';
+        result = { text: '', source: 'none', isMachineFallback: false };
       }
-      if (!translated || !/[\u10A0-\u10FF]/.test(translated)) {
-        try {
-          translated = await translateToGeorgianLive(rawHe.slice(0, 3200), 'he');
-        } catch {
-          translated = '';
-        }
-      }
-      const cleanKa = sanitizeGeorgianText(translated || '').trim();
+      const cleanKa = sanitizeGeorgianText(result.text || '').trim();
       if (cancelled) return;
       if (cleanKa && /[\u10A0-\u10FF]/.test(cleanKa)) {
-        hoverTooltipKaCacheRef.current.set(cacheKey, cleanKa);
+        const entry = {
+          text: cleanKa,
+          source: result.source,
+          isMachineFallback: Boolean(result.isMachineFallback),
+          usedSefariaContext: Boolean(result.usedSefariaContext),
+        };
+        hoverTooltipKaCacheRef.current.set(cacheKey, entry);
         setHoverTooltip((prev) =>
-          prev && prev.id === targetId ? { ...prev, textKa: cleanKa, textKaLoading: false } : prev
+          prev && prev.id === targetId
+            ? {
+                ...prev,
+                textKa: cleanKa,
+                textKaSource: entry.source,
+                textKaIsMachine: entry.isMachineFallback,
+                textKaUsedSefaria: entry.usedSefariaContext,
+                textKaLoading: false,
+              }
+            : prev
         );
       } else {
         setHoverTooltip((prev) =>
@@ -2468,7 +2565,14 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     return () => {
       cancelled = true;
     };
-  }, [hoverTooltip?.id, hoverTooltip?.textHe, dafData.tractateId, dafData.dafId, dafData.dafNumberHe]);
+  }, [
+    hoverTooltip?.id,
+    hoverTooltip?.textHe,
+    hoverTooltip?.headingHe,
+    dafData.tractateId,
+    dafData.dafId,
+    hoverTooltipRetranslateSeq,
+  ]);
 
   useEffect(() => {
     onHotspotsExtracted?.(hotspots);
@@ -2916,8 +3020,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onSearchState = (e: Event) => {
-      const open = Boolean((e as CustomEvent<{ open?: boolean }>).detail?.open);
-      if (!open) {
+      const detail = (e as CustomEvent<{ open?: boolean; preserveHighlights?: boolean }>).detail;
+      const open = Boolean(detail?.open);
+      if (!open && !detail?.preserveHighlights) {
         setActiveSearchHitIds(new Set());
         setSearchHits([]);
         setSearchHitIds(new Set());
@@ -5753,10 +5858,18 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           detail: { ox: (left + right) / 2, oy: (top + bottom) / 2, targetScale: 1.45, scrollHandled: true },
         })
       );
-      requestAnimationFrame(() => {
-        const el = pageContainerRef.current?.querySelector(`[id="pdf-hotspot-${targets[0].id}"]`);
-        if (el instanceof HTMLElement) scrollToTarget(el);
-      });
+      const targetSpotId = targets[0].id;
+      const scheduleScroll = (attempt = 0) => {
+        const el =
+          pageContainerRef.current?.querySelector(`[id="pdf-hotspot-${targetSpotId}"]`) ||
+          document.getElementById(`pdf-hotspot-${targetSpotId}`);
+        if (el instanceof HTMLElement && el.isConnected) {
+          scrollToTarget(el, { settleMs: attempt === 0 ? 380 : 120, anchorRatio: 0.44 });
+        } else if (attempt < 4) {
+          window.setTimeout(() => scheduleScroll(attempt + 1), 100);
+        }
+      };
+      requestAnimationFrame(() => scheduleScroll(0));
     },
     [hotspots]
   );
@@ -6914,7 +7027,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           hoverLeaveTimerRef.current = setTimeout(() => {
             setHoverTooltip(null);
             hoverLeaveTimerRef.current = null;
-          }, 125);
+          }, 360);
         }
         return;
       }
@@ -6936,7 +7049,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       const dwellMs = isDhLike ? 760 : 620;
       hoverEnterTimerRef.current = setTimeout(() => {
         if (hoverSpotIdRef.current !== spot.id) return;
-        const resolved = resolveHoverTooltipForHotspot(spot, idx, clientX, rect);
+        const liveEl = document.getElementById(`pdf-hotspot-${spot.id}`);
+        const liveRect =
+          liveEl instanceof HTMLElement ? liveEl.getBoundingClientRect() : rect;
+        const resolved = resolveHoverTooltipForHotspot(spot, idx, clientX, liveRect);
         setHoverTooltip(resolved);
       }, dwellMs);
     },
@@ -6962,7 +7078,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     }
     hoverLeaveTimerRef.current = setTimeout(() => {
       setHoverTooltip(null);
-    }, 140);
+    }, 360);
   }, []);
 
   // Trigger jump + continuous blinking on the target commentary spot for a small index marker ((א), (א, א, 1..9)
@@ -9212,6 +9328,8 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           <InPlaceCommentaryPopover
             data={inPlacePopup}
             isDark={isDark}
+            tractate={dafData.tractateId}
+            daf={dafData.dafId}
             baseCanvasRef={canvasRef}
             pdfPageRef={pdfPageRef}
             onClose={() => setInPlacePopup(null)}
@@ -9222,156 +9340,28 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             enableHoverTooltips &&
             hoverTooltip &&
             createPortal(
-              (() => {
-                const vw = window.innerWidth || 1024;
-                const vh = window.innerHeight || 768;
-                const tipW = Math.min(390, Math.max(240, vw - 24));
-                const estH = hoverTooltip.textKa ? 245 : 185;
-                const spaceBelow = vh - hoverTooltip.anchorRect.bottom;
-                const showAbove = spaceBelow < estH && hoverTooltip.anchorRect.top > estH;
-                const left = Math.max(
-                  12,
-                  Math.min(
-                    vw - tipW - 12,
-                    hoverTooltip.anchorRect.left + hoverTooltip.anchorRect.width * 0.5 - tipW * 0.5
-                  )
-                );
-                const top = showAbove
-                  ? Math.max(10, hoverTooltip.anchorRect.top - estH - 8)
-                  : Math.min(vh - estH - 10, hoverTooltip.anchorRect.bottom + 8);
-                const badgeClass =
-                  hoverTooltip.kind === 'rashi'
-                    ? 'bg-emerald-700/90 text-emerald-50 border-emerald-400/50'
-                    : hoverTooltip.kind === 'tosafot'
-                      ? 'bg-rose-800/90 text-rose-50 border-rose-400/50'
-                      : hoverTooltip.kind === 'musaf-rashi'
-                        ? 'bg-amber-700/90 text-amber-50 border-amber-400/50'
-                        : hoverTooltip.kind === 'citation' || hoverTooltip.kind === 'biblical'
-                          ? 'bg-sky-800/90 text-sky-50 border-sky-400/50'
-                          : 'bg-[#8B4D18] text-[#FAF5EB] border-[#DFC27C]/60';
-                return (
-                  <div
-                    role="tooltip"
-                    data-vilna-hover-tooltip="true"
-                    data-tooltip-kind={hoverTooltip.kind}
-                    onMouseEnter={() => {
-                      if (hoverLeaveTimerRef.current) {
-                        clearTimeout(hoverLeaveTimerRef.current);
-                        hoverLeaveTimerRef.current = null;
-                      }
-                    }}
-                    onMouseLeave={() => {
-                      if (hoverLeaveTimerRef.current) clearTimeout(hoverLeaveTimerRef.current);
-                      hoverLeaveTimerRef.current = setTimeout(() => setHoverTooltip(null), 115);
-                    }}
-                    style={{
-                      position: 'fixed',
-                      left: `${left}px`,
-                      top: `${top}px`,
-                      width: `${tipW}px`,
-                      zIndex: 320,
-                    }}
-                    className={`rounded-xl border shadow-2xl backdrop-blur-md p-3 pointer-events-auto transition-opacity ${
-                      isDark
-                        ? 'bg-[#1A120D]/96 border-[#C49A6C]/50 text-[#F6EFE4]'
-                        : 'bg-[#FFFDF8]/97 border-[#8B5A2B]/45 text-[#22170E]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-current/15">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${badgeClass}`}
-                        >
-                          {hoverTooltip.badgeKa}
-                        </span>
-                        <span
-                          dir="rtl"
-                          lang="he"
-                          className="text-xs font-bold truncate opacity-85"
-                        >
-                          {hoverTooltip.badgeHe}
-                        </span>
-                      </div>
-                      {hoverTooltip.headingHe && (
-                        <span
-                          dir="rtl"
-                          lang="he"
-                          className="text-[11px] font-bold text-[#B45309] dark:text-[#F5B951] truncate max-w-[165px]"
-                        >
-                          {hoverTooltip.headingHe}
-                        </span>
-                      )}
-                    </div>
-
-                    <div
-                      dir="rtl"
-                      lang="he"
-                      style={{
-                        fontFamily:
-                          "'Frank Ruhl Libre', 'David Libre', 'Noto Serif Hebrew', Georgia, serif",
-                      }}
-                      className="text-sm leading-[1.7] text-right max-h-[165px] overflow-y-auto pr-1"
-                    >
-                      {hoverTooltip.textHe}
-                    </div>
-
-                    {(hoverTooltip.textKa || hoverTooltip.textKaLoading) && (
-                      <div
-                        dir="ltr"
-                        lang="ka"
-                        className="mt-2 pt-1.5 border-t border-current/15 text-[11.5px] leading-snug opacity-90 max-h-[95px] overflow-y-auto"
-                      >
-                        {hoverTooltip.textKa && (
-                          <span>{hoverTooltip.textKa}</span>
-                        )}
-                        {hoverTooltip.textKaLoading && (
-                          <span className="inline-flex items-center gap-1 opacity-70 ml-1.5 text-[11px]">
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                            <span>ითარგმნება...</span>
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {(hoverTooltip.onJump || hoverTooltip.onJumpSecondary) && (
-                      <div className="mt-2 pt-1.5 border-t border-current/15 flex items-center justify-end gap-1.5 flex-wrap">
-                        {hoverTooltip.onJumpSecondary && hoverTooltip.secondaryJumpLabelKa && (
-                          <button
-                            type="button"
-                            data-tooltip-jump-secondary="true"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const fn = hoverTooltip.onJumpSecondary;
-                              clearHoverTimers();
-                              setHoverTooltip(null);
-                              fn?.();
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold cursor-pointer shadow-xs transition-colors"
-                          >
-                            {hoverTooltip.secondaryJumpLabelKa}
-                          </button>
-                        )}
-                        {hoverTooltip.onJump && (
-                          <button
-                            type="button"
-                            data-tooltip-jump="true"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const fn = hoverTooltip.onJump;
-                              clearHoverTimers();
-                              setHoverTooltip(null);
-                              fn?.();
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer shadow-xs transition-colors"
-                          >
-                            {hoverTooltip.jumpLabelKa || 'გადასვლა'}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })(),
+              <VilnaHoverTooltipPortal
+                hoverTooltip={hoverTooltip}
+                isDark={isDark}
+                onMouseEnter={() => {
+                  if (hoverLeaveTimerRef.current) {
+                    clearTimeout(hoverLeaveTimerRef.current);
+                    hoverLeaveTimerRef.current = null;
+                  }
+                }}
+                onMouseLeave={() => {
+                  if (hoverLeaveTimerRef.current) clearTimeout(hoverLeaveTimerRef.current);
+                  hoverLeaveTimerRef.current = setTimeout(() => setHoverTooltip(null), 360);
+                }}
+                onRetranslate={() => {
+                  hoverTooltipForceRefreshRef.current = true;
+                  setHoverTooltipRetranslateSeq((n) => n + 1);
+                }}
+                onDismiss={() => {
+                  clearHoverTimers();
+                  setHoverTooltip(null);
+                }}
+              />,
               document.body
             )}
 
@@ -9399,3 +9389,274 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     </div>
   );
 };
+
+interface VilnaHoverTooltipPortalProps {
+  hoverTooltip: VilnaHoverTooltipData;
+  isDark: boolean;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onRetranslate: () => void;
+  onDismiss: () => void;
+}
+
+const VilnaHoverTooltipPortal: React.FC<VilnaHoverTooltipPortalProps> = ({
+  hoverTooltip,
+  isDark,
+  onMouseEnter,
+  onMouseLeave,
+  onRetranslate,
+  onDismiss,
+}) => {
+  const tipRef = useRef<HTMLDivElement>(null);
+  const vw = typeof window !== 'undefined' ? window.innerWidth || 1024 : 1024;
+  const vh = typeof window !== 'undefined' ? window.innerHeight || 768 : 768;
+  const tipW = Math.min(390, Math.max(240, vw - 24));
+
+  const getLiveAnchorRect = useCallback(() => {
+    if (typeof document !== 'undefined' && hoverTooltip.sourceSpotId) {
+      const el = document.getElementById(`pdf-hotspot-${hoverTooltip.sourceSpotId}`);
+      if (el instanceof HTMLElement) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
+          return {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+          };
+        }
+      }
+    }
+    return hoverTooltip.anchorRect;
+  }, [hoverTooltip.sourceSpotId, hoverTooltip.anchorRect]);
+
+  const [pos, setPos] = useState(() =>
+    computeHoverTooltipPosition({
+      anchorRect: getLiveAnchorRect(),
+      tipSize: { width: tipW, height: hoverTooltip.textKa ? 160 : 120 },
+      viewport: { width: vw, height: vh },
+    })
+  );
+
+  const recomputePosition = useCallback(() => {
+    const el = tipRef.current;
+    const measuredW = el ? el.offsetWidth || tipW : tipW;
+    const measuredH = el ? el.offsetHeight || 140 : 140;
+    const topPanel =
+      typeof document !== 'undefined'
+        ? document.querySelector('[data-daf-search-panel="true"], [data-daf-audio-sync-panel="true"]')
+        : null;
+    const topObs =
+      topPanel instanceof HTMLElement ? Math.max(0, topPanel.getBoundingClientRect().bottom) : 0;
+    const curVh = window.innerHeight || vh;
+    const dockEl =
+      typeof document !== 'undefined' ? document.querySelector('[data-modern-dock="true"]') : null;
+    const dockRect = dockEl instanceof HTMLElement ? dockEl.getBoundingClientRect() : null;
+    const bottomObs =
+      dockRect && dockRect.height > 0 && dockRect.top < curVh
+        ? Math.max(0, Math.min(curVh * 0.4, curVh - dockRect.top))
+        : 0;
+    const next = computeHoverTooltipPosition({
+      anchorRect: getLiveAnchorRect(),
+      tipSize: { width: measuredW, height: measuredH },
+      viewport: {
+        width: window.innerWidth || vw,
+        height: curVh,
+      },
+      topObstruction: topObs,
+      bottomObstruction: bottomObs,
+      gap: 8,
+      edgePad: 12,
+    });
+    setPos((prev) =>
+      prev.left === next.left &&
+      prev.top === next.top &&
+      prev.placement === next.placement &&
+      prev.arrowLeft === next.arrowLeft
+        ? prev
+        : next
+    );
+  }, [getLiveAnchorRect, tipW, vw, vh]);
+
+  useLayoutEffect(() => {
+    recomputePosition();
+    const el = tipRef.current;
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => recomputePosition());
+      ro.observe(el);
+    }
+    window.addEventListener('resize', recomputePosition);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', recomputePosition);
+    };
+  }, [
+    recomputePosition,
+    hoverTooltip.id,
+    hoverTooltip.textHe,
+    hoverTooltip.textKa,
+    hoverTooltip.textKaLoading,
+  ]);
+
+  const badgeClass =
+    hoverTooltip.kind === 'rashi'
+      ? 'bg-emerald-700/90 text-emerald-50 border-emerald-400/50'
+      : hoverTooltip.kind === 'tosafot'
+        ? 'bg-rose-800/90 text-rose-50 border-rose-400/50'
+        : hoverTooltip.kind === 'musaf-rashi'
+          ? 'bg-amber-700/90 text-amber-50 border-amber-400/50'
+          : hoverTooltip.kind === 'citation' || hoverTooltip.kind === 'biblical'
+            ? 'bg-sky-800/90 text-sky-50 border-sky-400/50'
+            : 'bg-[#8B4D18] text-[#FAF5EB] border-[#DFC27C]/60';
+
+  const cardBg = isDark
+    ? 'bg-[#1A120D]/96 border-[#C49A6C]/50 text-[#F6EFE4]'
+    : 'bg-[#FFFDF8]/97 border-[#8B5A2B]/45 text-[#22170E]';
+  const arrowBg = isDark
+    ? 'bg-[#1A120D] border-[#C49A6C]/50'
+    : 'bg-[#FFFDF8] border-[#8B5A2B]/45';
+
+  return (
+    <div
+      ref={tipRef}
+      role="tooltip"
+      data-vilna-hover-tooltip="true"
+      data-tooltip-kind={hoverTooltip.kind}
+      data-tooltip-placement={pos.placement}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onWheel={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      style={{
+        position: 'fixed',
+        left: `${pos.left}px`,
+        top: `${pos.top}px`,
+        width: `${tipW}px`,
+        zIndex: 320,
+      }}
+      className={`rounded-xl border shadow-2xl backdrop-blur-md p-3 pointer-events-auto ${cardBg}`}
+    >
+      <span
+        aria-hidden="true"
+        style={{ left: `${pos.arrowLeft - 5}px` }}
+        className={`pointer-events-none absolute h-2.5 w-2.5 rotate-45 ${arrowBg} ${
+          pos.placement === 'above'
+            ? '-bottom-[6px] border-r border-b'
+            : '-top-[6px] border-l border-t'
+        }`}
+      />
+      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-current/15">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${badgeClass}`}>
+            {hoverTooltip.badgeKa}
+          </span>
+          <span dir="rtl" lang="he" className="text-xs font-bold truncate opacity-85">
+            {hoverTooltip.badgeHe}
+          </span>
+        </div>
+        {hoverTooltip.headingHe && (
+          <span
+            dir="rtl"
+            lang="he"
+            className="text-[11px] font-bold text-[#B45309] dark:text-[#F5B951] truncate max-w-[165px]"
+          >
+            {hoverTooltip.headingHe}
+          </span>
+        )}
+      </div>
+
+      <div
+        dir="rtl"
+        lang="he"
+        style={{
+          fontFamily: "'Frank Ruhl Libre', 'David Libre', 'Noto Serif Hebrew', Georgia, serif",
+        }}
+        className="text-sm leading-[1.7] text-right max-h-[165px] overflow-y-auto overscroll-contain pr-1"
+      >
+        {hoverTooltip.textHe}
+      </div>
+
+      {(hoverTooltip.textKa || hoverTooltip.textKaLoading) && (
+        <div
+          dir="ltr"
+          lang="ka"
+          className="mt-2 pt-1.5 border-t border-current/15 text-[11.5px] leading-snug opacity-95 max-h-[115px] overflow-y-auto overscroll-contain pr-1"
+        >
+          <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {hoverTooltip.textKaIsMachine && !hoverTooltip.textKaLoading && (
+                <span
+                  data-machine-translation-badge="true"
+                  className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/40"
+                >
+                  მანქანური თარგმანი
+                </span>
+              )}
+            </div>
+            {hoverTooltip.textHe && !hoverTooltip.textKaLoading && (
+              <button
+                type="button"
+                data-tooltip-retranslate="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRetranslate();
+                }}
+                title="ხელახლა თარგმნა AI-თი"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{hoverTooltip.textKaIsMachine ? 'ხელახლა AI-თი' : 'ხელახლა'}</span>
+              </button>
+            )}
+          </div>
+          {hoverTooltip.textKa && <span>{hoverTooltip.textKa}</span>}
+          {hoverTooltip.textKaLoading && (
+            <span className="inline-flex items-center gap-1 opacity-70 ml-1 text-[11px]">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              <span>ითარგმნება...</span>
+            </span>
+          )}
+        </div>
+      )}
+
+      {(hoverTooltip.onJump || hoverTooltip.onJumpSecondary) && (
+        <div className="mt-2 pt-1.5 border-t border-current/15 flex items-center justify-end gap-1.5 flex-wrap">
+          {hoverTooltip.onJumpSecondary && hoverTooltip.secondaryJumpLabelKa && (
+            <button
+              type="button"
+              data-tooltip-jump-secondary="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                const fn = hoverTooltip.onJumpSecondary;
+                onDismiss();
+                fn?.();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold cursor-pointer shadow-xs transition-colors"
+            >
+              {hoverTooltip.secondaryJumpLabelKa}
+            </button>
+          )}
+          {hoverTooltip.onJump && (
+            <button
+              type="button"
+              data-tooltip-jump="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                const fn = hoverTooltip.onJump;
+                onDismiss();
+                fn?.();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer shadow-xs transition-colors"
+            >
+              {hoverTooltip.jumpLabelKa || 'გადასვლა'}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+

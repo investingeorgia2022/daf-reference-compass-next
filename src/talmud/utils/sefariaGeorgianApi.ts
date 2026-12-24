@@ -638,22 +638,33 @@ export async function searchSefariaLibrary(
   };
 }
 
-/** Translate a Sefaria segment or commentary into Georgian using the existing app translator + local cache. */
+/** Translate a Sefaria segment or commentary into Georgian using dual Hebrew+English context + local cache. */
 export async function translateSefariaSegmentKa(
   refKey: string,
   hebrewText: string,
   englishText?: string
 ): Promise<string> {
   const engine = getTranslationEngine();
-  const normalizedKey = engine === 'google' ? `sef:gt:${refKey}` : `sef:${refKey}`;
+  const normalizedKey = engine === 'google' ? `sef-v2:gt:${refKey}` : `sef-v2:${refKey}`;
   const cached = getCachedGeorgianTranslation(normalizedKey);
   if (cached) return cached;
 
-  const sourceText = (englishText || '').trim() || (hebrewText || '').trim();
+  const cleanHe = (hebrewText || '').trim();
+  const cleanEn = (englishText || '').trim();
+  const sourceText = cleanEn || cleanHe;
   if (!sourceText) return '';
 
-  const fromLang: 'en' | 'iw' = englishText && englishText.trim().length > 0 ? 'en' : 'iw';
-  const translated = await translateToGeorgianLive(sourceText, fromLang);
+  const fromLang: 'en' | 'iw' = cleanEn.length > 0 ? 'en' : 'iw';
+  const refSection = /rashi/i.test(refKey)
+    ? 'rashi'
+    : /tosafot/i.test(refKey)
+      ? 'tosafot'
+      : 'meforshim';
+  const translated = await translateToGeorgianLive(sourceText, fromLang, {
+    hebrewOriginal: cleanHe || undefined,
+    englishHint: cleanEn || undefined,
+    section: refSection,
+  });
   if (translated && translated.trim()) {
     setCachedGeorgianTranslation(normalizedKey, translated.trim());
     return translated.trim();

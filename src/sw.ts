@@ -20,7 +20,7 @@ const RABBI_PATH_PREFIX = '/assets/rabbi/';
 const SEFARIA_CACHE = 'talmud-sefaria-texts-cache';
 const TRANSLATIONS_CACHE = 'talmud-translations-cache';
 const FONTS_CACHE = 'google-fonts-cache';
-const APP_SHELL_CACHE = 'talmud-app-shell-v2';
+const APP_SHELL_CACHE = 'talmud-app-shell-v3';
 
 // Keep autoUpdate / SKIP_WAITING behavior intact
 sw.skipWaiting();

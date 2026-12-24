@@ -615,15 +615,74 @@ export const MAX_DH_WORDS = 15;
 /** Extended cap specifically for הכי גרסינן / ה"ג textual emendation openings. */
 export const MAX_HG_DH_WORDS = 30;
 
+const HG_LEAD_IN_WORDS = new Set([
+  'נראה',
+  'לרבי',
+  'לרשי',
+  'לרי',
+  'נל',
+  'ונל',
+  'אומר',
+  'ואומר',
+  'רבינו',
+  'פרשי',
+  'פי',
+  'ומיהו',
+  'לכן',
+  'אלא',
+  'אבל',
+  'דנראה',
+  'כנראה',
+  'דלפי',
+]);
+
+function hachiGarsinanPrefixLenAt(
+  tokens: Array<{ text: string; hasQuote: boolean }>,
+  start: number
+): number {
+  if (start >= tokens.length) return 0;
+  const p0 = plainWord(tokens[start].text);
+  const p1 = start + 1 < tokens.length ? plainWord(tokens[start + 1].text) : '';
+  const garsinanNorm = plainWord('גרסינן');
+  if ((p0 === 'הכי' || p0 === 'דהכי') && p1 === garsinanNorm) return start + 2;
+  if (
+    (p0 === 'הג' || p0 === 'דהג') &&
+    (tokens[start].hasQuote || tokens.length - start >= 3)
+  ) {
+    return start + 1;
+  }
+  if (
+    (p0 === 'ה' || p0 === 'דה') &&
+    p1 === 'ג' &&
+    (tokens[start].hasQuote || tokens[start + 1].hasQuote)
+  ) {
+    return start + 2;
+  }
+  return 0;
+}
+
+function findHachiGarsinanPrefixLen(
+  tokens: Array<{ text: string; hasQuote: boolean }>
+): number {
+  const direct = hachiGarsinanPrefixLenAt(tokens, 0);
+  if (direct > 0) return direct;
+  const maxLead = Math.min(4, tokens.length - 2);
+  for (let start = 1; start <= maxLead; start++) {
+    const leadWord = plainWord(tokens[start - 1].text);
+    if (!HG_LEAD_IN_WORDS.has(leadWord)) break;
+    const hit = hachiGarsinanPrefixLenAt(tokens, start);
+    if (hit > 0) return hit;
+  }
+  return 0;
+}
+
 function startsWithHachiGarsinan<T extends Pick<DhHotspotLike, 'word' | 'quoteAfter'>>(words: T[]): boolean {
   if (words.length === 0) return false;
-  const p0 = plainWord(words[0].word);
-  const p1 = words.length > 1 ? plainWord(words[1].word) : '';
-  const garsinanNorm = plainWord('גרסינן');
-  if (p0 === 'הכי' && p1 === garsinanNorm) return true;
-  if (p0 === 'הג' && (/["'״׳]/.test(words[0].word) || Boolean(words[0].quoteAfter) || words.length >= 3)) return true;
-  if (p0 === 'ה' && p1 === 'ג' && (/["'״׳]/.test(words[0].word + words[1].word) || Boolean(words[0].quoteAfter))) return true;
-  return false;
+  const norm = words.map((w) => ({
+    text: w.word,
+    hasQuote: /["'״׳]/.test(String(w.word || '')) || Boolean(w.quoteAfter),
+  }));
+  return findHachiGarsinanPrefixLen(norm) > 0;
 }
 
 const endsWith = (w: string, ch: string) => String(w || '').trim().endsWith(ch);
@@ -838,9 +897,9 @@ function findInflectedOrLostNunInWindow(
 const DH_GLOSS_PARTICLES = new Set(['הוא', 'היא', 'הם', 'הן', 'זה', 'זאת', 'את', 'הוי']);
 
 const LONG_ROOT_SUFFIXES = [
-  'יהם', 'יהן', 'יכם', 'יכן', 'ינו',
-  'יה', 'ות', 'ים', 'ין', 'הם', 'הן', 'יו', 'יך',
-  'ה', 'י', 'ו', 'ם', 'ן',
+  'יהמ', 'יהנ', 'יכמ', 'יכנ', 'ינו',
+  'יה', 'ות', 'ימ', 'ינ', 'המ', 'הנ', 'יו', 'יכ',
+  'ה', 'י', 'ו', 'מ', 'נ',
 ];
 
 /**
@@ -851,18 +910,19 @@ function extractLongCoreRoots(raw: string): string[] {
   const p = plainWord(raw);
   if (p.length < 4) return [];
   const afterPrefixes = [p];
-  if (p.length >= 5 && PREFIXES.includes(p[0])) {
-    const p1 = p.slice(1);
-    afterPrefixes.push(p1);
-    if (p1.length >= 5 && PREFIXES.includes(p1[0])) {
-      afterPrefixes.push(p1.slice(1));
-    }
+  let stripped = p;
+  for (let k = 0; k < 2 && stripped.length >= 5 && PREFIXES.includes(stripped[0]); k++) {
+    stripped = stripped.slice(1);
+    afterPrefixes.push(stripped);
   }
   const roots = new Set<string>();
+  const minPrefixStrippedLen = stripped.length;
   for (const cand of afterPrefixes) {
     if (cand.length >= 4) roots.add(cand);
     for (const suf of LONG_ROOT_SUFFIXES) {
-      if (cand.endsWith(suf) && cand.length - suf.length >= 4) {
+      // Measure remaining root after both prefix and suffix removal so a prefix letter
+      // (e.g. ל in לשירן / לשירה -> שיר) can never pad a 3-letter stem to length 4.
+      if (cand.endsWith(suf) && cand.length - suf.length >= 4 && minPrefixStrippedLen - suf.length >= 4) {
         roots.add(cand.slice(0, -suf.length));
       }
     }
@@ -878,11 +938,40 @@ function wordsMatchRootAffixInContext(a: string, b: string): boolean {
   return ra.some((sa) => rb.some((sb) => wordsMatchStrict(sa, sb)));
 }
 
+const BRACKETED_ORTHO_PAIRS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['משיר', new Set(['מסיר'])],
+  ['מסיר', new Set(['משיר'])],
+]);
+
+function isBracketedOrthoVariant(a: string, b: string): boolean {
+  const candidates = (raw: string): string[] => {
+    const p = plainWord(raw);
+    if (!p) return [];
+    const out = [p];
+    if (p.length >= 5 && (p[0] === 'ש' || p[0] === 'ו' || p[0] === 'ה')) {
+      out.push(p.slice(1));
+    }
+    return out;
+  };
+  const ca = candidates(a);
+  const cb = candidates(b);
+  for (const xa of ca) {
+    const peers = BRACKETED_ORTHO_PAIRS.get(xa);
+    if (!peers) continue;
+    for (const xb of cb) {
+      if (peers.has(xb)) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Matches a DH paraphrase inside [winLo, winHi] when Rashi inserts at most one interior
- * explanatory gloss particle (DH_GLOSS_PARTICLES) and/or changes prefix+suffix inflections
- * on a >=4-letter root alongside at least one strict verbatim anchor word (e.g. "נחת הוא לגדודיה."
- * <-> "נחת גדודה").
+ * Matches a DH paraphrase inside [winLo, winHi] when:
+ * - Rashi inserts at most one interior explanatory gloss particle (DH_GLOSS_PARTICLES),
+ * - Gemara contains at most one interior direct-object particle "את" omitted by Rashi,
+ * - and/or prefix+suffix inflections change on a >=4-letter root (e.g. "ולהכניס פירותיהן"
+ *   <-> "ולהכניס את פירותיהן", "שמעלה סקאים" <-> "ומעלה את הסקאין", "נחת הוא לגדודיה."
+ *   <-> "נחת גדודה", "משיר פירותיהן" / "מסיר פירותיהן" <-> "שמשיר את הפירות").
  */
 function findGlossParaphraseInWindow(
   tokens: string[],
@@ -903,7 +992,9 @@ function findGlossParaphraseInWindow(
     let p = s;
     let strictAnchors = 0;
     let affixMatches = 0;
+    let orthoMatches = 0;
     let skippedGloss = 0;
+    let skippedMainEt = 0;
     let ok = true;
 
     while (i < tokens.length) {
@@ -914,6 +1005,11 @@ function findGlossParaphraseInWindow(
       if (wordsMatch(tokens[i], main[p])) {
         strictAnchors++;
         i++;
+        p++;
+        continue;
+      }
+      if (i > 0 && p > s && skippedMainEt === 0 && plainWord(main[p]) === 'את') {
+        skippedMainEt = 1;
         p++;
         continue;
       }
@@ -928,19 +1024,57 @@ function findGlossParaphraseInWindow(
         p++;
         continue;
       }
+      if (orthoMatches === 0 && isBracketedOrthoVariant(tokens[i], main[p])) {
+        orthoMatches = 1;
+        i++;
+        p++;
+        continue;
+      }
       ok = false;
       break;
     }
 
-    if (
-      ok &&
-      p > s &&
-      strictAnchors >= 1 &&
-      (skippedGloss === 0 || strictAnchors + affixMatches >= 2) &&
-      free(s, p - 1, claimed)
-    ) {
+    const hasStrongSupport =
+      (strictAnchors >= 1 && (skippedGloss === 0 || strictAnchors + affixMatches >= 2)) ||
+      (orthoMatches === 1 && affixMatches === 1 && tokens.length >= 2);
+    if (ok && p > s && hasStrongSupport && free(s, p - 1, claimed)) {
       out.push({ start: s, end: p - 1 });
       s = p - 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Matches the Aramaic interrogative gloss "הי <anchor...>" against Hebrew
+ * "איזו היא <anchor...>" / "איזה הוא <anchor...>" strictly inside a chronological
+ * prev..next bracket with at least one strict verbatim anchor word immediately after.
+ */
+function findAramaicQuestionGlossInWindow(
+  tokens: string[],
+  main: string[],
+  winLo: number,
+  winHi: number,
+  claimed: Set<number>
+): Array<{ start: number; end: number }> {
+  if (tokens.length < 2 || main.length < 3) return [];
+  if (plainWord(tokens[0]) !== 'הי') return [];
+  const lo = Math.max(0, winLo);
+  const hi = Math.min(main.length - 1, winHi);
+  if (lo > hi) return [];
+
+  const rest = tokens.slice(1);
+  const out: Array<{ start: number; end: number }> = [];
+  for (let s = lo; s + 2 <= hi; s++) {
+    const m0 = plainWord(main[s]);
+    const m1 = plainWord(main[s + 1]);
+    const isQuestionPair =
+      (m0 === 'איזו' && m1 === 'היא') || (m0 === 'איזה' && m1 === 'הוא');
+    if (!isQuestionPair) continue;
+    const endExcl = alignAt(rest, main, s + 2, false);
+    if (endExcl > s + 2 && free(s, endExcl - 1, claimed)) {
+      out.push({ start: s, end: endExcl - 1 });
+      s = endExcl - 1;
     }
   }
   return out;
@@ -1110,24 +1244,12 @@ function extractHachiGarsinan<T extends Pick<DhHotspotLike, 'quoteAfter'>>(toks:
   negative: Token<T>[];
 } {
   if (toks.length === 0) return { isHg: false, positive: toks, negative: [] };
-  let prefixLen = 0;
-  const p0 = plainWord(toks[0].text);
-  const p1 = toks.length > 1 ? plainWord(toks[1].text) : '';
   const garsinanNorm = plainWord('גרסינן');
-  if (p0 === 'הכי' && p1 === garsinanNorm) {
-    prefixLen = 2;
-  } else if (
-    p0 === 'הג' &&
-    (/["'״׳]/.test(toks[0].text) || toks[0].hs.some((h) => Boolean(h?.quoteAfter)) || toks.length >= 3)
-  ) {
-    prefixLen = 1;
-  } else if (
-    p0 === 'ה' &&
-    p1 === 'ג' &&
-    (/["'״׳]/.test(toks[0].text + toks[1].text) || toks[0].hs.some((h) => Boolean(h?.quoteAfter)))
-  ) {
-    prefixLen = 2;
-  }
+  const norm = toks.map((t) => ({
+    text: t.text,
+    hasQuote: /["'״׳]/.test(t.text) || t.hs.some((h) => Boolean(h?.quoteAfter)),
+  }));
+  const prefixLen = findHachiGarsinanPrefixLen(norm);
   if (!prefixLen) return { isHg: false, positive: toks, negative: [] };
 
   const rest = toks.slice(prefixLen);
@@ -1621,6 +1743,25 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
           if (glossHits.length > 0) {
             resolved = pickCandidateByContextOrChronology(
               glossHits,
+              item.piece.bodyWords || [],
+              main,
+              winLo,
+              prevEnd,
+              nextStart
+            );
+          }
+        }
+        if (!resolved) {
+          const qGlossHits = findAramaicQuestionGlossInWindow(
+            tokTexts,
+            mainWords,
+            winLo,
+            winHi,
+            claimed[commentator]
+          );
+          if (qGlossHits.length > 0) {
+            resolved = pickCandidateByContextOrChronology(
+              qGlossHits,
               item.piece.bodyWords || [],
               main,
               winLo,

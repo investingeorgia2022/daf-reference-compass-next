@@ -8,7 +8,7 @@
  * Works identically on Cloudflare Workers, Node.js 22, and Vite SSR.
  */
 
-export const TRANSLATION_GLOSSARY_RULES_VERSION = "georgian-translit-v1";
+export const TRANSLATION_GLOSSARY_RULES_VERSION = "georgian-scholar-v2";
 
 export class QueueSaturatedError extends Error {
   readonly status = 429;

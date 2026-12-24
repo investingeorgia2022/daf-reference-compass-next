@@ -188,11 +188,13 @@ export interface TranslateProfessionalPayload {
   provider?: 'google';
   text?: string;
   hebrewOriginal?: string;
+  headingHe?: string;
   sectionType?: string;
   tractate?: string;
   daf?: string;
   sourceLang?: string;
   targetLang?: string;
+  forceRefresh?: boolean;
 }
 
 export interface TranslateProfessionalResult {
@@ -201,6 +203,8 @@ export interface TranslateProfessionalResult {
   translation: string;
   skipped?: boolean;
   retryAfterMs?: number;
+  provider?: 'ai' | 'google';
+  usedSefariaContext?: boolean;
 }
 
 function hasUserGeminiKey(): boolean {
@@ -231,6 +235,9 @@ function buildClientTranslateDedupeKey(
     norm(payload.sourceLang).toLowerCase(),
     norm(payload.targetLang).toLowerCase() || 'ka',
     norm(payload.sectionType).toLowerCase(),
+    norm(payload.tractate).toLowerCase(),
+    norm(payload.daf).toLowerCase(),
+    norm(payload.headingHe),
     norm(payload.hebrewOriginal),
     norm(payload.text),
   ]);
@@ -256,14 +263,16 @@ export async function fetchTranslateProfessional(
   }
 
   const dedupeKey = buildClientTranslateDedupeKey(payload, usesUserKey);
-  const cachedTranslation = readClientTranslateCache(dedupeKey, now);
-  if (cachedTranslation !== undefined) {
-    return { ok: true, status: 200, translation: cachedTranslation };
-  }
+  if (!payload.forceRefresh) {
+    const cachedTranslation = readClientTranslateCache(dedupeKey, now);
+    if (cachedTranslation !== undefined) {
+      return { ok: true, status: 200, translation: cachedTranslation };
+    }
 
-  const existing = inFlightTranslateRequests.get(dedupeKey);
-  if (existing) {
-    return existing;
+    const existing = inFlightTranslateRequests.get(dedupeKey);
+    if (existing) {
+      return existing;
+    }
   }
 
   const requestPromise = runWithClientTranslateLimit(async (): Promise<TranslateProfessionalResult> => {
@@ -306,12 +315,21 @@ export async function fetchTranslateProfessional(
     if (translation) {
       writeClientTranslateCache(dedupeKey, translation, Date.now());
     }
-    return { ok: true, status: res.status, translation };
+    const result: TranslateProfessionalResult = { ok: true, status: res.status, translation };
+    if (data?.provider === 'ai' || data?.provider === 'google') {
+      result.provider = data.provider;
+    }
+    if (typeof data?.usedSefariaContext === 'boolean') {
+      result.usedSefariaContext = data.usedSefariaContext;
+    }
+    return result;
   }).finally(() => {
     inFlightTranslateRequests.delete(dedupeKey);
   });
 
-  inFlightTranslateRequests.set(dedupeKey, requestPromise);
+  if (!payload.forceRefresh) {
+    inFlightTranslateRequests.set(dedupeKey, requestPromise);
+  }
   return requestPromise;
 }
 
@@ -327,10 +345,12 @@ export function resetTranslateClientStateForTests(): void {
 
 const translationCache = new Map<string, string>();
 
-// Load persisted professional Torah & Talmud translations from localStorage
+const PROF_TRANSLATION_CACHE_KEY = 'talmud_prof_translation_cache_v6';
+
+// Load persisted professional Torah & Talmud translations from localStorage (v6 clears older garbled entries).
 try {
   if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem('talmud_prof_translation_cache_v5');
+    const saved = localStorage.getItem(PROF_TRANSLATION_CACHE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved) as Record<string, string>;
       Object.entries(parsed).forEach(([k, v]) => {
@@ -353,7 +373,7 @@ function persistCacheEntry(key: string, value: string) {
         if (count++ > 450) break;
         obj[k] = v;
       }
-      localStorage.setItem('talmud_prof_translation_cache_v5', JSON.stringify(obj));
+      localStorage.setItem(PROF_TRANSLATION_CACHE_KEY, JSON.stringify(obj));
     }
   } catch {
     // ignore quota errors
@@ -776,26 +796,42 @@ export function containsHebrewInsideGeorgian(text: string): boolean {
   return /[\u10A0-\u10FF]/.test(text) && /[\u0590-\u05FF]/.test(text);
 }
 
+export interface TranslationWithMetaResult {
+  text: string;
+  source: 'ai' | 'google' | 'glossary' | 'none';
+  isMachineFallback: boolean;
+  usedSefariaContext?: boolean;
+}
+
+export interface TorahTalmudSpecOptions {
+  hebrewOriginal?: string;
+  headingHe?: string;
+  sectionType?: 'mishnah' | 'gemara' | 'rashi' | 'tosafot' | 'torah' | 'meforshim';
+  tractate?: string;
+  daf?: string;
+  targetLang?: UILang;
+  forceRefresh?: boolean;
+}
+
 /**
- * Professional Torah & Talmud Specification Translation via Server-Side Gemini Scholar Endpoint
- * with instant fallback to the Torah/Talmud Terminology Pipeline.
+ * Professional Torah & Talmud Specification Translation with explicit source metadata.
+ * - AI results are cached strictly under prof-spec-v6:*
+ * - Google Translate results are cached strictly under gt-spec-v2:* and NEVER written into AI cache.
  */
-export async function translateWithTorahTalmudSpecServer(
+export async function translateWithTorahTalmudSpecWithMeta(
   text: string,
-  options?: {
-    hebrewOriginal?: string;
-    sectionType?: 'mishnah' | 'gemara' | 'rashi' | 'tosafot' | 'torah' | 'meforshim';
-    tractate?: string;
-    daf?: string;
-    targetLang?: UILang;
-  }
-): Promise<string> {
+  options?: TorahTalmudSpecOptions
+): Promise<TranslationWithMetaResult> {
   const raw = (text || '').trim();
   const heOrig = (options?.hebrewOriginal || '').trim();
-  if (!raw && !heOrig) return '';
+  if (!raw && !heOrig) return { text: '', source: 'none', isMachineFallback: false };
 
   const targetLang = options?.targetLang || 'ka';
   const secType = options?.sectionType || 'gemara';
+  const tractate = (options?.tractate || '').trim();
+  const daf = (options?.daf || '').trim();
+  const headingHe = (options?.headingHe || '').trim();
+  const forceRefresh = options?.forceRefresh === true;
   const engine = getTranslationEngine();
 
   if (engine === 'google') {
@@ -812,9 +848,13 @@ export async function translateWithTorahTalmudSpecServer(
         : effectiveSl === 'iw'
           ? expandHebrewAbbreviations(repairSiddurOcrLine(sourceText))
           : sourceText;
-    const gtCacheKey = `gt-spec:${targetLang}:${secType}:${effectiveSl}:${prepared.slice(0, 500)}`;
-    if (translationCache.has(gtCacheKey)) {
-      return translationCache.get(gtCacheKey)!;
+    const gtCacheKey = `gt-spec-v2:${targetLang}:${secType}:${effectiveSl}:${prepared.slice(0, 500)}`;
+    if (!forceRefresh && translationCache.has(gtCacheKey)) {
+      return {
+        text: translationCache.get(gtCacheKey)!,
+        source: 'google',
+        isMachineFallback: true,
+      };
     }
     const rawTranslated = await fetchGoogleTranslateText(prepared, effectiveSl, targetLang);
     if (rawTranslated) {
@@ -826,55 +866,127 @@ export async function translateWithTorahTalmudSpecServer(
               .trim()
           : rawTranslated.trim();
       if (cleaned) {
-        translationCache.set(gtCacheKey, cleaned);
         persistCacheEntry(gtCacheKey, cleaned);
-        return cleaned;
+        return { text: cleaned, source: 'google', isMachineFallback: true };
       }
     }
-    return targetLang === 'ka'
-      ? translateToGeorgianLive(sourceText, effectiveSl)
-      : translateTextToLangLive(sourceText, targetLang, effectiveSl);
+    const fallbackText =
+      targetLang === 'ka'
+        ? await translateToGeorgianLive(sourceText, effectiveSl)
+        : await translateTextToLangLive(sourceText, targetLang, effectiveSl);
+    return {
+      text: fallbackText,
+      source: fallbackText ? 'google' : 'none',
+      isMachineFallback: Boolean(fallbackText),
+    };
   }
 
-  const cacheKey = `prof-spec:${targetLang}:${secType}:${(heOrig || raw).slice(0, 500)}`;
+  const aiCacheKey = `prof-spec-v6:${targetLang}:${secType}:${tractate.toLowerCase()}:${daf.toLowerCase()}:${headingHe}:${(heOrig || raw).slice(0, 500)}`;
+  const aiMetaCacheKey = `${aiCacheKey}:sef`;
 
-  if (translationCache.has(cacheKey)) {
-    return translationCache.get(cacheKey)!;
+  if (!forceRefresh && translationCache.has(aiCacheKey)) {
+    return {
+      text: translationCache.get(aiCacheKey)!,
+      source: 'ai',
+      isMachineFallback: false,
+      usedSefariaContext: translationCache.get(aiMetaCacheKey) === '1',
+    };
   }
 
   try {
     const res = await fetchTranslateProfessional({
       text: raw,
       hebrewOriginal: heOrig,
+      headingHe,
       sectionType: secType,
-      tractate: options?.tractate || '',
-      daf: options?.daf || '',
+      tractate,
+      daf,
       targetLang,
+      ...(forceRefresh ? { forceRefresh: true } : {}),
     });
-    if (res.translation) {
+    if (res.translation && res.provider !== 'google') {
       const cleaned =
         targetLang === 'ka'
           ? normalizeGeorgianJewishTerms(res.translation)
           : res.translation.trim();
       if (cleaned) {
-        persistCacheEntry(cacheKey, cleaned);
-        return cleaned;
+        persistCacheEntry(aiCacheKey, cleaned);
+        if (res.usedSefariaContext) {
+          translationCache.set(aiMetaCacheKey, '1');
+        }
+        return {
+          text: cleaned,
+          source: 'ai',
+          isMachineFallback: false,
+          usedSefariaContext: Boolean(res.usedSefariaContext),
+        };
       }
     }
   } catch {
-    // Fallback to live Torah/Talmud specification pipeline
+    // Explicit machine-translation fallback below (never cached under aiCacheKey)
   }
 
-  return targetLang === 'ka'
-    ? translateToGeorgianLive(raw || heOrig, raw && /[A-Za-z]{4,}/.test(raw) ? 'en' : 'iw')
-    : translateTextToLangLive(raw || heOrig, targetLang, 'auto');
+  const fallbackSourceText = raw || heOrig;
+  const fallbackSl: 'iw' | 'en' =
+    raw && /[A-Za-z]{4,}/.test(raw) ? 'en' : 'iw';
+  const preparedFallback =
+    fallbackSl === 'en'
+      ? prepareEnglishTalmudForScholarlyTranslation(fallbackSourceText) || fallbackSourceText
+      : expandHebrewAbbreviations(repairSiddurOcrLine(fallbackSourceText));
+  const gtFallbackKey = `gt-spec-v2:${targetLang}:${secType}:${fallbackSl}:${preparedFallback.slice(0, 500)}`;
+
+  if (!forceRefresh && translationCache.has(gtFallbackKey)) {
+    return {
+      text: translationCache.get(gtFallbackKey)!,
+      source: 'google',
+      isMachineFallback: true,
+    };
+  }
+
+  const rawGt =
+    targetLang === 'ka'
+      ? await fetchGoogleTranslateText(preparedFallback, fallbackSl, 'ka')
+      : await translateTextToLangLive(fallbackSourceText, targetLang, 'auto');
+  const cleanedGt =
+    targetLang === 'ka'
+      ? normalizeGeorgianJewishTerms(rawGt || '')
+          .replace(/[A-Za-z]{3,}/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim()
+      : (rawGt || '').trim();
+
+  if (cleanedGt && (targetLang !== 'ka' || /[\u10A0-\u10FF]/.test(cleanedGt))) {
+    persistCacheEntry(gtFallbackKey, cleanedGt);
+    return {
+      text: cleanedGt,
+      source: 'google',
+      isMachineFallback: true,
+    };
+  }
+
+  return { text: '', source: 'none', isMachineFallback: false };
+}
+
+/**
+ * Professional Torah & Talmud Specification Translation via Server-Side Gemini Scholar Endpoint
+ * with labeled fallback to machine translation when AI is temporarily unavailable.
+ */
+export async function translateWithTorahTalmudSpecServer(
+  text: string,
+  options?: TorahTalmudSpecOptions
+): Promise<string> {
+  const result = await translateWithTorahTalmudSpecWithMeta(text, options);
+  return result.text;
 }
 
 export interface TalmudTranslationContext {
   tractate?: string;
   daf?: string;
   section?: string;
+  headingHe?: string;
+  hebrewOriginal?: string;
   englishHint?: string;
+  forceRefresh?: boolean;
 }
 
 export async function translateToGeorgianLive(
@@ -914,22 +1026,33 @@ export async function translateToGeorgianLive(
   const engine = getTranslationEngine();
 
   // 1. TOP TIER (when AI engine is active): Call backend Gemini AI Translation module
-  if (engine !== 'google' && /[\u0590-\u05FF]/.test(raw)) {
-    const aiCacheKey = `ka:gemini-v1:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${raw.slice(0, 400)}`;
-    if (translationCache.has(aiCacheKey)) {
+  //    for BOTH Hebrew/Aramaic sources AND English Sefaria passages (dual-context when both exist).
+  const hasHebrewOrEnglish =
+    /[\u0590-\u05FF]/.test(raw) ||
+    Boolean(context?.hebrewOriginal && /[\u0590-\u05FF]/.test(context.hebrewOriginal)) ||
+    /[A-Za-z]{4,}/.test(raw);
+  if (engine !== 'google' && hasHebrewOrEnglish) {
+    const hePayload =
+      context?.hebrewOriginal || (/[\u0590-\u05FF]/.test(raw) ? raw : '');
+    const enPayload =
+      context?.englishHint || (sourceLang === 'en' || /[A-Za-z]{4,}/.test(raw) ? raw : '');
+    const aiCacheKey = `ka:gemini-v2:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${context?.headingHe || ''}:${(hePayload || enPayload).slice(0, 400)}`;
+    if (!context?.forceRefresh && translationCache.has(aiCacheKey)) {
       return translationCache.get(aiCacheKey)!;
     }
 
     try {
       const res = await fetchTranslateProfessional({
-        hebrewOriginal: raw,
+        hebrewOriginal: hePayload,
         tractate: context?.tractate || '',
         daf: context?.daf || '',
+        headingHe: context?.headingHe || '',
         sectionType: context?.section || 'gemara',
-        text: context?.englishHint || '',
+        text: enPayload,
         targetLang: 'ka',
+        ...(context?.forceRefresh ? { forceRefresh: true } : {}),
       });
-      if (res.translation && /[\u10A0-\u10FF]/.test(res.translation)) {
+      if (res.translation && res.provider !== 'google' && /[\u10A0-\u10FF]/.test(res.translation)) {
         const geminiKa = normalizeGeorgianJewishTerms(res.translation)
           .replace(/[A-Za-z]{3,}/g, '')
           .replace(/\s{2,}/g, ' ')
@@ -940,7 +1063,7 @@ export async function translateToGeorgianLive(
         }
       }
     } catch {
-      // Backend not reached or offline; fall through to Google Translate pipeline
+      // Backend not reached or offline; fall through to Google Translate pipeline (cached separately)
     }
   }
 
@@ -962,9 +1085,9 @@ export async function translateToGeorgianLive(
     cleanSource = expandHebrewAbbreviations(repairedHe);
   }
 
-  const cachePrefix = engine === 'google' ? 'gt:ka-v1' : 'ka:scholarly-v3';
+  const cachePrefix = engine === 'google' ? 'gt:ka-v2' : 'gt-fallback:ka-v2';
   const cacheKey = `${cachePrefix}:${effectiveSl}:${cleanSource.slice(0, 600)}`;
-  if (translationCache.has(cacheKey)) {
+  if (!context?.forceRefresh && translationCache.has(cacheKey)) {
     return translationCache.get(cacheKey)!;
   }
 

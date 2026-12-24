@@ -6,6 +6,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Search, X, ChevronUp, ChevronDown, History, Trash2, Maximize2 } from 'lucide-react';
 import { searchDaf, type DafSearchHit, type SearchableSpot } from '../utils/dafSearch';
 import { ShasSearchWorkspace } from './ShasSearchWorkspace';
+import {
+  RESTORE_DAF_SEARCH_EVENT,
+  saveSearchReturnSnapshot,
+  type SearchReturnSnapshot,
+  type ShasSearchWorkspaceSnapshot,
+} from '../utils/searchReturnSnapshot';
 
 const SEARCH_HISTORY_KEY = 'talmud-daf-search-history-v1';
 const SEARCH_LIST_HEIGHT_KEY = 'talmud-daf-search-list-height-v1';
@@ -113,15 +119,32 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
   const hits = useMemo(() => (query.trim().length >= 2 ? searchDaf(spots, query) : []), [spots, query]);
   useEffect(() => { onHits?.(open && searchScopeMode === 'daf' ? hits : []); }, [hits, open, searchScopeMode]);
 
+  const preserveHighlightsOnCloseRef = useRef(false);
+  const shasPanelScrollRef = useRef<HTMLDivElement>(null);
+  const [restoreShasSnapshot, setRestoreShasSnapshot] = useState<ShasSearchWorkspaceSnapshot | null>(null);
+  const [restoreShasKey, setRestoreShasKey] = useState(0);
+  const pendingListScrollRef = useRef<number | null>(null);
+  const pendingShasPanelScrollRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    window.dispatchEvent(new CustomEvent('talmud-daf-search-state', { detail: { open } }));
+    const preserveHighlights = !open && preserveHighlightsOnCloseRef.current;
+    if (!open) preserveHighlightsOnCloseRef.current = false;
+    window.dispatchEvent(
+      new CustomEvent('talmud-daf-search-state', {
+        detail: { open, preserveHighlights },
+      })
+    );
   }, [open]);
 
   useEffect(() => {
     return () => {
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('talmud-daf-search-state', { detail: { open: false } }));
+        window.dispatchEvent(
+          new CustomEvent('talmud-daf-search-state', {
+            detail: { open: false, preserveHighlights: preserveHighlightsOnCloseRef.current },
+          })
+        );
       }
     };
   }, []);
@@ -155,10 +178,72 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
   const listRef = useRef<HTMLUListElement>(null);
   const listStateRef = useRef({ listHeight, listCollapsed });
   listStateRef.current = { listHeight, listCollapsed };
-  useEffect(() => { setActive(0); picked.current = -1; setShowList(true); }, [query]);
+  const skipNextQueryResetRef = useRef(false);
+  useEffect(() => {
+    if (skipNextQueryResetRef.current) {
+      skipNextQueryResetRef.current = false;
+      return;
+    }
+    setActive(0);
+    picked.current = -1;
+    setShowList(true);
+  }, [query]);
   useEffect(() => { if (open) setTimeout(() => inputRef.current?.focus(), 30); }, [open]);
   const queryRef = useRef(query);
   queryRef.current = query;
+
+  useEffect(() => {
+    const onRestore = (e: Event) => {
+      const snap = (e as CustomEvent<{ snapshot?: SearchReturnSnapshot }>).detail?.snapshot;
+      if (!snap) return;
+      if (snap.scope === 'daf') {
+        skipNextQueryResetRef.current = true;
+        setSearchScopeMode('daf');
+        setQuery(snap.query);
+        setActive(snap.activeIndex);
+        picked.current = snap.activeIndex;
+        setListHeight(snap.listHeight || getDefaultListHeight());
+        setListCollapsed(Boolean(snap.listCollapsed));
+        setShowList(true);
+        pendingListScrollRef.current = snap.listScrollTop || 0;
+        setOpen(true);
+      } else if (snap.scope === 'shas' && snap.source === 'panel') {
+        skipNextQueryResetRef.current = true;
+        setSearchScopeMode('shas');
+        setQuery(snap.query || snap.workspace.query || '');
+        setRestoreShasSnapshot(snap.workspace);
+        setRestoreShasKey((k) => k + 1);
+        pendingShasPanelScrollRef.current = snap.panelScrollTop || 0;
+        setOpen(true);
+      }
+    };
+    window.addEventListener(RESTORE_DAF_SEARCH_EVENT, onRestore);
+    return () => window.removeEventListener(RESTORE_DAF_SEARCH_EVENT, onRestore);
+  }, []);
+
+  useEffect(() => {
+    if (!open || searchScopeMode !== 'daf' || !showList || pendingListScrollRef.current === null) return;
+    const targetTop = pendingListScrollRef.current;
+    pendingListScrollRef.current = null;
+    requestAnimationFrame(() => {
+      if (listRef.current) listRef.current.scrollTop = targetTop;
+      window.setTimeout(() => {
+        if (listRef.current) listRef.current.scrollTop = targetTop;
+      }, 60);
+    });
+  }, [open, searchScopeMode, showList, hits.length]);
+
+  useEffect(() => {
+    if (!open || searchScopeMode !== 'shas' || pendingShasPanelScrollRef.current === null) return;
+    const targetTop = pendingShasPanelScrollRef.current;
+    pendingShasPanelScrollRef.current = null;
+    requestAnimationFrame(() => {
+      if (shasPanelScrollRef.current) shasPanelScrollRef.current.scrollTop = targetTop;
+      window.setTimeout(() => {
+        if (shasPanelScrollRef.current) shasPanelScrollRef.current.scrollTop = targetTop;
+      }, 120);
+    });
+  }, [open, searchScopeMode, restoreShasKey]);
 
   const startListResize = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -240,6 +325,14 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
     const hit = hits[i];
     if (!hit) return;
     recordSearchTerm(query);
+    saveSearchReturnSnapshot({
+      scope: 'daf',
+      query,
+      activeIndex: i,
+      listScrollTop: listRef.current?.scrollTop ?? 0,
+      listHeight,
+      listCollapsed,
+    });
     setActive(i);
     picked.current = i;
     // Keep only the search bar so the found words on the daf stay visible.
@@ -496,14 +589,27 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
               )}
               {searchScopeMode === 'shas' && (
                 <div
+                  ref={shasPanelScrollRef}
                   className="max-h-[76dvh] overflow-y-auto border-t border-[var(--study-rule)]/50 px-2.5 py-3 sm:px-4 lg:px-6"
                   dir="ltr"
                 >
                   <ShasSearchWorkspace
+                    key={restoreShasKey}
                     compact
                     isDark={resolvedIsDark}
                     initialQuery={query}
-                    onJumpToResult={(item, options) => {
+                    initialSnapshot={restoreShasSnapshot}
+                    onJumpToResult={(item, options, snapshot) => {
+                      if (snapshot) {
+                        saveSearchReturnSnapshot({
+                          scope: 'shas',
+                          source: 'panel',
+                          query: snapshot.query || query || item.matchedPhraseHe || '',
+                          workspace: snapshot,
+                          panelScrollTop: shasPanelScrollRef.current?.scrollTop ?? 0,
+                        });
+                      }
+                      preserveHighlightsOnCloseRef.current = true;
                       setOpen(false);
                       window.dispatchEvent(
                         new CustomEvent('talmud-shas-navigate-request', {

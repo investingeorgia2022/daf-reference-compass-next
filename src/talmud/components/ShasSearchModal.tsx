@@ -6,6 +6,10 @@ import { X } from 'lucide-react';
 import type { DafPageData } from '../types/talmud';
 import type { ShasJumpOptions, ShasSearchResultItem } from '../types/shasSearch';
 import { ShasSearchWorkspace } from './ShasSearchWorkspace';
+import {
+  saveSearchReturnSnapshot,
+  type ShasSearchWorkspaceSnapshot,
+} from '../utils/searchReturnSnapshot';
 
 export interface ShasSearchModalProps {
   currentDafData?: DafPageData | null;
@@ -20,15 +24,31 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [initialQuery, setInitialQuery] = useState('');
+  const [restoreSnapshot, setRestoreSnapshot] = useState<ShasSearchWorkspaceSnapshot | null>(null);
+  const [restoreKey, setRestoreKey] = useState(0);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const swipeStartRef = useRef<{ y: number; x: number } | null>(null);
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('talmud-shas-search-modal-state', { detail: { open: isOpen } }));
+  }, [isOpen]);
+
+  useEffect(() => {
     const onOpenEvent = (e: Event) => {
-      const detail = (e as CustomEvent<{ query?: string }>).detail;
-      if (detail?.query && typeof detail.query === 'string') {
-        setInitialQuery(detail.query);
+      const detail = (
+        e as CustomEvent<{ query?: string; restoreSnapshot?: ShasSearchWorkspaceSnapshot | null }>
+      ).detail;
+      if (detail?.restoreSnapshot) {
+        setRestoreSnapshot(detail.restoreSnapshot);
+        setInitialQuery(detail.restoreSnapshot.query || detail.query || '');
+        setRestoreKey((k) => k + 1);
+      } else {
+        setRestoreSnapshot(null);
+        if (detail?.query && typeof detail.query === 'string') {
+          setInitialQuery(detail.query);
+        }
       }
       setDragOffsetY(0);
       setIsOpen(true);
@@ -37,6 +57,7 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
+        setRestoreSnapshot(null);
         setDragOffsetY(0);
         setIsOpen((prev) => !prev);
       } else if (e.key === 'Escape' && isOpen) {
@@ -196,11 +217,21 @@ export const ShasSearchModal: React.FC<ShasSearchModalProps> = ({
 
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4">
               <ShasSearchWorkspace
+                key={restoreKey}
                 currentDafData={currentDafData}
                 isDark={isDark}
                 initialQuery={initialQuery}
+                initialSnapshot={restoreSnapshot}
                 pinnedSearchBar
-                onJumpToResult={(item, opts) => {
+                onJumpToResult={(item, opts, snapshot) => {
+                  if (snapshot) {
+                    saveSearchReturnSnapshot({
+                      scope: 'shas',
+                      source: 'modal',
+                      query: snapshot.query || item.matchedPhraseHe || '',
+                      workspace: snapshot,
+                    });
+                  }
                   setIsOpen(false);
                   onJumpToResult(item, opts);
                 }}

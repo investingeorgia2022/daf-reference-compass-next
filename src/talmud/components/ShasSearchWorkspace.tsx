@@ -42,15 +42,19 @@ import {
 import { SearchableSelect, type SelectOption } from './SearchableSelect';
 import { VoiceSearchMicButton } from './VoiceSearchMicButton';
 
+import type { ShasSearchWorkspaceSnapshot } from '../utils/searchReturnSnapshot';
+
 export interface ShasSearchWorkspaceProps {
   currentDafData?: DafPageData | null;
   isDark: boolean;
   initialQuery?: string;
+  initialSnapshot?: ShasSearchWorkspaceSnapshot | null;
   compact?: boolean;
   pinnedSearchBar?: boolean;
   onJumpToResult: (
     item: ShasSearchResultItem,
-    options?: ShasJumpOptions
+    options?: ShasJumpOptions,
+    snapshot?: ShasSearchWorkspaceSnapshot
   ) => void;
   onClose?: () => void;
 }
@@ -114,20 +118,27 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
   currentDafData,
   isDark,
   initialQuery = '',
+  initialSnapshot = null,
   compact = false,
   pinnedSearchBar = false,
   onJumpToResult,
   onClose,
 }) => {
-  const [query, setQuery] = useState(initialQuery);
-  const [selectedSections, setSelectedSections] = useState<ShasSectionFilter[]>([
-    ...SHAS_SEARCH_SECTIONS,
-  ]);
-  const [sederId, setSederId] = useState<string>('all');
-  const [tractateId, setTractateId] = useState<string>('all');
-  const [matchMode, setMatchMode] = useState<ShasMatchMode>('all-words');
-  const [includeAiSemantic, setIncludeAiSemantic] = useState<boolean>(false);
-  const [page, setPage] = useState<number>(0);
+  const [query, setQuery] = useState(() => initialSnapshot?.query ?? initialQuery);
+  const [selectedSections, setSelectedSections] = useState<ShasSectionFilter[]>(() =>
+    initialSnapshot?.selectedSections?.length
+      ? [...initialSnapshot.selectedSections]
+      : [...SHAS_SEARCH_SECTIONS]
+  );
+  const [sederId, setSederId] = useState<string>(() => initialSnapshot?.sederId ?? 'all');
+  const [tractateId, setTractateId] = useState<string>(() => initialSnapshot?.tractateId ?? 'all');
+  const [matchMode, setMatchMode] = useState<ShasMatchMode>(
+    () => initialSnapshot?.matchMode ?? 'all-words'
+  );
+  const [includeAiSemantic, setIncludeAiSemantic] = useState<boolean>(
+    () => Boolean(initialSnapshot?.includeAiSemantic)
+  );
+  const [page, setPage] = useState<number>(() => initialSnapshot?.page ?? 0);
 
   const [showQuickHelpers, setShowQuickHelpers] = useState<boolean>(() => !compact);
 
@@ -141,19 +152,79 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
   const [history, setHistory] = useState<ShasSearchHistoryEntry[]>(() =>
     readShasSearchHistory()
   );
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(
+    () => initialSnapshot?.selectedItemId ?? null
+  );
   const [preview, setPreview] = useState<ShasContextPreviewPayload | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const workspaceScrollRef = useRef<HTMLDivElement>(null);
+  const resultsListRef = useRef<HTMLDivElement>(null);
+  const pendingScrollRestoreRef = useRef<{
+    workspaceScrollTop: number;
+    resultsScrollTop: number;
+  } | null>(
+    initialSnapshot
+      ? {
+          workspaceScrollTop: initialSnapshot.workspaceScrollTop || 0,
+          resultsScrollTop: initialSnapshot.resultsScrollTop || 0,
+        }
+      : null
+  );
+
+  const buildSnapshot = useCallback(
+    (overrideSelectedId?: string | null): ShasSearchWorkspaceSnapshot => ({
+      query,
+      selectedSections: [...selectedSections],
+      sederId,
+      tractateId,
+      matchMode,
+      includeAiSemantic,
+      page,
+      selectedItemId: overrideSelectedId !== undefined ? overrideSelectedId : selectedItemId,
+      workspaceScrollTop: workspaceScrollRef.current?.scrollTop ?? 0,
+      resultsScrollTop: resultsListRef.current?.scrollTop ?? 0,
+    }),
+    [
+      query,
+      selectedSections,
+      sederId,
+      tractateId,
+      matchMode,
+      includeAiSemantic,
+      page,
+      selectedItemId,
+    ]
+  );
 
   useEffect(() => {
+    if (initialSnapshot) return;
     if (initialQuery && initialQuery !== query) {
       setQuery(initialQuery);
       setPage(0);
     }
-  }, [initialQuery]);
+  }, [initialQuery, initialSnapshot]);
+
+  useEffect(() => {
+    const pending = pendingScrollRestoreRef.current;
+    if (!pending || loading) return;
+    if (query.trim().length >= 2 && response.items.length === 0) return;
+    pendingScrollRestoreRef.current = null;
+    const applyScroll = () => {
+      if (workspaceScrollRef.current && pending.workspaceScrollTop > 0) {
+        workspaceScrollRef.current.scrollTop = pending.workspaceScrollTop;
+      }
+      if (resultsListRef.current && pending.resultsScrollTop > 0) {
+        resultsListRef.current.scrollTop = pending.resultsScrollTop;
+      }
+    };
+    requestAnimationFrame(() => {
+      applyScroll();
+      window.setTimeout(applyScroll, 60);
+    });
+  }, [loading, response.items.length, query]);
 
   const availableTractates = useMemo(() => {
     if (sederId === 'all') return TRACTATES;
@@ -644,6 +715,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
 
       {/* Scrollable Workspace Content */}
       <div
+        ref={workspaceScrollRef}
         className={
           pinnedSearchBar
             ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5 pr-0.5'
@@ -1030,6 +1102,7 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
             <div className={compact ? 'space-y-2' : 'grid grid-cols-1 gap-3 lg:grid-cols-12'}>
               {/* Results List */}
               <div
+                ref={resultsListRef}
                 className={`${
                   compact ? '' : 'lg:col-span-7'
                 } max-h-[50vh] space-y-2 overflow-y-auto overscroll-contain pr-1`}
@@ -1075,7 +1148,11 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                               recordShasSearchHistory(query.trim(), selectedSections, matchMode)
                             );
                             if (compact) {
-                              onJumpToResult(item, { focusCommentary: isCommentary });
+                              onJumpToResult(
+                                item,
+                                { focusCommentary: isCommentary },
+                                buildSnapshot(item.id)
+                              );
                             }
                           }}
                           className="min-w-0 flex-1 text-left cursor-pointer"
@@ -1162,7 +1239,11 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                             setHistory(
                               recordShasSearchHistory(query.trim(), selectedSections, matchMode)
                             );
-                            onJumpToResult(item, { focusCommentary: isCommentary });
+                            onJumpToResult(
+                              item,
+                              { focusCommentary: isCommentary },
+                              buildSnapshot(item.id)
+                            );
                           }}
                           aria-label={`გადასვლა ${item.tractateNameKa} ${item.dafId}`}
                           title="დაფზე გადასვლა და განათება"
@@ -1320,11 +1401,15 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                             setHistory(
                               recordShasSearchHistory(query.trim(), selectedSections, matchMode)
                             );
-                            onJumpToResult(selectedItem, {
-                              focusCommentary:
-                                selectedItem.section === 'rashi' ||
-                                selectedItem.section === 'tosafot',
-                            });
+                            onJumpToResult(
+                              selectedItem,
+                              {
+                                focusCommentary:
+                                  selectedItem.section === 'rashi' ||
+                                  selectedItem.section === 'tosafot',
+                              },
+                              buildSnapshot(selectedItem.id)
+                            );
                           }}
                           className={`min-h-[42px] w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer transition-all active:scale-[0.99] shadow-sm ${primaryActionBtnClass}`}
                         >
@@ -1342,7 +1427,11 @@ export const ShasSearchWorkspace: React.FC<ShasSearchWorkspaceProps> = ({
                               setHistory(
                                 recordShasSearchHistory(query.trim(), selectedSections, matchMode)
                               );
-                              onJumpToResult(selectedItem, { focusCommentary: true });
+                              onJumpToResult(
+                                selectedItem,
+                                { focusCommentary: true },
+                                buildSnapshot(selectedItem.id)
+                              );
                             }}
                             className={`min-h-[40px] w-full inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
                               isDark
