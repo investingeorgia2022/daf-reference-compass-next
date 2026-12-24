@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { hasBrowserSupabaseConfig } from './supabaseAuthSafe';
 import { DAILY_HALACHA_TOPICS, TEACHER_STARTER_PROMPTS, type DailyHalachaTopic } from './dailyHalachotCatalog';
 import { formatTorahMessageForCopy } from './formatTorahCopy';
 import { buildTorahLearningProfile } from './learningProfile';
@@ -194,6 +195,11 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!hasBrowserSupabaseConfig()) {
+      return () => {
+        abortRef.current?.abort();
+      };
+    }
     let active = true;
     const init = async () => {
       try {
@@ -830,10 +836,12 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
   );
 
   const handleSignOut = useCallback(async () => {
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // Ignore sign-out errors
+    if (hasBrowserSupabaseConfig()) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Ignore sign-out errors
+      }
     }
     setAccessToken(null);
     setUserEmail(null);
@@ -2125,6 +2133,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         isRtl={isRtl}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={() => {
+          if (!hasBrowserSupabaseConfig()) return;
           void supabase.auth.getSession().then(({ data }) => {
             if (data.session?.access_token) {
               setAccessToken(data.session.access_token);

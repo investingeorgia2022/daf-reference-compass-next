@@ -4878,9 +4878,19 @@ export function App() {
   const barsHidden = hideBarsOnScroll;
   const isMobileChavrutaSplitActive =
     !isDesktopSplitViewport && isAiChavrutaOpen && !isAiChavrutaFloating && !isGlobeOpen;
+  const isTopHeaderHidden =
+    activeRealm === 'sefaria-ka' ||
+    (!isMobileChavrutaSplitActive &&
+      (barsHidden ||
+        isDafMobileFullscreen ||
+        isDafSearchOpen ||
+        isGazeHudOpen ||
+        isAudioSyncOpen));
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !isMobileChavrutaSplitActive || activeRealm === 'sefaria-ka') {
+    const shouldMeasureHeader =
+      isMobileChavrutaSplitActive || workspaceTab === 'torah-ai';
+    if (typeof window === 'undefined' || !shouldMeasureHeader || activeRealm === 'sefaria-ka') {
       return;
     }
     const measureHeader = () => {
@@ -4898,7 +4908,7 @@ export function App() {
       window.removeEventListener('resize', measureHeader);
       ro?.disconnect();
     };
-  }, [isMobileChavrutaSplitActive, activeRealm, isScrolledCompact]);
+  }, [isMobileChavrutaSplitActive, workspaceTab, activeRealm, isScrolledCompact]);
 
   return (
     <div
@@ -4954,13 +4964,7 @@ export function App() {
             ? 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 sm:py-1.5'
             : 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 sm:py-2'
         } backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-3 transition-all duration-500 ease-in-out ${
-          activeRealm === 'sefaria-ka' ||
-          (!isMobileChavrutaSplitActive &&
-            (barsHidden ||
-              isDafMobileFullscreen ||
-              isDafSearchOpen ||
-              isGazeHudOpen ||
-              isAudioSyncOpen))
+          isTopHeaderHidden
             ? '-translate-y-full opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
         }`}
@@ -5652,7 +5656,13 @@ export function App() {
 
 
       {!isGlobeOpen && workspaceTab === 'torah-ai' && (
-        <div className="fixed inset-x-0 bottom-0 top-[max(3.5rem,calc(env(safe-area-inset-top)+3.25rem))] z-[85] w-full overflow-hidden bg-[#07090D]">
+        <div
+          style={{
+            top: isTopHeaderHidden ? 0 : `${mobileSplitTopOffset}px`,
+            paddingTop: isTopHeaderHidden ? 'env(safe-area-inset-top)' : undefined,
+          }}
+          className="fixed inset-x-0 bottom-0 z-[85] w-full overflow-hidden bg-[#07090D] transition-[top,padding-top] duration-500 ease-in-out"
+        >
           <TorahAiWorkspace
             initialLang={uiLang}
             onClose={() => setWorkspaceTab('daf')}

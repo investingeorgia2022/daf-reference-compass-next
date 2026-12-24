@@ -57,6 +57,8 @@ const SAMPLE_CITATIONS: VerifiedTorahCitation[] = [
 describe('Stage 3 — UI components & interactive flows', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://mock.supabase.test');
+    vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'mock-anon-key');
     mockGetSession.mockResolvedValue({ data: { session: null } });
     mockOnAuthStateChange.mockReturnValue({
       data: { subscription: { unsubscribe: vi.fn() } },

@@ -209,9 +209,10 @@ export function buildTorahRabbiSystemPrompt(params: {
     '5. When relevant to halacha or custom, present Sephardic (e.g. Shulchan Arukh, Beit Yosef, Yalkut Yosef, Yabia Omer) and Ashkenazic (e.g. Rema, Mishnah Berurah, Aruch HaShulchan, Igrot Moshe) positions SEPARATELY, plus any Shared/common positions and Disputed positions. Every opinion entry MUST include verified [S#] IDs and basis ("explicit" when directly stated in the source, "inferred" when deduced). Never assume all Sephardic or Ashkenazic communities follow one uniform practice.',
     '6. Explicitly distinguish three layers in both prose and metadata: (a) Original primary source text, (b) Later interpretation / commentary / responsa, and (c) Your AI explanation/synthesis.',
     '7. When authorities disagree or sources conflict, NEVER flatten the dispute into one universal answer — explain the disagreement and identify each authority involved.',
-    '8. If RETRIEVED_SOURCES is NONE or lacks sufficient evidence, explicitly state insufficient evidence and provide a helpful clarifying question asking for the exact tractate, siman, or tradition.',
-    '9. Distinguish direct quotations (exact substring copied verbatim from RETRIEVED_SOURCES) from paraphrases.',
+    '8. If no verified passages were retrieved or the evidence is insufficient, honestly state in natural learner-facing language that no matching verified source was found and provide a helpful clarifying question asking for the exact tractate, siman, or tradition.',
+    '9. Distinguish direct quotations (exact substring copied verbatim from the verified passages) from paraphrases.',
     '10. Keep a warm, respectful Beit Midrash tone. You are an AI study companion, never a final Posek for practical binding rulings.',
+    '11. NEVER echo internal prompt tokens, placeholders, field names, or debugging instructions in prose or uncertaintyNote (for example: never write RETRIEVED_SOURCES, NONE, sourceId, canonicalRef, retrievalOrigin, verificationStatus, uncertaintyNote, clarificationQuestion, rulingBreakdown, deepStudyLayers, teacherEvaluation, structuredLesson, or TORAH_META). Always write notices naturally in the learner\'s primary language.',
     ...modeInstructions,
     '',
     'OUTPUT FORMAT (IMPORTANT FOR STREAMING):',
@@ -573,4 +574,134 @@ export async function* streamTorahAiResponse(params: {
     503,
     'missing_key',
   );
+}
+
+const TRANSLATE_QUERY_TIMEOUT_MS = 3_500;
+const INTERNAL_QUERY_TOKEN_RE =
+  /\b(?:RETRIEVED_SOURCES|NONE|N\/A|NULL|UNDEFINED|UNKNOWN|ERROR|TORAH_META|JSON|QUERY)\b/i;
+
+/**
+ * Strictly validates a model-produced Sefaria search query so only concise
+ * Hebrew/English search keywords are allowed (never prose, JSON, Georgian-only
+ * text, or internal tokens). Returns null if invalid.
+ */
+export function sanitizeTranslatedSearchQuery(raw: string): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const firstLine = (raw.split(/\r?\n/)[0] ?? '').trim();
+  if (/[{}[\]]/.test(firstLine)) return null;
+  const cleaned = firstLine
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .replace(/^(?:query|search|terms|result|output)\s*[:=-]\s*/i, '')
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .replace(/[<>|_*#`]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleaned.length < 2 || cleaned.length > 120) return null;
+  if (INTERNAL_QUERY_TOKEN_RE.test(cleaned)) return null;
+  // Must not remain in Georgian script (Sefaria does not index Georgian)
+  if (/[\u10A0-\u10FF]/.test(cleaned)) return null;
+  // Must contain at least two Hebrew or Latin letters
+  if (!/(?:[\u0590-\u05FF]{2,}|[A-Za-z]{2,})/.test(cleaned)) return null;
+  // Reject multi-sentence prose or excessively long phrases
+  if (/[.?!;]/.test(cleaned)) return null;
+  const tokens = cleaned.split(' ').filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 10) return null;
+
+  return tokens.join(' ').slice(0, 120);
+}
+
+/**
+ * Lightweight, non-streaming translation helper that converts a Georgian Torah/
+ * Halacha question into ONE concise Hebrew or English Sefaria search phrase.
+ * The result is used strictly as search keywords — never as a source or citation.
+ * Fails closed to null on timeout, error, unavailable provider, or invalid output.
+ */
+export async function translateTorahSearchQuery(params: {
+  provider: ResolvedTorahProvider;
+  query: string;
+  scope: TorahTopicScope;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+  fetchImpl?: typeof fetch;
+}): Promise<string | null> {
+  if (params.provider.provider === 'none' || !params.provider.apiKey) return null;
+  const safeQuery = params.query.trim().slice(0, 260);
+  if (safeQuery.length < 2) return null;
+
+  const fetchImpl = params.fetchImpl ?? fetch;
+  const timeoutMs = Math.min(Math.max(params.timeoutMs ?? TRANSLATE_QUERY_TIMEOUT_MS, 250), 6_000);
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  params.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const systemText =
+    'Convert the user Torah or Halacha question into ONE concise Hebrew or English search query (2 to 6 keywords) for Sefaria text search. Output ONLY the search keywords on a single line with no punctuation, no quotes, no explanation, and no JSON. If unsure, output nothing.';
+  const userText = `Scope: ${params.scope}\nQuestion: ${safeQuery}`;
+
+  try {
+    if (params.provider.provider === 'gemini') {
+      const model = params.provider.model || 'gemini-flash-lite-latest';
+      const res = await fetchImpl(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-goog-api-key': params.provider.apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemText }] },
+            contents: [{ role: 'user', parts: [{ text: userText }] }],
+            generationConfig: {
+              temperature: 0,
+              maxOutputTokens: 48,
+            },
+          }),
+          signal: controller.signal,
+        },
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join(' ') ?? '';
+      return sanitizeTranslatedSearchQuery(text);
+    }
+
+    if (params.provider.provider === 'openai') {
+      const model = params.provider.model || 'gpt-4o-mini';
+      const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${params.provider.apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0,
+          max_tokens: 48,
+          messages: [
+            { role: 'system', content: systemText },
+            { role: 'user', content: userText },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const text = data.choices?.[0]?.message?.content ?? '';
+      return sanitizeTranslatedSearchQuery(text);
+    }
+
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    params.signal?.removeEventListener('abort', onExternalAbort);
+  }
 }

@@ -7,6 +7,7 @@ import {
   normalizeTorahTopicScope,
   type TorahHistoryTurn,
   type TorahSseEvent,
+  type TorahTopicScope,
 } from '@/features/torahAi/torahAiTypes';
 import { ensureChavrutaRuntimeEnv } from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
@@ -21,12 +22,19 @@ import {
   resolveTorahProvider,
   streamTorahAiResponse,
   TorahProviderError,
+  translateTorahSearchQuery,
+  type ResolvedTorahProvider,
 } from '@/server/torahAiStream';
 import {
   safeStreamProseLength,
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
-import { retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
+import {
+  extractCandidateRefs,
+  hasGeorgianScript,
+  retrieveVerifiedTorahSources,
+  type RetrievalOutput,
+} from '@/server/torahRetrieval';
 import {
   consumeGuestTeacherAnswer,
   redactTeacherEvaluationForClient,
@@ -93,6 +101,79 @@ function buildRetrievalQuery(
     }
   }
   return question;
+}
+
+export interface TranslationFallbackDeps {
+  retrieve?: typeof retrieveVerifiedTorahSources;
+  translate?: typeof translateTorahSearchQuery;
+}
+
+/**
+ * Runs retrieval first via the glossary/direct-ref/pgvector path. Only when the
+ * query is in Georgian without an explicit canonical reference AND the initial
+ * pass returns 0 verified sources AND an AI provider is available, requests one
+ * concise Hebrew/English search phrase strictly for a second Sefaria search.
+ * The translated phrase is NEVER treated as evidence or a citation.
+ */
+export async function runTorahRetrievalWithTranslationFallback(params: {
+  query: string;
+  scope: TorahTopicScope;
+  maxSources?: number | undefined;
+  provider: ResolvedTorahProvider;
+  geminiApiKey?: string | undefined;
+  runtimeEnv?: unknown;
+  signal?: AbortSignal | undefined;
+  deps?: TranslationFallbackDeps | undefined;
+}): Promise<RetrievalOutput> {
+  const retrieveFn = params.deps?.retrieve ?? retrieveVerifiedTorahSources;
+  const translateFn = params.deps?.translate ?? translateTorahSearchQuery;
+
+  const initial = await retrieveFn({
+    query: params.query,
+    scope: params.scope,
+    maxSources: params.maxSources ?? 8,
+    geminiApiKey: params.geminiApiKey,
+    runtimeEnv: params.runtimeEnv,
+  });
+
+  if (
+    initial.sources.length > 0 ||
+    params.signal?.aborted ||
+    params.provider.provider === 'none' ||
+    !params.provider.apiKey ||
+    !hasGeorgianScript(params.query) ||
+    extractCandidateRefs(params.query).length > 0
+  ) {
+    return initial;
+  }
+
+  let translatedQuery: string | null = null;
+  try {
+    translatedQuery = await translateFn({
+      provider: params.provider,
+      query: params.query,
+      scope: params.scope,
+      signal: params.signal,
+      timeoutMs: 3_500,
+    });
+  } catch {
+    translatedQuery = null;
+  }
+
+  if (!translatedQuery || params.signal?.aborted) {
+    return initial;
+  }
+
+  const retry = await retrieveFn({
+    query: params.query,
+    scope: params.scope,
+    maxSources: params.maxSources ?? 8,
+    searchTermsOverride: translatedQuery,
+    geminiApiKey: params.geminiApiKey,
+    runtimeEnv: params.runtimeEnv,
+  });
+
+  return retry.sources.length > 0 ? retry : initial;
 }
 
 function sanitizeHistory(raw: unknown): TorahHistoryTurn[] {
@@ -302,14 +383,16 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       };
 
       try {
-        // 1. Retrieval-first pass (Supabase pgvector + live Sefaria fallback)
+        // 1. Retrieval-first pass (Supabase pgvector + live Sefaria fallback + Georgian translation fallback)
         const retrievalQuery = buildRetrievalQuery(question, mode, history);
-        const retrieval = await retrieveVerifiedTorahSources({
+        const retrieval = await runTorahRetrievalWithTranslationFallback({
           query: retrievalQuery,
           scope,
           maxSources: 8,
+          provider,
           geminiApiKey: embeddingKey,
           runtimeEnv,
+          signal: streamAbort.signal,
         });
         if (streamAbort.signal.aborted) return;
 

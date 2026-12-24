@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { hasBrowserSupabaseConfig } from './supabaseAuthSafe';
 import type { TorahAiStrings } from './torahAiI18n';
 
 interface TorahAuthModalProps {
@@ -33,6 +34,10 @@ export const TorahAuthModal: React.FC<TorahAuthModalProps> = ({
     setMessage(null);
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) return;
+    if (!hasBrowserSupabaseConfig()) {
+      setError('Authentication is unavailable until Supabase is configured.');
+      return;
+    }
     setBusy(true);
     try {
       const res =
@@ -58,6 +63,10 @@ export const TorahAuthModal: React.FC<TorahAuthModalProps> = ({
     const cleanEmail = email.trim();
     if (!cleanEmail) {
       setError(strings.emailPlaceholder);
+      return;
+    }
+    if (!hasBrowserSupabaseConfig()) {
+      setError('Authentication is unavailable until Supabase is configured.');
       return;
     }
     setBusy(true);

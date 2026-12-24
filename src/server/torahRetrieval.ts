@@ -295,6 +295,292 @@ export function sortSourcesByAuthority(sources: RetrievedTorahSource[]): Retriev
   });
 }
 
+/** Returns true when text contains Georgian (Mkhedruli/Asomtavruli) characters. */
+export function hasGeorgianScript(text: string): boolean {
+  return /[\u10A0-\u10FF]/.test(text);
+}
+
+const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string }> = [
+  // Specific Shabbat sub-topics before generic Shabbat
+  {
+    pattern: /შაბათ[^\n]{0,24}(?:სანთ|ნერ)|სანთლ[^\n]{0,16}(?:ანთ|შაბათ)|ნეროთ|nerot shabbat|shabbat candles/i,
+    query: 'Orach Chayim 263 Shabbat candles',
+  },
+  {
+    pattern: /კაბალათ შაბათ|ქაბალათ შაბათ|kabbalat shabbat/i,
+    query: 'Orach Chayim 267 Kabbalat Shabbat',
+  },
+  {
+    pattern: /ჰავდალ|havdalah/i,
+    query: 'Orach Chayim 296 havdalah',
+  },
+  {
+    pattern: /ქიდუშინ|ქორწინ|ხუფა|ჩუფა|ქეთუბ|marriage|chuppah|ketubah|kiddushin/i,
+    query: 'Even HaEzer 61 marriage chuppah',
+  },
+  {
+    pattern: /ქიდუშ|კიდუშ|kiddush/i,
+    query: 'Orach Chayim 271 kiddush',
+  },
+  {
+    pattern: /მუკცე|მუქცე|muktzeh|muktze/i,
+    query: 'Orach Chayim 308 muktzeh',
+  },
+  {
+    pattern: /ერუვ|eruv/i,
+    query: 'Eruvin 2a eruv',
+  },
+  {
+    pattern: /პიკუახ ნეფეშ|პიქუახ ნეფეშ|სიცოცხლის გადარჩ|pikuach nefesh/i,
+    query: 'Yoma 85b pikuach nefesh',
+  },
+  // Core existing mappings (preserved verbatim for backward compatibility)
+  {
+    pattern: /მეზუზ|mezuz/i,
+    query: 'Shulchan Arukh Yoreh Deah 285 mezuzah',
+  },
+  {
+    pattern: /შაბათ|shabbat|sabbath|השהיה|חזרה/i,
+    query: 'Shabbat cooking shehiyah chazarah Orach Chayim 253',
+  },
+  {
+    pattern: /კრიათ შემა|ქრიათ შემა|შემა ისრაელ|\bშემა\b|shema|קריאת שמע/i,
+    query: 'Berakhot 2a Shema evening',
+  },
+  {
+    pattern: /სეგულ|segul|მინჰაგ|minhag|დინი|\bdin\b/i,
+    query: 'Shulchan Arukh minhag din custom',
+  },
+  {
+    pattern: /კაბალ|kabbal|ზოჰარ|zohar/i,
+    query: 'Zohar',
+  },
+  {
+    pattern: /კაშრუთ|ქაშრუთ|კოშერ|ქოშერ|ხორც[^\n]{0,20}რძ|რძ[^\n]{0,20}ხორც|kashrut|kosher|meat.*milk/i,
+    query: 'Yoreh Deah 87 meat milk',
+  },
+  // Prayer, blessings & daily ritual items
+  {
+    pattern: /თეფილინ|ტეფილინ|ტფილინ|თფილინ|tefillin|tefilin/i,
+    query: 'Orach Chayim 25 tefillin',
+  },
+  {
+    pattern: /ციცით|ტალით|ტალეთ|თალით|tzitzit|tallit/i,
+    query: 'Orach Chayim 8 tzitzit tallit',
+  },
+  {
+    pattern: /ნეტილათ|ნეტილატ|ხელების დაბან|ხელის დაბან|netilat yadayim/i,
+    query: 'Orach Chayim 158 netilat yadayim',
+  },
+  {
+    pattern: /ბირკატ ჰამაზონ|ბირქათ ჰამაზონ|ბენჩინგ|სუფრის ლოცვ|birkat hamazon/i,
+    query: 'Orach Chayim 184 Birkat Hamazon',
+  },
+  {
+    pattern: /მოდე ანი|modeh ani/i,
+    query: 'Orach Chayim 1 modeh ani',
+  },
+  {
+    pattern: /კადიშ|ყადიშ|kaddish/i,
+    query: 'Orach Chayim 55 kaddish',
+  },
+  {
+    pattern: /კდუშა|ქდუშა|kedushah/i,
+    query: 'Orach Chayim 125 kedushah',
+  },
+  {
+    pattern: /ჰალელ|hallel/i,
+    query: 'Orach Chayim 422 Hallel',
+  },
+  {
+    pattern: /თაშლიხ|tashlich/i,
+    query: 'Orach Chayim 583 tashlich',
+  },
+  {
+    pattern: /სელიხოთ|სელიჰოთ|selichot/i,
+    query: 'Orach Chayim 581 selichot',
+  },
+  {
+    pattern: /ბრახა|ბერახა|კურთხევ|bracha|berakha|blessing/i,
+    query: 'Berakhot 35a blessings',
+  },
+  {
+    pattern: /ლოცვ|თეფილა|თფილა|ამიდა|შმონე ესრე|prayer|tefil|amidah/i,
+    query: 'Orach Chayim 89 prayer',
+  },
+  // Holidays & Fasts
+  {
+    pattern: /პესახ|ფესახ|მაცა|სედერ|ხამეც|ჰამეც|pesach|passover|chametz|matzah/i,
+    query: 'Orach Chayim 431 Pesach chametz matzah',
+  },
+  {
+    pattern: /სუკოთ|სუკა|სუქოთ|სუქა|ლულავ|ეთროგ|ესროგ|sukkot|sukkah|lulav|etrog/i,
+    query: 'Orach Chayim 625 sukkah lulav',
+  },
+  {
+    pattern: /შავუოთ|შავუოტ|shavuot/i,
+    query: 'Orach Chayim 494 Shavuot',
+  },
+  {
+    pattern: /ხანუკ|ჰანუკ|სევივონ|დრეიდლ|chanukah|hanukkah/i,
+    query: 'Orach Chayim 670 Chanukah',
+  },
+  {
+    pattern: /პურიმ|ფურიმ|მეგილ|ესთერ|purim|megillah/i,
+    query: 'Orach Chayim 685 Purim megillah',
+  },
+  {
+    pattern: /როშ ჰაშან|შოფარ|rosh hashanah|shofar/i,
+    query: 'Orach Chayim 582 Rosh Hashanah shofar',
+  },
+  {
+    pattern: /იომ ქიფურ|იომ კიფურ|ქიფურ|ყიფურ|yom kippur/i,
+    query: 'Orach Chayim 604 Yom Kippur',
+  },
+  {
+    pattern: /თიშა ბეავ|ტიშა ბეავ|tisha b'?av|tisha bav/i,
+    query: 'Orach Chayim 551 Tisha BAv',
+  },
+  {
+    pattern: /მარხვ|თაანით|ტაანით|taanit|fast day/i,
+    query: 'Orach Chayim 549 fast days',
+  },
+  {
+    pattern: /როშ ხოდეშ|როშ ჰოდეშ|ახალი თვე|rosh chodesh/i,
+    query: 'Orach Chayim 417 Rosh Chodesh',
+  },
+  {
+    pattern: /სფირათ ჰაომერ|სეფირათ|ომერ|sefirat haomer/i,
+    query: 'Orach Chayim 489 Sefirat HaOmer',
+  },
+  {
+    pattern: /ტუ ბიშვატ|ტუ ბიშვათ|tu bishvat/i,
+    query: 'Rosh Hashanah 2a new year trees',
+  },
+  {
+    pattern: /ლაგ ბაომერ|lag baomer/i,
+    query: 'Orach Chayim 493 Lag BaOmer',
+  },
+  // Mitzvot, ethics & interpersonal laws
+  {
+    pattern: /ცედაკ|ქველმოქმ|შემოწირ|მაასერ|tzedakah|charity/i,
+    query: 'Yoreh Deah 247 tzedakah',
+  },
+  {
+    pattern: /ბიქურ ხოლიმ|ბიკურ ხოლიმ|ავადმყოფ|bikur cholim/i,
+    query: 'Yoreh Deah 335 bikur cholim',
+  },
+  {
+    pattern: /კიბუდ ავ|მშობლ[^\n]{0,16}პატივ|kibud av/i,
+    query: 'Yoreh Deah 240 kibud av vaem',
+  },
+  {
+    pattern: /ლაშონ ჰარა|ჭორ|ცილისწამ|lashon hara/i,
+    query: 'Leviticus 19:16 lashon hara',
+  },
+  {
+    pattern: /თეშუვ|ტეშუვ|მონანიებ|teshuvah|repentance/i,
+    query: 'Mishneh Torah Repentance 1:1',
+  },
+  {
+    pattern: /თორის სწავლ|თალმუდ თორა|ლიმუდ თორა|talmud torah/i,
+    query: 'Yoreh Deah 246 Talmud Torah',
+  },
+  {
+    pattern: /ფიც|ნედარ|ნედერ|nedarim|vows/i,
+    query: 'Yoreh Deah 203 vows',
+  },
+  // Lifecycle
+  {
+    pattern: /ბრით მილ|ბრიტ მილ|წინადაცვეთ|brit milah|bris/i,
+    query: 'Yoreh Deah 260 brit milah',
+  },
+  {
+    pattern: /ბარ მიცვ|ბათ მიცვ|bar mitzvah|bat mitzvah/i,
+    query: 'Orach Chayim 53 bar mitzvah',
+  },
+  {
+    pattern: /მიკვე|მიქვე|ტვილა|mikveh/i,
+    query: 'Yoreh Deah 201 mikveh',
+  },
+  {
+    pattern: /ნიდა|ტაჰარათ|niddah|taharah/i,
+    query: 'Yoreh Deah 183 niddah',
+  },
+  {
+    pattern: /განქორწინ|გეტი|divorce|gittin/i,
+    query: 'Even HaEzer 119 gittin divorce',
+  },
+  {
+    pattern: /დაკრძალვ|გარდაცვ|შივა|აველუთ|გლოვ|shiva|avelut|mourning|burial/i,
+    query: 'Yoreh Deah 340 mourning avelut',
+  },
+  {
+    pattern: /პიდიონ ჰაბენ|პირმშო|pidyon haben/i,
+    query: 'Yoreh Deah 305 pidyon haben',
+  },
+  {
+    pattern: /გიურ|კონვერს|giyur|conversion/i,
+    query: 'Yoreh Deah 268 conversion giyur',
+  },
+  // Canonical works & Torah sections
+  {
+    pattern: /იერუშალმ|yerushalmi|jerusalem talmud/i,
+    query: 'Jerusalem Talmud Berakhot 1:1',
+  },
+  {
+    pattern: /მიშნა ბრურ|mishnah berurah/i,
+    query: 'Mishnah Berurah 1:1',
+  },
+  {
+    pattern: /მიშნა|mishnah/i,
+    query: 'Mishnah Berakhot 1:1',
+  },
+  {
+    pattern: /თალმუდ|გემარ|talmud|gemara/i,
+    query: 'Berakhot 2a',
+  },
+  {
+    pattern: /რამბამ|rambam|mishneh torah/i,
+    query: 'Mishneh Torah',
+  },
+  {
+    pattern: /შულხან არუხ|შულჰან არუხ|shulchan arukh/i,
+    query: 'Shulchan Arukh Orach Chayim 1:1',
+  },
+  {
+    pattern: /თოსაფოთ|ტოსაფოთ|tosafot/i,
+    query: 'Tosafot on Berakhot 2a',
+  },
+  {
+    pattern: /რაში|რასი|rashi/i,
+    query: 'Rashi on Genesis 1:1',
+  },
+  {
+    pattern: /ათი მცნებ|ასერეთ ჰადიბროთ|ten commandments/i,
+    query: 'Exodus 20:1',
+  },
+  {
+    pattern: /თორა|ხუმაშ|ფარაშა|პარაშა|chumash|parasha/i,
+    query: 'Genesis 1:1',
+  },
+];
+
+/** Matches known Georgian/transliterated Torah concepts to canonical Sefaria search phrases. */
+export function matchGeorgianConceptQuery(query: string): string | null {
+  const cleaned = query
+    .replace(/[?!.,;:()[\]{}"'״׳]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const lower = cleaned.toLowerCase();
+  for (const entry of GEORGIAN_CONCEPT_MAPPINGS) {
+    if (entry.pattern.test(lower)) {
+      return entry.query;
+    }
+  }
+  return null;
+}
+
 /** Extracts focused Hebrew/English topic search terms for Sefaria Search fallback. */
 export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): string {
   const cleaned = query
@@ -309,20 +595,15 @@ export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): 
   }
 
   // Known Georgian/English Torah concept hints → canonical Sefaria search anchors
-  const lower = cleaned.toLowerCase();
-  if (/მეზუზ|mezuz/.test(lower)) return 'Shulchan Arukh Yoreh Deah 285 mezuzah';
-  if (/შაბათ|shabbat|sabbath|השהיה|חזרה/.test(lower)) return 'Shabbat cooking shehiyah chazarah Orach Chayim 253';
-  if (/კრიათ შემა|shema|קריאת שמע/.test(lower)) return 'Berakhot 2a Shema evening';
-  if (/სეგულ|segul|მინჰაგ|minhag|დინი|\bdin\b/.test(lower)) return 'Shulchan Arukh minhag din custom';
-  if (/კაბალ|kabbal|ზოჰარ|zohar/.test(lower)) return 'Zohar';
-  if (/ლოცვ|prayer|tefil/.test(lower)) return 'Orach Chayim 89 prayer';
-  if (/კაშრუთ|kashrut|kosher|meat.*milk/.test(lower)) return 'Yoreh Deah 87 meat milk';
+  const mapped = matchGeorgianConceptQuery(cleaned);
+  if (mapped) return mapped;
 
   const stop = new Set([
     'what', 'how', 'does', 'the', 'and', 'for', 'with', 'about', 'from', 'into',
     'between', 'compare', 'difference', 'rule', 'rules', 'say', 'says', 'please',
     'რა', 'როგორ', 'რატომ', 'არის', 'და', 'ან', 'თუ', 'რომ', 'შესახებ', 'ამბობს',
-    'განსხვავება', 'შორის', 'განმარტავს', 'მიხედვით',
+    'განსხვავება', 'შორის', 'განმარტავს', 'მიხედვით', 'წესია', 'უნდა', 'შეიძლება',
+    'მითხარი', 'ამიხსენი', 'გთხოვ',
   ]);
   const tokens = cleaned
     .split(' ')
@@ -504,6 +785,7 @@ export async function retrieveVerifiedTorahSources(params: {
   query: string;
   scope: TorahTopicScope;
   maxSources?: number | undefined;
+  searchTermsOverride?: string | undefined;
   geminiApiKey?: string | undefined;
   runtimeEnv?: unknown;
   deps?: RetrievalDeps | undefined;
@@ -580,7 +862,18 @@ export async function retrieveVerifiedTorahSources(params: {
     }
 
     if (lookups.length === 0 || combined.length === 0) {
-      const searchPhrase = buildSefariaSearchQuery(query, params.scope);
+      const overrideClean =
+        typeof params.searchTermsOverride === 'string'
+          ? params.searchTermsOverride
+              .replace(/[?!.,;:()[\]{}"'`]/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 140)
+          : '';
+      const searchPhrase =
+        overrideClean && !hasGeorgianScript(overrideClean)
+          ? overrideClean
+          : buildSefariaSearchQuery(query, params.scope);
       if (searchPhrase) {
         lookups.push(
           withTimeout(

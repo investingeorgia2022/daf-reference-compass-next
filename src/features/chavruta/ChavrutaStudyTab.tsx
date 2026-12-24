@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { hasBrowserSupabaseConfig } from '@/features/torahAi/supabaseAuthSafe';
 import {
   askTorahStream,
   deleteChavrutaDiscussion,
@@ -80,6 +81,7 @@ export const ChavrutaStudyTab: React.FC<ChavrutaStudyTabProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!hasBrowserSupabaseConfig()) return;
     let active = true;
     const init = async () => {
       try {

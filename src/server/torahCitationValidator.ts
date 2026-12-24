@@ -62,6 +62,57 @@ const DEFAULT_CLARIFICATION: Record<TorahAiLang, string> = {
   en: 'Could you specify the tractate, chapter, siman, or custom (Sephardic/Ashkenazi) so I can verify the exact primary source?',
 };
 
+const INTERNAL_LEAK_PATTERNS: ReadonlyArray<RegExp> = [
+  /\bRETRIEVED_SOURCES\b/i,
+  /\bTORAH_META(?:_END)?\b/i,
+  /\b(?:sourceId|retrievalOrigin|verificationStatus|uncertaintyNote|clarificationQuestion|rulingBreakdown|deepStudyLayers|teacherEvaluation|structuredLesson|canonicalRef)\b/,
+  /\b(?:is|are|=|:)\s*NONE\b/,
+  /\bNONE\s*\(\s*0\s+verified\s+passages/i,
+  /\bstrict\s+verification\s+rules\b/i,
+  /\b0\s+verified\s+passages\s+were\s+found\b/i,
+];
+
+/** Returns true if text contains leaked internal prompt tokens, placeholders, or schema field names. */
+export function containsLeakedInternalToken(text: string): boolean {
+  if (!text) return false;
+  return INTERNAL_LEAK_PATTERNS.some((re) => re.test(text));
+}
+
+/**
+ * Replaces leaked internal retrieval/prompt tokens (e.g. "RETRIEVED_SOURCES is NONE")
+ * with natural learner-facing messaging in the active language without altering
+ * valid citations or ordinary explanations.
+ */
+export function sanitizeLeakedInternalTokens(
+  text: string | undefined,
+  lang: TorahAiLang,
+  kind: 'no_source' | 'partial' | 'prose' | 'clarification',
+): string {
+  const clean = (text || '').trim();
+  if (!clean || !containsLeakedInternalToken(clean)) return clean;
+
+  if (kind === 'no_source') return NO_SOURCE_UNCERTAINTY[lang];
+  if (kind === 'partial') return DEFAULT_UNCERTAINTY[lang];
+  if (kind === 'clarification') return DEFAULT_CLARIFICATION[lang];
+
+  // For answer prose: drop only sentences/lines that leak internal tokens so helpful prose survives.
+  const keptLines = clean
+    .split('\n')
+    .map((line) => {
+      if (!containsLeakedInternalToken(line)) return line;
+      const sentences = line.split(/(?<=[.!?।])\s+/);
+      const safeSentences = sentences.filter((sent) => !containsLeakedInternalToken(sent));
+      return safeSentences.join(' ').trim();
+    })
+    .filter((line, idx, arr) => line.length > 0 || (idx > 0 && (arr[idx - 1] ?? '').length > 0));
+
+  const rebuilt = keptLines.join('\n').trim();
+  if (!rebuilt || containsLeakedInternalToken(rebuilt)) {
+    return NO_SOURCE_UNCERTAINTY[lang];
+  }
+  return rebuilt;
+}
+
 const PROSE_CANONICAL_REF_PATTERN =
   /\b(?:(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3})\b/gi;
 
@@ -744,10 +795,11 @@ export function validateAndBuildTorahAnswer(params: {
     .trim();
 
   // Strip any canonical references written directly in prose that are not backed by retrieved sources.
-  const { cleaned: sanitizedAnswer, droppedProseRefs } = stripUnverifiedProseRefs(
+  const { cleaned: refCleanedAnswer, droppedProseRefs } = stripUnverifiedProseRefs(
     idCleanedProse,
     params.retrievedSources,
   );
+  const sanitizedAnswer = sanitizeLeakedInternalTokens(refCleanedAnswer, params.lang, 'prose');
   for (const droppedRef of droppedProseRefs) {
     if (!droppedUnverifiedRefs.includes(droppedRef)) {
       droppedUnverifiedRefs.push(droppedRef);
@@ -879,12 +931,18 @@ export function validateAndBuildTorahAnswer(params: {
 
   let verificationStatus: TorahVerificationStatus;
   let uncertaintyNote = cleanShortText(meta['uncertaintyNote'], 500);
-  let clarificationQuestion = cleanShortText(meta['clarificationQuestion'], 280);
+  let clarificationQuestion = sanitizeLeakedInternalTokens(
+    cleanShortText(meta['clarificationQuestion'], 280),
+    params.lang,
+    'clarification',
+  );
 
   if (params.retrievedSources.length === 0 || verifiedCitations.length === 0) {
     verificationStatus = 'insufficient';
+    const noteKind = params.retrievedSources.length === 0 ? 'no_source' : 'partial';
+    const cleanedNote = sanitizeLeakedInternalTokens(uncertaintyNote, params.lang, noteKind);
     uncertaintyNote =
-      uncertaintyNote ||
+      cleanedNote ||
       (params.retrievedSources.length === 0
         ? NO_SOURCE_UNCERTAINTY[params.lang]
         : DEFAULT_UNCERTAINTY[params.lang]);
@@ -895,9 +953,14 @@ export function validateAndBuildTorahAnswer(params: {
     meta['confidence'] === 'medium'
   ) {
     verificationStatus = 'partial';
-    uncertaintyNote = uncertaintyNote || DEFAULT_UNCERTAINTY[params.lang];
+    uncertaintyNote =
+      sanitizeLeakedInternalTokens(uncertaintyNote, params.lang, 'partial') ||
+      DEFAULT_UNCERTAINTY[params.lang];
   } else {
     verificationStatus = 'verified';
+    uncertaintyNote = uncertaintyNote
+      ? sanitizeLeakedInternalTokens(uncertaintyNote, params.lang, 'partial')
+      : '';
   }
 
   const confidenceLabel: 'high' | 'medium' | 'low' =
