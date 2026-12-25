@@ -279,16 +279,18 @@ export const ChavrutaStudyTab: React.FC<ChavrutaStudyTabProps> = ({
       data-testid="chavruta-study-tab"
       className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-3 text-[11px] text-[#F6EFE0]"
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold text-[#E4CFA3]">{s.chavrutaStudyTitle}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 flex-1 font-semibold leading-snug text-[#E4CFA3]">
+          {s.chavrutaStudyTitle}
+        </span>
         <button
           type="button"
           data-testid="chavruta-save-discussion-btn"
           disabled={saving}
           onClick={() => void handleSaveDiscussion()}
-          className="inline-flex h-6 items-center gap-1 rounded-md border border-[#C69E4B]/45 bg-[#C69E4B]/18 px-2 text-[10px] font-semibold text-[#FFF6DC] hover:bg-[#C69E4B]/30 disabled:opacity-50 cursor-pointer"
+          className="inline-flex min-h-[26px] shrink-0 items-center justify-center gap-1 rounded-md border border-[#C69E4B]/45 bg-[#C69E4B]/18 px-2 py-1 text-[10px] font-semibold leading-none whitespace-nowrap text-[#FFF6DC] hover:bg-[#C69E4B]/30 disabled:opacity-50 cursor-pointer"
         >
-          <Save className="h-3 w-3" aria-hidden="true" />
+          <Save className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span>{s.chavrutaSaveDiscussion}</span>
         </button>
       </div>

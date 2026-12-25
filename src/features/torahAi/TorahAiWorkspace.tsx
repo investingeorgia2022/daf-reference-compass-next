@@ -1867,6 +1867,11 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                                   isSaved={savedRefSet.has(cit.canonicalRef.toLowerCase())}
                                   onSave={(c) => void handleSaveCitation(c)}
                                   onOpenLocalTalmud={onOpenLocalTalmud}
+                                  onSpeakHebrew={(audioKey, heText) =>
+                                    voice.speakMessage(audioKey, heText, 'he')
+                                  }
+                                  speakingSourceKey={voice.speakingMessageId}
+                                  loadingSourceKey={voice.loadingMessageId}
                                 />
                               ))}
                             </div>
@@ -1890,28 +1895,110 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                               <span>{copiedMsgId === msg.id ? s.copied : s.copyAnswer}</span>
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => voice.speakMessage(msg.id, msg.content)}
-                              data-testid={`torah-tts-${msg.id}`}
-                              title={voice.ttsSupported ? s.voiceDependencyNote : s.voiceTtsUnsupported}
-                              className={`inline-flex min-h-[36px] items-center gap-1.5 font-medium cursor-pointer ${
-                                voice.speakingMessageId === msg.id
-                                  ? 'text-[var(--study-accent)]'
-                                  : 'text-muted-foreground hover:text-foreground'
-                              }`}
-                            >
-                              {voice.speakingMessageId === msg.id ? (
-                                <VolumeX className="w-3.5 h-3.5" />
-                              ) : (
-                                <Volume2 className="w-3.5 h-3.5" />
-                              )}
-                              <span>
-                                {voice.speakingMessageId === msg.id
-                                  ? s.voiceStopReading
-                                  : s.voiceReadAloud}
-                              </span>
-                            </button>
+                            {(() => {
+                              const primaryLang = lang;
+                              const isPrimarySpeaking =
+                                voice.speakingMessageId === msg.id &&
+                                voice.speakingLang === primaryLang;
+                              const isPrimaryLoading =
+                                voice.loadingMessageId === msg.id &&
+                                voice.speakingLang === primaryLang;
+                              const hebrewSnippet = /[\u0590-\u05FF]{6,}/.test(msg.content)
+                                ? (msg.content.match(/[\u0590-\u05FF][\u0590-\u05FF\s"'״׳.,;:!?()-]{5,}/g) || []).join(' ')
+                                : msg.citations
+                                    .map((c) => c.heText?.trim() || '')
+                                    .filter(Boolean)
+                                    .slice(0, 2)
+                                    .join(' ');
+                              const heAudioKey = `${msg.id}-he`;
+                              const isHeSpeaking =
+                                voice.speakingMessageId === heAudioKey &&
+                                voice.speakingLang === 'he';
+                              const isHeLoading =
+                                voice.loadingMessageId === heAudioKey &&
+                                voice.speakingLang === 'he';
+                              const primaryLabel =
+                                primaryLang === 'ka'
+                                  ? s.voiceReadKa
+                                  : primaryLang === 'he'
+                                    ? s.voiceReadHe
+                                    : s.voiceReadAloud;
+                              return (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => voice.speakMessage(msg.id, msg.content, primaryLang)}
+                                    data-testid={`torah-tts-${msg.id}`}
+                                    title={voice.ttsSupported ? s.voiceDependencyNote : s.voiceTtsUnsupported}
+                                    className={`inline-flex min-h-[36px] items-center gap-1.5 font-medium cursor-pointer ${
+                                      isPrimarySpeaking || isPrimaryLoading
+                                        ? 'text-[var(--study-accent)]'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                                  >
+                                    {isPrimarySpeaking ? (
+                                      <VolumeX className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Volume2 className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {isPrimaryLoading
+                                        ? s.voiceAudioLoading
+                                        : isPrimarySpeaking
+                                          ? s.voiceStopReading
+                                          : primaryLabel}
+                                    </span>
+                                  </button>
+
+                                  {primaryLang !== 'he' && hebrewSnippet.trim().length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        voice.speakMessage(heAudioKey, hebrewSnippet, 'he')
+                                      }
+                                      data-testid={`torah-tts-he-${msg.id}`}
+                                      title={
+                                        voice.ttsSupported
+                                          ? s.voiceDependencyNote
+                                          : s.voiceTtsUnsupported
+                                      }
+                                      className={`inline-flex min-h-[36px] items-center gap-1.5 font-medium cursor-pointer ${
+                                        isHeSpeaking || isHeLoading
+                                          ? 'text-[var(--study-accent)]'
+                                          : 'text-muted-foreground hover:text-[var(--study-accent)]'
+                                      }`}
+                                    >
+                                      {isHeSpeaking ? (
+                                        <VolumeX className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Volume2 className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>
+                                        {isHeLoading
+                                          ? s.voiceAudioLoading
+                                          : isHeSpeaking
+                                            ? s.voiceStopReading
+                                            : s.voiceReadHe}
+                                      </span>
+                                    </button>
+                                  )}
+
+                                  {primaryLang === 'he' && /[\u10A0-\u10FF]{4,}/.test(msg.content) && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        voice.speakMessage(`${msg.id}-ka`, msg.content, 'ka')
+                                      }
+                                      data-testid={`torah-tts-ka-${msg.id}`}
+                                      className="inline-flex min-h-[36px] items-center gap-1.5 font-medium text-muted-foreground hover:text-[var(--study-accent)] cursor-pointer"
+                                    >
+                                      <Volume2 className="w-3.5 h-3.5" />
+                                      <span>{s.voiceReadKa}</span>
+                                    </button>
+                                  )}
+                                </>
+                              );
+                            })()}
 
                             <button
                               type="button"
@@ -2111,6 +2198,11 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   isSaved={savedRefSet.has(cit.canonicalRef.toLowerCase())}
                   onSave={(c) => void handleSaveCitation(c)}
                   onOpenLocalTalmud={onOpenLocalTalmud}
+                  onSpeakHebrew={(audioKey, heText) =>
+                    voice.speakMessage(audioKey, heText, 'he')
+                  }
+                  speakingSourceKey={voice.speakingMessageId}
+                  loadingSourceKey={voice.loadingMessageId}
                 />
               ))
             )}

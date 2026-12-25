@@ -2,6 +2,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   TorahAdminAuditEntry,
   TorahAdminDashboardStats,
+  TorahAdminDiagnosticKey,
+  TorahAdminDiagnosticsMap,
+  TorahAdminQueryStatus,
   TorahContentKind,
   TorahContentVerificationStatus,
   TorahCuratedContentItem,
@@ -111,13 +114,54 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function normalizeSupabaseEnvValue(raw: string, isUrl: boolean): string {
+  let value = raw.trim();
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  value = value.replace(/[\u200B-\u200D\uFEFF\r\n]+/g, '');
+  if (isUrl) {
+    return value
+      .replace(/\/+$/, '')
+      .replace(/\/rest\/v1$/i, '')
+      .replace(/\/+$/, '');
+  }
+  return value.replace(/^Bearer\s+/i, '').trim();
+}
+
+function isOpaqueSupabaseApiKey(key: string): boolean {
+  return key.startsWith('sb_secret_') || key.startsWith('sb_publishable_');
+}
+
 export function createServiceRoleClient(runtimeEnv?: unknown): SupabaseClient | null {
-  const url =
+  const rawUrl =
     readTorahEnv('SUPABASE_URL', runtimeEnv) || readTorahEnv('VITE_SUPABASE_URL', runtimeEnv);
-  const serviceKey = readTorahEnv('SUPABASE_SERVICE_ROLE_KEY', runtimeEnv);
+  const rawServiceKey = readTorahEnv('SUPABASE_SERVICE_ROLE_KEY', runtimeEnv);
+  const url = normalizeSupabaseEnvValue(rawUrl, true);
+  const serviceKey = normalizeSupabaseEnvValue(rawServiceKey, false);
   if (!url || !serviceKey) return null;
-  return createClient(url.replace(/\/+$/, ''), serviceKey, {
+
+  const opaqueKey = isOpaqueSupabaseApiKey(serviceKey);
+  const supabaseFetch: typeof fetch = (input, init) => {
+    if (!opaqueKey) {
+      return globalThis.fetch(input, init);
+    }
+    const headers = new Headers(init?.headers);
+    const auth = headers.get('Authorization') || headers.get('authorization');
+    if (auth && auth.trim().toLowerCase() === `bearer ${serviceKey}`.toLowerCase()) {
+      headers.delete('Authorization');
+    }
+    headers.set('apikey', serviceKey);
+    return globalThis.fetch(input, { ...init, headers });
+  };
+
+  return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: supabaseFetch },
   });
 }
 
@@ -215,22 +259,35 @@ export async function verifyTorahAdmin(
     };
   }
 
-  try {
-    const { data: userData } = await supabase.auth.getUser(token);
-    const email = (userData?.user?.email || '').trim().toLowerCase();
-    if (email && adminEmails.has(email)) {
-      return {
-        ok: true,
-        admin: {
-          actorUserId: userId,
-          actorLabel: email,
-          role: 'admin',
-          authMode: 'env_allowlist',
-        },
-      };
+  let verifiedEmail =
+    typeof verified.user.email === 'string'
+      ? verified.user.email.trim().toLowerCase()
+      : verified.user.email === null
+        ? ''
+        : null;
+  let emailConfirmed = verified.user.emailConfirmed === true;
+  if (verifiedEmail === null) {
+    try {
+      const { data: userData } = await supabase.auth.getUser(token);
+      verifiedEmail = (userData?.user?.email || '').trim().toLowerCase();
+      emailConfirmed =
+        typeof userData?.user?.email_confirmed_at === 'string' &&
+        userData.user.email_confirmed_at.trim().length > 0;
+    } catch {
+      verifiedEmail = '';
+      emailConfirmed = false;
     }
-  } catch {
-    // Continue to role table check
+  }
+  if (emailConfirmed && verifiedEmail && adminEmails.has(verifiedEmail)) {
+    return {
+      ok: true,
+      admin: {
+        actorUserId: userId,
+        actorLabel: verifiedEmail,
+        role: 'admin',
+        authMode: 'env_allowlist',
+      },
+    };
   }
 
   try {
@@ -715,8 +772,67 @@ export async function recordPlatformUsageEvent(params: {
 }
 
 /**
- * Returns real administrative statistics only.
- * Missing Supabase credentials or unapplied tables yield `null` (never fabricated numbers).
+ * Classifies a database error into a safe, non-sensitive diagnostic category.
+ * Never returns raw error messages, SQL, hints, or credentials.
+ */
+export function classifyAdminDbError(err: unknown): TorahAdminQueryStatus {
+  if (!err || typeof err !== 'object') return 'temporary_error';
+  const rec = err as { code?: unknown; message?: unknown; status?: unknown; statusCode?: unknown };
+  const code = typeof rec.code === 'string' ? rec.code.trim().toUpperCase() : '';
+  const msg = typeof rec.message === 'string' ? rec.message : '';
+  const status =
+    typeof rec.status === 'number'
+      ? rec.status
+      : typeof rec.statusCode === 'number'
+        ? rec.statusCode
+        : 0;
+
+  if (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    code === 'PGRST204' ||
+    code === 'PGRST202' ||
+    /relation .* does not exist|could not find the table .* in the schema cache|could not find the function .* in the schema cache/i.test(
+      msg,
+    )
+  ) {
+    return 'missing_table';
+  }
+
+  if (
+    code === '42501' ||
+    code === 'PGRST301' ||
+    code === 'PGRST302' ||
+    code === 'PGRST303' ||
+    code === '401' ||
+    code === '403' ||
+    status === 401 ||
+    status === 403 ||
+    /permission denied|row-level security|invalid api key|unauthorized|forbidden|jwt|authentication/i.test(
+      msg,
+    )
+  ) {
+    return 'permission_error';
+  }
+
+  return 'temporary_error';
+}
+
+function createInitialAdminDiagnostics(status: TorahAdminQueryStatus): TorahAdminDiagnosticsMap {
+  const make = (key: TorahAdminDiagnosticKey) => ({ key, status, rowCount: null });
+  return {
+    usageEvents: make('usageEvents'),
+    auditLog: make('auditLog'),
+    studyEvents: make('studyEvents'),
+    chavrutaDiscussions: make('chavrutaDiscussions'),
+    chavrutaRooms: make('chavrutaRooms'),
+  };
+}
+
+/**
+ * Returns real administrative statistics and safe per-query diagnostics only.
+ * Missing Supabase credentials or failed queries yield `null` (never fabricated numbers).
+ * Empty tables yield valid zero counts with status `'empty'` (not `migrationRequired`).
  */
 export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
   stats: TorahAdminDashboardStats;
@@ -739,12 +855,15 @@ export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
     readTorahEnv('STRIPE_SECRET_KEY', runtimeEnv) || readTorahEnv('PADDLE_API_KEY', runtimeEnv),
   );
 
-  const dayStartIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const nowMs = Date.now();
+  const dayStartIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
   const adminClient = createServiceRoleClient(runtimeEnv);
+  const diagnostics = createInitialAdminDiagnostics(adminClient ? 'temporary_error' : 'not_configured');
 
   const stats: TorahAdminDashboardStats = {
     dataSource: 'runtime_only',
-    migrationRequired: !adminClient,
+    migrationRequired: false,
+    diagnostics,
     registeredUsers: null,
     activeUsers24h: null,
     guestRequests24h: null,
@@ -786,14 +905,13 @@ export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
     livekitConfigured,
     paymentsConfigured,
     rateLimitScope: 'isolate_memory',
-    generatedAt: new Date().toISOString(),
+    generatedAt: new Date(nowMs).toISOString(),
   };
 
   let auditLog: TorahAdminAuditEntry[] = [];
 
   if (adminClient) {
     stats.dataSource = 'supabase';
-    let anyMissing = false;
 
     try {
       const { data: usersPage, error } = await adminClient.auth.admin.listUsers({
@@ -814,8 +932,17 @@ export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
         .gte('created_at', dayStartIso)
         .limit(5000);
       if (error) {
-        anyMissing = true;
+        diagnostics.usageEvents = {
+          key: 'usageEvents',
+          status: classifyAdminDbError(error),
+          rowCount: null,
+        };
       } else if (Array.isArray(usageRows)) {
+        diagnostics.usageEvents = {
+          key: 'usageEvents',
+          status: usageRows.length === 0 ? 'empty' : 'ok',
+          rowCount: usageRows.length,
+        };
         stats.rateLimitScope = 'supabase_shared';
         const activeUserSet = new Set<string>();
         let guestReqs = 0;
@@ -880,8 +1007,12 @@ export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
           prov.avgLatencyMs = p.latCount > 0 ? Math.round(p.latSum / p.latCount) : null;
         }
       }
-    } catch {
-      anyMissing = true;
+    } catch (err) {
+      diagnostics.usageEvents = {
+        key: 'usageEvents',
+        status: classifyAdminDbError(err),
+        rowCount: null,
+      };
     }
 
     try {
@@ -889,27 +1020,80 @@ export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
         .from('torah_study_events')
         .select('id', { count: 'exact', head: true })
         .gte('created_at', dayStartIso);
-      if (!error && typeof count === 'number') stats.learningEvents24h = count;
-    } catch {
-      // Optional table
+      if (error) {
+        diagnostics.studyEvents = {
+          key: 'studyEvents',
+          status: classifyAdminDbError(error),
+          rowCount: null,
+        };
+      } else if (typeof count === 'number') {
+        stats.learningEvents24h = count;
+        diagnostics.studyEvents = {
+          key: 'studyEvents',
+          status: count === 0 ? 'empty' : 'ok',
+          rowCount: count,
+        };
+      }
+    } catch (err) {
+      diagnostics.studyEvents = {
+        key: 'studyEvents',
+        status: classifyAdminDbError(err),
+        rowCount: null,
+      };
     }
 
     try {
       const { count, error } = await adminClient
         .from('chavruta_rooms')
-        .select('id', { count: 'exact', head: true });
-      if (!error && typeof count === 'number') stats.chavrutaRoomsActive = count;
-    } catch {
-      // Optional table
+        .select('id', { count: 'exact', head: true })
+        .is('closed_at', null)
+        .gt('expires_at', nowMs);
+      if (error) {
+        diagnostics.chavrutaRooms = {
+          key: 'chavrutaRooms',
+          status: classifyAdminDbError(error),
+          rowCount: null,
+        };
+      } else if (typeof count === 'number') {
+        stats.chavrutaRoomsActive = count;
+        diagnostics.chavrutaRooms = {
+          key: 'chavrutaRooms',
+          status: count === 0 ? 'empty' : 'ok',
+          rowCount: count,
+        };
+      }
+    } catch (err) {
+      diagnostics.chavrutaRooms = {
+        key: 'chavrutaRooms',
+        status: classifyAdminDbError(err),
+        rowCount: null,
+      };
     }
 
     try {
       const { count, error } = await adminClient
         .from('torah_chavruta_saved_discussions')
         .select('id', { count: 'exact', head: true });
-      if (!error && typeof count === 'number') stats.chavrutaDiscussionsSaved = count;
-    } catch {
-      // Optional table
+      if (error) {
+        diagnostics.chavrutaDiscussions = {
+          key: 'chavrutaDiscussions',
+          status: classifyAdminDbError(error),
+          rowCount: null,
+        };
+      } else if (typeof count === 'number') {
+        stats.chavrutaDiscussionsSaved = count;
+        diagnostics.chavrutaDiscussions = {
+          key: 'chavrutaDiscussions',
+          status: count === 0 ? 'empty' : 'ok',
+          rowCount: count,
+        };
+      }
+    } catch (err) {
+      diagnostics.chavrutaDiscussions = {
+        key: 'chavrutaDiscussions',
+        status: classifyAdminDbError(err),
+        rowCount: null,
+      };
     }
 
     try {
@@ -918,7 +1102,13 @@ export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
         .select('id, actor_label, action, target_type, target_id, created_at')
         .order('created_at', { ascending: false })
         .limit(20);
-      if (!error && Array.isArray(logs)) {
+      if (error) {
+        diagnostics.auditLog = {
+          key: 'auditLog',
+          status: classifyAdminDbError(error),
+          rowCount: null,
+        };
+      } else if (Array.isArray(logs)) {
         auditLog = logs.map((l) => ({
           id: l.id,
           actorLabel: l.actor_label,
@@ -927,12 +1117,21 @@ export async function getPlatformAdminStats(runtimeEnv?: unknown): Promise<{
           targetId: l.target_id ?? null,
           createdAt: l.created_at,
         }));
+        diagnostics.auditLog = {
+          key: 'auditLog',
+          status: logs.length === 0 ? 'empty' : 'ok',
+          rowCount: logs.length,
+        };
       }
-    } catch {
-      anyMissing = true;
+    } catch (err) {
+      diagnostics.auditLog = {
+        key: 'auditLog',
+        status: classifyAdminDbError(err),
+        rowCount: null,
+      };
     }
 
-    stats.migrationRequired = anyMissing;
+    stats.migrationRequired = Object.values(diagnostics).some((d) => d.status === 'missing_table');
   }
 
   return { stats, settings, auditLog };

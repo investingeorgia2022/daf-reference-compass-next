@@ -50,12 +50,15 @@ export const Route = createFileRoute('/api/talmud/rooms')({
             durableObjectsEnabled: hasDoBinding,
           });
         } catch (err) {
-          console.error('[Chavruta rooms] Failed to load public rooms:', err);
           if (err instanceof RoomStoreError) {
+            console.warn(
+              `[Chavruta rooms] Room storage unavailable (${err.code}, ${err.status}): ${err.message}`
+            );
             return json(
               {
                 ok: false,
                 code: err.code,
+                reason: err.reason,
                 message: err.message,
                 rooms: [],
                 livekitConfigured: isLiveKitConfigured(requestEnv),
@@ -66,6 +69,7 @@ export const Route = createFileRoute('/api/talmud/rooms')({
               err.status
             );
           }
+          console.error('[Chavruta rooms] Failed to load public rooms:', err);
           return json(
             {
               ok: false,

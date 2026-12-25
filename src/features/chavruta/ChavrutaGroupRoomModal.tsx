@@ -240,6 +240,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [roomWsSupported, setRoomWsSupported] = useState<boolean>(true);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const [lobbyErrorReason, setLobbyErrorReason] = useState<
+    'auth_invalid' | 'schema_missing' | 'unavailable' | null
+  >(null);
   const [busySubmit, setBusySubmit] = useState<boolean>(false);
   const [ownedRooms, setOwnedRooms] = useState<Record<string, OwnedRoomCredential>>(() =>
     loadOwnedRooms()
@@ -550,33 +553,62 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const fetchPublicRooms = useCallback(async () => {
     setLoadingRooms(true);
     setLobbyError(null);
+    setLobbyErrorReason(null);
     try {
       const res = await fetch('/api/talmud/rooms', { cache: 'no-store' });
       const parsed = await readJsonResponseSafe<{
         ok?: boolean;
+        code?: string;
+        reason?: 'auth_invalid' | 'schema_missing' | 'unavailable';
         rooms?: RoomPublicSummary[];
         livekitConfigured?: boolean;
         roomWsSupported?: boolean;
         message?: string;
       }>(res, s.invalidApiResponse, s.invalidJsonResponse);
       if (!parsed.ok) {
+        setLobbyErrorReason('unavailable');
         setLobbyError(parsed.message);
         return;
       }
       const json = parsed.data;
       if (!res.ok || !json.ok) {
-        setLobbyError(json.message || s.errRoomStorageUnavailable);
+        const reason = json.reason;
+        if (reason === 'auth_invalid') {
+          setLobbyErrorReason('auth_invalid');
+          setLobbyError(s.errRoomStorageAuthFailed);
+        } else if (reason === 'schema_missing') {
+          setLobbyErrorReason('schema_missing');
+          setLobbyError(s.errRoomStorageSchemaMissing);
+        } else if (
+          reason === 'unavailable' ||
+          json.code === 'room_store_unavailable' ||
+          res.status === 503 ||
+          res.status === 502
+        ) {
+          setLobbyErrorReason('unavailable');
+          setLobbyError(s.errRoomStorageUnavailable);
+        } else {
+          setLobbyErrorReason(null);
+          setLobbyError(json.message || s.errRoomStorageUnavailable);
+        }
         return;
       }
       setPublicRooms(Array.isArray(json.rooms) ? json.rooms : []);
       setLivekitServerReady(Boolean(json.livekitConfigured));
       setRoomWsSupported(json.roomWsSupported !== false);
     } catch {
+      setLobbyErrorReason('unavailable');
       setLobbyError(s.errRoomStorageUnavailable);
     } finally {
       setLoadingRooms(false);
     }
-  }, [s.errRoomStorageUnavailable, s.invalidApiResponse, s.invalidJsonResponse]);
+  }, [
+    s.errRoomStorageAuthFailed,
+    s.errRoomStorageSchemaMissing,
+    s.errRoomStorageUnavailable,
+    s.invalidApiResponse,
+    s.invalidJsonResponse,
+  ]);
 
   useEffect(() => {
     if (!open || room.inRoom) return;
@@ -616,7 +648,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       return fallback || `${CHAVRUTA_ROOM_MAX_PARTICIPANTS}/${CHAVRUTA_ROOM_MAX_PARTICIPANTS}`;
     }
     if (code === 'room_store_unavailable' || status === 503 || status === 502) {
-      return fallback || s.errRoomStorageUnavailable;
+      return s.errRoomStorageUnavailable;
     }
     return fallback || s.errRoomStorageUnavailable;
   };
@@ -2260,17 +2292,18 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     : 'lg:h-auto lg:w-[278px]'
               }`}
             >
-              <div className="hidden lg:flex shrink-0 items-center border-b border-[#C69E4B]/18 px-1.5 py-1 gap-1 min-h-[32px]">
+              <div className="hidden lg:flex shrink-0 items-center overflow-hidden border-b border-[#C69E4B]/18 px-1.5 py-1 gap-1 min-h-[32px]">
                 <button
                   type="button"
                   onClick={() => {
                     setSideTab('chat');
                     setSideCollapsed(false);
                   }}
-                  className={`flex-1 h-6 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                  title={s.chatTab}
+                  className={`inline-flex h-6 shrink-0 items-center justify-center rounded-full border px-2 text-[10.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     sideTab === 'chat' && !sideCollapsed
-                      ? 'bg-[#C69E4B]/25 border border-[#C69E4B]/55 text-[#F6EFE0]'
-                      : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                      ? 'bg-[#C69E4B]/25 border-[#C69E4B]/55 text-[#F6EFE0]'
+                      : 'border-transparent text-[#B7B0A1] hover:text-[#E4CFA3]'
                   }`}
                 >
                   {s.chatTab}
@@ -2281,13 +2314,15 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     setSideTab('participants');
                     setSideCollapsed(false);
                   }}
-                  className={`flex-1 h-6 rounded-full text-[10.5px] font-semibold tabular-nums cursor-pointer transition-colors ${
+                  title={`${s.participantsTab} (${room.participants.length})`}
+                  className={`inline-flex h-6 min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden rounded-full border px-2 text-[10.5px] font-semibold whitespace-nowrap tabular-nums cursor-pointer transition-colors ${
                     sideTab === 'participants' && !sideCollapsed
-                      ? 'bg-[#C69E4B]/25 border border-[#C69E4B]/55 text-[#F6EFE0]'
-                      : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                      ? 'bg-[#C69E4B]/25 border-[#C69E4B]/55 text-[#F6EFE0]'
+                      : 'border-transparent text-[#B7B0A1] hover:text-[#E4CFA3]'
                   }`}
                 >
-                  {s.participantsTab} ({room.participants.length})
+                  <span className="truncate">{s.participantsTab}</span>
+                  <span className="shrink-0">({room.participants.length})</span>
                 </button>
                 <button
                   type="button"
@@ -2296,10 +2331,11 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                     setSideTab('study');
                     setSideCollapsed(false);
                   }}
-                  className={`flex-1 h-6 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                  title={getTorahAiStrings(normalizeTorahAiLang(activeLang)).chavrutaStudyTab}
+                  className={`inline-flex h-6 shrink-0 items-center justify-center rounded-full border px-2 text-[10.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     sideTab === 'study' && !sideCollapsed
-                      ? 'bg-[#C69E4B]/25 border border-[#C69E4B]/55 text-[#F6EFE0]'
-                      : 'text-[#B7B0A1] hover:text-[#E4CFA3]'
+                      ? 'bg-[#C69E4B]/25 border-[#C69E4B]/55 text-[#F6EFE0]'
+                      : 'border-transparent text-[#B7B0A1] hover:text-[#E4CFA3]'
                   }`}
                 >
                   {getTorahAiStrings(normalizeTorahAiLang(activeLang)).chavrutaStudyTab}
@@ -3159,9 +3195,24 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         {lobbyError && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-400/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-100"
+            data-testid="chavruta-lobby-error"
+            data-error-reason={lobbyErrorReason ?? undefined}
+            className="flex items-start justify-between gap-3 rounded-xl border border-rose-400/40 bg-rose-950/50 px-3 py-2.5 text-xs text-rose-100"
           >
-            {lobbyError}
+            <span className="min-w-0 flex-1 break-words leading-relaxed">{lobbyError}</span>
+            <button
+              type="button"
+              data-testid="chavruta-lobby-retry-btn"
+              onClick={() => void fetchPublicRooms()}
+              disabled={loadingRooms}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-300/40 bg-rose-900/50 px-2.5 py-1 text-[11px] font-medium text-rose-50 transition hover:bg-rose-800/60 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${loadingRooms ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{s.retryLoadRooms}</span>
+            </button>
           </div>
         )}
 

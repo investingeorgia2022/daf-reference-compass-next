@@ -14,8 +14,25 @@ export function readTorahEnv(name: string, runtimeEnv?: unknown): string {
 
 export interface VerifiedTorahUser {
   userId: string;
+  email?: string | null;
+  emailConfirmed?: boolean;
   token: string;
   supabase: SupabaseClient;
+}
+
+export type TorahRateLimitScope = 'cloudflare_ratelimit' | 'durable_object' | 'isolate_memory';
+
+export interface CloudflareRateLimitBinding {
+  limit: (input: { key: string }) => Promise<{ success: boolean }>;
+}
+
+export interface CloudflareRateLimitDoStub {
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+}
+
+export interface CloudflareRateLimitDoNamespace {
+  idFromName: (name: string) => unknown;
+  get: (id: unknown) => CloudflareRateLimitDoStub;
 }
 
 const rateBuckets = new Map<string, number[]>();
@@ -67,6 +84,73 @@ export function checkTorahRateLimit(
 
 export function resetTorahRateLimitsForTest(): void {
   rateBuckets.clear();
+}
+
+/**
+ * Cloudflare-compatible global rate limiter with automatic binding selection:
+ * 1. `TORAH_RATE_LIMITER` (Cloudflare Workers Rate Limiting binding)
+ * 2. `TORAH_RATE_LIMITER_DO` (Dedicated Durable Object namespace for global sliding windows)
+ * 3. Isolate-local fallback (`checkTorahRateLimit`) when neither binding is attached.
+ *
+ * Returns the active `scope` honestly so telemetry and audits never overstate enforcement.
+ */
+export async function checkTorahGlobalRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number,
+  runtimeEnv?: unknown,
+  now = Date.now(),
+): Promise<{ allowed: boolean; retryAfterSec: number; scope: TorahRateLimitScope }> {
+  if (runtimeEnv && typeof runtimeEnv === 'object') {
+    const envObj = runtimeEnv as Record<string, unknown>;
+
+    const cfLimiter = envObj['TORAH_RATE_LIMITER'] as Partial<CloudflareRateLimitBinding> | undefined;
+    if (cfLimiter && typeof cfLimiter.limit === 'function') {
+      try {
+        const result = await cfLimiter.limit({ key });
+        return {
+          allowed: Boolean(result?.success),
+          retryAfterSec: result?.success ? 0 : Math.max(1, Math.ceil(windowMs / 1000)),
+          scope: 'cloudflare_ratelimit',
+        };
+      } catch {
+        // Fall through to DO or isolate fallback
+      }
+    }
+
+    const doNs = envObj['TORAH_RATE_LIMITER_DO'] as Partial<CloudflareRateLimitDoNamespace> | undefined;
+    if (doNs && typeof doNs.idFromName === 'function' && typeof doNs.get === 'function') {
+      try {
+        const id = doNs.idFromName(key);
+        const stub = doNs.get(id);
+        const res = await stub.fetch('https://torah-ratelimit.internal/limit', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ key, maxRequests, windowMs, now }),
+        });
+        if (res.ok) {
+          const parsed = (await res.json()) as { allowed?: unknown; retryAfterSec?: unknown };
+          if (typeof parsed.allowed === 'boolean') {
+            return {
+              allowed: parsed.allowed,
+              retryAfterSec:
+                typeof parsed.retryAfterSec === 'number' && Number.isFinite(parsed.retryAfterSec)
+                  ? Math.max(0, Math.ceil(parsed.retryAfterSec))
+                  : parsed.allowed
+                    ? 0
+                    : Math.max(1, Math.ceil(windowMs / 1000)),
+              scope: 'durable_object',
+            };
+          }
+        }
+      } catch {
+        // Fall through to isolate fallback
+      }
+    }
+  }
+
+  const local = checkTorahRateLimit(key, maxRequests, windowMs, now);
+  return { ...local, scope: 'isolate_memory' };
 }
 
 export function getClientIp(request: Request): string {
@@ -166,10 +250,15 @@ export async function verifyTorahBearerUser(
         message: 'Session expired or invalid. Please sign in again.',
       };
     }
+    const emailConfirmed =
+      typeof data.user.email_confirmed_at === 'string' &&
+      data.user.email_confirmed_at.trim().length > 0;
     return {
       ok: true,
       user: {
         userId: data.user.id,
+        email: data.user.email ?? null,
+        emailConfirmed,
         token,
         supabase,
       },

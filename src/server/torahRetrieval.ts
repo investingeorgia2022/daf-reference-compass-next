@@ -9,7 +9,11 @@ import type {
 } from '../features/torahAi/torahAiTypes';
 import { lookupSefariaSourceServer, type SefariaLookupResult } from './chavrutaLiveBridge';
 import { readTorahEnv } from './torahAiAuth';
-import { parseRefMetadata, sanitizeSefariaUrl } from './torahCitationValidator';
+import {
+  containsLeakedInternalToken,
+  parseRefMetadata,
+  sanitizeSefariaUrl,
+} from './torahCitationValidator';
 
 const MAX_RETRIEVED_SOURCES = 8;
 const PGVECTOR_TIMEOUT_MS = 4_500;
@@ -605,10 +609,16 @@ export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): 
     'განსხვავება', 'შორის', 'განმარტავს', 'მიხედვით', 'წესია', 'უნდა', 'შეიძლება',
     'მითხარი', 'ამიხსენი', 'გთხოვ',
   ]);
+  // Never send raw Georgian script to Sefaria (Sefaria does not index Georgian).
+  // Only keep Latin/English/Hebrew tokens; if none remain, return '' so the caller
+  // relies on pgvector or translates the Georgian query to Hebrew/English first.
   const tokens = cleaned
     .split(' ')
-    .filter((w) => w.length >= 3 && !stop.has(w.toLowerCase()))
+    .filter((w) => w.length >= 3 && !hasGeorgianScript(w) && !stop.has(w.toLowerCase()))
     .slice(0, 6);
+  if (tokens.length === 0) {
+    return '';
+  }
   const scopePrefix =
     scope === 'halacha'
       ? 'Shulchan Arukh '
@@ -728,11 +738,42 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
   };
 }
 
+function computeSefariaRelevanceScore(params: {
+  canonicalRef: string;
+  heText?: string | undefined;
+  enText?: string | undefined;
+  inferredCorpus: Exclude<TorahCorpusKind, 'all'>;
+  scope: TorahTopicScope;
+  searchPhrase?: string | undefined;
+  isDirectRef?: boolean | undefined;
+}): number {
+  if (params.isDirectRef) return 0.92;
+  const rawTerms = (params.searchPhrase || '')
+    .toLowerCase()
+    .replace(/[?!.,;:()[\]{}"'״׳]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !hasGeorgianScript(t));
+  if (rawTerms.length === 0) return 0.52;
+
+  const refLower = params.canonicalRef.toLowerCase();
+  const bodyLower = `${params.enText || ''} ${params.heText || ''}`.toLowerCase();
+  let refMatches = 0;
+  let bodyMatches = 0;
+  for (const term of rawTerms) {
+    if (refLower.includes(term)) refMatches += 1;
+    else if (bodyLower.includes(term)) bodyMatches += 1;
+  }
+  const weightedOverlap = Math.min(1, (refMatches * 1.25 + bodyMatches * 0.85) / rawTerms.length);
+  const scopeBonus = params.scope !== 'all' && params.inferredCorpus === params.scope ? 0.08 : 0;
+  return Number(Math.min(0.9, 0.42 + weightedOverlap * 0.4 + scopeBonus).toFixed(3));
+}
+
 function mapSefariaResult(
   result: SefariaLookupResult,
   fallbackRef: string,
   index: number,
   corpusHint: Exclude<TorahCorpusKind, 'all'>,
+  options?: { scope?: TorahTopicScope; searchPhrase?: string; isDirectRef?: boolean },
 ): RetrievedTorahSource | null {
   if (!result.found) return null;
   const ref = (result.ref || fallbackRef || '').trim();
@@ -770,7 +811,15 @@ function mapSefariaResult(
     enText,
     sourceUrl: sanitizeSefariaUrl(undefined, ref),
     retrievalOrigin: 'sefaria',
-    score: 0.75,
+    score: computeSefariaRelevanceScore({
+      canonicalRef: ref,
+      heText,
+      enText,
+      inferredCorpus,
+      scope: options?.scope ?? 'all',
+      searchPhrase: options?.searchPhrase,
+      isDirectRef: options?.isDirectRef,
+    }),
     localTalmud: parsedMeta.localTalmud,
   };
 }
@@ -848,15 +897,16 @@ export async function retrieveVerifiedTorahSources(params: {
     params.scope === 'all' ? 'sefaria' : params.scope;
 
   if (needSefaria) {
-    const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult }>> = [];
+    const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult; isDirectRef: boolean }>> = [];
+    let effectiveSearchPhrase = '';
 
     for (const ref of allDirectRefs) {
       if (seenRefs.has(ref.toLowerCase())) continue;
       lookups.push(
         withTimeout(
-          sefariaFn({ ref, maxChars: 2400 }).then((res) => ({ ref, res })),
+          sefariaFn({ ref, maxChars: 2400 }).then((res) => ({ ref, res, isDirectRef: true })),
           SEFARIA_TIMEOUT_MS,
-          { ref, res: { found: false } },
+          { ref, res: { found: false }, isDirectRef: true },
         ),
       );
     }
@@ -870,19 +920,24 @@ export async function retrieveVerifiedTorahSources(params: {
               .trim()
               .slice(0, 140)
           : '';
-      const searchPhrase =
-        overrideClean && !hasGeorgianScript(overrideClean)
+      const validOverride =
+        overrideClean &&
+        !hasGeorgianScript(overrideClean) &&
+        !containsLeakedInternalToken(overrideClean)
           ? overrideClean
-          : buildSefariaSearchQuery(query, params.scope);
+          : '';
+      const searchPhrase = validOverride || buildSefariaSearchQuery(query, params.scope);
+      effectiveSearchPhrase = searchPhrase;
       if (searchPhrase) {
         lookups.push(
           withTimeout(
             sefariaFn({ query: searchPhrase, maxChars: 2400 }).then((res) => ({
               ref: searchPhrase,
               res,
+              isDirectRef: false,
             })),
             SEFARIA_TIMEOUT_MS,
-            { ref: searchPhrase, res: { found: false } },
+            { ref: searchPhrase, res: { found: false }, isDirectRef: false },
           ),
         );
       }
@@ -891,9 +946,13 @@ export async function retrieveVerifiedTorahSources(params: {
     const settled = await Promise.all(lookups);
     const secondaryCandidates: string[] = [];
 
-    for (const { ref, res } of settled) {
+    for (const { ref, res, isDirectRef } of settled) {
       if (res.found) {
-        const mapped = mapSefariaResult(res, ref, combined.length, corpusHint);
+        const mapped = mapSefariaResult(res, ref, combined.length, corpusHint, {
+          scope: params.scope,
+          searchPhrase: effectiveSearchPhrase,
+          isDirectRef,
+        });
         if (mapped && !seenRefs.has(mapped.canonicalRef.toLowerCase())) {
           seenRefs.add(mapped.canonicalRef.toLowerCase());
           combined.push(mapped);
@@ -927,7 +986,11 @@ export async function retrieveVerifiedTorahSources(params: {
       );
       for (const { ref, res } of extraSettled) {
         if (combined.length >= limit) break;
-        const mapped = mapSefariaResult(res, ref, combined.length, corpusHint);
+        const mapped = mapSefariaResult(res, ref, combined.length, corpusHint, {
+          scope: params.scope,
+          searchPhrase: effectiveSearchPhrase,
+          isDirectRef: false,
+        });
         if (mapped && !seenRefs.has(mapped.canonicalRef.toLowerCase())) {
           seenRefs.add(mapped.canonicalRef.toLowerCase());
           combined.push(mapped);

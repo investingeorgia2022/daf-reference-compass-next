@@ -64,9 +64,11 @@ const DEFAULT_CLARIFICATION: Record<TorahAiLang, string> = {
 
 const INTERNAL_LEAK_PATTERNS: ReadonlyArray<RegExp> = [
   /\bRETRIEVED_SOURCES\b/i,
-  /\bTORAH_META(?:_END)?\b/i,
-  /\b(?:sourceId|retrievalOrigin|verificationStatus|uncertaintyNote|clarificationQuestion|rulingBreakdown|deepStudyLayers|teacherEvaluation|structuredLesson|canonicalRef)\b/,
-  /\b(?:is|are|=|:)\s*NONE\b/,
+  /\bRETRIEVED_SOURCES\s*[:=]\s*NONE\b/i,
+  /\[\[\/?TORAH_META(?:_JSON|_END)?\]\]/i,
+  /\bTORAH_META(?:_JSON|_END)?\b/i,
+  /\b(?:sourceId|retrievalOrigin|verificationStatus|uncertaintyNote|clarificationQuestion|rulingBreakdown|deepStudyLayers|teacherEvaluation|structuredLesson|canonicalRef|hasHiddenAnswer|revealToken|authorityRank|retrievalMeta|droppedUnverifiedRefs|droppedProseRefs)\b/,
+  /(?:\b(?:is|are)\s+NONE\b|(?:=|:)\s*NONE\b)/,
   /\bNONE\s*\(\s*0\s+verified\s+passages/i,
   /\bstrict\s+verification\s+rules\b/i,
   /\b0\s+verified\s+passages\s+were\s+found\b/i,
@@ -114,7 +116,7 @@ export function sanitizeLeakedInternalTokens(
 }
 
 const PROSE_CANONICAL_REF_PATTERN =
-  /\b(?:(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3})\b/gi;
+  /\b(?:(?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}(?:[ab]|:\d{1,3})?|(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|(?:Shulchan Aru?kh|Tur|Beit Yosef|Aruch HaShulchan|Arukh HaShulchan),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?|(?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3})\b/gi;
 
 /** Validates external URLs strictly against HTTPS Sefaria URLs (prevents javascript:/data: injection). */
 export function sanitizeSefariaUrl(raw: string | undefined | null, fallbackRef: string): string {
@@ -283,6 +285,20 @@ function cleanShortText(value: unknown, maxLen: number): string | undefined {
   return trimmed ? trimmed.slice(0, maxLen) : undefined;
 }
 
+/** Strips any nested metadata field string that contains internal prompt/diagnostic tokens. */
+function cleanSafeText(value: unknown, maxLen: number): string | undefined {
+  const cleaned = cleanShortText(value, maxLen);
+  if (!cleaned) return undefined;
+  if (containsLeakedInternalToken(cleaned)) {
+    const safeSentences = cleaned
+      .split(/(?<=[.!?।])\s+/)
+      .filter((s) => s.trim().length > 0 && !containsLeakedInternalToken(s));
+    const rebuilt = safeSentences.join(' ').trim();
+    return rebuilt && !containsLeakedInternalToken(rebuilt) ? rebuilt.slice(0, maxLen) : undefined;
+  }
+  return cleaned;
+}
+
 function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSource[]): string[] {
   const byId = new Set(retrieved.map((s) => s.sourceId.toUpperCase()));
   const found: string[] = [];
@@ -368,11 +384,11 @@ function validateOpinionEntries(
     const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
     if (sourceIds.length === 0) continue;
     const primaryCit = citById.get(sourceIds[0]!)!;
-    const explanation = cleanShortText(rec['explanation'], 520);
+    const explanation = cleanSafeText(rec['explanation'], 520);
     if (!explanation) continue;
     const authority =
-      cleanShortText(rec['authority'], 120) || primaryCit.author || primaryCit.book;
-    const workTitle = cleanShortText(rec['workTitle'], 140) || primaryCit.book;
+      cleanSafeText(rec['authority'], 120) || primaryCit.author || primaryCit.book;
+    const workTitle = cleanSafeText(rec['workTitle'], 140) || primaryCit.book;
     const location =
       cleanShortText(rec['location'], 120) ||
       (primaryCit.siman
@@ -495,11 +511,11 @@ function validateTeacherEvaluation(
   const rec = raw as Record<string, unknown>;
   const phase = rec['phase'] === 'evaluated' ? 'evaluated' : 'prompt';
   const isCorrect = typeof rec['isCorrect'] === 'boolean' ? rec['isCorrect'] : undefined;
-  const whatWasCorrect = cleanShortText(rec['whatWasCorrect'], 420);
-  const whatWasIncomplete = cleanShortText(rec['whatWasIncomplete'], 420);
-  const hint = cleanShortText(rec['hint'], 420);
-  const fullAnswer = cleanShortText(rec['fullAnswer'], 900);
-  const followUpQuestion = cleanShortText(rec['followUpQuestion'], 300);
+  const whatWasCorrect = cleanSafeText(rec['whatWasCorrect'], 420);
+  const whatWasIncomplete = cleanSafeText(rec['whatWasIncomplete'], 420);
+  const hint = cleanSafeText(rec['hint'], 420);
+  const fullAnswer = cleanSafeText(rec['fullAnswer'], 900);
+  const followUpQuestion = cleanSafeText(rec['followUpQuestion'], 300);
   const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
   if (!hint && !whatWasCorrect && !whatWasIncomplete && !followUpQuestion && !fullAnswer) {
     return undefined;
@@ -531,8 +547,8 @@ function validateDailyHalachot(
     const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
     if (sourceIds.length === 0) continue;
     const primaryCit = citById.get(sourceIds[0]!)!;
-    const title = cleanShortText(rec['title'], 160) || primaryCit.canonicalRef;
-    const explanation = cleanShortText(rec['explanation'], 700);
+    const title = cleanSafeText(rec['title'], 160) || primaryCit.canonicalRef;
+    const explanation = cleanSafeText(rec['explanation'], 700);
     if (!explanation) continue;
     const rawKind = typeof rec['rulingKind'] === 'string' ? rec['rulingKind'] : '';
     const rulingKind: TorahRulingKind = ALLOWED_RULING_KINDS.has(rawKind as TorahRulingKind)
@@ -545,8 +561,8 @@ function validateDailyHalachot(
       canonicalRef: primaryCit.canonicalRef,
       originalHebrew: primaryCit.heText ? primaryCit.heText.slice(0, 600) : undefined,
       explanation,
-      practicalImplications: cleanShortText(rec['practicalImplications'], 420),
-      comprehensionQuestion: cleanShortText(rec['comprehensionQuestion'], 280),
+      practicalImplications: cleanSafeText(rec['practicalImplications'], 420),
+      comprehensionQuestion: cleanSafeText(rec['comprehensionQuestion'], 280),
       sourceIds,
     });
     if (out.length >= 2) break;
@@ -577,9 +593,9 @@ function validateDeepStudyLayers(
     if (!ALLOWED_DEEP_STUDY_LAYERS.has(rawLayer as TorahDeepStudyLayerKind)) continue;
     const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
     if (sourceIds.length === 0) continue;
-    const summary = cleanShortText(rec['summary'], 700);
+    const summary = cleanSafeText(rec['summary'], 700);
     if (!summary) continue;
-    const title = cleanShortText(rec['title'], 140) || rawLayer;
+    const title = cleanSafeText(rec['title'], 140) || rawLayer;
     out.push({
       layer: rawLayer as TorahDeepStudyLayerKind,
       title,
@@ -602,7 +618,7 @@ function validateStructuredLesson(
   const fallbackIds = sourceIds.length > 0 ? sourceIds : Array.from(verifiedIds).slice(0, 2);
   if (fallbackIds.length === 0) return undefined;
   const primaryCit = citById.get(fallbackIds[0]!);
-  const topic = cleanShortText(rec['topic'], 180) || primaryCit?.canonicalRef;
+  const topic = cleanSafeText(rec['topic'], 180) || primaryCit?.canonicalRef;
   if (!topic) return undefined;
 
   const difficultTerms: TorahStructuredLessonTerm[] = [];
@@ -610,8 +626,8 @@ function validateStructuredLesson(
     for (const item of rec['difficultTerms']) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const t = item as Record<string, unknown>;
-      const term = cleanShortText(t['term'], 80);
-      const explanation = cleanShortText(t['explanation'], 320);
+      const term = cleanSafeText(t['term'], 80);
+      const explanation = cleanSafeText(t['explanation'], 320);
       if (term && explanation) difficultTerms.push({ term, explanation });
       if (difficultTerms.length >= 8) break;
     }
@@ -623,8 +639,8 @@ function validateStructuredLesson(
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const c = item as Record<string, unknown>;
       const cIds = filterVerifiedSourceIds(c['sourceIds'], verifiedIds);
-      const summary = cleanShortText(c['summary'], 520);
-      const authority = cleanShortText(c['authority'], 120);
+      const summary = cleanSafeText(c['summary'], 520);
+      const authority = cleanSafeText(c['authority'], 120);
       if (authority && summary && cIds.length > 0) {
         commentaries.push({ authority, summary, sourceIds: cIds });
       }
@@ -636,11 +652,11 @@ function validateStructuredLesson(
     topic,
     sourceRef: primaryCit?.canonicalRef,
     hebrewOriginal: primaryCit?.heText ? primaryCit.heText.slice(0, 1200) : undefined,
-    georgianTranslation: cleanShortText(rec['georgianTranslation'], 1200),
+    georgianTranslation: cleanSafeText(rec['georgianTranslation'], 1200),
     difficultTerms,
     commentaries,
-    interpretationComparison: cleanShortText(rec['interpretationComparison'], 800),
-    comprehensionQuestion: cleanShortText(rec['comprehensionQuestion'], 320),
+    interpretationComparison: cleanSafeText(rec['interpretationComparison'], 800),
+    comprehensionQuestion: cleanSafeText(rec['comprehensionQuestion'], 320),
     sourceIds: fallbackIds,
   };
 }
@@ -813,9 +829,9 @@ export function validateAndBuildTorahAnswer(params: {
     meta['opinions'] && typeof meta['opinions'] === 'object' && !Array.isArray(meta['opinions'])
       ? (meta['opinions'] as Record<string, unknown>)
       : {};
-  const sephardic = cleanShortText(rawOpinions['sephardic'], 600);
-  const ashkenazi = cleanShortText(rawOpinions['ashkenazi'], 600);
-  const opinionNotes = cleanShortText(rawOpinions['notes'], 400);
+  const sephardic = cleanSafeText(rawOpinions['sephardic'], 600);
+  const ashkenazi = cleanSafeText(rawOpinions['ashkenazi'], 600);
+  const opinionNotes = cleanSafeText(rawOpinions['notes'], 400);
   const explicitSephIds = filterVerifiedSourceIds(rawOpinions['sephardicSourceIds'], verifiedIds);
   const explicitAshkIds = filterVerifiedSourceIds(rawOpinions['ashkenaziSourceIds'], verifiedIds);
   const sephardicSourceIds = explicitSephIds;
@@ -877,12 +893,12 @@ export function validateAndBuildTorahAnswer(params: {
       ? (meta['rulingBreakdown'] as Record<string, unknown>)
       : {};
   const rulingBreakdown: TorahRulingBreakdown = {
-    din: cleanShortText(rawRulings['din'], 420),
-    minhag: cleanShortText(rawRulings['minhag'], 420),
-    segulah: cleanShortText(rawRulings['segulah'], 420),
-    practice: cleanShortText(rawRulings['practice'], 420),
-    disputed: cleanShortText(rawRulings['disputed'], 420),
-    historical: cleanShortText(rawRulings['historical'], 420),
+    din: cleanSafeText(rawRulings['din'], 420),
+    minhag: cleanSafeText(rawRulings['minhag'], 420),
+    segulah: cleanSafeText(rawRulings['segulah'], 420),
+    practice: cleanSafeText(rawRulings['practice'], 420),
+    disputed: cleanSafeText(rawRulings['disputed'], 420),
+    historical: cleanSafeText(rawRulings['historical'], 420),
   };
 
   const rawConflicts = Array.isArray(meta['conflicts']) ? (meta['conflicts'] as unknown[]) : [];
@@ -890,12 +906,12 @@ export function validateAndBuildTorahAnswer(params: {
   for (const item of rawConflicts) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const rec = item as Record<string, unknown>;
-    const topic = cleanShortText(rec['topic'], 180);
-    const summary = cleanShortText(rec['summary'], 420);
+    const topic = cleanSafeText(rec['topic'], 180);
+    const summary = cleanSafeText(rec['summary'], 420);
     if (!topic || !summary) continue;
     const authorities = Array.isArray(rec['authorities'])
       ? (rec['authorities'] as unknown[])
-          .filter((a): a is string => typeof a === 'string' && a.trim().length > 1)
+          .filter((a): a is string => typeof a === 'string' && a.trim().length > 1 && !containsLeakedInternalToken(a))
           .map((a) => a.trim().slice(0, 80))
           .slice(0, 6)
       : [];
@@ -911,9 +927,9 @@ export function validateAndBuildTorahAnswer(params: {
       ? (meta['layerSummary'] as Record<string, unknown>)
       : {};
   const layerSummaryCandidate: TorahLayerSummary = {
-    original: cleanShortText(rawLayers['original'], 420),
-    interpretation: cleanShortText(rawLayers['interpretation'], 420),
-    aiExplanation: cleanShortText(rawLayers['aiExplanation'], 420),
+    original: cleanSafeText(rawLayers['original'], 420),
+    interpretation: cleanSafeText(rawLayers['interpretation'], 420),
+    aiExplanation: cleanSafeText(rawLayers['aiExplanation'], 420),
   };
   const layerSummary =
     layerSummaryCandidate.original ||
@@ -924,7 +940,7 @@ export function validateAndBuildTorahAnswer(params: {
 
   const followUps = Array.isArray(meta['followUps'])
     ? (meta['followUps'] as unknown[])
-        .filter((f): f is string => typeof f === 'string' && f.trim().length > 2)
+        .filter((f): f is string => typeof f === 'string' && f.trim().length > 2 && !containsLeakedInternalToken(f))
         .map((f) => f.trim().slice(0, 180))
         .slice(0, 4)
     : [];

@@ -99,15 +99,24 @@ export interface ChavrutaRoomStore {
   deleteAllRooms(): Promise<{ deletedCount: number; roomIds: string[] }>;
 }
 
+export type RoomStoreErrorReason = 'auth_invalid' | 'schema_missing' | 'unavailable';
+
 export class RoomStoreError extends Error {
   readonly code: RoomErrorCode;
   readonly status: number;
+  readonly reason: RoomStoreErrorReason;
 
-  constructor(code: RoomErrorCode, message: string, status = 503) {
+  constructor(
+    code: RoomErrorCode,
+    message: string,
+    status = 503,
+    reason: RoomStoreErrorReason = 'unavailable'
+  ) {
     super(message);
     this.name = 'RoomStoreError';
     this.code = code;
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -127,6 +136,9 @@ const ALLOWED_RUNTIME_ENV_KEYS = [
   'CHAVRUTA_ROOM_WS_RELAY_URL',
   'CHAVRUTA_ROOM_HTTP_RELAY_URL',
   'CHAVRUTA_ADMIN_KEY',
+  'TORAH_ADMIN_EMAILS',
+  'TORAH_ADMIN_USER_IDS',
+  'TORAH_ADMIN_KEY',
   'LIVEKIT_URL',
   'LIVEKIT_API_KEY',
   'LIVEKIT_API_SECRET',
@@ -666,8 +678,16 @@ function stripSurroundingQuotes(raw: string): string {
   return trimmed;
 }
 
+function normalizeSupabaseServiceKey(raw: string): string {
+  return stripSurroundingQuotes(raw)
+    .replace(/[\u200B-\u200D\uFEFF\r\n]+/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+}
+
 export function normalizeSupabaseUrl(raw: string): string {
   return stripSurroundingQuotes(raw)
+    .replace(/[\u200B-\u200D\uFEFF\r\n]+/g, '')
     .replace(/\/+$/, '')
     .replace(/\/rest\/v1$/i, '')
     .replace(/\/+$/, '');
@@ -679,12 +699,13 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
   private readonly serviceKey: string;
   private readonly fetchImpl: typeof fetch | undefined;
   private warnedSchemaMissing = false;
+  private warnedAuthFailure = false;
   private readonly creatorTokenHashes = new Map<string, string>();
 
   constructor(options: { supabaseUrl: string; serviceRoleKey: string; fetchImpl?: typeof fetch }) {
     assertServerOnlyRoomStore();
     this.baseUrl = normalizeSupabaseUrl(options.supabaseUrl);
-    this.serviceKey = stripSurroundingQuotes(options.serviceRoleKey);
+    this.serviceKey = normalizeSupabaseServiceKey(options.serviceRoleKey);
     this.fetchImpl = options.fetchImpl;
   }
 
@@ -725,26 +746,41 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
       const isMissingTable =
         res.status === 404 ||
         /PGRST205|relation\s+"?public\.chavruta_room/i.test(bodyText);
+      const isAuthFailure = res.status === 401 || res.status === 403;
       if (isMissingTable && !this.warnedSchemaMissing) {
         this.warnedSchemaMissing = true;
         console.error(
           '[chavruta-room-store] Supabase table chavruta_rooms is missing. Apply supabase/migrations/20261221103000_create_chavruta_rooms.sql.'
         );
-      } else {
+      } else if (!isAuthFailure || !this.warnedAuthFailure) {
+        if (isAuthFailure) {
+          this.warnedAuthFailure = true;
+        }
         console.error(
           `[chavruta-room-store] Supabase request failed: ${JSON.stringify({
             status: res.status,
             code: detail.code,
             message: detail.message,
+            ...(isAuthFailure
+              ? {
+                  hint: 'Verify SUPABASE_SERVICE_ROLE_KEY is the active service_role or sb_secret_ key for project sefkyueigdnjgiirshll.',
+                }
+              : {}),
           })}`
         );
       }
+      const errorReason: RoomStoreErrorReason = isMissingTable
+        ? 'schema_missing'
+        : isAuthFailure
+          ? 'auth_invalid'
+          : 'unavailable';
       throw new RoomStoreError(
         'room_store_unavailable',
         isMissingTable
           ? 'Chavruta room database table is not initialized yet. Apply the Supabase chavruta_rooms migration.'
           : 'Chavruta room storage is temporarily unavailable.',
-        503
+        503,
+        errorReason
       );
     }
 
@@ -1058,7 +1094,7 @@ const GLOBAL_STORE_SIG_KEY = '__chavrutaRoomStoreSignature__';
 export function resolveChavrutaRoomStore(overrideEnv?: unknown): ChavrutaRoomStore {
   assertServerOnlyRoomStore();
   const supabaseUrl = normalizeSupabaseUrl(readChavrutaEnv('SUPABASE_URL', overrideEnv));
-  const serviceRoleKey = stripSurroundingQuotes(
+  const serviceRoleKey = normalizeSupabaseServiceKey(
     readChavrutaEnv('SUPABASE_SERVICE_ROLE_KEY', overrideEnv)
   );
   const g = globalThis as Record<string, unknown>;

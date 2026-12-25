@@ -17,6 +17,8 @@ import type { TorahAiLang } from './torahAiTypes';
 import type {
   TorahAdminAuditEntry,
   TorahAdminDashboardStats,
+  TorahAdminDiagnosticKey,
+  TorahAdminQueryStatus,
   TorahContentKind,
   TorahContentVerificationStatus,
   TorahCuratedContentItem,
@@ -78,6 +80,38 @@ const LABELS = {
     confirmVerify: 'ვადასტურებ წყაროების გადამოწმებას',
     addContent: 'კონტენტის შენახვა',
     emptyAudit: 'აუდიტის ჩანაწერები ჯერ არ არის.',
+    diagnosticsTitle: 'მონაცემთა წყაროების დიაგნოსტიკა',
+    rowsLabel: 'ჩანაწერი',
+    sources: {
+      usageEvents: 'გამოყენების მოვლენები',
+      auditLog: 'აუდიტის ჟურნალი',
+      studyEvents: 'სწავლის მოვლენები',
+      chavrutaDiscussions: 'შენახული დისკუსიები',
+      chavrutaRooms: 'ხავრუთას ოთახები',
+    },
+    statuses: {
+      ok: 'ჩაიტვირთა',
+      empty: 'ცარიელია (0)',
+      missing_table: 'ცხრილი აკლია',
+      permission_error: 'უფლების შეცდომა',
+      not_configured: 'არ არის გამართული',
+      temporary_error: 'დროებითი შეცდომა',
+    },
+    banners: {
+      missing_table: 'შემდეგი მონაცემთა წყაროების ცხრილები აკლია (საჭიროა შესაბამისი მიგრაცია):',
+      permission_error: 'ზოგიერთ წყაროზე წვდომა შეიზღუდა უფლების ან ავტორიზაციის შეცდომის გამო:',
+      not_configured: 'Supabase Service Role არ არის დაკონფიგურირებული — მონაცემთა ბაზის სტატისტიკა დროებით მიუწვდომელია.',
+      temporary_error: 'მონაცემთა ბაზასთან დროებითი შეცდომა მოხდა შემდეგ წყაროებზე — სცადეთ განახლება:',
+      all_empty: 'მონაცემთა ბაზა დაკავშირებულია. ზოგიერთი ცხრილი ამჟამად ცარიელია (0 ჩანაწერი).',
+    },
+    auditStates: {
+      ok: 'აუდიტის ჩანაწერები ჩატვირთულია.',
+      empty: 'აუდიტის ჩანაწერები ჯერ არ არის (0).',
+      missing_table: 'აუდიტის ცხრილი ჯერ არ არის შექმნილი (საჭიროა შესაბამისი მიგრაცია).',
+      permission_error: 'აუდიტის ჟურნალზე წვდომა აკრძალულია უფლების ან ავტორიზაციის შეცდომის გამო.',
+      not_configured: 'აუდიტის ჟურნალი მიუწვდომელია — Supabase Service Role არ არის დაკონფიგურირებული.',
+      temporary_error: 'აუდიტის ჟურნალის ჩატვირთვა დროებით ვერ მოხერხდა. სცადეთ განახლება.',
+    },
   },
   he: {
     title: 'לוח ניהול',
@@ -90,7 +124,7 @@ const LABELS = {
     accessDenied: 'נדרשת הרשאת מנהל.',
     adminKeyPlaceholder: 'מפתח מנהל אופציונלי',
     adminKeyApply: 'כניסה עם מפתח',
-    noDataNotice: 'נתונים אינם זמינים (נדרשים הגדרות Supabase ומיגרציית Stage 6).',
+    noDataNotice: 'חלק מנתוני בסיס הנתונים אינם זמינים.',
     isolateNotice: 'הערה: מגבלות מקומיות פועלות בזיכרון isolate בלבד. לאכיפה גלובלית חברו את Supabase.',
     metrics: {
       users: 'משתמשים רשומים',
@@ -125,6 +159,38 @@ const LABELS = {
     confirmVerify: 'אני מאשר בדיקת מקורות',
     addContent: 'שמירת תוכן',
     emptyAudit: 'אין רשומות ביקורת עדיין.',
+    diagnosticsTitle: 'אבחון מקורות נתונים',
+    rowsLabel: 'שורות',
+    sources: {
+      usageEvents: 'אירועי שימוש',
+      auditLog: 'יומן ביקורת',
+      studyEvents: 'אירועי לימוד',
+      chavrutaDiscussions: 'דיונים שמורים',
+      chavrutaRooms: 'חדרי חברותא',
+    },
+    statuses: {
+      ok: 'נטען',
+      empty: 'ריק (0)',
+      missing_table: 'טבלה חסרה',
+      permission_error: 'שגיאת הרשאה',
+      not_configured: 'לא מוגדר',
+      temporary_error: 'שגיאה זמנית',
+    },
+    banners: {
+      missing_table: 'טבלאות חסרות במסד הנתונים (נדרשת מיגרציה מתאימה):',
+      permission_error: 'הגישה נדחתה או שנכשל אימות עבור מקורות הנתונים הבאים:',
+      not_configured: 'Supabase Service Role לא מוגדר — נתוני מסד הנתונים אינם זמינים כרגע.',
+      temporary_error: 'אירעה שגיאה זמנית בשאילתה עבור המקורות הבאים — נסו לרענן:',
+      all_empty: 'מסד הנתונים מחובר. חלק מהטבלאות ריקות כרגע (0 שורות).',
+    },
+    auditStates: {
+      ok: 'יומן הביקורת נטען.',
+      empty: 'אין רשומות ביקורת עדיין (0).',
+      missing_table: 'טבלת יומן הביקורת עדיין לא קיימת (נדרשת מיגרציה מתאימה).',
+      permission_error: 'הגישה ליומן הביקורת נחסמה עקב שגיאת הרשאה או הגדרה.',
+      not_configured: 'יומן הביקורת אינו זמין — Supabase Service Role לא מוגדר.',
+      temporary_error: 'טעינת יומן הביקורת נכשלה זמנית. נסו לרענן.',
+    },
   },
   en: {
     title: 'Admin Dashboard',
@@ -137,7 +203,7 @@ const LABELS = {
     accessDenied: 'Administrator authorization is required.',
     adminKeyPlaceholder: 'Optional admin key (if not using Supabase role)',
     adminKeyApply: 'Unlock with key',
-    noDataNotice: 'Live DB metrics unavailable (configure Supabase and apply Stage 6 migration).',
+    noDataNotice: 'Some live database metrics are currently unavailable.',
     isolateNotice: 'Quota counters are currently per-isolate in memory. Configure Supabase for shared global quotas.',
     metrics: {
       users: 'Registered Users',
@@ -172,8 +238,65 @@ const LABELS = {
     confirmVerify: 'I confirm source verification',
     addContent: 'Save Content',
     emptyAudit: 'No audit log entries yet.',
+    diagnosticsTitle: 'Data Source Diagnostics',
+    rowsLabel: 'rows',
+    sources: {
+      usageEvents: 'Usage Events',
+      auditLog: 'Audit Log',
+      studyEvents: 'Study Events',
+      chavrutaDiscussions: 'Saved Discussions',
+      chavrutaRooms: 'Chavruta Rooms',
+    },
+    statuses: {
+      ok: 'Loaded',
+      empty: 'Empty (0)',
+      missing_table: 'Missing table',
+      permission_error: 'Permission error',
+      not_configured: 'Not configured',
+      temporary_error: 'Temporary error',
+    },
+    banners: {
+      missing_table: 'Missing database tables detected (migration required for):',
+      permission_error: 'Database permission or credential error prevented loading:',
+      not_configured: 'Supabase service role is not configured — live database metrics are unavailable.',
+      temporary_error: 'Temporary database or network failure affected:',
+      all_empty: 'Connected to database. Selected tables returned zero rows (empty, no migration error).',
+    },
+    auditStates: {
+      ok: 'Audit entries loaded.',
+      empty: 'No audit log entries yet (0 rows).',
+      missing_table: 'Audit log table is missing (migration required).',
+      permission_error: 'Audit log could not be read due to a permission or credential error.',
+      not_configured: 'Audit log is unavailable because Supabase service role is not configured.',
+      temporary_error: 'Temporary failure while loading the audit log. Please refresh.',
+    },
   },
 } as const;
+
+const DIAGNOSTIC_KEYS: TorahAdminDiagnosticKey[] = [
+  'usageEvents',
+  'studyEvents',
+  'chavrutaRooms',
+  'chavrutaDiscussions',
+  'auditLog',
+];
+
+function diagnosticToneClass(status: TorahAdminQueryStatus): string {
+  switch (status) {
+    case 'ok':
+      return 'text-emerald-300';
+    case 'empty':
+      return 'text-[#DFC27C]';
+    case 'missing_table':
+      return 'text-amber-300';
+    case 'permission_error':
+      return 'text-rose-300';
+    case 'not_configured':
+      return 'text-[#B7B0A1]';
+    case 'temporary_error':
+      return 'text-amber-200';
+  }
+}
 
 const fmt = (val: number | null | undefined) => (typeof val === 'number' ? String(val) : '—');
 
@@ -387,11 +510,67 @@ export const TorahAdminPanel: React.FC<TorahAdminPanelProps> = ({
 
       {stats && settings && (
         <>
-          {stats.migrationRequired && (
-            <p className="rounded-xl border border-[#C69E4B]/28 bg-[#121620] px-3.5 py-2.5 text-xs text-[#E4CFA3]">
-              {s.noDataNotice}
-            </p>
-          )}
+          {(() => {
+            const entries = DIAGNOSTIC_KEYS.map((k) => stats.diagnostics[k]);
+            const missingTables = entries.filter((e) => e.status === 'missing_table');
+            const permissionErrors = entries.filter((e) => e.status === 'permission_error');
+            const tempErrors = entries.filter((e) => e.status === 'temporary_error');
+            const allNotConfigured = entries.every((e) => e.status === 'not_configured');
+            const allHealthyWithEmpty =
+              entries.every((e) => e.status === 'ok' || e.status === 'empty') &&
+              entries.some((e) => e.status === 'empty');
+
+            return (
+              <div data-testid="admin-diagnostics-banners" className="space-y-2">
+                {allNotConfigured && (
+                  <p className="rounded-xl border border-[#C69E4B]/24 bg-[#121620] px-3.5 py-2.5 text-xs text-[#E4CFA3]">
+                    {s.banners.not_configured}
+                  </p>
+                )}
+                {missingTables.length > 0 && (
+                  <p
+                    data-testid="admin-banner-missing-table"
+                    className="rounded-xl border border-[#C69E4B]/35 bg-[#121620] px-3.5 py-2.5 text-xs text-[#DFC27C]"
+                  >
+                    {s.banners.missing_table}{' '}
+                    <span className="font-semibold text-[#FFF6DC]">
+                      {missingTables.map((e) => s.sources[e.key]).join(', ')}
+                    </span>
+                  </p>
+                )}
+                {permissionErrors.length > 0 && (
+                  <p
+                    data-testid="admin-banner-permission-error"
+                    className="rounded-xl border border-rose-400/35 bg-[#121620] px-3.5 py-2.5 text-xs text-rose-200"
+                  >
+                    {s.banners.permission_error}{' '}
+                    <span className="font-semibold text-[#FFF6DC]">
+                      {permissionErrors.map((e) => s.sources[e.key]).join(', ')}
+                    </span>
+                  </p>
+                )}
+                {tempErrors.length > 0 && (
+                  <p
+                    data-testid="admin-banner-temporary-error"
+                    className="rounded-xl border border-amber-400/30 bg-[#121620] px-3.5 py-2.5 text-xs text-amber-200"
+                  >
+                    {s.banners.temporary_error}{' '}
+                    <span className="font-semibold text-[#FFF6DC]">
+                      {tempErrors.map((e) => s.sources[e.key]).join(', ')}
+                    </span>
+                  </p>
+                )}
+                {allHealthyWithEmpty && (
+                  <p
+                    data-testid="admin-banner-empty-ok"
+                    className="rounded-xl border border-[#C69E4B]/22 bg-[#0F131B] px-3.5 py-2.5 text-xs text-[#B7B0A1]"
+                  >
+                    {s.banners.all_empty}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
           {stats.rateLimitScope === 'isolate_memory' && (
             <p className="text-[11.5px] text-[#B7B0A1]">{s.isolateNotice}</p>
           )}
@@ -472,6 +651,35 @@ export const TorahAdminPanel: React.FC<TorahAdminPanelProps> = ({
                     </span>
                   </div>
                 ))}
+              </div>
+
+              <div
+                data-testid="admin-diagnostics-grid"
+                className="rounded-2xl border border-[#C69E4B]/22 bg-[#0F131B] p-3.5 space-y-2.5"
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#DFC27C]">
+                  {s.diagnosticsTitle}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                  {DIAGNOSTIC_KEYS.map((key) => {
+                    const entry = stats.diagnostics[key];
+                    return (
+                      <div
+                        key={key}
+                        data-testid={`admin-diagnostic-${key}`}
+                        className="rounded-xl border border-[#C69E4B]/18 bg-[#121620] px-3 py-2 text-xs space-y-1"
+                      >
+                        <p className="text-[11px] text-[#B7B0A1] truncate">{s.sources[key]}</p>
+                        <p className={`font-semibold ${diagnosticToneClass(entry.status)}`}>
+                          {s.statuses[entry.status]}
+                        </p>
+                        <p className="text-[11px] text-[#E4CFA3] tabular-nums">
+                          {entry.rowCount !== null ? `${entry.rowCount} ${s.rowsLabel}` : '—'}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}
@@ -779,9 +987,19 @@ export const TorahAdminPanel: React.FC<TorahAdminPanelProps> = ({
           {tab === 'audit' && (
             <div className="rounded-2xl border border-[#C69E4B]/24 bg-[#0F131B] p-4 text-xs">
               {auditLog.length === 0 ? (
-                <p className="flex items-center gap-2 text-[#B7B0A1]">
-                  <Activity className="h-4 w-4" />
-                  {s.emptyAudit}
+                <p
+                  data-testid="admin-audit-empty-state"
+                  className={`flex items-center gap-2 ${
+                    stats.diagnostics.auditLog.status === 'permission_error'
+                      ? 'text-rose-200'
+                      : stats.diagnostics.auditLog.status === 'missing_table' ||
+                          stats.diagnostics.auditLog.status === 'temporary_error'
+                        ? 'text-amber-200'
+                        : 'text-[#B7B0A1]'
+                  }`}
+                >
+                  <Activity className="h-4 w-4 shrink-0" />
+                  <span>{s.auditStates[stats.diagnostics.auditLog.status]}</span>
                 </p>
               ) : (
                 <div className="divide-y divide-[#C69E4B]/15">

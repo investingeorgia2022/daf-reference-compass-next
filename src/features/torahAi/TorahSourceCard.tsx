@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { Bookmark, BookmarkCheck, BookOpen, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Loader2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import type { TorahAiStrings } from './torahAiI18n';
 import type { VerifiedTorahCitation } from './torahAiTypes';
 
@@ -9,6 +19,9 @@ interface TorahSourceCardProps {
   isSaved: boolean;
   onSave: (citation: VerifiedTorahCitation) => void;
   onOpenLocalTalmud?: ((tractateId: string, dafId: string) => void) | undefined;
+  onSpeakHebrew?: ((sourceKey: string, heText: string) => void) | undefined;
+  speakingSourceKey?: string | null | undefined;
+  loadingSourceKey?: string | null | undefined;
 }
 
 function safeHttpsSefariaUrl(raw: string): string {
@@ -32,8 +45,14 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
   isSaved,
   onSave,
   onOpenLocalTalmud,
+  onSpeakHebrew,
+  speakingSourceKey,
+  loadingSourceKey,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const audioKey = `source-he-${citation.sourceId}-${citation.canonicalRef}`;
+  const isSpeaking = speakingSourceKey === audioKey;
+  const isAudioLoading = loadingSourceKey === audioKey;
 
   const locationParts: string[] = [];
   if (citation.book) locationParts.push(citation.book);
@@ -151,6 +170,41 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
           >
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             <span>{expanded ? strings.hideHebrew : strings.showHebrew}</span>
+          </button>
+        )}
+
+        {hasOriginalHe && onSpeakHebrew && (
+          <button
+            type="button"
+            onClick={() => onSpeakHebrew(audioKey, citation.heText!)}
+            data-testid={`torah-source-tts-he-${citation.sourceId}`}
+            aria-label={
+              isSpeaking
+                ? strings.voiceStopReading
+                : isAudioLoading
+                  ? strings.voiceAudioLoading
+                  : strings.voiceReadHe
+            }
+            className={`inline-flex min-h-[36px] items-center gap-1 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              isSpeaking || isAudioLoading
+                ? 'text-[var(--study-accent)]'
+                : 'text-foreground/80 hover:text-[var(--study-accent)]'
+            }`}
+          >
+            {isAudioLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : isSpeaking ? (
+              <VolumeX className="w-3.5 h-3.5" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {isAudioLoading
+                ? strings.voiceAudioLoading
+                : isSpeaking
+                  ? strings.voiceStopReading
+                  : strings.voiceReadHe}
+            </span>
           </button>
         )}
 

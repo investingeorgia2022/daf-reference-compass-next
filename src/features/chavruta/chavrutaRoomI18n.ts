@@ -216,6 +216,9 @@ export interface ChavrutaRoomStrings {
   errStartRabbiFirst: string;
   errRabbiMicFailed: string;
   errRoomStorageUnavailable: string;
+  errRoomStorageAuthFailed: string;
+  errRoomStorageSchemaMissing: string;
+  retryLoadRooms: string;
 
   // Admin Tools
   adminTools: string;
@@ -438,6 +441,11 @@ const KA_STRINGS: ChavrutaRoomStrings = {
   errStartRabbiFirst: 'ჯერ ჩართეთ საერთო AI რაბი.',
   errRabbiMicFailed: 'მიკროფონზე წვდომა ვერ მოხერხდა რაბისთან სასაუბროდ.',
   errRoomStorageUnavailable: 'ოთახების საცავი დროებით მიუწვდომელია.',
+  errRoomStorageAuthFailed:
+    'ოთახების მონაცემთა ბაზის გასაღები არასწორია ან არ შეესაბამება პროექტს. შეამოწმეთ SUPABASE_SERVICE_ROLE_KEY (sefkyueigdnjgiirshll) და სცადეთ ხელახლა.',
+  errRoomStorageSchemaMissing:
+    'ოთახების მონაცემთა ბაზის ცხრილი ჯერ არ არის შექმნილი. გაუშვით chavruta_rooms მიგრაცია და სცადეთ ხელახლა.',
+  retryLoadRooms: 'ხელახლა ცდა',
 
   adminTools: 'ადმინი',
   adminKeyLabel: 'ადმინისტრატორის გასაღები',
@@ -660,6 +668,11 @@ const EN_STRINGS: ChavrutaRoomStrings = {
   errStartRabbiFirst: 'Start the shared AI Rabbi first.',
   errRabbiMicFailed: 'Could not access microphone to speak with the Rabbi.',
   errRoomStorageUnavailable: 'Room storage is temporarily unavailable.',
+  errRoomStorageAuthFailed:
+    'Chavruta room database credentials were rejected. Verify SUPABASE_SERVICE_ROLE_KEY matches project sefkyueigdnjgiirshll and retry.',
+  errRoomStorageSchemaMissing:
+    'The Chavruta rooms database table is not initialized yet. Apply the chavruta_rooms migration and retry.',
+  retryLoadRooms: 'Retry',
 
   adminTools: 'Admin',
   adminKeyLabel: 'Administrator key',
@@ -880,6 +893,11 @@ const HE_STRINGS: ChavrutaRoomStrings = {
   errStartRabbiFirst: 'הפעל תחילה את רב AI המשותף.',
   errRabbiMicFailed: 'לא ניתן לגשת למיקרופון לשיחה עם הרב.',
   errRoomStorageUnavailable: 'אחסון החדרים אינו זמין זמנית.',
+  errRoomStorageAuthFailed:
+    'מפתח הגישה למסד נתוני החדרים נדחה. יש לוודא ש-SUPABASE_SERVICE_ROLE_KEY תואם לפרויקט sefkyueigdnjgiirshll ולנסות שוב.',
+  errRoomStorageSchemaMissing:
+    'טבלת החדרים במסד הנתונים עדיין לא אותחלה. יש להריץ את המיגרציה של chavruta_rooms ולנסות שוב.',
+  retryLoadRooms: 'נסה שוב',
 
   adminTools: 'מנהל',
   adminKeyLabel: 'מפתח מנהל',

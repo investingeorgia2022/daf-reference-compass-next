@@ -102,9 +102,33 @@ export interface TorahProviderHealthSnapshot {
   avgLatencyMs: number | null;
 }
 
+export type TorahAdminQueryStatus =
+  | 'ok'
+  | 'empty'
+  | 'missing_table'
+  | 'permission_error'
+  | 'not_configured'
+  | 'temporary_error';
+
+export type TorahAdminDiagnosticKey =
+  | 'usageEvents'
+  | 'auditLog'
+  | 'studyEvents'
+  | 'chavrutaDiscussions'
+  | 'chavrutaRooms';
+
+export interface TorahAdminQueryDiagnostic {
+  key: TorahAdminDiagnosticKey;
+  status: TorahAdminQueryStatus;
+  rowCount: number | null;
+}
+
+export type TorahAdminDiagnosticsMap = Record<TorahAdminDiagnosticKey, TorahAdminQueryDiagnostic>;
+
 export interface TorahAdminDashboardStats {
   dataSource: 'supabase' | 'runtime_only';
   migrationRequired: boolean;
+  diagnostics: TorahAdminDiagnosticsMap;
   registeredUsers: number | null;
   activeUsers24h: number | null;
   guestRequests24h: number | null;

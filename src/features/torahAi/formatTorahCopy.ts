@@ -23,9 +23,11 @@ export function formatTorahMessageForCopy(
   }
 
   const citById = new Map(msg.citations.map((c) => [c.sourceId.toUpperCase(), c]));
-  const formatSourceRefs = (ids: string[]): string[] => {
+  const formatSourceRefs = (ids?: string[] | null): string[] => {
+    if (!Array.isArray(ids)) return [];
     const refs: string[] = [];
     for (const id of ids) {
+      if (typeof id !== 'string') continue;
       const cit = citById.get(id.toUpperCase());
       if (cit) {
         refs.push(`[${cit.index}] ${cit.canonicalRef}${cit.sourceUrl ? ` — ${cit.sourceUrl}` : ''}`);

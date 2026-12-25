@@ -310,6 +310,7 @@ async function* streamFromGemini(
     const onExternalAbort = () => controller.abort();
     externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
     const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+    let emittedAny = false;
     try {
       const res = await fetchImpl(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
@@ -365,7 +366,6 @@ async function* streamFromGemini(
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let emittedAny = false;
 
       while (true) {
         const { value, done } = await reader.read();
@@ -411,6 +411,7 @@ async function* streamFromGemini(
           'provider_timeout',
         );
       }
+      if (emittedAny) throw lastError;
     } finally {
       clearTimeout(timer);
       externalSignal?.removeEventListener('abort', onExternalAbort);
@@ -533,26 +534,43 @@ async function* streamFromOpenAi(
   }
 }
 
-export async function* streamTorahAiResponse(params: {
+/**
+ * Returns true only for transient/retryable upstream provider failures where
+ * falling over to a healthy secondary provider is safe.
+ * Never triggers failover for invalid input (400), auth failures (401/403),
+ * or user-owned BYOK quota errors.
+ */
+export function isRetryableProviderFailure(err: unknown): boolean {
+  if (!(err instanceof TorahProviderError)) return false;
+  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded' || err.code === 'invalid_key') {
+    return false;
+  }
+  if (err.status === 429 || err.status === 503 || err.status === 504) return true;
+  return (
+    err.code === 'rate_limited' ||
+    err.code === 'provider_timeout' ||
+    err.code === 'empty_response' ||
+    (err.code === 'provider_error' && err.status >= 500)
+  );
+}
+
+async function* streamSingleProvider(params: {
   provider: ResolvedTorahProvider;
   systemPrompt: string;
   history: TorahHistoryTurn[];
   question: string;
+  fetchImpl: typeof fetch;
+  onModelSelected: (model: string) => void;
   signal?: AbortSignal | undefined;
-  fetchImpl?: typeof fetch;
-  onModelSelected?: (model: string) => void;
 }): AsyncGenerator<string, void, void> {
-  const fetchImpl = params.fetchImpl ?? fetch;
-  const onModel = params.onModelSelected ?? (() => undefined);
-
   if (params.provider.provider === 'gemini') {
     yield* streamFromGemini(
       params.provider,
       params.systemPrompt,
       params.history,
       params.question,
-      fetchImpl,
-      onModel,
+      params.fetchImpl,
+      params.onModelSelected,
       params.signal,
     );
     return;
@@ -563,8 +581,8 @@ export async function* streamTorahAiResponse(params: {
       params.systemPrompt,
       params.history,
       params.question,
-      fetchImpl,
-      onModel,
+      params.fetchImpl,
+      params.onModelSelected,
       params.signal,
     );
     return;
@@ -574,6 +592,72 @@ export async function* streamTorahAiResponse(params: {
     503,
     'missing_key',
   );
+}
+
+export async function* streamTorahAiResponse(params: {
+  provider: ResolvedTorahProvider;
+  fallbackProvider?: ResolvedTorahProvider | undefined;
+  systemPrompt: string;
+  history: TorahHistoryTurn[];
+  question: string;
+  signal?: AbortSignal | undefined;
+  fetchImpl?: typeof fetch;
+  onModelSelected?: (model: string) => void;
+  onProviderSelected?: (provider: TorahActiveProvider, model: string) => void;
+}): AsyncGenerator<string, void, void> {
+  const fetchImpl = params.fetchImpl ?? fetch;
+  const onModel = params.onModelSelected ?? (() => undefined);
+  const onProvider = params.onProviderSelected ?? (() => undefined);
+
+  let emittedAnyChunk = false;
+  const primaryProvider = params.provider;
+  const fallback = params.fallbackProvider;
+  const canFailover = Boolean(
+    fallback &&
+      fallback.provider !== 'none' &&
+      fallback.apiKey &&
+      fallback.provider !== primaryProvider.provider &&
+      primaryProvider.source !== 'byok',
+  );
+
+  try {
+    for await (const chunk of streamSingleProvider({
+      provider: primaryProvider,
+      systemPrompt: params.systemPrompt,
+      history: params.history,
+      question: params.question,
+      fetchImpl,
+      onModelSelected: (m) => {
+        onModel(m);
+        onProvider(primaryProvider.provider, m);
+      },
+      signal: params.signal,
+    })) {
+      emittedAnyChunk = true;
+      yield chunk;
+    }
+    return;
+  } catch (err) {
+    if (params.signal?.aborted) return;
+    if (!canFailover || emittedAnyChunk || !isRetryableProviderFailure(err) || !fallback) {
+      throw err;
+    }
+  }
+
+  for await (const chunk of streamSingleProvider({
+    provider: fallback,
+    systemPrompt: params.systemPrompt,
+    history: params.history,
+    question: params.question,
+    fetchImpl,
+    onModelSelected: (m) => {
+      onModel(m);
+      onProvider(fallback.provider, m);
+    },
+    signal: params.signal,
+  })) {
+    yield chunk;
+  }
 }
 
 const TRANSLATE_QUERY_TIMEOUT_MS = 3_500;

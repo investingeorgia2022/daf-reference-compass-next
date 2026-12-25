@@ -209,6 +209,7 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
       name: 'RoomStoreError',
       code: 'room_store_unavailable',
       status: 503,
+      reason: 'schema_missing',
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const calledUrl = String(fetchMock.mock.calls[0]?.[0]);
@@ -244,7 +245,13 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
         name: 'RoomStoreError',
         code: 'room_store_unavailable',
         status: 503,
+        reason: 'auth_invalid',
         message: 'Chavruta room storage is temporarily unavailable.',
+      });
+
+      // Repeat call should still reject with auth_invalid without spamming console.error
+      await expect(store.listPublicRooms(Date.now())).rejects.toMatchObject({
+        reason: 'auth_invalid',
       });
 
       expect(errSpy).toHaveBeenCalledTimes(1);
@@ -253,6 +260,8 @@ describe('SupabaseRoomStore & relay HTTP helpers', () => {
       expect(logLine).toContain('[chavruta-room-store] Supabase request failed: {');
       expect(logLine).toContain('"status":401');
       expect(logLine).toContain('"code":"PGRST301"');
+      expect(logLine).toContain('sefkyueigdnjgiirshll');
+      expect(logLine).not.toContain('cycfalpwpckmepzlplmb');
       expect(logLine).not.toContain(secret);
       expect(logLine).not.toContain('eyJhbGciOiJIUzI1NiJ9');
       expect(logLine).toContain('[redacted_key]');

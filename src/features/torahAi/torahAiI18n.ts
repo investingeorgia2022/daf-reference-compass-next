@@ -37,6 +37,9 @@ export interface TorahAiStrings {
   voiceListening: string;
   voiceUnsupported: string;
   voiceReadAloud: string;
+  voiceReadKa: string;
+  voiceReadHe: string;
+  voiceAudioLoading: string;
   voiceStopReading: string;
   voiceTtsUnsupported: string;
   voiceDependencyNote: string;
@@ -260,9 +263,12 @@ const KA_STRINGS: TorahAiStrings = {
   voiceListening: 'გისმენთ...',
   voiceUnsupported: 'ხმოვანი შეყვანა ამ ბრაუზერში მიუწვდომელია.',
   voiceReadAloud: 'ხმამაღლა წაკითხვა',
+  voiceReadKa: 'ქართული აუდიო',
+  voiceReadHe: 'ებრაული აუდიო',
+  voiceAudioLoading: 'იტვირთება აუდიო...',
   voiceStopReading: 'წაკითხვის შეწყვეტა',
   voiceTtsUnsupported: 'ხმამაღლა წაკითხვა ამ ბრაუზერში მიუწვდომელია.',
-  voiceDependencyNote: 'ხმოვანი შეყვანა და წაკითხვა დამოკიდებულია ბრაუზერის Web Speech ნებართვებზე.',
+  voiceDependencyNote: 'ხმოვანი წაკითხვა იყენებს აპის TTS სერვისს ბრაუზერის Web Speech რეზერვით.',
   copyAnswer: 'კოპირება',
   copied: 'დაკოპირდა',
   saveRef: 'წყაროს შენახვა',
@@ -538,9 +544,12 @@ const HE_STRINGS: TorahAiStrings = {
   voiceListening: 'מקשיב...',
   voiceUnsupported: 'קלט קולי אינו נתמך בדפדפן זה.',
   voiceReadAloud: 'הקראה בקול',
+  voiceReadKa: 'שמע בגאורגית',
+  voiceReadHe: 'שמע בעברית',
+  voiceAudioLoading: 'טוען שמע...',
   voiceStopReading: 'עצירת הקראה',
   voiceTtsUnsupported: 'הקראה קולית אינה נתמכת בדפדפן זה.',
-  voiceDependencyNote: 'קלט קולי והקראה תלויים בהרשאות Web Speech של הדפדפן.',
+  voiceDependencyNote: 'ההקראה משתמשת בשירות השמע של האפליקציה עם גיבוי Web Speech.',
   copyAnswer: 'העתקה',
   copied: 'הועתק',
   saveRef: 'שמור מקור',
@@ -816,9 +825,12 @@ const EN_STRINGS: TorahAiStrings = {
   voiceListening: 'Listening...',
   voiceUnsupported: 'Voice input is not supported in this browser.',
   voiceReadAloud: 'Read aloud',
+  voiceReadKa: 'Georgian audio',
+  voiceReadHe: 'Hebrew audio',
+  voiceAudioLoading: 'Loading audio...',
   voiceStopReading: 'Stop reading',
   voiceTtsUnsupported: 'Read-aloud speech synthesis is not supported in this browser.',
-  voiceDependencyNote: 'Voice input and read-aloud depend on browser Web Speech API support and permissions.',
+  voiceDependencyNote: 'Read-aloud uses app TTS audio with browser Web Speech fallback.',
   copyAnswer: 'Copy',
   copied: 'Copied',
   saveRef: 'Save source',

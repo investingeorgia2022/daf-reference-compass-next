@@ -8,6 +8,10 @@ import {
   isAllowedRequestOrigin,
   resolveGeminiKey,
 } from "@/server/geminiRouter";
+import {
+  ensureChavrutaRuntimeEnv,
+  readChavrutaEnv,
+} from "@/server/chavrutaRoomStore";
 import { readJsonBody, str } from "@/server/talmudAi";
 
 const ALLOWED_VOICES = new Set([
@@ -183,10 +187,11 @@ export const Route = createFileRoute("/api/talmud/tts")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
         const resolved = resolveGeminiKey(
           request,
-          process.env["GEMINI_API_KEY"],
-          isAllowByokEnabled(),
+          readChavrutaEnv("GEMINI_API_KEY", requestEnv),
+          isAllowByokEnabled(requestEnv),
         );
         return Response.json({
           cloudConfigured: resolved.source !== "none",
@@ -194,17 +199,18 @@ export const Route = createFileRoute("/api/talmud/tts")({
         });
       },
       POST: async ({ request }) => {
-        const resolved = resolveGeminiKey(
-          request,
-          process.env["GEMINI_API_KEY"],
-          isAllowByokEnabled(),
-        );
-        if (resolved.source === "byok" && !isAllowedRequestOrigin(request)) {
+        const requestEnv = await ensureChavrutaRuntimeEnv(request);
+        if (!isAllowedRequestOrigin(request, requestEnv)) {
           return Response.json(
             { error: "origin_forbidden", code: "origin_forbidden" },
             { status: 403 },
           );
         }
+        const resolved = resolveGeminiKey(
+          request,
+          readChavrutaEnv("GEMINI_API_KEY", requestEnv),
+          isAllowByokEnabled(requestEnv),
+        );
         const b = (await readJsonBody(request)) as Record<string, unknown>;
         const mode = str(b["mode"], 24);
         const isByok = resolved.source === "byok";

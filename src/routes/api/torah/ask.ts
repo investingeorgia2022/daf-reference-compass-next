@@ -12,7 +12,7 @@ import {
 import { ensureChavrutaRuntimeEnv } from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
 import {
-  checkTorahRateLimit,
+  checkTorahGlobalRateLimit,
   getClientIp,
   isValidUuid,
   tryVerifyTorahBearerUser,
@@ -26,6 +26,7 @@ import {
   type ResolvedTorahProvider,
 } from '@/server/torahAiStream';
 import {
+  containsLeakedInternalToken,
   safeStreamProseLength,
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
@@ -189,6 +190,23 @@ function sanitizeHistory(raw: unknown): TorahHistoryTurn[] {
   return turns;
 }
 
+/** Strips lines or sentences containing internal prompt/retrieval tokens from live SSE deltas. */
+export function filterStreamDeltaText(chunk: string): string {
+  if (!chunk || !containsLeakedInternalToken(chunk)) return chunk;
+  const keptLines = chunk
+    .split('\n')
+    .map((line) => {
+      if (!containsLeakedInternalToken(line)) return line;
+      return line
+        .split(/(?<=[.!?।])\s+/)
+        .filter((s) => s.trim().length > 0 && !containsLeakedInternalToken(s))
+        .join(' ');
+    })
+    .filter((line) => line.length > 0);
+  const rebuilt = keptLines.join('\n');
+  return containsLeakedInternalToken(rebuilt) ? '' : rebuilt;
+}
+
 export async function handleTorahAskPost(request: Request): Promise<Response> {
   const runtimeEnv = await ensureChavrutaRuntimeEnv(request);
 
@@ -212,7 +230,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
 
   if (body['action'] === 'reveal_teacher_answer') {
     const rateKey = `torah:reveal:ip:${getClientIp(request)}`;
-    const limit = checkTorahRateLimit(rateKey, 20, 60_000);
+    const limit = await checkTorahGlobalRateLimit(rateKey, 20, 60_000, runtimeEnv);
     if (!limit.allowed) {
       return jsonResponse(
         { error: 'rate_limited', message: 'Too many reveal requests. Please wait.' },
@@ -272,10 +290,11 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   const authedUser = await tryVerifyTorahBearerUser(request, runtimeEnv);
   const subjectKey = authedUser ? `user:${authedUser.userId}` : `guest:${getClientIp(request)}`;
   const rateKey = authedUser ? `torah:user:${authedUser.userId}` : `torah:ip:${getClientIp(request)}`;
-  const rateLimit = checkTorahRateLimit(
+  const rateLimit = await checkTorahGlobalRateLimit(
     rateKey,
     authedUser ? USER_RATE_LIMIT_PER_MIN : GUEST_RATE_LIMIT_PER_MIN,
     60_000,
+    runtimeEnv,
   );
   if (!rateLimit.allowed) {
     return jsonResponse(
@@ -360,6 +379,26 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     );
   }
 
+  let runtimeFallbackProvider: ResolvedTorahProvider | undefined;
+  const fallbackName = platformSettings.fallbackProvider;
+  if (
+    providerPref === 'auto' &&
+    provider.source !== 'byok' &&
+    fallbackName !== 'none' &&
+    fallbackName !== provider.provider &&
+    ((fallbackName === 'gemini' && platformSettings.geminiEnabled) ||
+      (fallbackName === 'openai' && platformSettings.openaiEnabled))
+  ) {
+    const candidate = resolveTorahProvider(request, fallbackName, runtimeEnv);
+    if (
+      candidate.provider !== 'none' &&
+      candidate.provider !== provider.provider &&
+      candidate.apiKey
+    ) {
+      runtimeFallbackProvider = candidate;
+    }
+  }
+
   // Use a Gemini key for semantic embeddings when available
   const embeddingKey = provider.provider === 'gemini' ? provider.apiKey : undefined;
 
@@ -420,12 +459,14 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           retrievedSources: retrieval.sources,
         });
 
+        let activeProvider = provider.provider;
         let selectedModel = provider.model;
         let fullRawOutput = '';
         let emittedProseLen = 0;
 
         for await (const chunk of streamTorahAiResponse({
           provider,
+          fallbackProvider: runtimeFallbackProvider,
           systemPrompt,
           history,
           question,
@@ -433,16 +474,41 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           onModelSelected: (m) => {
             selectedModel = m;
           },
+          onProviderSelected: (prov, m) => {
+            activeProvider = prov;
+            selectedModel = m;
+          },
         })) {
           if (streamAbort.signal.aborted) return;
           fullRawOutput += chunk;
           const safeLen = safeStreamProseLength(fullRawOutput);
           if (safeLen > emittedProseLen) {
-            const deltaText = fullRawOutput.slice(emittedProseLen, safeLen);
-            emittedProseLen = safeLen;
-            if (deltaText) {
-              send({ type: 'delta', text: deltaText });
+            const safeSlice = fullRawOutput.slice(0, safeLen);
+            // Hold back the trailing partial sentence/line until a delimiter arrives so
+            // multi-chunk internal tokens (e.g. "RETRIEVED_SOURCES=NONE") never leak live.
+            const flushIdx = Math.max(
+              safeSlice.lastIndexOf('\n'),
+              safeSlice.lastIndexOf('. '),
+              safeSlice.lastIndexOf('! '),
+              safeSlice.lastIndexOf('? '),
+            );
+            const flushEnd = flushIdx >= emittedProseLen ? flushIdx + 1 : emittedProseLen;
+            if (flushEnd > emittedProseLen) {
+              const candidate = safeSlice.slice(emittedProseLen, flushEnd);
+              emittedProseLen = flushEnd;
+              const cleaned = filterStreamDeltaText(candidate);
+              if (cleaned) {
+                send({ type: 'delta', text: cleaned });
+              }
             }
+          }
+        }
+        // Flush any remaining safe trailing prose that contains no internal tokens
+        const finalSafeLen = safeStreamProseLength(fullRawOutput);
+        if (finalSafeLen > emittedProseLen) {
+          const tail = filterStreamDeltaText(fullRawOutput.slice(emittedProseLen, finalSafeLen));
+          if (tail) {
+            send({ type: 'delta', text: tail });
           }
         }
         if (streamAbort.signal.aborted) return;
@@ -454,7 +520,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           mode,
           studyLevel,
           revealAnswer,
-          provider: provider.provider,
+          provider: activeProvider,
           model: selectedModel,
           pgvectorCount: retrieval.pgvectorCount,
           sefariaCount: retrieval.sefariaCount,
@@ -611,7 +677,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
             subjectKey,
             plan: effectivePlan,
             mode,
-            provider: provider.provider,
+            provider: activeProvider,
             model: selectedModel,
             status: 'ok',
             latencyMs: Date.now() - requestStartMs,
