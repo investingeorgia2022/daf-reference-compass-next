@@ -349,7 +349,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   const platformSettings = await loadPlatformSettings(runtimeEnv);
   const resolvedPref =
     providerPref === 'auto' ? platformSettings.defaultProvider : providerPref;
-  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv);
+  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel);
   // Honor admin provider disable flags when credentials are present
   if (
     (provider.provider === 'gemini' && !platformSettings.geminiEnabled) ||
@@ -362,7 +362,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       ((fallback === 'gemini' && platformSettings.geminiEnabled) ||
         (fallback === 'openai' && platformSettings.openaiEnabled));
     provider = canFallback
-      ? resolveTorahProvider(request, fallback, runtimeEnv)
+      ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel)
       : { provider: 'none', apiKey: '', source: 'none', model: '' };
   }
   if (provider.provider === 'none') {
@@ -389,7 +389,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     ((fallbackName === 'gemini' && platformSettings.geminiEnabled) ||
       (fallbackName === 'openai' && platformSettings.openaiEnabled))
   ) {
-    const candidate = resolveTorahProvider(request, fallbackName, runtimeEnv);
+    const candidate = resolveTorahProvider(request, fallbackName, runtimeEnv, platformSettings.openaiModel);
     if (
       candidate.provider !== 'none' &&
       candidate.provider !== provider.provider &&
