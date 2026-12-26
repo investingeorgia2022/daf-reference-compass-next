@@ -27,6 +27,7 @@ import {
 import { handleTorahSessionsGet, handleTorahSessionsPost } from '../routes/api/torah/sessions';
 import { handleTorahAskPost } from '../routes/api/torah/ask';
 import { handleTorahSourcesGet } from '../routes/api/torah/sources';
+import { resolveOpenAiModel } from '../server/openaiRouter';
 import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
 import type { RetrievedTorahSource, TorahSseEvent } from '../features/torahAi/torahAiTypes';
 
@@ -237,6 +238,43 @@ describe('torahRetrieval hybrid pgvector + Sefaria fallback', () => {
 describe('provider routing, rate limiting, and streaming error handling', () => {
   beforeEach(() => {
     resetTorahRateLimitsForTest();
+  });
+
+  it('allows the configured GPT-6.3 Astra API model and uses the admin model override for system OpenAI', () => {
+    expect(resolveOpenAiModel('gpt-6.3-astra')).toBe('gpt-6.3-astra');
+    expect(resolveOpenAiModel('unapproved-model')).toBe('gpt-4o');
+
+    const req = new Request('https://daf.linguavision.net/api/torah/ask');
+    const provider = resolveTorahProvider(req, 'openai', { OPENAI_API_KEY: 'sk-system-test' }, 'gpt-6.3-astra');
+    expect(provider).toMatchObject({ provider: 'openai', source: 'system', model: 'gpt-6.3-astra' });
+  });
+
+  it('sends GPT-6.3 Astra compatible streaming parameters through Chat Completions', async () => {
+    let requestBody: Record<string, unknown> | null = null;
+    const encoder = new TextEncoder();
+    const responseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"OK"}}]}\\n\\n'));
+        controller.enqueue(encoder.encode('data: [DONE]\\n\\n'));
+        controller.close();
+      },
+    });
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(responseBody, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    const chunks: string[] = [];
+    for await (const chunk of streamTorahAiResponse({
+      provider: { provider: 'openai', apiKey: 'sk-test', source: 'system', model: 'gpt-6.3-astra' },
+      systemPrompt: 'Study only verified sources.',
+      history: [],
+      question: 'Test question',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })) chunks.push(chunk);
+    expect(chunks.join('')).toBe('OK');
+    expect(requestBody).toMatchObject({ model: 'gpt-6.3-astra', stream: true, max_completion_tokens: 3200 });
+    expect(requestBody).not.toHaveProperty('temperature');
+    expect(requestBody).not.toHaveProperty('max_tokens');
   });
 
   it('resolves Gemini BYOK, OpenAI BYOK, or system keys without Lovable AI Gateway', () => {
