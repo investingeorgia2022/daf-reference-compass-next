@@ -43,11 +43,16 @@ describe("Chavruta Live master Talmid Chacham prompt integration", () => {
     expect(prompt).toContain("Rav Ovadia Yosef");
     expect(prompt).toContain("Rav Shlomo Zalman Auerbach");
 
-    // Bifnim, Shalshelet HaKabbalah, Dual-Speed, Halacha L'Maaseh, Engagement
+    // Bifnim, Shalshelet HaKabbalah, always-deep Iyun, Halacha L'Maaseh, Engagement
     expect(prompt).toContain("בפנים");
     expect(prompt).toContain("Shalshelet HaKabbalah");
-    expect(prompt).toContain("Dual-Speed Adaptive Mode");
-    expect(prompt).toContain("Quick Clarification");
+    expect(prompt).toContain("ALWAYS DEEP IYUN DEFAULT");
+    expect(prompt).toContain("Opening greetings only");
+    expect(prompt).toContain("Default to Deep Iyun");
+    expect(prompt).toContain("EVERY substantive question");
+    expect(prompt).toContain("one-sentence summary");
+    expect(prompt).not.toContain("Dual-Speed Adaptive Mode");
+    expect(prompt).not.toContain("Quick Clarification");
     expect(prompt).toContain("Deep Iyun");
     expect(prompt).toContain("Ashkenazi and Sephardi/Mizrahi");
     expect(prompt).toContain("עשה לך רב");

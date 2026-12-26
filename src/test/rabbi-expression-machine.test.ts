@@ -160,14 +160,20 @@ describe('RabbiExpressionMachine', () => {
     expect(whileUserSpeaks.mouthEnergy).toBe(0);
   });
 
-  it('tightens Rabbi Avraham system prompt for concise turns, svara vs. raya, calm pushback, and natural pacing', () => {
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/1–3 crisp sentences/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Socratic follow-up question/i);
+  it('enforces the always-deep Iyun default with source-grounded reasoning and authentic Chavruta pedagogy', () => {
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toContain('ALWAYS DEEP IYUN DEFAULT');
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Opening greetings only/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/1–2 sentences/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/EVERY substantive question/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/one-sentence summary/i);
     expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/textual proof/i);
     expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/svara/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/ask incisive Chavruta questions/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/one focused \*kushya\*/i);
     expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Push back calmly/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Minimal filler/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/no theatrical exaggeration/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Weave Hebrew\/Aramaic terms smoothly/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(
+      /authentic Hebrew\/Aramaic Torah terminology/i
+    );
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).not.toContain('Quick Clarification');
   });
 });
