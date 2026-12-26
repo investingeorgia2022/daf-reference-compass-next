@@ -119,7 +119,7 @@ export async function runVerifiedOpenAiChavruta(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OPENAI_TIMEOUT_MS);
 
-  const isReasoningModel = model.startsWith("o3") || model.startsWith("o4");
+  const isReasoningModel = model.startsWith("o3") || model.startsWith("o4") || model.startsWith("gpt-6");
   const systemRole = isReasoningModel ? "developer" : "system";
   const messages: Array<Record<string, unknown>> = [
     {
