@@ -149,6 +149,7 @@ export function resolveTorahProvider(
   request: Request,
   preference: TorahProviderPreference,
   runtimeEnv?: unknown,
+  openAiModelOverride?: string,
 ): ResolvedTorahProvider {
   const allowByok = isAllowByokEnabled(runtimeEnv);
   const sysGemini = readTorahEnv('GEMINI_API_KEY', runtimeEnv);
@@ -162,7 +163,11 @@ export function resolveTorahProvider(
     fixedModel: FALLBACK_MODEL,
     complexModel: '',
   };
-  const openAiModel = resolveOpenAiModel(request.headers.get(OPENAI_MODEL_HEADER_NAME));
+  const requestedOpenAiModel =
+    openAiResolved.source === 'byok'
+      ? request.headers.get(OPENAI_MODEL_HEADER_NAME)
+      : openAiModelOverride || request.headers.get(OPENAI_MODEL_HEADER_NAME);
+  const openAiModel = resolveOpenAiModel(requestedOpenAiModel);
 
   const tryOpenAi = (): ResolvedTorahProvider | null =>
     openAiResolved.apiKey
@@ -553,8 +558,9 @@ async function* streamFromOpenAi(
       body: JSON.stringify({
         model: provider.model,
         stream: true,
-        temperature: 0.2,
-        max_tokens: 2600,
+        ...(provider.model.startsWith('gpt-6')
+          ? { max_completion_tokens: 3200 }
+          : { temperature: 0.2, max_tokens: 2600 }),
         messages,
       }),
       signal: deadline.signal,
@@ -873,10 +879,11 @@ export async function translateTorahSearchQuery(params: {
         },
         body: JSON.stringify({
           model,
-          temperature: 0,
-          max_tokens: 48,
+          ...(model.startsWith('gpt-6')
+            ? { max_completion_tokens: 96 }
+            : { temperature: 0, max_tokens: 48 }),
           messages: [
-            { role: 'system', content: systemText },
+            { role: model.startsWith('gpt-6') ? 'developer' : 'system', content: systemText },
             { role: 'user', content: userText },
           ],
         }),
