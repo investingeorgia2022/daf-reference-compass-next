@@ -6,6 +6,7 @@ export const OPENAI_MODEL_HEADER_NAME = "x-openai-model";
 export const OPENAI_DEFAULT_MODEL = "gpt-4o";
 
 export const ALLOWED_OPENAI_MODELS = new Set<string>([
+  "gpt-6.3-astra",
   "gpt-4o",
   "gpt-4o-mini",
   "gpt-4.1",
