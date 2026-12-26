@@ -174,3 +174,80 @@ export interface TorahAdminAuditEntry {
   targetId: string | null;
   createdAt: string;
 }
+
+export type TorahDiagnosticHealth = 'healthy' | 'warning' | 'blocked' | 'unavailable';
+
+export interface TorahEnvPresenceItem {
+  name: string;
+  scope: 'server' | 'client' | 'public';
+  present: boolean;
+  required: boolean;
+}
+
+export interface TorahTableDiagnosticItem {
+  name: string;
+  visibility: 'public' | 'private';
+  status: TorahAdminQueryStatus;
+  rlsEnabled: boolean | null;
+  rowCount: number | null;
+  health: TorahDiagnosticHealth;
+}
+
+export interface TorahProviderDiagnosticItem {
+  provider: 'gemini' | 'openai';
+  configured: boolean;
+  enabled: boolean;
+  model: string;
+  status: TorahDiagnosticHealth;
+  errorCategory: 'none' | 'missing_key' | 'disabled';
+}
+
+export interface TorahAdminDiagnosticsReport {
+  generatedAt: string;
+  overallStatus: TorahDiagnosticHealth;
+  environment: {
+    supabaseUrl: string | null;
+    supabaseProjectRef: string | null;
+    classification: 'production' | 'preview' | 'unknown';
+    hostingRuntime: string;
+    envPresence: TorahEnvPresenceItem[];
+    status: TorahDiagnosticHealth;
+  };
+  database: {
+    tables: TorahTableDiagnosticItem[];
+    matchTorahSourcesRpc: {
+      available: boolean;
+      status: TorahAdminQueryStatus;
+      health: TorahDiagnosticHealth;
+    };
+    rlsSummary: {
+      verifiedBlockedCount: number;
+      privateTableCount: number;
+      status: TorahDiagnosticHealth;
+    };
+    status: TorahDiagnosticHealth;
+  };
+  aiProviders: {
+    defaultProvider: 'gemini' | 'openai';
+    fallbackProvider: 'none' | 'gemini' | 'openai';
+    providers: TorahProviderDiagnosticItem[];
+    status: TorahDiagnosticHealth;
+  };
+  realtime: {
+    livekitConfigured: boolean;
+    livekitStatus: TorahDiagnosticHealth;
+    ttsConfigured: boolean;
+    ttsStatus: TorahDiagnosticHealth;
+    chavrutaRoomsStatus: TorahDiagnosticHealth;
+    chavrutaRoomsActive: number | null;
+    status: TorahDiagnosticHealth;
+  };
+  auth: {
+    adminAuthorized: boolean;
+    authMode: 'env_allowlist' | 'supabase_role' | 'admin_key';
+    adminEndpointStatus: TorahDiagnosticHealth;
+    sessionEndpointStatus: TorahDiagnosticHealth;
+    status: TorahDiagnosticHealth;
+  };
+}
+

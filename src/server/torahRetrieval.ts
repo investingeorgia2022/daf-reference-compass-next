@@ -197,40 +197,194 @@ function normalizeSectionShorthand(raw: string): string {
     .replace(/\bMT\b/gi, 'Mishneh Torah');
 }
 
-/** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa. */
+const TRACTATE_NAMES_RE =
+  'Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah';
+
+const TANAKH_BOOKS_RE =
+  'Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel|Job|Ecclesiastes|Song of Songs|Ruth|Lamentations|Esther|Daniel';
+
+const MULTILINGUAL_TRACTATE_MAP: ReadonlyArray<{ pattern: RegExp; canonical: string }> = [
+  // Georgian & Hebrew tractate names (with optional Georgian case endings)
+  { pattern: /(?:ბერახოთ|ბერახოტ|ბრახოთ)(?:ი|ის|ს|ში|ზე|მა)?|ברכות/gi, canonical: 'Berakhot' },
+  { pattern: /(?:შაბათ)(?:ი|ის|ს|ში|ზე|მა|ით)?|שבת/gi, canonical: 'Shabbat' },
+  { pattern: /(?:ერუვინ)(?:ი|ის|ს|ში)?|עירובין|ערובין/gi, canonical: 'Eruvin' },
+  { pattern: /(?:ფესახიმ|პესახიმ|ფესახ|პესახ)(?:ი|ის|ს|ში)?|פסחים/gi, canonical: 'Pesachim' },
+  { pattern: /(?:იომა)(?:ი|ის|ს|ში)?|יומא/gi, canonical: 'Yoma' },
+  { pattern: /(?:სუკა|სუქა|სუკოთ|სუქოთ)(?:ი|ის|ს|ში)?|סוכה/gi, canonical: 'Sukkah' },
+  { pattern: /(?:ბეიცა)(?:ი|ის|ს|ში)?|ביצה/gi, canonical: 'Beitzah' },
+  { pattern: /(?:როშ\s+ჰაშანა)(?:ი|ის|ს|ში)?|ראש\s+השנה/gi, canonical: 'Rosh Hashanah' },
+  { pattern: /(?:თაანით|ტაანით)(?:ი|ის|ს|ში)?|תענית/gi, canonical: 'Taanit' },
+  { pattern: /(?:მეგილა)(?:ი|ის|ს|ში)?|מגילה/gi, canonical: 'Megillah' },
+  { pattern: /(?:მოედ\s+კატან|მოედ\s+ქატან)(?:ი|ის|ს)?|מועד\s+קטן/gi, canonical: 'Moed Katan' },
+  { pattern: /(?:ხაგიგა)(?:ი|ის|ს)?|חגיגה/gi, canonical: 'Chagigah' },
+  { pattern: /(?:იევამოთ|იევამოტ)(?:ი|ის|ს)?|יבמות/gi, canonical: 'Yevamot' },
+  { pattern: /(?:ქეთუბოთ|კეტუბოთ|ქეთუბოტ)(?:ი|ის|ს)?|כתובות/gi, canonical: 'Ketubot' },
+  { pattern: /(?:ნედარიმ)(?:ი|ის|ს)?|נדרים/gi, canonical: 'Nedarim' },
+  { pattern: /(?:ნაზირ)(?:ი|ის|ს)?|נזיר/gi, canonical: 'Nazir' },
+  { pattern: /(?:სოტა|სოთა)(?:ი|ის|ს)?|סוטה/gi, canonical: 'Sotah' },
+  { pattern: /(?:გიტინ|გიტტინ)(?:ი|ის|ს)?|גיטין/gi, canonical: 'Gittin' },
+  { pattern: /(?:ქიდუშინ|კიდუშინ)(?:ი|ის|ს)?|קידושין/gi, canonical: 'Kiddushin' },
+  { pattern: /(?:ბავა\s+კამა|ბავა\s+ქამა)(?:ი|ის|ს)?|בבא\s+קמא/gi, canonical: 'Bava Kamma' },
+  { pattern: /(?:ბავა\s+მეცია)(?:ი|ის|ს)?|בבא\s+מציעא/gi, canonical: 'Bava Metzia' },
+  { pattern: /(?:ბავა\s+ბათრა|ბავა\s+ბატრა)(?:ი|ის|ს)?|בבא\s+בתרא/gi, canonical: 'Bava Batra' },
+  { pattern: /(?:სანჰედრინ)(?:ი|ის|ს)?|סנהדרין/gi, canonical: 'Sanhedrin' },
+  { pattern: /(?:მაკოთ|მაქოთ)(?:ი|ის|ს)?|מכות/gi, canonical: 'Makkot' },
+  { pattern: /(?:შევუოთ|შევუოტ)(?:ი|ის|ს)?|שבועות/gi, canonical: 'Shevuot' },
+  { pattern: /(?:ავოდა\s+ზარა)(?:ი|ის|ს)?|עבודה\s+זרה/gi, canonical: 'Avodah Zarah' },
+  { pattern: /(?:ჰორაიოთ|ჰორაიოტ)(?:ი|ის|ს)?|הוריות/gi, canonical: 'Horayot' },
+  { pattern: /(?:ზევახიმ)(?:ი|ის|ს)?|זבחים/gi, canonical: 'Zevachim' },
+  { pattern: /(?:მენახოთ)(?:ი|ის|ს)?|מנחות/gi, canonical: 'Menachot' },
+  { pattern: /(?:ხულინ)(?:ი|ის|ს)?|חולין/gi, canonical: 'Chullin' },
+  { pattern: /(?:ნიდა)(?:ი|ის|ს)?|נידה|נדה/gi, canonical: 'Niddah' },
+];
+
+const MULTILINGUAL_TANAKH_MAP: ReadonlyArray<{ pattern: RegExp; canonical: string }> = [
+  { pattern: /(?:ბერეშით|დაბადება|დაბადების)(?:ი|ის|ს|ში)?|בראשית/gi, canonical: 'Genesis' },
+  { pattern: /(?:შემოთ|გამოსვლა|გამოსვლის)(?:ი|ის|ს|ში)?|שמות/gi, canonical: 'Exodus' },
+  { pattern: /(?:ვაიკრა|ლევიანნი|ლევიანთა)(?:ი|ის|ს|ში)?|ויקרא/gi, canonical: 'Leviticus' },
+  { pattern: /(?:ბამიდბარ|რიცხვნი|რიცხვთა)(?:ი|ის|ს|ში)?|במדבר/gi, canonical: 'Numbers' },
+  { pattern: /(?:დევარიმ|მეორე\s+რჯულ|რჯულ)(?:ი|ის|ს|ში)?|דברים/gi, canonical: 'Deuteronomy' },
+  { pattern: /(?:თეჰილიმ|ტეჰილიმ|ფსალმუნნ?|ფსალმუნ)(?:ი|ის|ს|ში)?|תהלים|תהילים/gi, canonical: 'Psalms' },
+  { pattern: /(?:მიშლეი|იგავნ)(?:ი|ის|ს)?|משלי/gi, canonical: 'Proverbs' },
+  { pattern: /(?:იეშაიაჰუ|ესაია)(?:ს|ში)?|ישעיהו|ישעיה/gi, canonical: 'Isaiah' },
+  { pattern: /(?:ირმიაჰუ|იერემია)(?:ს|ში)?|ירמיהו|ירמיה/gi, canonical: 'Jeremiah' },
+  { pattern: /(?:იეხეზკელ|ეზეკიელ)(?:ი|ის|ს)?|יחזקאל/gi, canonical: 'Ezekiel' },
+];
+
+const HEBREW_GEMATRIA_VALUES: Readonly<Record<string, number>> = {
+  א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9,
+  י: 10, כ: 20, ך: 20, ל: 30, מ: 40, ם: 40, נ: 50, ן: 50, ס: 60, ע: 70, פ: 80, ף: 80, צ: 90, ץ: 90,
+  ק: 100, ר: 200, ש: 300, ת: 400,
+};
+
+function convertHebrewNumeral(raw: string): number | null {
+  const cleaned = raw.replace(/["״׳'\s]/g, '');
+  if (!cleaned || cleaned.length > 4) return null;
+  let total = 0;
+  for (const ch of cleaned) {
+    const val = HEBREW_GEMATRIA_VALUES[ch];
+    if (!val) return null;
+    total += val;
+  }
+  return total > 0 && total <= 250 ? total : null;
+}
+
+/** Normalizes Georgian/Hebrew canonical tractate & Tanakh citations (preserving unknown words untouched). */
+function normalizeMultilingualRefs(raw: string): string {
+  let out = raw;
+  // Normalize Georgian/Hebrew "Mishnah" marker before a known tractate
+  out = out.replace(/(?:მიშნათ|მიშნა|משנה)\s+/gi, 'Mishnah ');
+  out = out.replace(/(?:თალმუდი|თალმუდ|გემარა|גמרא|תלמוד)\s+/gi, '');
+
+  for (const entry of MULTILINGUAL_TRACTATE_MAP) {
+    out = out.replace(
+      new RegExp(`(?<![\\u10A0-\\u10FF\\u0590-\\u05FF])(?:${entry.pattern.source})(?![\\u10A0-\\u10FF\\u0590-\\u05FF])`, 'gi'),
+      (match, offset: number, full: string) => {
+        // Only rewrite when a citation number follows closely (so topic words like "შაბათის სანთლები" or "שבת שלום" stay intact)
+        const after = full.slice(offset + match.length);
+        if (/^\s*(?:\d{1,3}(?:[ab]|:\d{1,3})|[\u0590-\u05FF]{1,3}["״׳']\s*[:׳']?\s*[\u0590-\u05FF]{1,3}|[\u0590-\u05FF]{1,3}\s*:\s*[\u0590-\u05FF]{1,3}|[\u0590-\u05FF]{1,3}\s+[אב](?![\u0590-\u05FF]))/i.test(after)) {
+          return entry.canonical;
+        }
+        return match;
+      },
+    );
+  }
+
+  for (const entry of MULTILINGUAL_TANAKH_MAP) {
+    out = out.replace(
+      new RegExp(`(?<![\\u10A0-\\u10FF\\u0590-\\u05FF])(?:${entry.pattern.source})(?![\\u10A0-\\u10FF\\u0590-\\u05FF])`, 'gi'),
+      (match, offset: number, full: string) => {
+        const after = full.slice(offset + match.length);
+        if (/^\s*(?:\d{1,3}(?::\d{1,3})?|[\u0590-\u05FF"״׳']{1,4}\s*[:]\s*[\u0590-\u05FF"״׳']{1,4})/i.test(after)) {
+          return entry.canonical;
+        }
+        return match;
+      },
+    );
+  }
+
+  // Convert Hebrew Mishnah numerals (e.g. "Mishnah Shabbat ב:א" or "Mishnah Shabbat ב׳ א׳") into numeric "chapter:mishnah"
+  out = out.replace(
+    new RegExp(
+      `\\b(Mishnah\\s+(?:${TRACTATE_NAMES_RE}))\\s+([\\u0590-\\u05FF"״׳']{1,4})(?:\\s*:\\s*|\\s+)([\\u0590-\\u05FF"״׳']{1,4})(?![\\u0590-\\u05FF])`,
+      'gi',
+    ),
+    (full, prefix: string, chRaw: string, mRaw: string) => {
+      const ch = convertHebrewNumeral(chRaw);
+      const m = convertHebrewNumeral(mRaw);
+      if (ch !== null && m !== null && ch <= 30 && m <= 30) {
+        return `${prefix} ${ch}:${m}`;
+      }
+      return full;
+    },
+  );
+
+  // Convert Hebrew Tanakh numeric Hebrew numerals with colon (e.g. "Genesis א:א")
+  out = out.replace(
+    new RegExp(
+      `\\b(${TANAKH_BOOKS_RE})\\s+([\\u0590-\\u05FF"״׳']{1,4})\\s*:\\s*([\\u0590-\\u05FF"״׳']{1,4})(?![\\u0590-\\u05FF])`,
+      'gi',
+    ),
+    (full, book: string, chRaw: string, vRaw: string) => {
+      const ch = convertHebrewNumeral(chRaw);
+      const v = convertHebrewNumeral(vRaw);
+      if (ch !== null && v !== null && ch <= 150 && v <= 176) {
+        return `${book} ${ch}:${v}`;
+      }
+      return full;
+    },
+  );
+
+  return out;
+}
+
+/** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
 export function extractCandidateRefs(query: string): string[] {
-  const normalizedQuery = normalizeSectionShorthand(query);
+  const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query));
   const candidates: string[] = [];
-  const patterns = [
+  const rawMatched: string[] = [];
+  const patterns: Array<{ re: RegExp; prefix?: string }> = [
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
-    /\b((?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}(?:[ab]|:\d{1,3})?)\b/gi,
+    {
+      re: new RegExp(
+        `\\b((?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\\s+on\\s+(?:${TRACTATE_NAMES_RE}|${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?:[ab]|:\\d{1,3})?)\\b`,
+        'gi',
+      ),
+    },
     // Talmud Yerushalmi / Jerusalem Talmud
-    /\b((?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z' ]+\s+\d{1,3}(?:[ab]|:\d{1,3}))\b/gi,
+    { re: /\b((?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z' ]+\s+\d{1,3}(?:[ab]|:\d{1,3}))\b/gi },
     // Mishnah (excluding Mishnah Berurah)
-    /\b(Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2})\b/gi,
+    { re: /\b(Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2})\b/gi },
     // Talmud Bavli
-    /\b(Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]\b/gi,
+    { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,3}[ab]\\b`, 'gi') },
+    // Bare tractate chapter:mishnah (e.g. "Shabbat 2:1", "შაბათი 2:1", "שבת 2:1") → Mishnah Shabbat 2:1
+    { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,2}:\\d{1,2}\\b`, 'gi'), prefix: 'Mishnah ' },
     // Tanakh
-    /\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel|Job|Ecclesiastes|Song of Songs|Ruth|Lamentations|Esther|Daniel)\s+\d{1,3}(?::\d{1,3})?\b/gi,
+    { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
-    /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
-    /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
-    /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Rambam / Mishneh Torah
-    /\b(Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}(?::\d{1,2})?)\b/gi,
+    { re: /\b(Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}(?::\d{1,2})?)\b/gi },
     // Mishnah Berurah, Kaf HaChaim, Pirkei Avot
-    /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?)\b/gi,
-    /\b(Kaf HaChaim(?:\s+on\s+Shulchan Arukh,?\s+[A-Za-z ]+)?\s+\d{1,4}(?::\d{1,3})?)\b/gi,
-    /\b(Pirkei Avot\s+\d{1,2}(?::\d{1,2})?)\b/gi,
+    { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b(Kaf HaChaim(?:\s+on\s+Shulchan Arukh,?\s+[A-Za-z ]+)?\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b(Pirkei Avot\s+\d{1,2}(?::\d{1,2})?)\b/gi },
     // Major Responsa
-    /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi,
+    { re: /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Hebrew Bavli ref (e.g. ברכות ב׳ א׳)
-    /([\u0590-\u05FF]+\s+[\u0590-\u05FF"״׳']{1,4}\s+[אב])(?![\u0590-\u05FF])/g,
+    { re: /([\u0590-\u05FF]+\s+[\u0590-\u05FF"״׳']{1,4}\s+[אב])(?![\u0590-\u05FF])/g },
   ];
-  for (const re of patterns) {
+  for (const { re, prefix } of patterns) {
     let m: RegExpExecArray | null;
     while ((m = re.exec(normalizedQuery)) !== null) {
-      let ref = (m[0] || '').replace(/,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+      const raw = (m[0] || '').replace(/,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+      if (!raw) continue;
+      const rawLower = raw.toLowerCase();
+      if (rawMatched.some((c) => c === rawLower || c.includes(rawLower))) continue;
+
+      let ref = prefix ? `${prefix}${raw}` : raw;
       if (/^Yerushalmi\s+/i.test(ref)) {
         ref = ref.replace(/^Yerushalmi\s+/i, 'Jerusalem Talmud ');
       }
@@ -239,12 +393,42 @@ export function extractCandidateRefs(query: string): string[] {
       }
       const lower = ref.toLowerCase();
       // Skip bare refs already contained inside a richer commentary/codified candidate (e.g. "Berakhot 2a" inside "Rashi on Berakhot 2a")
-      if (ref && !candidates.some((c) => c.toLowerCase() === lower || c.toLowerCase().includes(lower))) {
+      if (!candidates.some((c) => c.toLowerCase() === lower || c.toLowerCase().includes(lower))) {
         candidates.push(ref);
+        rawMatched.push(rawLower);
       }
     }
   }
   return candidates.slice(0, 6);
+}
+
+/** Normalizes bare Shulchan Arukh section refs (e.g. "Orach Chayim 263") so Sefaria /api/texts/ resolves them. */
+function normalizeBareShulchanArukhRef(ref: string): string {
+  const bare = ref.trim();
+  if (/^(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}$/i.test(bare)) {
+    return `Shulchan Arukh, ${bare}:1`;
+  }
+  const saNoSeif = bare.match(/^(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4})$/i);
+  if (saNoSeif) {
+    return `${saNoSeif[1]!.replace(/^Shulchan Aru?kh,?\s+/i, 'Shulchan Arukh, ')}:1`;
+  }
+  return bare;
+}
+
+/** Splits a mapped concept string into direct canonical refs (for /api/texts/) and plain topic keywords (for search-wrapper). */
+export function splitConceptQuery(mapped: string): { refs: string[]; keywords: string } {
+  const rawRefs = extractCandidateRefs(mapped);
+  const refs = rawRefs.map(normalizeBareShulchanArukhRef);
+  let keywords = mapped;
+  for (const r of rawRefs) {
+    const escaped = r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    keywords = keywords.replace(new RegExp(escaped, 'gi'), ' ');
+  }
+  if (refs.length > 0) {
+    keywords = keywords.replace(/\bShulchan Aru?kh,?\s*/gi, ' ');
+  }
+  keywords = keywords.replace(/\s+/g, ' ').trim();
+  return { refs, keywords };
 }
 
 /** Builds paired Sephardic/Ashkenazi complementary refs when a halachic Shulchan Arukh siman is referenced. */
@@ -592,6 +776,13 @@ export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): 
     .replace(/\s+/g, ' ')
     .trim();
 
+  // If the query already contains an explicit canonical citation (EN/HE/KA), keep it intact
+  // without letting broad concept mappings hijack it or prepending "Shulchan Arukh ".
+  const explicitRefs = extractCandidateRefs(query);
+  if (explicitRefs.length > 0) {
+    return explicitRefs[0]!;
+  }
+
   // Keep Hebrew phrases intact when present (Sefaria indexes Hebrew natively with highest precision).
   const hebrewTokens = cleaned.match(/[\u0590-\u05FF]{2,}/g);
   if (hebrewTokens && hebrewTokens.length > 0) {
@@ -643,12 +834,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   });
 }
 
+const EMBEDDING_UNAVAILABLE_CACHE_TTL_MS = 10 * 60_000;
+let embeddingUnavailableUntilMs = 0;
+
+export function resetEmbeddingNegativeCacheForTest(): void {
+  embeddingUnavailableUntilMs = 0;
+}
+
 async function defaultEmbedQuery(
   query: string,
   geminiApiKey?: string,
 ): Promise<number[] | null> {
   const key = (geminiApiKey || '').trim();
   if (!key) return null;
+  if (Date.now() < embeddingUnavailableUntilMs) return null;
   try {
     const res = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent',
@@ -665,6 +864,10 @@ async function defaultEmbedQuery(
         }),
       },
     );
+    if (res.status === 404 || res.status === 410) {
+      embeddingUnavailableUntilMs = Date.now() + EMBEDDING_UNAVAILABLE_CACHE_TTL_MS;
+      return null;
+    }
     if (!res.ok) return null;
     const body = (await res.json()) as { embedding?: { values?: number[] } };
     const values = body.embedding?.values;
@@ -879,17 +1082,59 @@ export async function retrieveVerifiedTorahSources(params: {
 
   // Step 2: Live Sefaria fallback/supplement whenever explicit refs exist or pgvector returned < 4 results
   const candidateRefs = extractCandidateRefs(query);
+  const overrideClean =
+    typeof params.searchTermsOverride === 'string'
+      ? params.searchTermsOverride
+          .replace(/[?!.,;:()[\]{}"'`]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 140)
+      : '';
+  const validOverride =
+    overrideClean &&
+    !hasGeorgianScript(overrideClean) &&
+    !containsLeakedInternalToken(overrideClean)
+      ? overrideClean
+      : '';
+
+  // For Georgian/conceptual questions without an explicit ref, split the concept mapping into:
+  //   (a) canonical direct refs fetched via /api/texts/<ref>
+  //   (b) plain topic keywords sent to /api/search-wrapper (avoiding concatenated "Orach Chayim 263 Shabbat candles" 0-hit bug).
+  const conceptMapped =
+    candidateRefs.length === 0 && !validOverride ? matchGeorgianConceptQuery(query) : null;
+  const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
+
+  const baseRefs = candidateRefs.length > 0 ? candidateRefs : conceptSplit?.refs ?? [];
   const pairedRefs = buildPairedTraditionRefs(
-    [...candidateRefs, ...combined.map((s) => s.canonicalRef)],
+    [...baseRefs, ...combined.map((s) => s.canonicalRef)],
     query,
     params.scope,
   );
-  const allDirectRefs = [...candidateRefs];
+  const allDirectRefs = [...baseRefs];
   for (const pRef of pairedRefs) {
     if (!allDirectRefs.some((r) => r.toLowerCase() === pRef.toLowerCase())) {
       allDirectRefs.push(pRef);
     }
   }
+
+  const runDirectRefWithRetry = async (ref: string): Promise<SefariaLookupResult> => {
+    const first = await withTimeout(
+      sefariaFn({ ref, maxChars: 2400 }),
+      SEFARIA_TIMEOUT_MS,
+      { found: false, reason: 'sefaria_lookup_timeout' },
+    );
+    if (
+      !first.found &&
+      (first.reason === 'sefaria_lookup_timeout' || first.reason === 'sefaria_lookup_error')
+    ) {
+      return withTimeout(
+        sefariaFn({ ref, maxChars: 2400 }),
+        SEFARIA_TIMEOUT_MS,
+        { found: false, reason: 'sefaria_lookup_timeout' },
+      );
+    }
+    return first;
+  };
 
   const needSefaria = combined.length < Math.min(4, limit) || allDirectRefs.length > 0;
   let sefariaCount = 0;
@@ -903,30 +1148,14 @@ export async function retrieveVerifiedTorahSources(params: {
     for (const ref of allDirectRefs) {
       if (seenRefs.has(ref.toLowerCase())) continue;
       lookups.push(
-        withTimeout(
-          sefariaFn({ ref, maxChars: 2400 }).then((res) => ({ ref, res, isDirectRef: true })),
-          SEFARIA_TIMEOUT_MS,
-          { ref, res: { found: false }, isDirectRef: true },
-        ),
+        runDirectRefWithRetry(ref).then((res) => ({ ref, res, isDirectRef: true })),
       );
     }
 
     if (lookups.length === 0 || combined.length === 0) {
-      const overrideClean =
-        typeof params.searchTermsOverride === 'string'
-          ? params.searchTermsOverride
-              .replace(/[?!.,;:()[\]{}"'`]/g, ' ')
-              .replace(/\s+/g, ' ')
-              .trim()
-              .slice(0, 140)
-          : '';
-      const validOverride =
-        overrideClean &&
-        !hasGeorgianScript(overrideClean) &&
-        !containsLeakedInternalToken(overrideClean)
-          ? overrideClean
-          : '';
-      const searchPhrase = validOverride || buildSefariaSearchQuery(query, params.scope);
+      const searchPhrase =
+        validOverride ||
+        (conceptSplit ? conceptSplit.keywords : buildSefariaSearchQuery(query, params.scope));
       effectiveSearchPhrase = searchPhrase;
       if (searchPhrase) {
         lookups.push(

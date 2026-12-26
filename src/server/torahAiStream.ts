@@ -20,7 +20,111 @@ import {
 import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
 import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
 
-const STREAM_TIMEOUT_MS = 45_000;
+export const FIRST_CHUNK_TIMEOUT_MS = 12_000;
+export const STREAM_IDLE_TIMEOUT_MS = 20_000;
+export const STREAM_MAX_DURATION_MS = 90_000;
+
+export interface StreamTimeoutOptions {
+  firstChunkMs?: number | undefined;
+  idleMs?: number | undefined;
+  maxDurationMs?: number | undefined;
+}
+
+/** Resolves the Gemini model chain for Torah AI Rabbi (fast responsive Flash-Lite first in auto mode; honors BYOK fixedModel). */
+export function resolveTorahGeminiChain(
+  user: Pick<UserGemini, 'mode' | 'fixedModel' | 'complexModel'>,
+): string[] {
+  return modelChain(user, 'lite');
+}
+
+interface StreamDeadline {
+  signal: AbortSignal;
+  markChunk: () => void;
+  dispose: () => void;
+  getAbortReason: () => 'first_chunk_timeout' | 'idle_timeout' | 'max_duration_timeout' | 'external' | null;
+}
+
+/**
+ * Coordinates three independent deadlines for a streaming LLM request:
+ * - firstChunkMs: aborts quickly if no text chunk arrives (enables fast model fallback).
+ * - idleMs: reset on every received chunk so healthy streaming responses never hit a flat cutoff.
+ * - maxDurationMs: hard ceiling preventing runaway streams.
+ */
+function createStreamDeadline(
+  externalSignal: AbortSignal | undefined,
+  timeouts?: StreamTimeoutOptions,
+): StreamDeadline {
+  const firstChunkMs = Math.max(50, timeouts?.firstChunkMs ?? FIRST_CHUNK_TIMEOUT_MS);
+  const idleMs = Math.max(50, timeouts?.idleMs ?? STREAM_IDLE_TIMEOUT_MS);
+  const maxDurationMs = Math.max(firstChunkMs, timeouts?.maxDurationMs ?? STREAM_MAX_DURATION_MS);
+
+  const controller = new AbortController();
+  let reason: 'first_chunk_timeout' | 'idle_timeout' | 'max_duration_timeout' | 'external' | null = null;
+  let receivedChunk = false;
+  let phaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const abortWith = (r: NonNullable<typeof reason>) => {
+    if (reason === null) reason = r;
+    controller.abort();
+  };
+
+  const onExternalAbort = () => abortWith('external');
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const maxTimer = setTimeout(() => abortWith('max_duration_timeout'), maxDurationMs);
+  phaseTimer = setTimeout(() => abortWith('first_chunk_timeout'), firstChunkMs);
+
+  const markChunk = () => {
+    if (controller.signal.aborted) return;
+    receivedChunk = true;
+    if (phaseTimer !== null) clearTimeout(phaseTimer);
+    phaseTimer = setTimeout(() => abortWith('idle_timeout'), idleMs);
+  };
+
+  const dispose = () => {
+    if (phaseTimer !== null) {
+      clearTimeout(phaseTimer);
+      phaseTimer = null;
+    }
+    clearTimeout(maxTimer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  };
+
+  return {
+    signal: controller.signal,
+    markChunk,
+    dispose,
+    getAbortReason: () => (reason === null && !receivedChunk && controller.signal.aborted ? 'first_chunk_timeout' : reason),
+  };
+}
+
+/** Races reader.read() against an AbortSignal so stalled bodies abort immediately on every runtime. */
+function readWithAbort(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (signal.aborted) {
+    void reader.cancel().catch(() => undefined);
+    return Promise.reject(Object.assign(new Error('Stream aborted'), { name: 'AbortError' }));
+  }
+  return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+    const onAbort = () => {
+      void reader.cancel().catch(() => undefined);
+      reject(Object.assign(new Error('Stream aborted'), { name: 'AbortError' }));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    reader.read().then(
+      (result) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(result);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
 
 export class TorahProviderError extends Error {
   readonly status: number;
@@ -76,7 +180,7 @@ export function resolveTorahProvider(
           provider: 'gemini',
           apiKey: geminiResolved.apiKey,
           source: geminiResolved.source,
-          model: modelChain(geminiUser, 'balanced')[0] || FALLBACK_MODEL,
+          model: resolveTorahGeminiChain(geminiUser)[0] || FALLBACK_MODEL,
           geminiUser: { ...geminiUser, key: geminiResolved.apiKey },
         }
       : null;
@@ -298,18 +402,16 @@ async function* streamFromGemini(
   fetchImpl: typeof fetch,
   onModelSelected: (model: string) => void,
   externalSignal?: AbortSignal,
+  timeouts?: StreamTimeoutOptions,
 ): AsyncGenerator<string, void, void> {
   const user = provider.geminiUser!;
-  const chain = modelChain(user, 'balanced');
+  const chain = resolveTorahGeminiChain(user);
   const contents = buildConversationContents(history, question);
   let lastError: TorahProviderError | null = null;
 
   for (const model of chain) {
     if (externalSignal?.aborted) return;
-    const controller = new AbortController();
-    const onExternalAbort = () => controller.abort();
-    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+    const deadline = createStreamDeadline(externalSignal, timeouts);
     let emittedAny = false;
     try {
       const res = await fetchImpl(
@@ -328,7 +430,7 @@ async function* streamFromGemini(
               maxOutputTokens: 2800,
             },
           }),
-          signal: controller.signal,
+          signal: deadline.signal,
         },
       );
 
@@ -368,7 +470,7 @@ async function* streamFromGemini(
       let buffer = '';
 
       while (true) {
-        const { value, done } = await reader.read();
+        const { value, done } = await readWithAbort(reader, deadline.signal);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
@@ -387,6 +489,7 @@ async function* streamFromGemini(
               .join('');
             if (chunk) {
               emittedAny = true;
+              deadline.markChunk();
               yield chunk;
             }
           } catch {
@@ -413,8 +516,7 @@ async function* streamFromGemini(
       }
       if (emittedAny) throw lastError;
     } finally {
-      clearTimeout(timer);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
+      deadline.dispose();
     }
   }
 
@@ -430,12 +532,10 @@ async function* streamFromOpenAi(
   fetchImpl: typeof fetch,
   onModelSelected: (model: string) => void,
   externalSignal?: AbortSignal,
+  timeouts?: StreamTimeoutOptions,
 ): AsyncGenerator<string, void, void> {
   if (externalSignal?.aborted) return;
-  const controller = new AbortController();
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  const deadline = createStreamDeadline(externalSignal, timeouts);
 
   const messages = [
     { role: 'system', content: systemPrompt },
@@ -457,7 +557,7 @@ async function* streamFromOpenAi(
         max_tokens: 2600,
         messages,
       }),
-      signal: controller.signal,
+      signal: deadline.signal,
     });
 
     if (res.status === 401 || res.status === 403) {
@@ -492,7 +592,7 @@ async function* streamFromOpenAi(
     let emittedAny = false;
 
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await readWithAbort(reader, deadline.signal);
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(/\r?\n/);
@@ -509,6 +609,7 @@ async function* streamFromOpenAi(
           const chunk = parsed.choices?.[0]?.delta?.content ?? '';
           if (chunk) {
             emittedAny = true;
+            deadline.markChunk();
             yield chunk;
           }
         } catch {
@@ -529,8 +630,7 @@ async function* streamFromOpenAi(
       'provider_timeout',
     );
   } finally {
-    clearTimeout(timer);
-    externalSignal?.removeEventListener('abort', onExternalAbort);
+    deadline.dispose();
   }
 }
 
@@ -562,6 +662,7 @@ async function* streamSingleProvider(params: {
   fetchImpl: typeof fetch;
   onModelSelected: (model: string) => void;
   signal?: AbortSignal | undefined;
+  timeouts?: StreamTimeoutOptions | undefined;
 }): AsyncGenerator<string, void, void> {
   if (params.provider.provider === 'gemini') {
     yield* streamFromGemini(
@@ -572,6 +673,7 @@ async function* streamSingleProvider(params: {
       params.fetchImpl,
       params.onModelSelected,
       params.signal,
+      params.timeouts,
     );
     return;
   }
@@ -584,6 +686,7 @@ async function* streamSingleProvider(params: {
       params.fetchImpl,
       params.onModelSelected,
       params.signal,
+      params.timeouts,
     );
     return;
   }
@@ -602,6 +705,7 @@ export async function* streamTorahAiResponse(params: {
   question: string;
   signal?: AbortSignal | undefined;
   fetchImpl?: typeof fetch;
+  timeouts?: StreamTimeoutOptions | undefined;
   onModelSelected?: (model: string) => void;
   onProviderSelected?: (provider: TorahActiveProvider, model: string) => void;
 }): AsyncGenerator<string, void, void> {
@@ -632,6 +736,7 @@ export async function* streamTorahAiResponse(params: {
         onProvider(primaryProvider.provider, m);
       },
       signal: params.signal,
+      timeouts: params.timeouts,
     })) {
       emittedAnyChunk = true;
       yield chunk;
@@ -655,6 +760,7 @@ export async function* streamTorahAiResponse(params: {
       onProvider(fallback.provider, m);
     },
     signal: params.signal,
+    timeouts: params.timeouts,
   })) {
     yield chunk;
   }
@@ -726,7 +832,10 @@ export async function translateTorahSearchQuery(params: {
 
   try {
     if (params.provider.provider === 'gemini') {
-      const model = params.provider.model || 'gemini-flash-lite-latest';
+      const model =
+        params.provider.geminiUser?.mode === 'fixed'
+          ? params.provider.geminiUser.fixedModel || params.provider.model || 'gemini-flash-lite-latest'
+          : 'gemini-flash-lite-latest';
       const res = await fetchImpl(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {

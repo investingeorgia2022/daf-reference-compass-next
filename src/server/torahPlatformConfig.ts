@@ -4,18 +4,23 @@ import type {
   TorahAdminDashboardStats,
   TorahAdminDiagnosticKey,
   TorahAdminDiagnosticsMap,
+  TorahAdminDiagnosticsReport,
   TorahAdminQueryStatus,
   TorahContentKind,
   TorahContentVerificationStatus,
   TorahCuratedContentItem,
+  TorahDiagnosticHealth,
   TorahEntitlements,
+  TorahEnvPresenceItem,
   TorahPlanTier,
   TorahPlatformRole,
   TorahPlatformSettings,
+  TorahProviderDiagnosticItem,
   TorahQuotaExhaustionAction,
   TorahSubscriptionPlan,
   TorahSubscriptionRecord,
   TorahSubscriptionStatus,
+  TorahTableDiagnosticItem,
   TorahTierQuotaLimits,
   TorahUsageCounterSummary,
 } from '../features/torahAi/torahPlatformTypes';
@@ -1209,6 +1214,399 @@ export function sanitizeCuratedContentInput(
       featured: raw['featured'] === true,
       sortOrder: clampInt(raw['sortOrder'], 0, 10_000, 100),
       reviewNote: clean('reviewNote', 400) || null,
+    },
+  };
+}
+
+const EXPECTED_PUBLIC_TABLES: ReadonlyArray<{ name: string; visibility: 'public' | 'private' }> = [
+  { name: 'torah_source_chunks', visibility: 'public' },
+  { name: 'torah_curated_content', visibility: 'public' },
+  { name: 'chavruta_rooms', visibility: 'private' },
+  { name: 'chavruta_room_participants', visibility: 'private' },
+  { name: 'torah_ai_sessions', visibility: 'private' },
+  { name: 'torah_ai_messages', visibility: 'private' },
+  { name: 'torah_saved_references', visibility: 'private' },
+  { name: 'torah_learning_progress', visibility: 'private' },
+  { name: 'torah_bookmarked_questions', visibility: 'private' },
+  { name: 'torah_study_events', visibility: 'private' },
+  { name: 'torah_chavruta_saved_discussions', visibility: 'private' },
+  { name: 'torah_user_roles', visibility: 'private' },
+  { name: 'torah_platform_settings', visibility: 'private' },
+  { name: 'torah_subscriptions', visibility: 'private' },
+  { name: 'torah_usage_events', visibility: 'private' },
+  { name: 'torah_user_preferences', visibility: 'private' },
+  { name: 'torah_admin_audit_log', visibility: 'private' },
+];
+
+const KNOWN_PRODUCTION_PROJECT_REF = 'sefkyueigdnjgiirshll';
+
+function sanitizeSupabaseOrigin(rawUrl: string): { origin: string | null; projectRef: string | null } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return { origin: null, projectRef: null };
+  try {
+    const parsed = new URL(trimmed);
+    const match = parsed.hostname.match(/^([a-z0-9-]+)\.supabase\.co$/i);
+    return {
+      origin: parsed.origin,
+      projectRef: match?.[1] ? match[1].toLowerCase() : null,
+    };
+  } catch {
+    return { origin: null, projectRef: null };
+  }
+}
+
+function detectHostingRuntime(runtimeEnv?: unknown): string {
+  if (runtimeEnv && typeof runtimeEnv === 'object' && 'CHAVRUTA_ROOMS' in (runtimeEnv as Record<string, unknown>)) {
+    return 'cloudflare_workers';
+  }
+  if (typeof globalThis !== 'undefined' && 'WebSocketPair' in globalThis) {
+    return 'cloudflare_workers';
+  }
+  const appUrl = readTorahEnv('APP_URL', runtimeEnv);
+  if (appUrl && /ais-dev-|ais-pre-/i.test(appUrl)) {
+    return 'ai_studio_preview';
+  }
+  if (typeof process !== 'undefined' && process.env?.['NODE_ENV'] === 'production') {
+    return 'node_production';
+  }
+  return 'node_runtime';
+}
+
+function combineHealth(statuses: TorahDiagnosticHealth[]): TorahDiagnosticHealth {
+  if (statuses.length === 0) return 'unavailable';
+  if (statuses.includes('blocked')) return 'blocked';
+  if (statuses.includes('unavailable')) return 'unavailable';
+  if (statuses.includes('warning')) return 'warning';
+  return 'healthy';
+}
+
+function statusToHealth(status: TorahAdminQueryStatus, allowEmpty = true): TorahDiagnosticHealth {
+  switch (status) {
+    case 'ok':
+      return 'healthy';
+    case 'empty':
+      return allowEmpty ? 'healthy' : 'warning';
+    case 'permission_error':
+      return 'blocked';
+    case 'missing_table':
+    case 'not_configured':
+      return 'unavailable';
+    case 'temporary_error':
+      return 'warning';
+  }
+}
+
+/**
+ * Builds a strictly read-only, non-sensitive diagnostic report for authorized Torah admins.
+ * Never returns API keys, tokens, passwords, service-role keys, raw DB error messages,
+ * SQL text, or private user/conversation records.
+ */
+export async function buildAdminDiagnosticsReport(
+  admin: VerifiedTorahAdmin,
+  runtimeEnv?: unknown,
+): Promise<TorahAdminDiagnosticsReport> {
+  const nowMs = Date.now();
+  const rawSupabaseUrl =
+    readTorahEnv('SUPABASE_URL', runtimeEnv) || readTorahEnv('VITE_SUPABASE_URL', runtimeEnv);
+  const { origin: supabaseUrl, projectRef: supabaseProjectRef } = sanitizeSupabaseOrigin(rawSupabaseUrl);
+  const publishableKey =
+    readTorahEnv('SUPABASE_PUBLISHABLE_KEY', runtimeEnv) ||
+    readTorahEnv('VITE_SUPABASE_PUBLISHABLE_KEY', runtimeEnv);
+  const serviceRoleKey = readTorahEnv('SUPABASE_SERVICE_ROLE_KEY', runtimeEnv);
+  const geminiConfigured = Boolean(readTorahEnv('GEMINI_API_KEY', runtimeEnv));
+  const openaiConfigured = Boolean(readTorahEnv('OPENAI_API_KEY', runtimeEnv));
+  const livekitConfigured = Boolean(
+    readTorahEnv('LIVEKIT_URL', runtimeEnv) && readTorahEnv('LIVEKIT_API_KEY', runtimeEnv),
+  );
+  const livekitSecretConfigured = Boolean(readTorahEnv('LIVEKIT_API_SECRET', runtimeEnv));
+  const adminAllowlistConfigured = Boolean(
+    readTorahEnv('TORAH_ADMIN_EMAILS', runtimeEnv) ||
+      readTorahEnv('TORAH_ADMIN_USER_IDS', runtimeEnv) ||
+      readTorahEnv('TORAH_ADMIN_KEY', runtimeEnv) ||
+      readTorahEnv('CHAVRUTA_ADMIN_KEY', runtimeEnv),
+  );
+
+  const envPresence: TorahEnvPresenceItem[] = [
+    { name: 'SUPABASE_URL', scope: 'public', present: Boolean(rawSupabaseUrl), required: true },
+    { name: 'SUPABASE_PUBLISHABLE_KEY', scope: 'client', present: Boolean(publishableKey), required: true },
+    { name: 'SUPABASE_SERVICE_ROLE_KEY', scope: 'server', present: Boolean(serviceRoleKey), required: true },
+    { name: 'GEMINI_API_KEY', scope: 'server', present: geminiConfigured, required: true },
+    { name: 'OPENAI_API_KEY', scope: 'server', present: openaiConfigured, required: false },
+    { name: 'LIVEKIT_URL', scope: 'public', present: Boolean(readTorahEnv('LIVEKIT_URL', runtimeEnv)), required: false },
+    { name: 'LIVEKIT_API_KEY', scope: 'server', present: Boolean(readTorahEnv('LIVEKIT_API_KEY', runtimeEnv)), required: false },
+    { name: 'LIVEKIT_API_SECRET', scope: 'server', present: livekitSecretConfigured, required: false },
+    { name: 'TORAH_ADMIN_EMAILS', scope: 'server', present: Boolean(readTorahEnv('TORAH_ADMIN_EMAILS', runtimeEnv)), required: false },
+    { name: 'TORAH_ADMIN_USER_IDS', scope: 'server', present: Boolean(readTorahEnv('TORAH_ADMIN_USER_IDS', runtimeEnv)), required: false },
+    { name: 'TORAH_ADMIN_KEY', scope: 'server', present: Boolean(readTorahEnv('TORAH_ADMIN_KEY', runtimeEnv)), required: false },
+    { name: 'CHAVRUTA_ADMIN_KEY', scope: 'server', present: Boolean(readTorahEnv('CHAVRUTA_ADMIN_KEY', runtimeEnv)), required: false },
+    {
+      name: 'PAYMENTS_SECRET',
+      scope: 'server',
+      present: Boolean(readTorahEnv('STRIPE_SECRET_KEY', runtimeEnv) || readTorahEnv('PADDLE_API_KEY', runtimeEnv)),
+      required: false,
+    },
+  ];
+
+  const appUrl = readTorahEnv('APP_URL', runtimeEnv);
+  const classification: 'production' | 'preview' | 'unknown' =
+    supabaseProjectRef === KNOWN_PRODUCTION_PROJECT_REF
+      ? 'production'
+      : appUrl && /ais-dev-|ais-pre-/i.test(appUrl)
+        ? 'preview'
+        : 'unknown';
+
+  const requiredEnvOk = Boolean(rawSupabaseUrl && publishableKey && serviceRoleKey && geminiConfigured);
+  const envStatus: TorahDiagnosticHealth = !rawSupabaseUrl || !publishableKey
+    ? 'unavailable'
+    : !serviceRoleKey || !adminAllowlistConfigured || !requiredEnvOk
+      ? 'warning'
+      : 'healthy';
+
+  const settings = await loadPlatformSettings(runtimeEnv);
+  const adminClient = createServiceRoleClient(runtimeEnv);
+  const anonClient =
+    supabaseUrl && publishableKey
+      ? createClient(supabaseUrl, publishableKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            fetch: (input, init) => {
+              const headers = new Headers(init?.headers);
+              if (publishableKey.startsWith('sb_publishable_')) {
+                const auth = headers.get('Authorization') || headers.get('authorization');
+                if (auth && auth.trim().toLowerCase() === `bearer ${publishableKey}`.toLowerCase()) {
+                  headers.delete('Authorization');
+                }
+              }
+              headers.set('apikey', publishableKey);
+              return globalThis.fetch(input, { ...init, headers });
+            },
+          },
+        })
+      : null;
+
+  // Read-only table existence checks (head: true) + safe row counts ONLY for public catalog tables
+  const tables: TorahTableDiagnosticItem[] = await Promise.all(
+    EXPECTED_PUBLIC_TABLES.map(async (meta): Promise<TorahTableDiagnosticItem> => {
+      let status: TorahAdminQueryStatus = adminClient ? 'temporary_error' : 'not_configured';
+      let rowCount: number | null = null;
+      let rlsEnabled: boolean | null = null;
+
+      if (adminClient) {
+        try {
+          if (meta.visibility === 'public') {
+            const { count, error } = await adminClient
+              .from(meta.name)
+              .select('id', { count: 'exact', head: true });
+            if (error) {
+              status = classifyAdminDbError(error);
+            } else {
+              rowCount = typeof count === 'number' ? count : 0;
+              status = rowCount === 0 ? 'empty' : 'ok';
+            }
+          } else {
+            const { error } = await adminClient
+              .from(meta.name)
+              .select('*', { head: true, count: 'exact' })
+              .limit(0);
+            status = error ? classifyAdminDbError(error) : 'ok';
+          }
+        } catch (err) {
+          status = classifyAdminDbError(err);
+        }
+      }
+
+      if (anonClient && meta.visibility === 'private') {
+        try {
+          const { error } = await anonClient
+            .from(meta.name)
+            .select('*', { head: true })
+            .limit(0);
+          if (error) {
+            const anonClass = classifyAdminDbError(error);
+            if (anonClass === 'permission_error') rlsEnabled = true;
+            else if (anonClass === 'missing_table') rlsEnabled = null;
+            else rlsEnabled = null;
+          } else {
+            // Anon query succeeded without error — flag as unverified/not blocked
+            rlsEnabled = false;
+          }
+        } catch {
+          rlsEnabled = null;
+        }
+      } else if (anonClient && meta.visibility === 'public' && (status === 'ok' || status === 'empty')) {
+        rlsEnabled = true;
+      }
+
+      const health: TorahDiagnosticHealth =
+        meta.visibility === 'private' && rlsEnabled === false
+          ? 'warning'
+          : statusToHealth(status, true);
+
+      return {
+        name: meta.name,
+        visibility: meta.visibility,
+        status,
+        rlsEnabled,
+        rowCount,
+        health,
+      };
+    }),
+  );
+
+  let rpcStatus: TorahAdminQueryStatus = adminClient || anonClient ? 'temporary_error' : 'not_configured';
+  let rpcAvailable = false;
+  const rpcClient = adminClient || anonClient;
+  if (rpcClient) {
+    try {
+      const { error } = await rpcClient.rpc('match_torah_sources', {
+        query_text: '',
+        query_embedding: null,
+        corpus_filter: null,
+        match_count: 1,
+      });
+      if (error) {
+        rpcStatus = classifyAdminDbError(error);
+        rpcAvailable = false;
+      } else {
+        rpcStatus = 'ok';
+        rpcAvailable = true;
+      }
+    } catch (err) {
+      rpcStatus = classifyAdminDbError(err);
+      rpcAvailable = false;
+    }
+  }
+  const rpcHealth = statusToHealth(rpcStatus, true);
+
+  const privateTables = tables.filter((t) => t.visibility === 'private');
+  const verifiedBlockedCount = privateTables.filter((t) => t.rlsEnabled === true).length;
+  const anyExposedPrivate = privateTables.some((t) => t.rlsEnabled === false);
+  const rlsStatus: TorahDiagnosticHealth = anyExposedPrivate
+    ? 'warning'
+    : verifiedBlockedCount === privateTables.length
+      ? 'healthy'
+      : anonClient
+        ? 'warning'
+        : 'unavailable';
+
+  const dbStatus = combineHealth([
+    ...tables.map((t) => t.health),
+    rpcHealth,
+    rlsStatus,
+  ]);
+
+  const providers: TorahProviderDiagnosticItem[] = [
+    {
+      provider: 'gemini',
+      configured: geminiConfigured,
+      enabled: settings.geminiEnabled,
+      model: settings.geminiModel,
+      status: !geminiConfigured ? 'unavailable' : !settings.geminiEnabled ? 'warning' : 'healthy',
+      errorCategory: !geminiConfigured ? 'missing_key' : !settings.geminiEnabled ? 'disabled' : 'none',
+    },
+    {
+      provider: 'openai',
+      configured: openaiConfigured,
+      enabled: settings.openaiEnabled,
+      model: settings.openaiModel,
+      status: !openaiConfigured ? 'unavailable' : !settings.openaiEnabled ? 'warning' : 'healthy',
+      errorCategory: !openaiConfigured ? 'missing_key' : !settings.openaiEnabled ? 'disabled' : 'none',
+    },
+  ];
+  const activeProviderEntry = providers.find((p) => p.provider === settings.defaultProvider);
+  const aiStatus: TorahDiagnosticHealth =
+    activeProviderEntry?.status === 'healthy'
+      ? 'healthy'
+      : providers.some((p) => p.status === 'healthy')
+        ? 'warning'
+        : 'unavailable';
+
+  let chavrutaRoomsActive: number | null = null;
+  let chavrutaRoomsHealth: TorahDiagnosticHealth = 'unavailable';
+  if (adminClient) {
+    try {
+      const { count, error } = await adminClient
+        .from('chavruta_rooms')
+        .select('id', { count: 'exact', head: true })
+        .is('closed_at', null)
+        .gt('expires_at', nowMs);
+      if (error) {
+        chavrutaRoomsHealth = statusToHealth(classifyAdminDbError(error), true);
+      } else {
+        chavrutaRoomsActive = typeof count === 'number' ? count : 0;
+        chavrutaRoomsHealth = 'healthy';
+      }
+    } catch (err) {
+      chavrutaRoomsHealth = statusToHealth(classifyAdminDbError(err), true);
+    }
+  }
+
+  const livekitStatus: TorahDiagnosticHealth =
+    livekitConfigured && livekitSecretConfigured
+      ? 'healthy'
+      : livekitConfigured
+        ? 'warning'
+        : 'unavailable';
+  const ttsStatus: TorahDiagnosticHealth = geminiConfigured ? 'healthy' : 'unavailable';
+  const realtimeStatus = combineHealth([livekitStatus, ttsStatus, chavrutaRoomsHealth]);
+
+  const sessionsTable = tables.find((t) => t.name === 'torah_ai_sessions');
+  const sessionEndpointStatus: TorahDiagnosticHealth = !supabaseUrl || !publishableKey
+    ? 'unavailable'
+    : sessionsTable?.rlsEnabled === false
+      ? 'warning'
+      : sessionsTable?.status === 'ok'
+        ? 'healthy'
+        : sessionsTable?.health ?? 'unavailable';
+
+  const authStatus = combineHealth(['healthy', sessionEndpointStatus]);
+
+  return {
+    generatedAt: new Date(nowMs).toISOString(),
+    overallStatus: combineHealth([envStatus, dbStatus, aiStatus, realtimeStatus, authStatus]),
+    environment: {
+      supabaseUrl,
+      supabaseProjectRef,
+      classification,
+      hostingRuntime: detectHostingRuntime(runtimeEnv),
+      envPresence,
+      status: envStatus,
+    },
+    database: {
+      tables,
+      matchTorahSourcesRpc: {
+        available: rpcAvailable,
+        status: rpcStatus,
+        health: rpcHealth,
+      },
+      rlsSummary: {
+        verifiedBlockedCount,
+        privateTableCount: privateTables.length,
+        status: rlsStatus,
+      },
+      status: dbStatus,
+    },
+    aiProviders: {
+      defaultProvider: settings.defaultProvider,
+      fallbackProvider: settings.fallbackProvider,
+      providers,
+      status: aiStatus,
+    },
+    realtime: {
+      livekitConfigured: livekitConfigured && livekitSecretConfigured,
+      livekitStatus,
+      ttsConfigured: geminiConfigured,
+      ttsStatus,
+      chavrutaRoomsStatus: chavrutaRoomsHealth,
+      chavrutaRoomsActive,
+      status: realtimeStatus,
+    },
+    auth: {
+      adminAuthorized: true,
+      authMode: admin.authMode,
+      adminEndpointStatus: 'healthy',
+      sessionEndpointStatus,
+      status: authStatus,
     },
   };
 }

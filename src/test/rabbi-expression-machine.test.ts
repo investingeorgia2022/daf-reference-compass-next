@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from "vitest";
 import {
   RABBI_EXPRESSIONS,
   RABBI_EXPRESSION_META,
@@ -6,63 +6,57 @@ import {
   expressionToRabbiState,
   inferRabbiExpressionCue,
   rabbiStateToExpression,
-} from '../features/chavruta/rabbiExpressionMachine';
-import { RABBI_AVRAHAM_SYSTEM_INSTRUCTION } from '../features/chavruta/chavrutaPrompt';
+} from "../features/chavruta/rabbiExpressionMachine";
+import { RABBI_AVRAHAM_SYSTEM_INSTRUCTION } from "../features/chavruta/chavrutaPrompt";
 
-describe('RabbiExpressionMachine', () => {
-  it('supports all five expressive states mapped onto the existing five avatar videos', () => {
-    expect(RABBI_EXPRESSIONS).toEqual([
-      'listening',
-      'thinking',
-      'speaking',
-      'challenging',
-      'aha',
-    ]);
-    expect(rabbiStateToExpression('agreeing')).toBe('aha');
-    expect(expressionToRabbiState('aha')).toBe('agreeing');
-    expect(RABBI_EXPRESSION_META.aha.videoState).toBe('agreeing');
-    expect(RABBI_EXPRESSION_META.challenging.videoState).toBe('challenging');
-    expect(RABBI_EXPRESSION_META.thinking.videoState).toBe('thinking');
-    expect(RABBI_EXPRESSION_META.speaking.videoState).toBe('speaking');
-    expect(RABBI_EXPRESSION_META.listening.videoState).toBe('listening');
+describe("RabbiExpressionMachine", () => {
+  it("supports all five expressive states mapped onto the existing five avatar videos", () => {
+    expect(RABBI_EXPRESSIONS).toEqual(["listening", "thinking", "speaking", "challenging", "aha"]);
+    expect(rabbiStateToExpression("agreeing")).toBe("aha");
+    expect(expressionToRabbiState("aha")).toBe("agreeing");
+    expect(RABBI_EXPRESSION_META.aha.videoState).toBe("agreeing");
+    expect(RABBI_EXPRESSION_META.challenging.videoState).toBe("challenging");
+    expect(RABBI_EXPRESSION_META.thinking.videoState).toBe("thinking");
+    expect(RABBI_EXPRESSION_META.speaking.videoState).toBe("speaking");
+    expect(RABBI_EXPRESSION_META.listening.videoState).toBe("listening");
   });
 
-  it('produces distinct eyebrow and gaze postures for thinking, challenging, and aha', () => {
+  it("produces distinct eyebrow and gaze postures for thinking, challenging, and aha", () => {
     const machine = new RabbiExpressionMachine();
 
     // Thinking: slight gaze toward the Gemara page and lifted focus
-    machine.setBaseState('thinking', { isLive: true, isSpeaking: false });
+    machine.setBaseState("thinking", { isLive: true, isSpeaking: false });
     let snap = machine.step(0);
     for (let t = 50; t <= 1200; t += 50) {
       snap = machine.step(t);
     }
-    expect(snap.expression).toBe('thinking');
+    expect(snap.expression).toBe("thinking");
     expect(snap.gazeX).toBeLessThan(-0.2);
 
     // Challenging: furrowed brow with opposite tilt
-    machine.setBaseState('challenging', { isLive: true, isSpeaking: true });
+    machine.setBaseState("challenging", { isLive: true, isSpeaking: true });
     for (let t = 1250; t <= 2400; t += 50) {
       snap = machine.step(t);
     }
-    expect(snap.expression).toBe('challenging');
+    expect(snap.expression).toBe("challenging");
     expect(snap.browLift).toBeLessThan(0);
 
     // Aha (mapped from agreeing): bright lifted eyebrows
-    machine.triggerOverride('aha', 2000, 2400);
+    machine.triggerOverride("aha", 2000, 2400);
     for (let t = 2450; t <= 3400; t += 50) {
       snap = machine.step(t);
     }
-    expect(snap.expression).toBe('aha');
+    expect(snap.expression).toBe("aha");
     expect(snap.browLift).toBeGreaterThan(0.35);
 
     // Override expires back to base posture cleanly
     snap = machine.step(4500);
-    expect(snap.expression).toBe('challenging');
+    expect(snap.expression).toBe("challenging");
   });
 
-  it('tracks mouth energy faster than gesture energy and detects speaking micro-pauses', () => {
+  it("tracks mouth energy faster than gesture energy and detects speaking micro-pauses", () => {
     const machine = new RabbiExpressionMachine();
-    machine.setBaseState('speaking', { isLive: true, isSpeaking: true });
+    machine.setBaseState("speaking", { isLive: true, isSpeaking: true });
     machine.setAudioLevel(0.85);
 
     let snap = machine.step(0);
@@ -88,9 +82,9 @@ describe('RabbiExpressionMachine', () => {
     expect(snap.microPause).toBe(false);
   });
 
-  it('clamps large frame-drop deltas safely without exploding animation state', () => {
+  it("clamps large frame-drop deltas safely without exploding animation state", () => {
     const machine = new RabbiExpressionMachine();
-    machine.setBaseState('speaking', { isLive: true, isSpeaking: true });
+    machine.setBaseState("speaking", { isLive: true, isSpeaking: true });
     machine.setAudioLevel(1);
     machine.step(0);
     const afterFreeze = machine.step(15_000);
@@ -102,21 +96,21 @@ describe('RabbiExpressionMachine', () => {
     expect(afterFreeze.gestureEnergy).toBeLessThanOrEqual(1);
   });
 
-  it('infers aha and challenging cues across English, Hebrew, and Georgian', () => {
-    expect(inferRabbiExpressionCue('Yasher koach! That distinction holds.')).toBe('aha');
-    expect(inferRabbiExpressionCue('ישר כוח! חידוש יפה מאוד.')).toBe('aha');
-    expect(inferRabbiExpressionCue('ზუსტად! კარგი შენიშვნაა.')).toBe('aha');
-    expect(inferRabbiExpressionCue('Wait a second — where is the proof for that claim?')).toBe(
-      'challenging'
+  it("infers aha and challenging cues across English, Hebrew, and Georgian", () => {
+    expect(inferRabbiExpressionCue("Yasher koach! That distinction holds.")).toBe("aha");
+    expect(inferRabbiExpressionCue("ישר כוח! חידוש יפה מאוד.")).toBe("aha");
+    expect(inferRabbiExpressionCue("ზუსტად! კარგი შენიშვნაა.")).toBe("aha");
+    expect(inferRabbiExpressionCue("Wait a second — where is the proof for that claim?")).toBe(
+      "challenging",
     );
-    expect(inferRabbiExpressionCue('רגע, מנא הני מילי — יש כאן קושיא.')).toBe('challenging');
-    expect(inferRabbiExpressionCue('მაგრამ მოიცადე, სად წერია ეს ტექსტში?')).toBe('challenging');
-    expect(inferRabbiExpressionCue('Let us read the Mishnah.')).toBeNull();
+    expect(inferRabbiExpressionCue("רגע, מנא הני מילי — יש כאן קושיא.")).toBe("challenging");
+    expect(inferRabbiExpressionCue("მაგრამ მოიცადე, სად წერია ეს ტექსტში?")).toBe("challenging");
+    expect(inferRabbiExpressionCue("Let us read the Mishnah.")).toBeNull();
   });
 
-  it('uses fast attack and soft release on the mouth RMS envelope with continuous breathing and head drift', () => {
+  it("uses fast attack and soft release on the mouth RMS envelope with continuous breathing and head drift", () => {
     const machine = new RabbiExpressionMachine();
-    machine.setBaseState('speaking', { isLive: true, isSpeaking: true });
+    machine.setBaseState("speaking", { isLive: true, isSpeaking: true });
 
     // Fast attack on sudden speech onset
     machine.setAudioLevel(0.95);
@@ -137,9 +131,9 @@ describe('RabbiExpressionMachine', () => {
     expect(Math.abs(driftB.headTilt - driftA.headTilt)).toBeLessThan(0.5);
   });
 
-  it('immediately decays mouth and gesture motion on barge-in and keeps mouth closed during user speech', () => {
+  it("immediately decays mouth and gesture motion on barge-in and keeps mouth closed during user speech", () => {
     const machine = new RabbiExpressionMachine();
-    machine.setBaseState('speaking', { isLive: true, isSpeaking: true });
+    machine.setBaseState("speaking", { isLive: true, isSpeaking: true });
     machine.setAudioLevel(0.9);
     machine.step(0);
     for (let t = 50; t <= 400; t += 50) {
@@ -149,7 +143,7 @@ describe('RabbiExpressionMachine', () => {
     // User barges in
     machine.triggerBargeInDecay(400);
     const afterBargeIn = machine.step(480);
-    expect(afterBargeIn.expression).toBe('listening');
+    expect(afterBargeIn.expression).toBe("listening");
     expect(afterBargeIn.mouthEnergy).toBeLessThan(0.08);
     const settled = machine.step(560);
     expect(settled.mouthEnergy).toBe(0);
@@ -160,14 +154,20 @@ describe('RabbiExpressionMachine', () => {
     expect(whileUserSpeaks.mouthEnergy).toBe(0);
   });
 
-  it('tightens Rabbi Avraham system prompt for concise turns, svara vs. raya, calm pushback, and natural pacing', () => {
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/1–3 crisp sentences/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Socratic follow-up question/i);
+  it("enforces the always-deep Iyun default with source-grounded reasoning and authentic Chavruta pedagogy", () => {
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toContain("ALWAYS DEEP IYUN DEFAULT");
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Opening greetings only/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/1–2 sentences/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/EVERY substantive question/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/one-sentence summary/i);
     expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/textual proof/i);
     expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/svara/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/ask incisive Chavruta questions/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/one focused \*kushya\*/i);
     expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Push back calmly/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Minimal filler/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/no theatrical exaggeration/i);
-    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(/Weave Hebrew\/Aramaic terms smoothly/i);
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).toMatch(
+      /authentic Hebrew\/Aramaic Torah terminology/i,
+    );
+    expect(RABBI_AVRAHAM_SYSTEM_INSTRUCTION).not.toContain("Quick Clarification");
   });
 });

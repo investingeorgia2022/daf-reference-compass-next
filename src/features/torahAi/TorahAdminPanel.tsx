@@ -10,9 +10,11 @@ import {
   Save,
   Shield,
   Sliders,
+  Stethoscope,
   Trash2,
   X,
 } from 'lucide-react';
+import { TorahAdminDiagnosticsModal } from './TorahAdminDiagnosticsModal';
 import type { TorahAiLang } from './torahAiTypes';
 import type {
   TorahAdminAuditEntry,
@@ -38,6 +40,7 @@ const LABELS = {
     title: 'ადმინისტრირების პანელი',
     subtitle: 'რეალური სტატისტიკა, AI პროვაიდერები, კვოტები და გადამოწმებული კონტენტი',
     tabs: { overview: 'მიმოხილვა', providers: 'პროვაიდერები', quotas: 'კვოტები', content: 'კონტენტი', audit: 'აუდიტი' },
+    diagnosticsBtn: 'დიაგნოსტიკა',
     refresh: 'განახლება',
     save: 'შენახვა',
     saved: 'შენახულია',
@@ -117,6 +120,7 @@ const LABELS = {
     title: 'לוח ניהול',
     subtitle: 'נתונים אמיתיים, ספקי AI, מכסות ותוכן מאומת',
     tabs: { overview: 'סקירה', providers: 'ספקים', quotas: 'מכסות', content: 'תוכן', audit: 'ביקורת' },
+    diagnosticsBtn: 'אבחון',
     refresh: 'רענון',
     save: 'שמירה',
     saved: 'נשמר',
@@ -196,6 +200,7 @@ const LABELS = {
     title: 'Admin Dashboard',
     subtitle: 'Live platform metrics, hybrid AI providers, quotas, and curated source content',
     tabs: { overview: 'Overview', providers: 'Providers', quotas: 'Quotas', content: 'Content', audit: 'Audit' },
+    diagnosticsBtn: 'Diagnostics',
     refresh: 'Refresh',
     save: 'Save',
     saved: 'Saved',
@@ -309,6 +314,7 @@ export const TorahAdminPanel: React.FC<TorahAdminPanelProps> = ({
   const [tab, setTab] = useState<'overview' | 'providers' | 'quotas' | 'content' | 'audit'>('overview');
   const [adminKey, setAdminKey] = useState('');
   const [loading, setLoading] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [stats, setStats] = useState<TorahAdminDashboardStats | null>(null);
@@ -455,6 +461,17 @@ export const TorahAdminPanel: React.FC<TorahAdminPanelProps> = ({
           <p className="mt-1 text-xs sm:text-sm text-[#B7B0A1]">{s.subtitle}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {stats && settings && (
+            <button
+              type="button"
+              data-testid="torah-admin-diagnostics-button"
+              onClick={() => setDiagnosticsOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C69E4B]/38 bg-[#121620] px-3 text-xs font-medium text-[#DFC27C] hover:border-[#DFC27C]/70 hover:text-[#FFF6DC] cursor-pointer"
+            >
+              <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{s.diagnosticsBtn}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void loadAdmin()}
@@ -1017,6 +1034,15 @@ export const TorahAdminPanel: React.FC<TorahAdminPanelProps> = ({
             </div>
           )}
         </>
+      )}
+
+      {stats && settings && (
+        <TorahAdminDiagnosticsModal
+          lang={lang}
+          open={diagnosticsOpen}
+          authHeaders={authHeaders}
+          onClose={() => setDiagnosticsOpen(false)}
+        />
       )}
     </div>
   );

@@ -3,6 +3,7 @@ import { ensureChavrutaRuntimeEnv } from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
 import { isValidUuid } from '@/server/torahAiAuth';
 import {
+  buildAdminDiagnosticsReport,
   createServiceRoleClient,
   getPlatformAdminStats,
   sanitizeCuratedContentInput,
@@ -55,6 +56,12 @@ export async function handleTorahAdminGet(request: Request): Promise<Response> {
   const auth = await verifyTorahAdmin(request, runtimeEnv);
   if (!auth.ok) {
     return json({ error: auth.code, message: auth.message }, auth.status);
+  }
+
+  const url = new URL(request.url);
+  if (url.searchParams.get('include') === 'diagnostics') {
+    const diagnostics = await buildAdminDiagnosticsReport(auth.admin, runtimeEnv);
+    return json({ ok: true, diagnostics });
   }
 
   const { stats, settings, auditLog } = await getPlatformAdminStats(runtimeEnv);

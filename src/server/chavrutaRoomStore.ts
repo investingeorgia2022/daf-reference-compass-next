@@ -128,6 +128,7 @@ const RUNTIME_ENV_KEY = '__chavrutaRuntimeEnv__';
 const RUNTIME_ROOMS_BINDING_KEY = '__chavrutaRoomsNamespace__';
 const ALLOWED_RUNTIME_ENV_KEYS = [
   'SUPABASE_URL',
+  'SUPABASE_PUBLISHABLE_KEY',
   'SUPABASE_SERVICE_ROLE_KEY',
   'ALLOW_BYOK',
   'CHAVRUTA_ALLOWED_ORIGINS',
@@ -143,6 +144,10 @@ const ALLOWED_RUNTIME_ENV_KEYS = [
   'LIVEKIT_API_KEY',
   'LIVEKIT_API_SECRET',
   'GEMINI_API_KEY',
+  'OPENAI_API_KEY',
+  'STRIPE_SECRET_KEY',
+  'PADDLE_API_KEY',
+  'APP_URL',
 ] as const;
 
 export type ChavrutaRuntimeEnvKey = (typeof ALLOWED_RUNTIME_ENV_KEYS)[number];
