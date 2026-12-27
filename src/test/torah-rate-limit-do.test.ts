@@ -62,7 +62,7 @@ describe('TorahRateLimitDurableObject', () => {
     const results = await Promise.all(
       Array.from({ length: 20 }, (_, i) => limit(limiter, { maxRequests: 5, now: 1_000_000 + i })),
     );
-    expect(results.filter((result) => result.body.allowed).toHaveLength(5);
+    expect(results.filter((result) => result.body.allowed)).toHaveLength(5);
     expect(results.filter((result) => result.body.allowed === false)).toHaveLength(15);
   });
 
