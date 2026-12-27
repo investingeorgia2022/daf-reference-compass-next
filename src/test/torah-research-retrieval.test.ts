@@ -199,6 +199,34 @@ describe('per-question Torah evidence retrieval helpers', () => {
     );
   });
 
+  it('keeps an explicitly requested exact source when pgvector fills the entire source budget', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Explain Shulchan Arukh Orach Chayim 263:10',
+      scope: 'all',
+      maxSources: 10,
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => Array.from({ length: 10 }, (_, index) => ({
+          canonical_ref: 'General source ' + index,
+          corpus: 'halacha',
+          he_text: 'טקסט מקור ' + index,
+          en_text: 'General source text ' + index,
+        })),
+        sefariaLookup: async (args) => args.ref?.includes('Shulchan Arukh')
+          ? {
+              found: true,
+              ref: 'Shulchan Arukh, Orach Chayim 263:10',
+              textHe: 'המדליק נר של שבת מברך.',
+            }
+          : { found: false },
+      },
+    });
+    expect(result.sources).toHaveLength(10);
+    expect(result.sources.some((source) =>
+      source.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:10',
+    )).toBe(true);
+  });
+
   it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
     expect(buildContemporaryHalachicSearchQueries('When does Shabbat begin?')).toEqual([]);
   });
