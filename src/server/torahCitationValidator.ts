@@ -905,29 +905,39 @@ export function validateAndBuildTorahAnswer(params: {
     const topic = cleanSafeText(rec['topic'], 180);
     const summary = cleanSafeText(rec['summary'], 420);
     if (!topic || !summary) continue;
-    const authorities = Array.isArray(rec['authorities'])
-      ? (rec['authorities'] as unknown[])
-          .filter((a): a is string => typeof a === 'string' && a.trim().length > 1 && !containsLeakedInternalToken(a))
-          .map((a) => a.trim().slice(0, 80))
-          .slice(0, 6)
-      : [];
-    const sourceIds = [...new Set(filterVerifiedSourceIds(rec['sourceIds'], verifiedIds))];
-    const distinctAuthorities = [...new Set(authorities.map((authority) => authority.toLocaleLowerCase()))];
-    const citedSources = sourceIds
-      .map((sourceId) => sourceById.get(sourceId))
-      .filter((source): source is RetrievedTorahSource => Boolean(source));
-    const attributedAuthorities = distinctAuthorities.filter((authority) =>
-      citedSources.some((source) =>
-        [source.book, source.canonicalRef].some((identity) =>
-          typeof identity === 'string' && identity.toLocaleLowerCase().includes(authority),
-        ),
-      ),
-    );
-    // A declared disagreement needs at least two independently retrieved, verified
-    // source records and two separately named authorities that actually match those
-    // cited works. Otherwise it is an unsubstantiated model assertion.
-    if (sourceIds.length < 2 || attributedAuthorities.length < 2) continue;
-    conflicts.push({ topic, authorities: [...new Set(authorities)], summary, sourceIds });
+    const rawPositions = Array.isArray(rec['positions']) ? rec['positions'] : [];
+    const positions: NonNullable<TorahOpinionConflict['positions']> = [];
+    for (const rawPosition of rawPositions) {
+      if (!rawPosition || typeof rawPosition !== 'object' || Array.isArray(rawPosition)) continue;
+      const positionRecord = rawPosition as Record<string, unknown>;
+      const authority = cleanSafeText(positionRecord['authority'], 100);
+      const sourceId = typeof positionRecord['sourceId'] === 'string'
+        ? positionRecord['sourceId'].trim().toUpperCase()
+        : '';
+      const position = cleanSafeText(positionRecord['position'], 360);
+      const passageExcerpt = cleanShortText(positionRecord['passageExcerpt'], 500);
+      const source = sourceById.get(sourceId);
+      const citationVerified = verifiedCitations.some((citation) => citation.sourceId === sourceId);
+      const sourceText = source
+        ? [source.heText, source.enText, source.kaText].filter(Boolean).join(' ')
+        : '';
+      const excerptNormalized = passageExcerpt ? normalizeForQuoteMatch(passageExcerpt) : '';
+      const sourceNormalized = normalizeForQuoteMatch(sourceText);
+      const authorityMatchesSource = Boolean(source && authority && [source.book, source.canonicalRef, source.author]
+        .some((identity) => typeof identity === 'string' && identity.toLocaleLowerCase().includes(authority.toLocaleLowerCase())));
+      if (!authority || !source || !citationVerified || !position || !passageExcerpt ||
+          excerptNormalized.length < 12 || !sourceNormalized.includes(excerptNormalized) || !authorityMatchesSource) continue;
+      if (positions.some((entry) => entry.sourceId === sourceId || entry.authority.toLocaleLowerCase() === authority.toLocaleLowerCase())) continue;
+      positions.push({ authority, sourceId, position, passageExcerpt });
+      if (positions.length >= 2) break;
+    }
+    const sourceIds = [...new Set(positions.map((position) => position.sourceId))];
+    const authorities = [...new Set(positions.map((position) => position.authority))];
+    // A disagreement is retained only when BOTH sides have their own verified citation,
+    // an authority matching that work, and an exact passage excerpt from the retrieved text.
+    // Merely retrieving Sephardic and Ashkenazic sources is not evidence of contradiction.
+    if (positions.length !== 2 || sourceIds.length !== 2 || authorities.length !== 2) continue;
+    conflicts.push({ topic, authorities, summary, sourceIds, positions });
     if (conflicts.length >= 4) break;
   }
 
