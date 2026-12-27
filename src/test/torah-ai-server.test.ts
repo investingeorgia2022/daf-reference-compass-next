@@ -940,8 +940,8 @@ describe('halachic conflict evidence validation', () => {
           summary: 'The cited authorities present different approaches.',
           sourceIds: ['S1', 'S2'],
           positions: [
-            { authority: 'Mishnah Berurah', sourceId: 'S1', position: 'Position A', passageExcerpt: 'MB verified excerpt about candle lighting.' },
-            { authority: 'Yalkut Yosef', sourceId: 'S2', position: 'Position B', passageExcerpt: 'Yalkut verified excerpt about candle lighting.' },
+            { authority: 'Mishnah Berurah', sourceId: 'S1', position: 'Requires the candles to be lit before the local deadline', passageExcerpt: 'MB verified excerpt about candle lighting.' },
+            { authority: 'Yalkut Yosef', sourceId: 'S2', position: 'Permits lighting later under the stated local custom', passageExcerpt: 'Yalkut verified excerpt about candle lighting.' },
           ],
         }],
       }),
