@@ -680,6 +680,7 @@ export function buildTorahResearchPlan(query: string): string[] {
   ];
   if (/סეფარდ|ספרד|אשכנז|אשכנזי|sephard|ashkenaz|מנהג|מינהג|minhag|tradition|custom|სეფარდ|აშკენაზ|ჩვეულებ|ტრადიცი/i.test(q)) {
     plan.push('Compare Sephardic, Ashkenazic, and shared practice separately; do not infer a community-wide custom from one authority.');
+    plan.push('Seek relevant contemporary responsa and halachic works for each tradition; cite them only when their exact retrieved text is available, otherwise state that the modern-source check remains unverified.');
   }
   if (/תנאי|תנאי|condition|stipulat|accept|קבלת שבת|הדלקת נרות|שבת|shabbat|candle|lighting|work|מלאכה|מלאכות|შაბათ|სანთ|პირობ|სამუშაო/i.test(q)) {
     plan.push('Examine timing, conditions, exceptions, and practical consequences separately; distinguish the legal rule from custom and recommended practice.');
