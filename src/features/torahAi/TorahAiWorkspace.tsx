@@ -2192,7 +2192,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         <aside
           data-testid="torah-sources-rail"
           className={`${
-            sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden lg:flex'
+            sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden'
           } w-72 xl:w-[22rem] flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
