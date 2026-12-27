@@ -250,6 +250,13 @@ export interface TorahOpinionConflict {
   authorities: string[];
   summary: string;
   sourceIds: string[];
+  /** Two separately attributed positions, each anchored to an exact retrieved passage. */
+  positions?: Array<{
+    authority: string;
+    sourceId: string;
+    position: string;
+    passageExcerpt: string;
+  }> | undefined;
 }
 
 export interface TorahLayerSummary {
