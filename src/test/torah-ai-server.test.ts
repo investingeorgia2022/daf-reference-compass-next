@@ -754,3 +754,39 @@ describe('Sefaria exact-reference safety', () => {
     )).toBe(false);
   });
 });
+
+
+describe('explicit citations do not fall through to broad Sefaria search', () => {
+  it('does not accept unrelated topic-search hits when an exact source was requested', async () => {
+    const calls: Array<{ ref?: string; query?: string }> = [];
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Yabia Omer Orach Chayim 2:16',
+      scope: 'halacha',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async (args) => {
+          calls.push(args);
+          if (args.ref) {
+            return {
+              found: true,
+              ref: 'Shulchan Arukh, Orach Chayim 2:1',
+              textHe: 'דין לבישת בגדים',
+              textEn: 'Rules of dressing.',
+            };
+          }
+          return {
+            found: true,
+            ref: 'Shulchan Arukh, Orach Chayim 2:1',
+            textHe: 'דין לבישת בגדים',
+            textEn: 'Rules of dressing.',
+          };
+        },
+      },
+    });
+    expect(calls.some((call) => Boolean(call.query))).toBe(false);
+    expect(result.sources.some((source) =>
+      source.canonicalRef === 'Shulchan Arukh, Orach Chayim 2:1',
+    )).toBe(false);
+  });
+});
