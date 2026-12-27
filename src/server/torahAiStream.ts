@@ -20,9 +20,9 @@ import {
 import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
 import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
 
-export const FIRST_CHUNK_TIMEOUT_MS = 12_000;
-export const STREAM_IDLE_TIMEOUT_MS = 20_000;
-export const STREAM_MAX_DURATION_MS = 90_000;
+export const FIRST_CHUNK_TIMEOUT_MS = 30_000;
+export const STREAM_IDLE_TIMEOUT_MS = 30_000;
+export const STREAM_MAX_DURATION_MS = 180_000;
 
 export interface StreamTimeoutOptions {
   firstChunkMs?: number | undefined;
@@ -203,6 +203,86 @@ export function resolveTorahProvider(
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
   if (openAiResolved.source === 'byok' && openAiResolved.apiKey) return tryOpenAi()!;
   return tryGemini() ?? tryOpenAi() ?? { provider: 'none', apiKey: '', source: 'none', model: '' };
+}
+
+/**
+ * Independent Gemini Pro review of a GPT-authored halachic answer.
+ * The reviewer may correct unsupported reasoning, but is forbidden to add
+ * sources or quotations not present in the verified retrieval payload.
+ * Failures are non-fatal: the original GPT draft still passes through the
+ * deterministic citation validator and is never silently replaced by guesses.
+ */
+export async function reviewTorahAnswerWithGemini(params: {
+  request: Request;
+  runtimeEnv?: unknown;
+  question: string;
+  draft: string;
+  retrievedSources: RetrievedTorahSource[];
+  signal?: AbortSignal | undefined;
+  fetchImpl?: typeof fetch;
+}): Promise<string | null> {
+  if (params.signal?.aborted || !params.draft.trim()) return null;
+  const reviewer = resolveTorahProvider(params.request, 'gemini', params.runtimeEnv);
+  if (reviewer.provider !== 'gemini' || !reviewer.apiKey) return null;
+
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  params.signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), 45_000);
+  const sourceContext = buildSourcesContextBlock(params.retrievedSources);
+  const reviewPrompt = [
+    'You are an independent senior halachic source auditor reviewing a draft written by another AI.',
+    'Your task is to return a corrected, complete answer in the same language as the draft.',
+    'Use ONLY the VERIFIED SOURCE PASSAGES below. Do not introduce any new source, authority, quotation, reference, siman, seif, seif katan, or minhag.',
+    'Check every halachic claim against the exact supplied text. Remove or qualify claims not entailed by those texts.',
+    'Keep Sephardic and Ashkenazic customs distinct; never generalize one community practice to all communities.',
+    'Separate explicit source statements, later interpretation, and your synthesis. Distinguish din, minhag, recommendation, dispute, and practical application.',
+    'Preserve the draft metadata block delimiters and valid JSON metadata at the end. Update it consistently with any corrections.',
+    'If evidence is insufficient, state that plainly instead of filling gaps. Do not reveal private chain-of-thought; provide only the corrected answer.',
+    '',
+    'VERIFIED SOURCE PASSAGES:',
+    sourceContext,
+    '',
+    'USER QUESTION:',
+    params.question.slice(0, 4000),
+    '',
+    'DRAFT TO AUDIT:',
+    params.draft.slice(0, 24000),
+  ].join('\n');
+
+  try {
+    const fetchImpl = params.fetchImpl ?? fetch;
+    const response = await fetchImpl(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-argon:generateContent',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-goog-api-key': reviewer.apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: 'Independently audit source-grounded halachic answers. Accuracy and source fidelity outrank fluency.' }],
+          },
+          contents: [{ role: 'user', parts: [{ text: reviewPrompt }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 12000 },
+        }),
+        signal: controller.signal,
+      },
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim() ?? '';
+    if (!text || data.candidates?.[0]?.finishReason === 'SAFETY') return null;
+    return text.slice(0, 28000);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    params.signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
@@ -551,8 +631,9 @@ async function* streamFromOpenAi(
   if (externalSignal?.aborted) return;
   const deadline = createStreamDeadline(externalSignal, timeouts);
 
+  const isReasoningModel = provider.model.startsWith('gpt-6');
   const messages = [
-    { role: 'system', content: systemPrompt },
+    { role: isReasoningModel ? 'developer' : 'system', content: systemPrompt },
     ...history.slice(-10).map((t) => ({ role: t.role, content: t.content.slice(0, 3500) })),
     { role: 'user', content: question.slice(0, 4000) },
   ];
@@ -567,9 +648,9 @@ async function* streamFromOpenAi(
       body: JSON.stringify({
         model: provider.model,
         stream: true,
-        ...(provider.model.startsWith('gpt-6')
-          ? { max_completion_tokens: 3200 }
-          : { temperature: 0.2, max_tokens: 2600 }),
+        ...(isReasoningModel
+          ? { reasoning_effort: 'high', max_completion_tokens: 10000 }
+          : { temperature: 0.2, max_tokens: 6000 }),
         messages,
       }),
       signal: deadline.signal,
