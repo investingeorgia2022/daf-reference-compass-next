@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildTorahEvidenceMatrix,
   extractTorahResearchQuestions,
   mergeTorahRetrievalOutputs,
   type RetrievalOutput,
@@ -15,6 +16,35 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[0]).toContain('מתי מתקבלת שבת');
     expect(queries[1]).toContain('מנהג ספרדי');
     expect(queries[2]).toContain('להמשיך במלאכה');
+  });
+
+  it('maps each subquestion to only the source IDs retrieved for it', () => {
+    const source = (canonicalRef: string, sourceId: string) => ({
+      sourceId,
+      corpus: 'halacha' as const,
+      canonicalRef,
+      book: 'Orach Chayim',
+      tradition: 'general' as const,
+      rulingKind: 'din' as const,
+      sourceUrl: 'https://www.sefaria.org/',
+      retrievalOrigin: 'sefaria' as const,
+      score: 0.9,
+    });
+    const first = source('Shulchan Arukh, Orach Chayim 263:10', 'S1');
+    const second = source('Mishnah Berurah 263:43', 'S2');
+    const outputs: RetrievalOutput[] = [
+      { sources: [first], pgvectorCount: 0, sefariaCount: 1, usedFallback: true },
+      { sources: [second], pgvectorCount: 0, sefariaCount: 1, usedFallback: true },
+      { sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: true },
+    ];
+    const merged = mergeTorahRetrievalOutputs(outputs);
+    const matrix = buildTorahEvidenceMatrix(['Question one', 'Question two', 'Question three'], outputs, merged);
+    expect(matrix[0]).toContain('S1');
+    expect(matrix[0]).not.toContain('S2');
+    expect(matrix[1]).toContain('S2');
+    expect(matrix[1]).not.toContain('S1');
+    expect(matrix[2]).toContain('NONE');
+    expect(matrix[2]).toContain('do not infer or fabricate');
   });
 
   it('keeps an unnumbered question as one retrieval query', () => {
