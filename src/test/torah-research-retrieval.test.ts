@@ -18,6 +18,26 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[2]).toContain('להמשיך במלאכה');
   });
 
+  it('splits escaped Markdown numbering and bold question lines into five independent searches', () => {
+    const query = [
+      'შაბათის სანთლების საკითხი — უპასუხე ხუთივე პუნქტს.',
+      '1\\. **როდის ითვლება შაბათი მიღებულად სანთლების ანთების შემდეგ?**',
+      '2\\. რა განსხვავებაა სეფარდულ და აშკენაზურ წეს-ჩვეულებებს შორის?',
+      '3\\. შეუძლია თუ არა ქალს ანთების შემდეგ აკრძალული საქმის გაგრძელება?',
+      '4\\. რა მნიშვნელობა აქვს წინასწარ תנאי-ს?',
+      '5\\. რა წერია ზუსტად שולחן ערוך או״ח רס״ג סעיף י׳ და משנה ברורה ס״ק מ״ג–מ״ד-ში?',
+    ].join('\\n');
+    const queries = extractTorahResearchQuestions(query);
+    expect(queries).toHaveLength(5);
+    expect(queries[0]).toContain('შაბათის სანთლების საკითხი');
+    expect(queries[0]).toContain('როდის ითვლება შაბათი მიღებულად');
+    expect(queries[1]).toContain('სეფარდულ და აშკენაზურ');
+    expect(queries[2]).toContain('აკრძალული საქმის გაგრძელება');
+    expect(queries[3]).toContain('წინასწარ תנאי');
+    expect(queries[4]).toContain('משנה ברורה');
+    expect(queries[0]).not.toContain('სეფარდულ და აშკენაზურ');
+  });
+
   it('allocates the limited source budget fairly across five subquestions', () => {
     const outputs: RetrievalOutput[] = Array.from({ length: 5 }, (_, index) => ({
       sources: Array.from({ length: 4 }, (_, depth) => ({
