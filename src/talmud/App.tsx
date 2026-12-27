@@ -101,7 +101,6 @@ import {
 import { SearchableSelect, SelectOption } from './components/SearchableSelect';
 import { VoiceSearchMicButton } from './components/VoiceSearchMicButton';
 import { WindowsWindowControls } from './components/WindowsWindowControls';
-import type { ClassicTalmudDafProps } from './components/ClassicTalmudDaf';
 import { WordSentencePopover } from './components/WordSentencePopover';
 import { SmartStudyPanels } from './components/SmartStudyPanels';
 import { VoiceAndAiNavModal } from './components/VoiceAndAiNavModal';
