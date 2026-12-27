@@ -142,7 +142,7 @@ async function main() {
       throw new Error('Promotion requires --promote-batch <id> --confirm-golden-queries.');
     }
     const filter = encodeURIComponent(batch);
-    const rows = await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false&select=id,canonical_ref,book,corpus,tradition,ruling_kind,he_text,embedding,embedding_model,embedding_dim,source_url,source_meta,content_sha256');
+    const rows = await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false&select=id,canonical_ref,book,corpus,tradition,ruling_kind,he_text,en_text,ka_text,embedding,embedding_model,embedding_dim,source_url,source_meta,content_sha256');
     if (!rows.length) throw new Error('No unverified rows for batch ' + batch);
     for (const row of rows) {
       if (!validPromotionRow(row)) {
