@@ -65,28 +65,28 @@ export interface RetrievalOutput {
 function normalizeNumberedResearchLine(line: string): string {
   return line
     .trim()
-    .replace(/^(?:[-*]\\s*)?/, '')
-    .replace(/^\\*\\*/, '')
-    .replace(/\\*\\*$/, '')
-    .replace(/\\\\([.)])/g, '$1')
+    .replace(/^(?:[-*]\s*)?/, '')
+    .replace(/^\*\*/, '')
+    .replace(/\*\*$/, '')
+    .replace(/\\([.)])/g, '$1')
     .trim();
 }
 
 export function extractTorahResearchQuestions(query: string, maxQuestions = 5): string[] {
-  const lines = query.split(/\\r?\\n/);
+  const lines = query.split(/\r?\n/);
   const numbered: string[] = [];
   for (const line of lines) {
     const normalizedLine = normalizeNumberedResearchLine(line);
-    const match = normalizedLine.match(/^(\\d{1,2})[.)]\\s+(.+?)\\s*$/);
+    const match = normalizedLine.match(/^(\d{1,2})[.)]\s+(.+?)\s*$/);
     if (match) {
-      const question = match[2].replace(/^\\*\\*|\\*\\*$/g, '').trim();
+      const question = match[2].replace(/^\*\*|\*\*$/g, '').trim();
       if (question.length >= 8) numbered.push(question.slice(0, 700));
     }
   }
   if (numbered.length < 2) return [query.trim().slice(0, 500)];
   const context = lines
-    .filter((line) => !/^(\\d{1,2})[.)]\\s+/.test(normalizeNumberedResearchLine(line)))
-    .join(' ').replace(/\\s+/g, ' ').trim().slice(0, 220);
+    .filter((line) => !/^(\d{1,2})[.)]\s+/.test(normalizeNumberedResearchLine(line)))
+    .join(' ').replace(/\s+/g, ' ').trim().slice(0, 220);
   return numbered.slice(0, Math.max(1, Math.min(maxQuestions, 5))).map((part) =>
     (context ? context + ' — ' + part : part).slice(0, 500),
   );
