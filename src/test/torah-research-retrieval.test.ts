@@ -108,6 +108,36 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(calls.some((call) => call.query && !call.query.startsWith('Yabia Omer') && !call.query.startsWith('Chazon Ovadia'))).toBe(true);
   });
 
+  it('runs a general topical fallback when pgvector has sparse evidence and supplemental searches return no text', async () => {
+    const calls: Array<{ ref?: string; query?: string }> = [];
+    await retrieveVerifiedTorahSources({
+      query: 'מנהג ספרדי בהדלקת נרות שבת',
+      scope: 'all',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [{
+          canonical_ref: 'Shabbat 2a',
+          corpus: 'talmud',
+          he_text: 'טקסט מקור לבדיקה',
+          en_text: 'Source text for testing',
+        }],
+        sefariaLookup: async (args) => {
+          calls.push(args);
+          return { found: false };
+        },
+      },
+    });
+    expect(calls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ query: 'Yabia Omer Yechaveh Daat Shabbat candle lighting acceptance' }),
+      expect.objectContaining({ query: 'Chazon Ovadia Yalkut Yosef Shabbat candles lighting' }),
+    ]));
+    expect(calls.some((call) =>
+      call.query &&
+      !call.query.startsWith('Yabia Omer') &&
+      !call.query.startsWith('Chazon Ovadia')
+    )).toBe(true);
+  });
+
   it('allocates the limited source budget fairly across five subquestions', () => {
     const outputs: RetrievalOutput[] = Array.from({ length: 5 }, (_, index) => ({
       sources: Array.from({ length: 4 }, (_, depth) => ({
