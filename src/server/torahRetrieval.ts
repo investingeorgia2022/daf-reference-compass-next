@@ -63,18 +63,18 @@ export interface RetrievalOutput {
 
 /** Split numbered user questions into independent retrieval queries, retaining shared context. */
 export function extractTorahResearchQuestions(query: string, maxQuestions = 5): string[] {
-  const lines = query.split(/\\r?\\n/);
+  const lines = query.split(/\r?\n/);
   const numbered: string[] = [];
   for (const line of lines) {
-    const match = line.trim().match(/^(?:[-*]\\s*)?(?:\\*\\*)?(\\d{1,2})[.)]\\s+(.+?)\\*{0,2}$/);
+    const match = line.trim().match(/^(?:[-*]\s*)?(?:\*\*)?(\d{1,2})[.)]\s+(.+?)\*{0,2}$/);
     if (match && match[2].trim().length >= 8) numbered.push(match[2].trim().slice(0, 700));
   }
   if (numbered.length < 2) return [query.trim().slice(0, 500)];
   const context = lines
-    .filter((line) => !/^(?:[-*]\\s*)?(?:\\*\\*)?\\d{1,2}[.)]\\s+/.test(line.trim()))
-    .join(' ').replace(/\\s+/g, ' ').trim().slice(0, 220);
+    .filter((line) => !/^(?:[-*]\s*)?(?:\*\*)?\d{1,2}[.)]\s+/.test(line.trim()))
+    .join(' ').replace(/\s+/g, ' ').trim().slice(0, 220);
   return numbered.slice(0, Math.max(1, Math.min(maxQuestions, 5))).map((part) =>
-    (context ? `${context} — ${part}` : part).slice(0, 500),
+    (context ? context + ' — ' + part : part).slice(0, 500),
   );
 }
 
@@ -87,7 +87,7 @@ export function mergeTorahRetrievalOutputs(outputs: RetrievalOutput[], maxSource
       const key = source.canonicalRef.trim().toLowerCase();
       if (!key || seen.has(key) || sources.length >= maxSources) continue;
       seen.add(key);
-      sources.push({ ...source, sourceId: `S${sources.length + 1}` });
+      sources.push({ ...source, sourceId: 'S' + (sources.length + 1) });
     }
   }
   return {
@@ -96,6 +96,27 @@ export function mergeTorahRetrievalOutputs(outputs: RetrievalOutput[], maxSource
     sefariaCount: outputs.reduce((sum, output) => sum + output.sefariaCount, 0),
     usedFallback: outputs.length > 0 && outputs.every((output) => output.usedFallback),
   };
+}
+
+/** Build a prompt-side evidence matrix that preserves which subquestion found each source. */
+export function buildTorahEvidenceMatrix(
+  questions: string[],
+  outputs: RetrievalOutput[],
+  merged: RetrievalOutput,
+): string[] {
+  const idsByRef = new Map(merged.sources.map((source) => [source.canonicalRef.trim().toLowerCase(), source.sourceId]));
+  return questions.map((question, index) => {
+    const output = outputs[index];
+    const refs = (output?.sources ?? [])
+      .map((source) => idsByRef.get(source.canonicalRef.trim().toLowerCase()))
+      .filter((id): id is string => Boolean(id));
+    const uniqueRefs = [...new Set(refs)];
+    return 'Evidence matrix — subquestion ' + (index + 1) + ': ' + question +
+      '\nRetrieved source IDs: ' + (uniqueRefs.length ? uniqueRefs.join(', ') : 'NONE') + '. ' +
+      (uniqueRefs.length
+        ? 'Answer this subquestion only from these sources or explicitly state that evidence is incomplete.'
+        : 'No source was retrieved for this subquestion; do not infer or fabricate an answer.');
+  });
 }
 
 function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
