@@ -1366,23 +1366,31 @@ export async function retrieveVerifiedTorahSources(params: {
     }
   }
 
+  const normalizeExactRef = (value: string) =>
+    value.toLowerCase().replace(/_/g, ' ').replace(/[’'״׳".,]/g, '').replace(/\\s+/g, ' ').trim();
+
   const runDirectRefWithRetry = async (ref: string): Promise<SefariaLookupResult> => {
     const first = await withTimeout(
       sefariaFn({ ref, maxChars: 2400 }),
       SEFARIA_TIMEOUT_MS,
       { found: false, reason: 'sefaria_lookup_timeout' },
     );
-    if (
-      !first.found &&
+    const result = !first.found &&
       (first.reason === 'sefaria_lookup_timeout' || first.reason === 'sefaria_lookup_error')
-    ) {
-      return withTimeout(
-        sefariaFn({ ref, maxChars: 2400 }),
-        SEFARIA_TIMEOUT_MS,
-        { found: false, reason: 'sefaria_lookup_timeout' },
-      );
+      ? await withTimeout(
+          sefariaFn({ ref, maxChars: 2400 }),
+          SEFARIA_TIMEOUT_MS,
+          { found: false, reason: 'sefaria_lookup_timeout' },
+        )
+      : first;
+
+    // Some search fallbacks/redirects may return a different Sefaria ref with
+    // real text. A direct citation is valid only if the returned canonical ref
+    // is the exact requested passage (after harmless punctuation normalization).
+    if (result.found && normalizeExactRef(result.ref || ref) !== normalizeExactRef(ref)) {
+      return { found: false, reason: 'direct_ref_mismatch' };
     }
-    return first;
+    return result;
   };
 
   // Contemporary authority checks are mandatory when the user asks for a Sephardic comparison,
