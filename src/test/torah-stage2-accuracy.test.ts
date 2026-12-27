@@ -93,7 +93,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
       'How do Sephardic and Ashkenazi rule on Orach Chayim 253:1?',
       'halacha',
     );
-    expect(paired).toContain('Mishnah Berurah 253');
+    expect(paired).toContain('Mishnah Berurah 253:1');
 
     const result = await retrieveVerifiedTorahSources({
       query: 'Orach Chayim 253:1 Shabbat cooking',
