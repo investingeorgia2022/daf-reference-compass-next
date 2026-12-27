@@ -925,18 +925,19 @@ export function validateAndBuildTorahAnswer(params: {
       const sourceNormalized = normalizeForQuoteMatch(sourceText);
       const authorityMatchesSource = Boolean(source && authority && [source.book, source.canonicalRef, source.author]
         .some((identity) => typeof identity === 'string' && identity.toLocaleLowerCase().includes(authority.toLocaleLowerCase())));
-      if (!authority || !source || !citationVerified || !position || !passageExcerpt ||
+      if (!authority || !source || !citationVerified || !position || position.length < 20 || !passageExcerpt ||
           excerptNormalized.length < 12 || !sourceNormalized.includes(excerptNormalized) || !authorityMatchesSource) continue;
       if (positions.some((entry) => entry.sourceId === sourceId || entry.authority.toLocaleLowerCase() === authority.toLocaleLowerCase())) continue;
       positions.push({ authority, sourceId, position, passageExcerpt });
       if (positions.length >= 2) break;
     }
+    const distinctPositions = new Set(positions.map((position) => normalizeForQuoteMatch(position.position)));
     const sourceIds = [...new Set(positions.map((position) => position.sourceId))];
     const authorities = [...new Set(positions.map((position) => position.authority))];
     // A disagreement is retained only when BOTH sides have their own verified citation,
     // an authority matching that work, and an exact passage excerpt from the retrieved text.
     // Merely retrieving Sephardic and Ashkenazic sources is not evidence of contradiction.
-    if (positions.length !== 2 || sourceIds.length !== 2 || authorities.length !== 2) continue;
+    if (positions.length !== 2 || distinctPositions.size !== 2 || sourceIds.length !== 2 || authorities.length !== 2) continue;
     conflicts.push({ topic, authorities, summary, sourceIds, positions });
     if (conflicts.length >= 4) break;
   }
