@@ -25,6 +25,12 @@
       "new_sqlite_classes": [
         "ChavrutaRoomDurableObject"
       ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "TorahRateLimitDurableObject"
+      ]
     }
   ],
   "vars": {
@@ -43,6 +49,10 @@
         {
           "name": "CHAVRUTA_ROOMS",
           "class_name": "ChavrutaRoomDurableObject"
+        },
+        {
+          "name": "TORAH_RATE_LIMITER_DO",
+          "class_name": "TorahRateLimitDurableObject"
         }
       ]
     }
