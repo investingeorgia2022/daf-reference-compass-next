@@ -86,6 +86,40 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     expect(extractCandidateRefs('რა არის შაბათის სანთლების ანთების მთავარი წესი?')).toEqual([]);
   });
 
+  it('retrieves Rambam Shabbat 5:1 as Mishneh Torah, Sabbath 5:1 rather than Mishnah Shabbat', async () => {
+    const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
+      if (args.ref === 'Mishneh Torah, Sabbath 5:1') {
+        return {
+          found: true,
+          ref: 'Mishneh Torah, Sabbath 5:1',
+          heRef: 'משנה תורה, הלכות שבת ה׳:א׳',
+          textHe: 'הדלקת נר בשבת אינה רשות אלא חובה.',
+          textEn: 'Kindling a Sabbath lamp is an obligation.',
+        };
+      }
+      return { found: false, reason: 'no_matching_sefaria_source' };
+    });
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Rambam Shabbat 5:1',
+      scope: 'halacha',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup,
+      },
+    });
+    expect(sefariaLookup).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: 'Mishneh Torah, Sabbath 5:1' }),
+    );
+    expect(sefariaLookup).not.toHaveBeenCalledWith(
+      expect.objectContaining({ ref: 'Mishnah Shabbat 5:1' }),
+    );
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0]?.canonicalRef).toBe('Mishneh Torah, Sabbath 5:1');
+    expect(result.sources[0]?.sourceLayer).toBe('original');
+    expect(result.sources[0]?.authorityRank).toBe(40);
+  });
+
   it('retrieves Mishnah Shabbat 2:1 cleanly for Georgian, Hebrew, and English queries', async () => {
     for (const q of ['შაბათი 2:1', 'משנה שבת ב:א', 'Shabbat 2:1']) {
       const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
