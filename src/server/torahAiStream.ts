@@ -275,7 +275,11 @@ export async function reviewTorahAnswerWithGemini(params: {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
     };
     const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim() ?? '';
-    if (!text || data.candidates?.[0]?.finishReason === 'SAFETY') return null;
+    if (
+      !text ||
+      data.candidates?.[0]?.finishReason === 'SAFETY' ||
+      data.candidates?.[0]?.finishReason === 'MAX_TOKENS'
+    ) return null;
     return text.slice(0, 28000);
   } catch {
     return null;
