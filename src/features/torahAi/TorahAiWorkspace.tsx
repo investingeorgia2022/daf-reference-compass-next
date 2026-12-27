@@ -1502,7 +1502,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   <div className="mb-4 flex min-h-[17rem] flex-col items-center justify-center gap-2 rounded-xl border border-[#C69E4B]/10 bg-[radial-gradient(ellipse_at_12%_68%,rgba(198,158,75,0.23),transparent_42%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.48),transparent_68%),linear-gradient(110deg,#0B1019,#090D15_65%,#0A0E16)] px-5 py-5 text-center sm:min-h-[19rem] sm:flex-row sm:justify-center sm:gap-8 sm:px-8">
                     <div aria-hidden="true" className="relative flex h-36 w-44 shrink-0 items-center justify-center sm:h-44 sm:w-60">
                       <div className="absolute inset-x-5 top-5 h-24 rounded-full bg-[#C69E4B]/20 blur-2xl" />
-                      <svg viewBox="0 0 240 160" className="relative h-full w-full drop-shadow-[0_14px_22px_rgba(0,0,0,0.55)]" fill="none" role="img">
+                      <svg viewBox="0 0 240 160" className="relative h-full w-full drop-shadow-[0_14px_22px_rgba(0,0,0,0.55)]" fill="none">
                         <defs>
                           <linearGradient id="torah-parchment" x1="0" y1="0" x2="1" y2="1">
                             <stop offset="0" stopColor="#F5E6BD"/>
@@ -1549,34 +1549,35 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                       <p className="text-xs font-medium tracking-wider text-[#C9B98F]">
                         {s.modeLabels[mode]} · {s.scopes[scope]}
                       </p>
+                      <div className="mx-auto mt-4 h-px w-24 bg-gradient-to-r from-transparent via-[#C69E4B]/75 to-transparent sm:mx-0" />
+                      <h1 className="mt-3 text-center text-[1.45rem] sm:text-start sm:text-[1.7rem] lg:text-[1.9rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.4]">
+                        {mode === 'teacher'
+                          ? s.teacherTitle
+                          : mode === 'daily_halachot'
+                            ? s.dailyTitle
+                            : mode === 'deep_study'
+                              ? s.deepStudyTitle
+                              : mode === 'compare_opinions'
+                                ? s.compareTitle
+                                : mode === 'structured_study'
+                                  ? s.structuredTitle
+                                  : s.title}
+                      </h1>
+                      <p className="mt-2 mx-auto max-w-2xl text-center text-sm leading-[1.8] text-[#D2CCBF] sm:mx-0 sm:text-start sm:text-[15px]">
+                        {mode === 'teacher'
+                          ? s.teacherSubtitle
+                          : mode === 'daily_halachot'
+                            ? s.dailySubtitle
+                            : mode === 'deep_study'
+                              ? s.deepStudySubtitle
+                              : mode === 'compare_opinions'
+                                ? s.compareSubtitle
+                                : mode === 'structured_study'
+                                  ? s.structuredSubtitle
+                                  : s.subtitle}
+                      </p>
                     </div>
                   </div>
-                  <div className="mx-auto mb-3 flex max-w-xl items-center gap-3 text-[#C69E4B]/80"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C69E4B]/70" /><span aria-hidden="true" className="text-xl">✡</span><span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C69E4B]/70" /></div><h1 className="mt-1 text-center text-[1.35rem] sm:text-[1.55rem] lg:text-[1.7rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.45]">
-                    {mode === 'teacher'
-                      ? s.teacherTitle
-                      : mode === 'daily_halachot'
-                        ? s.dailyTitle
-                        : mode === 'deep_study'
-                          ? s.deepStudyTitle
-                          : mode === 'compare_opinions'
-                            ? s.compareTitle
-                            : mode === 'structured_study'
-                              ? s.structuredTitle
-                              : s.title}
-                  </h1>
-                  <p className="mt-2 mx-auto max-w-2xl text-center text-sm sm:text-[15px] leading-[1.8] text-[#D2CCBF]">
-                    {mode === 'teacher'
-                      ? s.teacherSubtitle
-                      : mode === 'daily_halachot'
-                        ? s.dailySubtitle
-                        : mode === 'deep_study'
-                          ? s.deepStudySubtitle
-                          : mode === 'compare_opinions'
-                            ? s.compareSubtitle
-                            : mode === 'structured_study'
-                              ? s.structuredSubtitle
-                              : s.subtitle}
-                  </p>
 
                   {!accessToken && (
                     <p className="mt-3 text-center text-xs text-muted-foreground">{s.guestNotice}</p>
