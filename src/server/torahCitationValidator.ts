@@ -911,8 +911,13 @@ export function validateAndBuildTorahAnswer(params: {
           .map((a) => a.trim().slice(0, 80))
           .slice(0, 6)
       : [];
-    const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
-    conflicts.push({ topic, authorities, summary, sourceIds });
+    const sourceIds = [...new Set(filterVerifiedSourceIds(rec['sourceIds'], verifiedIds))];
+    const distinctAuthorities = [...new Set(authorities.map((authority) => authority.toLocaleLowerCase()))];
+    // A declared disagreement needs at least two independently retrieved, verified
+    // source records and two separately named authorities. Otherwise it is only
+    // an unsubstantiated model assertion, not a validated conflict.
+    if (sourceIds.length < 2 || distinctAuthorities.length < 2) continue;
+    conflicts.push({ topic, authorities: [...new Set(authorities)], summary, sourceIds });
     if (conflicts.length >= 4) break;
   }
 
