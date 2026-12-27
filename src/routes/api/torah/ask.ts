@@ -115,8 +115,8 @@ export function hasSourceGroundedIndependentClaimAudit(
   const end = rawOutput.indexOf('[[/TORAH_META_JSON]]', bodyStart);
   try {
     const metaText = rawOutput.slice(bodyStart, end)
-      .replace(/^\\s*\\`\\`\\`(?:json)?/i, '')
-      .replace(/\\`\\`\\`\\s*$/, '')
+      .replace(/^\s*```(?:json)?/i, '')
+      .replace(/```\s*$/, '')
       .trim();
     const meta = JSON.parse(metaText) as Record<string, unknown>;
     const audit = meta['claimAudit'] as { claims: Array<Record<string, unknown>> };
