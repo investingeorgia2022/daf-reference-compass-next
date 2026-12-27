@@ -31,6 +31,7 @@ import { applyIndependentReviewGate, findMissingRequestedTraditionEvidence, hand
 import { handleTorahSourcesGet } from '../routes/api/torah/sources';
 import { resolveOpenAiModel } from '../server/openaiRouter';
 import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
+import { lookupSefariaSourceServer } from '../server/chavrutaLiveBridge';
 import type { RetrievedTorahSource, TorahSseEvent } from '../features/torahAi/torahAiTypes';
 
 function makeSource(overrides: Partial<RetrievedTorahSource> = {}): RetrievedTorahSource {
@@ -705,5 +706,51 @@ describe('independent halachic review confidence gate', () => {
       confidenceLabel: 'high',
     } as unknown as import('../features/torahAi/torahAiTypes').TorahStructuredAnswer;
     expect(applyIndependentReviewGate(answer, true, 'ka').verificationStatus).toBe('verified');
+  });
+});
+
+
+describe('Sefaria exact-reference safety', () => {
+  it('does not turn a failed exact ref into an unrelated free-text search hit', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/texts/')) {
+        return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+      }
+      return new Response(JSON.stringify({
+        hits: { hits: [{ _source: { ref: 'Mishnah Berurah 263:1', heRef: 'משנה ברורה' } }] },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    const result = await lookupSefariaSourceServer(
+      { ref: 'Yabia Omer Orach Chayim 2:16' },
+      fetchMock as unknown as typeof fetch,
+    );
+    expect(result.found).toBe(false);
+    expect(result.reason).toBe('source_not_found');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a direct lookup result whose canonical ref differs from the requested ref', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Shulchan Arukh Orach Chayim 263:10',
+      scope: 'halacha',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async ({ ref }) => ref
+          ? {
+              found: true,
+              ref: 'Mishnah Berurah 263:1',
+              textHe: 'טקסט שאינו המקור המבוק requested',
+              textEn: 'This is not the requested passage.',
+            }
+          : { found: false },
+      },
+    });
+    expect(result.sources.some((source) =>
+      source.canonicalRef === 'Mishnah Berurah 263:1',
+    )).toBe(false);
+    expect(result.sources.some((source) =>
+      source.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:10',
+    )).toBe(false);
   });
 });
