@@ -351,9 +351,9 @@ function normalizeMultilingualRefs(raw: string): string {
 function extractHebrewHalachicRefs(query: string): string[] {
   const text = query
     .normalize('NFKC')
-    .replace(/[\\u0591-\\u05C7]/g, '')
+    .replace(/[\u0591-\u05C7]/g, '')
     .replace(/[־]/g, ' ')
-    .replace(/\\s+/g, ' ');
+    .replace(/\s+/g, ' ');
   const refs: string[] = [];
   const seen = new Set<string>();
   const add = (ref: string) => {
@@ -365,7 +365,7 @@ function extractHebrewHalachicRefs(query: string): string[] {
   };
 
   const saPattern =
-    /(?:שולחן\\s+ערוך|שלחן\\s+ערוך|שו[״״"]?ע)\\s*,?\\s*(?:אורח\\s+חיים|או[״״"]?ח)\\s+(?:סימן\\s*)?([א-ת״׳'""]{1,6})\\s+(?:סעיף|סעי[׳״']?|סע[׳״']?)\\s*([א-ת״׳'""]{1,6})/g;
+    /(?:שולחן\s+ערוך|שלחן\s+ערוך|שו[״״"]?ע)\s*,?\s*(?:אורח\s+חיים|או[״״"]?ח)\s+(?:סימן\s*)?([א-ת״׳'""]{1,6})\s+(?:סעיף|סעי[׳״']?|סע[׳״']?)\s*([א-ת״׳'""]{1,6})/g;
   for (const match of text.matchAll(saPattern)) {
     const siman = convertHebrewNumeral(match[1] ?? '');
     const seif = convertHebrewNumeral(match[2] ?? '');
@@ -375,7 +375,7 @@ function extractHebrewHalachicRefs(query: string): string[] {
   }
 
   const mbPattern =
-    /(?:משנה\\s+ברורה|משנ[״״"]?ב)\\s+(?:סימן\\s*)?([א-ת״׳'""]{1,6})\\s+(?:סעיפים?\\s+קטנים?|סע[״״"]?ק|ס[״״"]?ק|סק)\\s*([א-ת״׳'""]{1,6})(?:\\s*(?:-|–|—|עד|ועד)\\s*([א-ת״׳'""]{1,6}))?/g;
+    /(?:משנה\s+ברורה|משנ[״״"]?ב)\s+(?:סימן\s*)?([א-ת״׳'""]{1,6})\s+(?:סעיפים?\s+קטנים?|סע[״״"]?ק|ס[״״"]?ק|סק)\s*([א-ת״׳'""]{1,6})(?:\s*(?:-|–|—|עד|ועד)\s*([א-ת״׳'""]{1,6}))?/g;
   for (const match of text.matchAll(mbPattern)) {
     const siman = convertHebrewNumeral(match[1] ?? '');
     const first = convertHebrewNumeral(match[2] ?? '');
