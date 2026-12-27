@@ -327,9 +327,9 @@ function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]):
     // Allow matching canonical ref with or without Shulchan Arukh prefix when siman+seif matches
     const bareSection = normalizedRef.replace(/^shulchan aruk?h\s+/, '');
     if (bareSection.length >= 6 && hay.includes(bareSection)) return true;
-    // Allow Mishnah Berurah siman reference when parent siman matches retrieved Mishnah Berurah
-    const mbMatch = normalizedRef.match(/^mishnah berurah\s+(\d+)/);
-    if (mbMatch && hay.includes(`mishnah berurah ${mbMatch[1]}`)) return true;
+    // A parent-siman match is not sufficient for a specific Mishnah Berurah
+    // subsection. For example, MB 263:1 cannot substantiate MB 263:43.
+    // Specific references must be grounded in the exact retrieved subsection.
   }
   return false;
 }
