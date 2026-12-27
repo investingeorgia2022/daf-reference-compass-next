@@ -54,8 +54,15 @@ import {
 import { SacredRealmId } from '../data/tanakhAndHalakhaData';
 import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { WindowsWindowControls } from './WindowsWindowControls';
-import { ClassicTalmudDaf } from './ClassicTalmudDaf';
+
 import { HebrewHalakhicCalendarView } from './HebrewHalakhicCalendarView';
+
+// Load the full daf reader only when the siddur opens a linked Talmud page.
+const ClassicTalmudDaf = React.lazy(() =>
+  import('./ClassicTalmudDaf').then((module) => ({
+    default: module.ClassicTalmudDaf,
+  }))
+);
 
 interface SiddurInteractiveViewProps {
   isDark: boolean;
@@ -730,6 +737,13 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
       )}
 
       {/* UNIFIED SIDDUR DAF ON SCREEN WITH SIMPLE SINGLE-LINE NAVIGATION BAR */}
+      <React.Suspense
+      fallback={
+        <div className="flex min-h-[240px] w-full items-center justify-center text-sm opacity-70">
+          იტვირთება თალმუდის გვერდი...
+        </div>
+      }
+    >
       <ClassicTalmudDaf
         dafData={siddurDafData}
         tractateNameHe={activeEdition.nameHe}
@@ -850,7 +864,8 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
             )}
           </div>
         }
-      />
+      /
+    </React.Suspense>>
     </div>
   );
 };
