@@ -61,6 +61,43 @@ export interface RetrievalOutput {
   usedFallback: boolean;
 }
 
+/** Split numbered user questions into independent retrieval queries, retaining shared context. */
+export function extractTorahResearchQuestions(query: string, maxQuestions = 5): string[] {
+  const lines = query.split(/\\r?\\n/);
+  const numbered: string[] = [];
+  for (const line of lines) {
+    const match = line.trim().match(/^(?:[-*]\\s*)?(?:\\*\\*)?(\\d{1,2})[.)]\\s+(.+?)\\*{0,2}$/);
+    if (match && match[2].trim().length >= 8) numbered.push(match[2].trim().slice(0, 700));
+  }
+  if (numbered.length < 2) return [query.trim().slice(0, 500)];
+  const context = lines
+    .filter((line) => !/^(?:[-*]\\s*)?(?:\\*\\*)?\\d{1,2}[.)]\\s+/.test(line.trim()))
+    .join(' ').replace(/\\s+/g, ' ').trim().slice(0, 220);
+  return numbered.slice(0, Math.max(1, Math.min(maxQuestions, 5))).map((part) =>
+    (context ? `${context} — ${part}` : part).slice(0, 500),
+  );
+}
+
+/** Merge question-level evidence without duplicate canonical refs or colliding source IDs. */
+export function mergeTorahRetrievalOutputs(outputs: RetrievalOutput[], maxSources = 10): RetrievalOutput {
+  const seen = new Set<string>();
+  const sources: RetrievedTorahSource[] = [];
+  for (const output of outputs) {
+    for (const source of output.sources) {
+      const key = source.canonicalRef.trim().toLowerCase();
+      if (!key || seen.has(key) || sources.length >= maxSources) continue;
+      seen.add(key);
+      sources.push({ ...source, sourceId: `S${sources.length + 1}` });
+    }
+  }
+  return {
+    sources,
+    pgvectorCount: outputs.reduce((sum, output) => sum + output.pgvectorCount, 0),
+    sefariaCount: outputs.reduce((sum, output) => sum + output.sefariaCount, 0),
+    usedFallback: outputs.length > 0 && outputs.every((output) => output.usedFallback),
+  };
+}
+
 function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
   const clean = (raw || '').toLowerCase();
   if (
