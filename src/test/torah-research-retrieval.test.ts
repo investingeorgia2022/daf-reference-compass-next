@@ -58,6 +58,19 @@ describe('per-question Torah evidence retrieval helpers', () => {
     }
   });
 
+  it('propagates a tradition comparison requirement to every numbered subquestion', () => {
+    const queries = extractTorahResearchQuestions([
+      'שאלת שבת — compare Sephardic and Ashkenazic customs.',
+      '1. מתי מתקבלת שבת לאחר הדלקת נרות?',
+      '2. מה ההבדל בין מנהג ספרדי לאשכנזי?',
+      '3. האם מותר להמשיך במלאכה?',
+    ].join('\n'));
+    expect(queries).toHaveLength(3);
+    for (const query of queries) {
+      expect(query).toContain('Compare Sephardic and Ashkenazic traditions');
+    }
+  });
+
   it('searches contemporary Sephardic authorities for Shabbat candle questions without asserting they were found', () => {
     const queries = buildContemporaryHalachicSearchQueries(
       'שאלת שבת: מה ההבדל בין מנהג ספרדי לאשכנזי בהדלקת נרות שבת?',
