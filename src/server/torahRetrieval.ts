@@ -1430,7 +1430,11 @@ export async function retrieveVerifiedTorahSources(params: {
       );
     }
 
-    if (lookups.length === 0 || combined.length < Math.min(4, limit)) {
+    // When the user supplied an exact canonical citation, do not feed that same
+    // citation to broad text search: Sefaria may return an unrelated top hit.
+    // Exact refs are handled only by direct lookups above; topic search remains
+    // available for questions without explicit canonical refs.
+    if (candidateRefs.length === 0 && (lookups.length === 0 || combined.length < Math.min(4, limit))) {
       const searchPhrase =
         validOverride ||
         (conceptSplit ? conceptSplit.keywords : buildSefariaSearchQuery(query, params.scope));
