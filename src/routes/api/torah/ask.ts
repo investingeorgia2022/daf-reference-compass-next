@@ -30,6 +30,7 @@ import {
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import {
+  buildTorahResearchPlan,
   extractCandidateRefs,
   findMissingExplicitTorahRefs,
   hasGeorgianScript,
@@ -449,6 +450,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           })),
         });
 
+        const researchPlan = buildTorahResearchPlan(question);
         const systemPrompt = buildTorahRabbiSystemPrompt({
           lang,
           scope,
@@ -456,6 +458,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           studyLevel,
           revealAnswer,
           lessonTopic,
+          researchPlan,
           retrievedSources: retrieval.sources,
         });
 
