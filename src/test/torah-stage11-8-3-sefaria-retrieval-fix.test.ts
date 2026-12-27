@@ -50,7 +50,7 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
       fetchImpl,
     );
 
-    expect(requestedUrl).toContain('Shulchan_Arukh%2C_Orach_Chayim_263.10');
+    expect(requestedUrl).toContain('Shulchan_Arukh%2C_Orach_Chayim.263.10');
     expect(result.found).toBe(true);
     expect(result.ref).toBe('Shulchan Arukh, Orach Chayim 263:10');
     expect(result.textHe).toContain('לבעל הלכות גדולות');
