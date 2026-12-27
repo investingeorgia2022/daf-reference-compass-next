@@ -17,6 +17,7 @@ describe('Stage 12.1 corpus ingestion safety', () => {
   });
   it('requires finite, non-zero 768-dimensional vectors', () => {
     expect(validEmbedding(Array(768).fill(0.1))).toBe(true);
+    expect(validEmbedding(JSON.stringify(Array(768).fill(0.1)))).toBe(true);
     expect(validEmbedding(Array(767).fill(0.1))).toBe(false);
     expect(validEmbedding(Array(768).fill(0))).toBe(false);
     const bad = Array(768).fill(0.1); bad[4] = Number.NaN;
