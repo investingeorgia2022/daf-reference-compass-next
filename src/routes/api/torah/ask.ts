@@ -99,6 +99,41 @@ export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
   }
 }
 
+/**
+ * An independent audit is accepted only when every evidence excerpt is an exact,
+ * contiguous substring of the retrieved source text identified by that sourceId.
+ * This proves provenance, not semantic entailment; the reviewer remains responsible
+ * for the separate entailment judgment.
+ */
+export function hasSourceGroundedIndependentClaimAudit(
+  rawOutput: string,
+  sources: Array<{ sourceId: string; heText?: string | undefined; enText?: string | undefined; kaText?: string | undefined }>,
+): boolean {
+  if (!hasCompleteIndependentClaimAudit(rawOutput)) return false;
+  const start = rawOutput.indexOf('[[TORAH_META_JSON]]');
+  const bodyStart = start + '[[TORAH_META_JSON]]'.length;
+  const end = rawOutput.indexOf('[[/TORAH_META_JSON]]', bodyStart);
+  try {
+    const metaText = rawOutput.slice(bodyStart, end)
+      .replace(/^\\s*\\`\\`\\`(?:json)?/i, '')
+      .replace(/\\`\\`\\`\\s*$/, '')
+      .trim();
+    const meta = JSON.parse(metaText) as Record<string, unknown>;
+    const audit = meta['claimAudit'] as { claims: Array<Record<string, unknown>> };
+    const byId = new Map(sources.map((source) => [source.sourceId.toUpperCase(), source]));
+    return audit.claims.every((claim) => {
+      const sourceId = String(claim['sourceId']).trim().toUpperCase();
+      const excerpt = String(claim['passageExcerpt']).trim();
+      const source = byId.get(sourceId);
+      if (!source || excerpt.length < 12) return false;
+      return [source.heText, source.enText, source.kaText]
+        .some((text) => typeof text === 'string' && text.includes(excerpt));
+    });
+  } catch {
+    return false;
+  }
+}
+
 const MAX_QUESTION_LEN = 4000;
 const GUEST_RATE_LIMIT_PER_MIN = 12;
 const USER_RATE_LIMIT_PER_MIN = 30;
@@ -660,7 +695,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           });
           if (reviewedOutput && !streamAbort.signal.aborted) {
             fullRawOutput = reviewedOutput;
-            independentReviewCompleted = hasCompleteIndependentClaimAudit(reviewedOutput);
+            independentReviewCompleted = hasSourceGroundedIndependentClaimAudit(reviewedOutput, retrieval.sources);
           }
         }
         if (streamAbort.signal.aborted) return;
