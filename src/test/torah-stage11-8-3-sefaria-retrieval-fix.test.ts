@@ -103,22 +103,31 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
       if (args.ref) {
         capturedRefs.push(args.ref);
-        if (args.ref === 'Shulchan Arukh, Orach Chayim 263:1') {
+        if (args.ref === 'Shulchan Arukh, Orach Chayim 263:10') {
           return {
             found: true,
-            ref: 'Shulchan Arukh, Orach Chayim 263:1',
-            heRef: 'שולחן ערוך אורח חיים רס״ג א׳',
-            textHe: 'יהא זהיר לעשות נר יפה.',
-            textEn: 'One should be careful to make a fine Shabbat lamp.',
+            ref: 'Shulchan Arukh, Orach Chayim 263:10',
+            heRef: 'שולחן ערוך אורח חיים רס״ג י׳',
+            textHe: 'לבה״ג כיון שהדליק נר של שבת חל עליו שבת ונאסר במלאכה.',
+            textEn: 'According to Behag, once the Shabbat lamp is lit, Shabbat takes effect and labor is prohibited.',
           };
         }
-        if (args.ref === 'Mishnah Berurah 263') {
+        if (args.ref === 'Mishnah Berurah 263:43') {
           return {
             found: true,
-            ref: 'Mishnah Berurah 263',
-            heRef: 'משנה ברורה רס״ג',
-            textHe: 'משנה ברורה על הלכות הדלקת נר שבת.',
-            textEn: 'Mishnah Berurah on the laws of lighting Shabbat candles.',
+            ref: 'Mishnah Berurah 263:43',
+            heRef: 'משנה ברורה רס״ג ס״ק מ״ג',
+            textHe: 'מקבלת שבת בהדלקה.',
+            textEn: 'She accepts Shabbat through candle lighting.',
+          };
+        }
+        if (args.ref === 'Mishnah Berurah 263:44') {
+          return {
+            found: true,
+            ref: 'Mishnah Berurah 263:44',
+            heRef: 'משנה ברורה רס״ג ס״ק מ״ד',
+            textHe: 'תנאי קודם ההדלקה.',
+            textEn: 'A condition is made before lighting.',
           };
         }
       }
@@ -139,13 +148,15 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
       },
     });
 
-    expect(capturedRefs).toContain('Shulchan Arukh, Orach Chayim 263:1');
-    expect(capturedRefs).toContain('Mishnah Berurah 263');
+    expect(capturedRefs).toContain('Shulchan Arukh, Orach Chayim 263:10');
+    expect(capturedRefs).toContain('Mishnah Berurah 263:43');
+    expect(capturedRefs).toContain('Mishnah Berurah 263:44');
+    expect(capturedRefs).not.toContain('Shulchan Arukh, Orach Chayim 263:1');
     expect(capturedQueries).toEqual(['Shabbat candles']);
     expect(capturedQueries[0]).not.toContain('Orach Chayim 263');
 
-    const mechaber = res.sources.find((s) => s.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:1');
-    const mb = res.sources.find((s) => s.canonicalRef === 'Mishnah Berurah 263');
+    const mechaber = res.sources.find((s) => s.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:10');
+    const mb = res.sources.find((s) => s.canonicalRef === 'Mishnah Berurah 263:43');
     expect(mechaber?.tradition).toBe('general');
     expect(mb?.tradition).toBe('ashkenazi');
   });
