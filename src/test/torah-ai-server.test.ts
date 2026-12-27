@@ -783,6 +783,8 @@ describe('explicit citations do not fall through to broad Sefaria search', () =>
       },
     });
     expect(calls.some((call) => Boolean(call.query))).toBe(false);
+    expect(extractCandidateRefs('Yabia Omer Orach Chayim 2:16')).toContain('Yabia Omer Orach Chayim 2:16');
+    expect(extractCandidateRefs('Yabia Omer Orach Chayim 2:16')).not.toContain('Orach Chayim 2:16');
     expect(buildPairedTraditionRefs(
       ['Yabia Omer Orach Chayim 2:16'],
       'Yabia Omer Orach Chayim 2:16',
