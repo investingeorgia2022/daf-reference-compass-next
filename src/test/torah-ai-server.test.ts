@@ -400,7 +400,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
       return new Response(
         new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Gemini fallback answer"}]}}]}\\n\\n'));
+            controller.enqueue(encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Gemini fallback answer"}]}}]}\n\n'));
             controller.close();
           },
         }),
