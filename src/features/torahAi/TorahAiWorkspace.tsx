@@ -2122,79 +2122,99 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </div>
 
           {/* Bottom Composer (cleanly docked at bottom, obsidian-gold capsule styling) */}
-          <div className="shrink-0 border-t border-white/[0.06] bg-[linear-gradient(180deg,rgba(9,12,18,0.94),rgba(7,9,13,0.99))] px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur-2xl sm:px-6">
+          <div className="shrink-0 border-t border-[#C69E4B]/25 bg-[linear-gradient(180deg,rgba(12,15,22,0.98),rgba(7,9,13,1))] px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur-2xl sm:px-7 sm:pt-5">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSubmitQuestion();
               }}
-              className="mx-auto w-full max-w-5xl"
+              className="mx-auto w-full max-w-6xl"
             >
-              {retrievalStatus && (
-                <p className="mb-1.5 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
-              )}
-              <div className="flex items-end gap-2 rounded-[1.35rem] border border-[#C69E4B]/35 bg-[linear-gradient(145deg,#151C28,#0E131C)] p-2 shadow-[0_14px_38px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(228,207,163,0.07)] transition-all focus-within:border-[#DFC27C]/75 focus-within:ring-2 focus-within:ring-[#C69E4B]/20">
-                <textarea
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void handleSubmitQuestion();
-                    }
-                  }}
-                  rows={1}
-                  placeholder={mode === 'teacher' ? s.teacherInputPlaceholder : s.inputPlaceholder}
-                  data-testid="torah-question-input"
-                  className="max-h-40 min-h-[52px] flex-1 resize-none bg-transparent px-3 py-3 text-[16px] sm:text-[15px] leading-relaxed text-[#F6EFE0] placeholder:text-[#8F928F] focus:outline-none"
-                />
-
-                <button
-                  type="button"
-                  onClick={handleToggleVoice}
-                  aria-label={voice.isListening ? s.voiceStop : s.voiceStart}
-                  title={
-                    voice.sttSupported
-                      ? voice.isListening
-                        ? s.voiceStop
-                        : s.voiceDependencyNote
-                      : s.voiceUnsupported
-                  }
-                  data-testid="torah-voice-btn"
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
-                    voice.isListening
-                      ? 'bg-destructive text-destructive-foreground'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
-                >
-                  {voice.isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                </button>
-
-                {isStreaming ? (
-                  <button
-                    type="button"
-                    onClick={handleStopStream}
-                    aria-label={s.stop}
-                    data-testid="torah-stop-btn"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-muted text-foreground cursor-pointer shrink-0"
-                  >
-                    <Square className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!input.trim()}
-                    aria-label={s.send}
-                    data-testid="torah-send-btn"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 cursor-pointer shrink-0"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                )}
+              <div className="mb-2 flex items-center justify-between gap-3 px-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span aria-hidden="true" className="h-px w-5 shrink-0 bg-[#C69E4B]/65" />
+                  <p className="truncate text-[10px] font-semibold uppercase tracking-[0.2em] text-[#DFC27C]">
+                    {lang === 'he' ? 'שאל את הרב' : lang === 'en' ? 'ASK THE TORAH RABBI' : 'ჰკითხე თორას რაბინს'}
+                  </p>
+                </div>
+                <span className="hidden text-[10px] text-[#89877F] sm:inline">
+                  {lang === 'he' ? 'Enter לשליחה · Shift+Enter לשורה חדשה' : lang === 'en' ? 'Enter to send · Shift+Enter for a new line' : 'Enter — გაგზავნა · Shift+Enter — ახალი ხაზი'}
+                </span>
               </div>
-              <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
-                {voice.isListening ? s.voiceListening : s.disclaimer}
-              </p>
+              {retrievalStatus && (
+                <p className="mb-2 rounded-lg border border-[#C69E4B]/20 bg-[#C69E4B]/[0.06] px-3 py-2 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
+              )}
+              <div className="rounded-[1.55rem] border border-[#C69E4B]/55 bg-[linear-gradient(145deg,#171D28_0%,#10151E_55%,#0C1119_100%)] p-2 shadow-[0_18px_50px_rgba(0,0,0,0.46),inset_0_1px_0_rgba(240,217,157,0.12)] transition-all focus-within:border-[#E4CFA3] focus-within:shadow-[0_0_0_3px_rgba(198,158,75,0.13),0_18px_50px_rgba(0,0,0,0.46)]">
+                <div className="flex items-end gap-2 sm:gap-3">
+                  <div className="flex min-h-[66px] min-w-0 flex-1 items-center">
+                    <textarea
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleSubmitQuestion();
+                        }
+                      }}
+                      rows={2}
+                      placeholder={mode === 'teacher' ? s.teacherInputPlaceholder : s.inputPlaceholder}
+                      data-testid="torah-question-input"
+                      className="max-h-40 min-h-[58px] w-full flex-1 resize-y bg-transparent px-3 py-3 text-[16px] sm:text-[15px] leading-[1.8] text-[#F6EFE0] placeholder:text-[#A09A8C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="mb-1 flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleVoice}
+                      aria-label={voice.isListening ? s.voiceStop : s.voiceStart}
+                      title={
+                        voice.sttSupported
+                          ? voice.isListening
+                            ? s.voiceStop
+                            : s.voiceDependencyNote
+                          : s.voiceUnsupported
+                      }
+                      data-testid="torah-voice-btn"
+                      className={`inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border transition-all cursor-pointer shrink-0 ${
+                        voice.isListening
+                          ? 'border-red-400/50 bg-red-500/15 text-red-300'
+                          : 'border-[#C69E4B]/25 bg-[#080C12]/60 text-[#D8C69C] hover:border-[#DFC27C]/65 hover:bg-[#C69E4B]/10 hover:text-[#FFF3D0]'
+                      }`}
+                    >
+                      {voice.isListening ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
+                    </button>
+                    {isStreaming ? (
+                      <button
+                        type="button"
+                        onClick={handleStopStream}
+                        aria-label={s.stop}
+                        data-testid="torah-stop-btn"
+                        className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border border-[#C69E4B]/35 bg-[#171D28] text-[#E4CFA3] hover:bg-[#242B37] cursor-pointer shrink-0"
+                      >
+                        <Square className="w-[17px] h-[17px]" />
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        disabled={!input.trim()}
+                        aria-label={s.send}
+                        data-testid="torah-send-btn"
+                        className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border border-[#F0D99D]/70 bg-gradient-to-b from-[#E6CC8D] via-[#C69E4B] to-[#9D742E] text-[#11131A] shadow-[0_5px_16px_rgba(198,158,75,0.25)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer shrink-0"
+                      >
+                        <Send className="w-[18px] h-[18px]" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/[0.06] px-3 pt-2">
+                  <p className="min-w-0 truncate text-[10.5px] text-[#A7A294]">
+                    {voice.isListening ? s.voiceListening : s.disclaimer}
+                  </p>
+                  <span className="hidden shrink-0 text-[10px] tracking-wide text-[#8D8064] sm:inline">
+                    {lang === 'he' ? 'מקורות לפני מסקנות' : lang === 'en' ? 'SOURCES BEFORE CONCLUSIONS' : 'წყაროები დასკვნამდე'}
+                  </span>
+                </div>
+              </div>
             </form>
           </div>
           </>
