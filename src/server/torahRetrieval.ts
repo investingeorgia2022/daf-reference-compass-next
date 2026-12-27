@@ -622,15 +622,19 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
 
   const paired: string[] = [];
   const lowerSet = new Set(existingRefs.map((r) => r.toLowerCase()));
+  const requiresTraditionComparison =
+    /sephard|sefard|ספרד|სეფარდ/i.test(query) &&
+    /ashkenaz|אשכנז|აშკენაზ/i.test(query);
 
   for (const ref of existingRefs) {
     // Only pair canonical Shulchan Arukh/Orach Chayim sections, not responsa titles.
     const ocMatch = ref.match(/^(?:Shulchan Aru?kh,?\s*)?Orach Chayim\s+(\d{1,4})(?::(\d{1,3}))?$/i);
-    // Pair only a whole-siman request. An exact SA se'if (e.g. 263:10)
-    // must not silently add Mishnah Berurah 263 as if it were the requested passage.
-    if (ocMatch && !ocMatch[2]) {
+    // A whole-siman request may be paired with the whole Mishnah Berurah siman.
+    // An exact SA se'if is paired only for an explicit tradition comparison, and
+    // then only with the corresponding MB se'if—not the entire parent siman.
+    if (ocMatch && (!ocMatch[2] || requiresTraditionComparison)) {
       const siman = ocMatch[1];
-      const mbRef = `Mishnah Berurah ${siman}`;
+      const mbRef = `Mishnah Berurah ${siman}${ocMatch[2] ? `:${ocMatch[2]}` : ''}`;
       const saRef = `Shulchan Arukh, Orach Chayim ${siman}:1`;
       if (!lowerSet.has(mbRef.toLowerCase()) && !existingRefs.some((r) => /mishnah berurah/i.test(r))) {
         paired.push(mbRef);
