@@ -84,6 +84,27 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(buildFocusedHalachicRefs('How do I prepare for Shabbat?')).toEqual([]);
   });
 
+  it('keeps user-requested exact refs and adds the focused candle-acceptance passages', async () => {
+    const calls: Array<{ ref?: string; query?: string }> = [];
+    await retrieveVerifiedTorahSources({
+      query: 'შეამოწმე שולחן ערוך אורח חיים סימן רס״ג סעיף י׳ და შაბათის სანთლების მიღება',
+      scope: 'all',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async (args) => {
+          calls.push(args);
+          return { found: false };
+        },
+      },
+    });
+    expect(calls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ref: 'Shulchan Arukh, Orach Chayim 263:10' }),
+      expect.objectContaining({ ref: 'Mishnah Berurah 263:43' }),
+      expect.objectContaining({ ref: 'Mishnah Berurah 263:44' }),
+    ]));
+  });
+
   it('retrieves exact Shabbat-candle acceptance anchors instead of only the generic OC 263:1 concept hit', async () => {
     const calls: Array<{ ref?: string; query?: string }> = [];
     await retrieveVerifiedTorahSources({
