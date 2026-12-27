@@ -3,7 +3,7 @@ import { lookupSefariaSourceServer } from "./chavrutaLiveBridge";
 
 export const OPENAI_BYOK_HEADER_NAME = "X-User-OpenAI-Key";
 export const OPENAI_MODEL_HEADER_NAME = "x-openai-model";
-export const OPENAI_DEFAULT_MODEL = "gpt-4o";
+export const OPENAI_DEFAULT_MODEL = "gpt-6.3-astra";
 
 export const ALLOWED_OPENAI_MODELS = new Set<string>([
   "gpt-6.3-astra",
