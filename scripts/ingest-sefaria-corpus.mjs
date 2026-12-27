@@ -90,7 +90,7 @@ async function embedding(text, key) {
 }
 async function supabase(pathname, options = {}) {
   const key = env('SUPABASE_SERVICE_ROLE_KEY');
-  return getJson(env('SUPABASE_URL').replace(/\\/$/, '') + '/rest/v1/' + pathname, {
+  return getJson(env('SUPABASE_URL').replace(/\/$/, '') + '/rest/v1/' + pathname, {
     ...options, headers: {
       apikey: key, authorization: 'Bearer ' + key, 'content-type': 'application/json',
       ...(options.headers ?? {}),
@@ -142,7 +142,7 @@ async function main() {
   }
 
   const apiKey = env('GEMINI_API_KEY');
-  const refFilter = encodeURIComponent('(' + prepared.map((r) => '"' + r.canonical_ref.replaceAll('"', '\\\\"') + '"').join(',') + ')');
+  const refFilter = encodeURIComponent('(' + prepared.map((r) => '"' + r.canonical_ref.replaceAll('"', '') + '"').join(',') + ')');
   const existing = await supabase('torah_source_chunks?canonical_ref=in.' + refFilter + '&select=canonical_ref,verified,content_sha256,embedding_model');
   const known = new Map((existing ?? []).map((r) => [r.canonical_ref, r]));
   const staged = [];
