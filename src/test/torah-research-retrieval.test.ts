@@ -103,7 +103,7 @@ describe('per-question Torah evidence retrieval helpers', () => {
       expect.objectContaining({ ref: 'Mishnah Berurah 263:43' }),
       expect.objectContaining({ ref: 'Mishnah Berurah 263:44' }),
     ]));
-    expect(calls).not.toContain(expect.objectContaining({ ref: 'Shulchan Arukh, Orach Chayim 263:1' }));
+    expect(calls.some((call) => call.ref === 'Shulchan Arukh, Orach Chayim 263:1')).toBe(false);
   });
 
   it('searches contemporary Sephardic authorities for Shabbat candle questions without asserting they were found', () => {
