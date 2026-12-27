@@ -13,6 +13,7 @@ describe('halachic source tradition attribution', () => {
 
   it('classifies Ben Ish Chai as a Sephardic halachic authority, not as Kabbalah', () => {
     expect(normalizeTradition('', 'Ben Ish Chai, Parashat Vayakhel')).toBe('sephardic');
+    expect(normalizeTradition('', 'בן איש חי, פרשת ויקהל')).toBe('sephardic');
     expect(computeAuthorityRank('Ben Ish Chai, Parashat Vayakhel')).toBe(70);
     expect(computeAuthorityRank('בן איש חי, פרשת ויקהל')).toBe(70);
   });
