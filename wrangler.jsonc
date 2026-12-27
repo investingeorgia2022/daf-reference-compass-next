@@ -31,6 +31,21 @@
     "SUPABASE_URL": "https://sefkyueigdnjgiirshll.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_EZQurasW1T8xYccKmqNCZw_2sPDearO",
     "LIVEKIT_URL": "wss://daf-reference-compass-m3fmrrir.livekit.cloud"
+  },
+  "previews": {
+    "vars": {
+      "SUPABASE_URL": "https://preview.invalid",
+      "SUPABASE_PUBLISHABLE_KEY": "preview-no-production-key",
+      "LIVEKIT_URL": "wss://preview.invalid"
+    },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "CHAVRUTA_ROOMS",
+          "class_name": "ChavrutaRoomDurableObject"
+        }
+      ]
+    }
   }
   // Configure daf.linguavision.net as a Custom Domain
   // in Cloudflare Dashboard -> Settings -> Domains & Routes.
