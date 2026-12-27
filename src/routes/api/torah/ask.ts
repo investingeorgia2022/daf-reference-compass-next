@@ -70,20 +70,25 @@ export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
     const claims = (audit as Record<string, unknown>)['claims'];
     const evidence = meta['claimEvidence'];
     if (!Array.isArray(claims) || claims.length === 0 || claims.length > 40 || !Array.isArray(evidence) || evidence.length !== claims.length) return false;
-    const evidenceKeys = new Set(evidence.map((item) => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return '';
-      const rec = item as Record<string, unknown>;
-      return [rec['claim'], rec['sourceId'], rec['passageExcerpt']].map((v) => typeof v === 'string' ? v.trim() : '').join('\\u0000');
-    }));
     return claims.every((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
       const claim = item as Record<string, unknown>;
-      const key = [claim['claim'], claim['sourceId'], claim['passageExcerpt']].map((v) => typeof v === 'string' ? v.trim() : '').join('\\u0000');
-      return claim['status'] === 'supported' &&
-        typeof claim['claim'] === 'string' && claim['claim'].trim().length >= 8 &&
-        typeof claim['sourceId'] === 'string' && /^S\d+$/i.test(claim['sourceId']) &&
-        typeof claim['passageExcerpt'] === 'string' && claim['passageExcerpt'].trim().length >= 12 &&
-        evidenceKeys.has(key);
+      if (
+        claim['status'] !== 'supported' ||
+        typeof claim['claim'] !== 'string' || claim['claim'].trim().length < 8 ||
+        typeof claim['sourceId'] !== 'string' || !/^S\d+$/i.test(claim['sourceId']) ||
+        typeof claim['passageExcerpt'] !== 'string' || claim['passageExcerpt'].trim().length < 12
+      ) return false;
+      return evidence.some((item) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+        const rec = item as Record<string, unknown>;
+        return typeof rec['claim'] === 'string' &&
+          typeof rec['sourceId'] === 'string' &&
+          typeof rec['passageExcerpt'] === 'string' &&
+          rec['claim'].trim() === claim['claim'].trim() &&
+          rec['sourceId'].trim() === claim['sourceId'].trim() &&
+          rec['passageExcerpt'].trim() === claim['passageExcerpt'].trim();
+      });
     });
   } catch {
     return false;
