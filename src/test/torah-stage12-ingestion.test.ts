@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanText, sourceHash, validEmbedding, validProvenance, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
+import { cleanText, sourceHash, validEmbedding, validProvenance, validPromotionRow, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
 
 describe('Stage 12.1 corpus ingestion safety', () => {
   it('accepts only explicitly reusable licenses', () => {
@@ -30,6 +30,33 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, sefaria_license: 'CC-BY-NC 4.0' } })).toBe(false);
     expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org/other' } })).toBe(false);
     expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, sefaria_version_title: '' } })).toBe(false);
+  });
+  it('blocks promotion when staged source text no longer matches its SHA-256 digest', () => {
+    const row = {
+      canonical_ref: 'Genesis 1:1',
+      book: 'Genesis',
+      corpus: 'torah',
+      tradition: 'general',
+      ruling_kind: 'commentary',
+      he_text: 'בְּרֵאשִׁית בָּרָא',
+      en_text: null,
+      ka_text: null,
+      source_url: 'https://www.sefaria.org/Genesis_1.1',
+      source_meta: {
+        provider: 'Sefaria',
+        source_url: 'https://www.sefaria.org/Genesis_1.1',
+        sefaria_version_title: 'Tanach with Text Only',
+        sefaria_license: 'CC-BY 4.0',
+      },
+      embedding: Array(768).fill(0.01),
+      embedding_dim: 768,
+      embedding_model: 'models/gemini-embedding-001',
+    };
+    const staged = { ...row, content_sha256: sourceHash(row) };
+    expect(validPromotionRow(staged)).toBe(true);
+    expect(validPromotionRow({ ...staged, he_text: 'სხვა ტექსტი' })).toBe(false);
+    expect(validPromotionRow({ ...staged, content_sha256: '0'.repeat(64) })).toBe(false);
+    expect(validPromotionRow({ ...staged, embedding_model: 'different-model' })).toBe(false);
   });
   it('requires finite, non-zero 768-dimensional vectors', () => {
     expect(validEmbedding(Array(768).fill(0.1))).toBe(true);
