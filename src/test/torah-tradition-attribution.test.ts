@@ -25,7 +25,6 @@ describe('halachic source tradition attribution', () => {
   });
 });
 
-
 describe('requested tradition evidence gate', () => {
   const sources = [
     { sourceId: 'S1', canonicalRef: 'Yalkut Yosef, Shabbat, vol. 1' },
@@ -61,6 +60,7 @@ describe('requested tradition evidence gate', () => {
       ),
     ).toEqual(['a cited contemporary Sephardic authority']);
   });
+
   it('does not treat Kaf HaChaim alone as a contemporary Sephardic authority for a general comparison', () => {
     const olderSephardicSource = [
       { sourceId: 'S1', canonicalRef: 'Kaf HaChaim 263:1' },
@@ -75,4 +75,26 @@ describe('requested tradition evidence gate', () => {
     ).toEqual(['a cited contemporary Sephardic authority']);
   });
 
+  it('requires the exact requested Ashkenazic authority even when another Ashkenazic source is cited', () => {
+    expect(
+      findMissingRequestedTraditionEvidence(
+        'Compare Sephardic and Ashkenazi practice, including Yalkut Yosef and Rema.',
+        sources,
+        ['S1', 'S2'],
+      ),
+    ).toEqual(['Rema']);
+  });
+
+  it('requires an Ashkenazic citation when the comparison names no specific Ashkenazic authority', () => {
+    const onlySephardic = [
+      { sourceId: 'S1', canonicalRef: 'Yalkut Yosef, Shabbat, vol. 1' },
+    ];
+    expect(
+      findMissingRequestedTraditionEvidence(
+        'Compare Sephardic and Ashkenazi practice.',
+        onlySephardic,
+        ['S1'],
+      ),
+    ).toEqual(['a cited Ashkenazic authority']);
+  });
 });
