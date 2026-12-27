@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkTorahGlobalRateLimit } from '@/server/torahAiAuth';
+import { readCloudflareRequestEnv } from '@/server/chavrutaRoomStore';
 import {
   TorahRateLimitDurableObject,
   type TorahRateLimitState,
@@ -65,6 +66,32 @@ describe('TorahRateLimitDurableObject', () => {
     );
     expect(results.filter((result) => result.body.allowed)).toHaveLength(5);
     expect(results.filter((result) => result.body.allowed === false)).toHaveLength(15);
+  });
+
+  it('preserves the Cloudflare Durable Object binding when hydrating request runtime env', async () => {
+    const { limiter } = makeDo();
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({
+        fetch: (input: Request | string, init?: RequestInit) =>
+          limiter.fetch(typeof input === 'string' ? new Request(input, init) : input),
+      }),
+    };
+    const request = new Request('https://daf.linguavision.net/api/torah/ask');
+    Object.defineProperty(request, 'runtime', {
+      value: { cloudflare: { env: { TORAH_RATE_LIMITER_DO: namespace } } },
+    });
+
+    const runtimeEnv = readCloudflareRequestEnv(request);
+    expect(runtimeEnv?.TORAH_RATE_LIMITER_DO).toBe(namespace);
+    const result = await checkTorahGlobalRateLimit(
+      'torah:user:hydrated',
+      1,
+      60_000,
+      runtimeEnv,
+      1_000_000,
+    );
+    expect(result).toMatchObject({ allowed: true, scope: 'durable_object' });
   });
 
   it('is selected by the production rate-limit helper and reports durable-object scope', async () => {
