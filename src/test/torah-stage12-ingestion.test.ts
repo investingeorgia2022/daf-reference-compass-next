@@ -55,6 +55,8 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     const staged = { ...row, content_sha256: sourceHash(row) };
     expect(validPromotionRow(staged)).toBe(true);
     expect(validPromotionRow({ ...staged, he_text: 'სხვა ტექსტი' })).toBe(false);
+    expect(validPromotionRow({ ...staged, en_text: 'In the beginning' })).toBe(false);
+    expect(validPromotionRow({ ...staged, ka_text: 'დასაწყისში' })).toBe(false);
     expect(validPromotionRow({ ...staged, content_sha256: '0'.repeat(64) })).toBe(false);
     expect(validPromotionRow({ ...staged, embedding_model: 'different-model' })).toBe(false);
   });
