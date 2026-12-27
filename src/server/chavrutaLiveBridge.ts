@@ -316,9 +316,16 @@ export async function lookupSefariaSourceServer(
         setSefariaCache(cacheKey, direct);
         return direct;
       }
+      // An exact-reference lookup must fail closed. Searching the failed ref as
+      // free text can return an unrelated top hit, which must never become evidence.
+      if (!queryInput) {
+        const miss: SefariaLookupResult = { found: false, reason: "source_not_found" };
+        setSefariaCache(cacheKey, miss);
+        return miss;
+      }
     }
 
-    const searchPhrase = queryInput || refInput;
+    const searchPhrase = queryInput;
     if (!searchPhrase) {
       return { found: false, reason: "source_not_found" };
     }
