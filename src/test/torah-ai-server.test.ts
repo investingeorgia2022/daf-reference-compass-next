@@ -243,7 +243,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
 
   it('allows the configured GPT-6.3 Astra API model and uses the admin model override for system OpenAI', () => {
     expect(resolveOpenAiModel('gpt-6.3-astra')).toBe('gpt-6.3-astra');
-    expect(resolveOpenAiModel('unapproved-model')).toBe('gpt-6.3-astra');
+    expect(resolveOpenAiModel('unapproved-model')).toBe('gpt-4o');
 
     const req = new Request('https://daf.linguavision.net/api/torah/ask');
     const provider = resolveTorahProvider(req, 'openai', { OPENAI_API_KEY: 'sk-system-test' }, 'gpt-6.3-astra');
