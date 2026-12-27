@@ -638,6 +638,21 @@ describe('structured independent claim audit', () => {
     expect(hasCompleteIndependentClaimAudit(buildOutput('ambiguous'))).toBe(false);
     expect(hasCompleteIndependentClaimAudit(buildOutput('supported', true))).toBe(false);
   });
+
+  it('does not allow one evidence anchor to be reused to cover multiple audited claims', () => {
+    const repeatedClaim = { claim: 'The source establishes the stated time.', sourceId: 'S1', passageExcerpt: 'From when do we recite Shema', status: 'supported' };
+    const unrelatedEvidence = { claim: 'A different claim is supported.', sourceId: 'S2', passageExcerpt: 'Another exact source excerpt' };
+    const raw = [
+      'Answer text.',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        claimAudit: { claims: [repeatedClaim, repeatedClaim] },
+        claimEvidence: [repeatedClaim, unrelatedEvidence],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+    expect(hasCompleteIndependentClaimAudit(raw)).toBe(false);
+  });
 });
 
 describe('independent halachic review confidence gate', () => {
