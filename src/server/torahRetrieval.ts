@@ -636,6 +636,31 @@ export function sortSourcesByAuthority(sources: RetrievedTorahSource[]): Retriev
 }
 
 /**
+ * Adds focused Sefaria search phrases for contemporary Sephardic authorities when
+ * a user explicitly asks for a Sephardic comparison. These are search requests,
+ * never presumed citations: only returned passages with retrieved text become evidence.
+ */
+export function buildContemporaryHalachicSearchQueries(query: string): string[] {
+  const asksSephardic =
+    /sephard|sefard|ספרד|סეფარდ|სეფარდ|ספרדים/i.test(query);
+  if (!asksSephardic) return [];
+
+  const isShabbatCandleTopic =
+    /שבת|שבתית|shabbat|sabbath|შაბათ|נרות|הדלקת|candle|lighting|სანთ/i.test(query);
+  if (isShabbatCandleTopic) {
+    return [
+      'Yabia Omer Yechaveh Daat Shabbat candle lighting acceptance',
+      'Chazon Ovadia Yalkut Yosef Shabbat candles lighting',
+    ];
+  }
+
+  return [
+    'Yabia Omer Yechaveh Daat Sephardic halacha',
+    'Chazon Ovadia Yalkut Yosef Sephardic halacha',
+  ];
+}
+
+/**
  * Creates a deterministic research checklist for multi-part Torah/halachic questions.
  * This is a reasoning plan, not evidence: every conclusion must still be grounded in
  * the exact passages returned by retrieval and checked by the citation validator.
@@ -1329,7 +1354,24 @@ export async function retrieveVerifiedTorahSources(params: {
       );
     }
 
-    if (lookups.length === 0 || combined.length === 0) {
+    // Search contemporary Sephardic authorities independently from exact primary refs.
+    // Sefaria results are accepted only when the lookup returns actual Hebrew/English text.
+    const contemporaryQueries = buildContemporaryHalachicSearchQueries(query);
+    for (const supplementalQuery of contemporaryQueries) {
+      lookups.push(
+        withTimeout(
+          sefariaFn({ query: supplementalQuery, maxChars: 2400 }).then((res) => ({
+            ref: supplementalQuery,
+            res,
+            isDirectRef: false,
+          })),
+          SEFARIA_TIMEOUT_MS,
+          { ref: supplementalQuery, res: { found: false }, isDirectRef: false },
+        ),
+      );
+    }
+
+    if ((lookups.length === 0 || combined.length === 0) && contemporaryQueries.length === 0) {
       const searchPhrase =
         validOverride ||
         (conceptSplit ? conceptSplit.keywords : buildSefariaSearchQuery(query, params.scope));
