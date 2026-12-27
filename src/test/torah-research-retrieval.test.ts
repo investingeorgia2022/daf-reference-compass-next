@@ -131,7 +131,7 @@ describe('per-question Torah evidence retrieval helpers', () => {
     const queries = buildContemporaryHalachicSearchQueries(
       'שאלת שבת: מה ההבדל בין מנהג ספרדי לאשכנזי בהדלקת נרות שבת?',
     );
-    expect(queries).toHaveLength(5);
+    expect(queries).toHaveLength(7);
     expect(queries[0]).toContain('Yalkut Yosef Kitzur Shulchan Arukh Orach Chayim 263:52');
     expect(queries[1]).toContain('Yalkut Yosef Orach Chayim 263:33');
     expect(queries[2]).toContain('Yabia Omer Orach Chayim 2:16');
@@ -139,6 +139,8 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[3]).toContain('Yechaveh Daat');
     expect(queries[4]).toContain('Chazon Ovadia');
     expect(queries[4]).toContain('Yalkut Yosef');
+    expect(queries[5]).toContain('ילקוט יוסף');
+    expect(queries[6]).toContain('יביע אומר');
   });
 
   it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
