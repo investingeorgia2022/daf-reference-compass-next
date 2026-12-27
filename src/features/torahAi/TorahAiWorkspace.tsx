@@ -1039,15 +1039,15 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         {sidebarOpen && (
           <aside
             data-testid="torah-history-sidebar"
-            className="fixed inset-y-0 start-0 z-40 flex w-72 flex-col border-e border-[#C69E4B]/22 bg-[#0C0F16] p-4 pt-20 shadow-2xl lg:static lg:z-0 lg:w-72 lg:pt-4 lg:shadow-none shrink-0"
+            className="fixed inset-y-0 start-0 z-40 flex w-[min(19rem,88vw)] flex-col border-e border-[#C69E4B]/30 bg-[linear-gradient(180deg,#111722_0%,#0A0D13_100%)] p-4 pt-20 shadow-[18px_0_60px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:static lg:z-0 lg:w-72 lg:pt-4 lg:shadow-[8px_0_28px_rgba(0,0,0,0.22)] shrink-0"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
+              <div className="inline-flex min-w-0 flex-wrap rounded-xl border border-[#C69E4B]/20 bg-[#090D14]/80 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
                 <button
                   type="button"
                   onClick={() => setSidebarTab('history')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'history' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'history' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.history}
@@ -1056,7 +1056,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   type="button"
                   onClick={() => setSidebarTab('saved')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'saved' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'saved' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.savedRefs}
@@ -1066,7 +1066,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   data-testid="torah-bookmarks-tab"
                   onClick={() => setSidebarTab('bookmarks')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'bookmarks' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'bookmarks' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.bookmarkedQuestionsTab}
@@ -1076,7 +1076,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   data-testid="torah-progress-tab"
                   onClick={() => setSidebarTab('progress')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'progress' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'progress' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.progressTab}
@@ -1114,8 +1114,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   sessions.map((item) => (
                     <div
                       key={item.id}
-                      className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 transition-colors ${
-                        activeSessionId === item.id ? 'bg-muted' : 'hover:bg-muted/60'
+                      className={`group flex items-center justify-between gap-2 rounded-xl border border-transparent px-2.5 py-2.5 transition-all hover:border-[#C69E4B]/18 ${
+                        activeSessionId === item.id ? 'border-[#C69E4B]/35 bg-[#C69E4B]/10 shadow-[inset_2px_0_0_#C69E4B]' : 'hover:bg-[#FFFFFF]/[0.035]'
                       }`}
                     >
                       <button
@@ -1123,7 +1123,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         onClick={() => void handleLoadSession(item.id)}
                         className="min-w-0 flex-1 text-start cursor-pointer"
                       >
-                        <p className="truncate text-xs font-medium text-foreground">{item.title}</p>
+                        <p className="truncate text-xs font-semibold text-[#F2E9D5]">{item.title}</p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
                           {s.scopes[item.topicScope]} · {formatShortDate(item.updatedAt, lang)}
                         </p>
