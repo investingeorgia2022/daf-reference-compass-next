@@ -369,7 +369,19 @@ export function applyIndependentReviewGate(
   };
 }
 
-export async function handleTorahAskPost(request: Request): Promise<Response> {
+export interface TorahAskPostDeps {
+  /** Test seam for deterministic retrieval integration tests; production uses the verified retrieval pipeline. */
+  retrieve?: typeof runTorahRetrievalWithTranslationFallback;
+  /** Test seam for deterministic provider integration tests; production uses the configured AI provider stream. */
+  stream?: typeof streamTorahAiResponse;
+}
+
+export async function handleTorahAskPost(
+  request: Request,
+  deps: TorahAskPostDeps = {},
+): Promise<Response> {
+  const retrieveSources = deps.retrieve ?? runTorahRetrievalWithTranslationFallback;
+  const streamResponse = deps.stream ?? streamTorahAiResponse;
   const runtimeEnv = await ensureChavrutaRuntimeEnv(request);
 
   if (!isAllowedRequestOrigin(request, runtimeEnv)) {
@@ -621,7 +633,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         const researchQueries = extractTorahResearchQuestions(retrievalQuery, 5);
         const retrievalPasses = await Promise.all(
           researchQueries.map((researchQuery) =>
-            runTorahRetrievalWithTranslationFallback({
+            retrieveSources({
               query: researchQuery,
               scope,
               maxSources: 6,
@@ -670,7 +682,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
 
         // Buffer model output until deterministic citation/source validation finishes.
         // Never stream unvalidated model prose to the learner.
-        for await (const chunk of streamTorahAiResponse({
+        for await (const chunk of streamResponse({
           provider,
           fallbackProvider: runtimeFallbackProvider,
           systemPrompt,
