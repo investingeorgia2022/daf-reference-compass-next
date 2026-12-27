@@ -909,3 +909,80 @@ describe('/api/torah/ask POST/SSE integration', () => {
     }
   });
 });
+
+
+describe('halachic conflict evidence validation', () => {
+  it('keeps a declared conflict only when it cites two verified sources and names two authorities', () => {
+    const sources = [
+      makeSource({
+        sourceId: 'S1',
+        canonicalRef: 'Mishnah Berurah 263:43',
+        book: 'Mishnah Berurah',
+        tradition: 'ashkenazi',
+      }),
+      makeSource({
+        sourceId: 'S2',
+        canonicalRef: 'Yalkut Yosef, Orach Chayim 263:1',
+        book: 'Yalkut Yosef',
+        tradition: 'sephardic',
+      }),
+    ];
+    const rawOutput = [
+      'The two retrieved authorities differ on the stated point [S1] [S2].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        citations: [{ sourceId: 'S1', quoteType: 'paraphrase' }, { sourceId: 'S2', quoteType: 'paraphrase' }],
+        conflicts: [{
+          topic: 'Shabbat candle lighting',
+          authorities: ['Mishnah Berurah', 'Yalkut Yosef'],
+          summary: 'The cited authorities present different approaches.',
+          sourceIds: ['S1', 'S2'],
+        }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+
+    const result = validateAndBuildTorahAnswer({
+      rawOutput,
+      retrievedSources: sources,
+      lang: 'en',
+      provider: 'gemini',
+      model: 'test-model',
+      pgvectorCount: 0,
+      sefariaCount: 2,
+    });
+
+    expect(result.conflicts).toHaveLength(1);
+    expect(result.conflicts?.[0]?.sourceIds).toEqual(['S1', 'S2']);
+    expect(result.conflicts?.[0]?.authorities).toEqual(['Mishnah Berurah', 'Yalkut Yosef']);
+  });
+
+  it('drops a declared conflict supported by only one source or one named authority', () => {
+    const rawOutput = [
+      'A conflict is asserted [S1].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        citations: [{ sourceId: 'S1', quoteType: 'paraphrase' }],
+        conflicts: [{
+          topic: 'Unverified dispute',
+          authorities: ['One authority only'],
+          summary: 'The model claims there is a disagreement.',
+          sourceIds: ['S1', 'S99'],
+        }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+
+    const result = validateAndBuildTorahAnswer({
+      rawOutput,
+      retrievedSources: [makeSource({ sourceId: 'S1' })],
+      lang: 'en',
+      provider: 'gemini',
+      model: 'test-model',
+      pgvectorCount: 0,
+      sefariaCount: 1,
+    });
+
+    expect(result.conflicts).toBeUndefined();
+  });
+});
