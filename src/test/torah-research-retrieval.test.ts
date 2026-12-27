@@ -89,7 +89,7 @@ describe('per-question Torah evidence retrieval helpers', () => {
       tradition: 'general' as const,
       rulingKind: 'din' as const,
       sourceUrl: 'https://www.sefaria.org/',
-      retrievalOrigin: 'sefaria' as const,
+      retrievalOrigin: canonicalRef.includes('Mishnah') ? 'pgvector' as const : 'sefaria' as const,
       score: 0.9,
     });
     const outputs: RetrievalOutput[] = [
@@ -103,7 +103,7 @@ describe('per-question Torah evidence retrieval helpers', () => {
     ]);
     expect(merged.sources.map((item) => item.sourceId)).toEqual(['S1', 'S2']);
     expect(merged.pgvectorCount).toBe(1);
-    expect(merged.sefariaCount).toBe(2);
+    expect(merged.sefariaCount).toBe(1);
     expect(merged.usedFallback).toBe(false);
   });
 });
