@@ -414,6 +414,9 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     expect(contents[0]?.parts[0]?.text).toContain('VERIFIED SOURCE PASSAGES');
     expect(contents[0]?.parts[0]?.text).toContain('Berakhot 2a');
     expect(contents[0]?.parts[0]?.text).toContain('Do not introduce any new source');
+    expect(contents[0]?.parts[0]?.text).toContain('every substantive proposition in the final answer');
+    expect(contents[0]?.parts[0]?.text).toContain('directly entails that exact proposition');
+    expect(contents[0]?.parts[0]?.text).toContain('Do not infer a broader ruling from a narrower text');
   });
 
   it('resolves Gemini BYOK, OpenAI BYOK, or system keys without Lovable AI Gateway', () => {
