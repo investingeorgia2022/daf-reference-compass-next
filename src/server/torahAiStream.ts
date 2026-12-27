@@ -738,14 +738,17 @@ async function* streamFromOpenAi(
 /**
  * Returns true only for transient/retryable upstream provider failures where
  * falling over to a healthy secondary provider is safe.
- * Never triggers failover for invalid input (400), auth failures (401/403),
- * or user-owned BYOK quota errors.
+ * Never triggers failover for invalid input (400) or user-owned BYOK errors.
+ * A rejected SYSTEM key (code="invalid_key") may fail over to the configured
+ * secondary provider; BYOK credentials are never silently bypassed.
  */
 export function isRetryableProviderFailure(err: unknown): boolean {
   if (!(err instanceof TorahProviderError)) return false;
-  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded' || err.code === 'invalid_key') {
+  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded') {
     return false;
   }
+  // System credential rejected (401/403): allow the route's configured
+  // secondary provider to answer. BYOK invalid-key errors use a distinct code.
   if (err.status === 429 || err.status === 503 || err.status === 504) return true;
   return (
     err.code === 'rate_limited' ||
