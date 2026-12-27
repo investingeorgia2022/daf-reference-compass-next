@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "src/server/torah**"
+      - "src/server/viteChavrutaDoPlugin.ts"
+      - "src/test/vite-chavruta-do-plugin.test.ts"
+      - "wrangler.jsonc"
       - "src/features/torahAi/**"
       - "src/routes/api/torah/**"
       - "src/test/torah-*.test.ts"
@@ -50,6 +53,8 @@ jobs:
           src/test/torah-research-planning.test.ts
           src/test/torah-research-retrieval.test.ts
           src/test/torah-tradition-attribution.test.ts
+          src/test/torah-rate-limit-do.test.ts
+          src/test/vite-chavruta-do-plugin.test.ts
 
       - name: Build application
         run: bun run build
