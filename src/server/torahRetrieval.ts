@@ -396,7 +396,7 @@ function normalizeMultilingualRefs(raw: string): string {
   // Convert Hebrew Mishnah numerals (e.g. "Mishnah Shabbat ב:א" or "Mishnah Shabbat ב׳ א׳") into numeric "chapter:mishnah"
   out = out.replace(
     new RegExp(
-      `\b(Mishnah\s+(?:${TRACTATE_NAMES_RE}))\s+([\\u0590-\\u05FF"״׳']{1,4})(?:\s*:\s*|\s+)([\\u0590-\\u05FF"״׳']{1,4})(?![\\u0590-\\u05FF])`,
+      `\\b(Mishnah\\s+(?:${TRACTATE_NAMES_RE}))\\s+([\\u0590-\\u05FF"״׳']{1,4})(?:\\s*:\\s*|\\s+)([\\u0590-\\u05FF"״׳']{1,4})(?![\\u0590-\\u05FF])`,
       'gi',
     ),
     (full, prefix: string, chRaw: string, mRaw: string) => {
@@ -412,7 +412,7 @@ function normalizeMultilingualRefs(raw: string): string {
   // Convert Hebrew Tanakh numeric Hebrew numerals with colon (e.g. "Genesis א:א")
   out = out.replace(
     new RegExp(
-      `\b(${TANAKH_BOOKS_RE})\s+([\\u0590-\\u05FF"״׳']{1,4})\s*:\s*([\\u0590-\\u05FF"״׳']{1,4})(?![\\u0590-\\u05FF])`,
+      `\\b(${TANAKH_BOOKS_RE})\\s+([\\u0590-\\u05FF"״׳']{1,4})\\s*:\\s*([\\u0590-\\u05FF"״׳']{1,4})(?![\\u0590-\\u05FF])`,
       'gi',
     ),
     (full, book: string, chRaw: string, vRaw: string) => {
@@ -513,7 +513,7 @@ export function extractCandidateRefs(query: string): string[] {
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
     {
       re: new RegExp(
-        `\b((?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:${TRACTATE_NAMES_RE}|${TANAKH_BOOKS_RE})\s+\\d{1,3}(?:[ab]|:\\d{1,3})?)\b`,
+        `\\b((?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\\s+on\\s+(?:${TRACTATE_NAMES_RE}|${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?:[ab]|:\\d{1,3})?)\\b`,
         'gi',
       ),
     },
@@ -522,11 +522,11 @@ export function extractCandidateRefs(query: string): string[] {
     // Mishnah (excluding Mishnah Berurah)
     { re: /\b(Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2})\b/gi },
     // Talmud Bavli
-    { re: new RegExp(`\b(${TRACTATE_NAMES_RE})\s+\\d{1,3}[ab]\b`, 'gi') },
+    { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,3}[ab]\\b`, 'gi') },
     // Bare tractate chapter:mishnah (e.g. "Shabbat 2:1", "შაბათი 2:1", "שבת 2:1") → Mishnah Shabbat 2:1
-    { re: new RegExp(`\b(${TRACTATE_NAMES_RE})\s+\\d{1,2}:\\d{1,2}\b`, 'gi'), prefix: 'Mishnah ' },
+    { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,2}:\\d{1,2}\\b`, 'gi'), prefix: 'Mishnah ' },
     // Tanakh
-    { re: new RegExp(`\b(${TANAKH_BOOKS_RE})\s+\\d{1,3}(?::\\d{1,3})?\b`, 'gi') },
+    { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
     { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
