@@ -166,6 +166,7 @@ export function isQuoteSupportedBySource(
   // Token-overlap matching can falsely accept reordered or stitched-together phrases.
   // When punctuation/formatting differs, normalized substring matching above is sufficient;
   // otherwise the citation is safely downgraded to a paraphrase.
+  return false;
 }
 
 export function parseRefMetadata(canonicalRef: string): {
