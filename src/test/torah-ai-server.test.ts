@@ -9,6 +9,7 @@ import {
   validateAndBuildTorahAnswer,
 } from '../server/torahCitationValidator';
 import {
+  buildContemporaryHalachicSearchQueries,
   buildSefariaSearchQuery,
   extractCandidateRefs,
   retrieveVerifiedTorahSources,
@@ -178,6 +179,36 @@ describe('torahRetrieval hybrid pgvector + Sefaria fallback', () => {
     expect(extractCandidateRefs('Compare Berakhot 2a and Orach Chayim 253:1')).toContain('Berakhot 2a');
     expect(buildSefariaSearchQuery('რა წესია მეზუზის დაკიდება?', 'halacha')).toContain('mezuzah');
     expect(buildSefariaSearchQuery('מה הדין של שהיה וחזרה בשבת', 'halacha')).toContain('שהיה');
+  });
+
+  it('searches authority-specific Sephardic candle-lighting rulings instead of relying only on Shulchan Arukh', async () => {
+    const queries = buildContemporaryHalachicSearchQueries(
+      'Compare Sephardic and Ashkenazic practice when a woman remembers forbidden work after Shabbat candle lighting.',
+    );
+    expect(queries).toContain(
+      'Yalkut Yosef Kitzur Shulchan Arukh Orach Chayim 263:52 woman candle lighting Shabbat acceptance',
+    );
+    expect(queries).toContain(
+      'Yalkut Yosef Orach Chayim 263:33 condition before candle lighting Shabbat',
+    );
+    expect(queries).toContain(
+      'Yabia Omer Orach Chayim 2:16 candle lighting Shabbat acceptance',
+    );
+
+    const requestedQueries: string[] = [];
+    await retrieveVerifiedTorahSources({
+      query: 'Compare Sephardic and Ashkenazic practice when a woman remembers forbidden work after Shabbat candle lighting.',
+      scope: 'halacha',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async ({ query }) => {
+          if (query) requestedQueries.push(query);
+          return { found: false };
+        },
+      },
+    });
+    expect(requestedQueries).toEqual(expect.arrayContaining(queries));
   });
 
   it('falls back seamlessly to live Sefaria when pgvector returns empty or fails', async () => {
