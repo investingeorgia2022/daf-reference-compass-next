@@ -641,6 +641,19 @@ describe('/api/torah/* authorization and input validation', () => {
     );
     expect(emptyQ.status).toBe(400);
 
+    const invalidBearer = await handleTorahAskPost(
+      new Request('https://daf.linguavision.net/api/torah/ask', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer invalid-token',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ question: 'When does Shabbat begin?' }),
+      }),
+    );
+    expect(invalidBearer.status).toBe(401);
+    await expect(invalidBearer.json()).resolves.toMatchObject({ error: 'unauthorized' });
+
     const missingSrcQ = await handleTorahSourcesGet(
       new Request('https://daf.linguavision.net/api/torah/sources'),
     );
