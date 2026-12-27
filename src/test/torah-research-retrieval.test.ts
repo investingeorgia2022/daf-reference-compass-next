@@ -26,7 +26,7 @@ describe('per-question Torah evidence retrieval helpers', () => {
       '3\\. შეუძლია თუ არა ქალს ანთების შემდეგ აკრძალული საქმის გაგრძელება?',
       '4\\. რა მნიშვნელობა აქვს წინასწარ תנאי-ს?',
       '5\\. რა წერია ზუსტად שולחן ערוך או״ח רס״ג סעיף י׳ და משנה ברורה ס״ק מ״ג–מ״ד-ში?',
-    ].join('\\n');
+    ].join('\n');
     const queries = extractTorahResearchQuestions(query);
     expect(queries).toHaveLength(5);
     expect(queries[0]).toContain('შაბათის სანთლების საკითხი');
