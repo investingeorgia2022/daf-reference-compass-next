@@ -18,6 +18,33 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[2]).toContain('להמשיך במלאכה');
   });
 
+  it('allocates the limited source budget fairly across five subquestions', () => {
+    const outputs: RetrievalOutput[] = Array.from({ length: 5 }, (_, index) => ({
+      sources: Array.from({ length: 4 }, (_, depth) => ({
+        sourceId: 'S' + (depth + 1),
+        corpus: 'halacha' as const,
+        canonicalRef: 'Unique source ' + index + ':' + depth,
+        book: 'Orach Chayim',
+        tradition: 'general' as const,
+        rulingKind: 'din' as const,
+        sourceUrl: 'https://www.sefaria.org/',
+        retrievalOrigin: 'sefaria' as const,
+        score: 0.9,
+      })),
+      pgvectorCount: 0,
+      sefariaCount: 4,
+      usedFallback: true,
+    }));
+    const merged = mergeTorahRetrievalOutputs(outputs, 10);
+    const matrix = buildTorahEvidenceMatrix(
+      ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'],
+      outputs,
+      merged,
+    );
+    expect(merged.sources).toHaveLength(10);
+    for (const row of matrix) expect(row).not.toContain('NONE');
+  });
+
   it('maps each subquestion to only the source IDs retrieved for it', () => {
     const source = (canonicalRef: string, sourceId: string) => ({
       sourceId,
