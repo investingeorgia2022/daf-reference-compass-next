@@ -289,7 +289,7 @@ export async function lookupSefariaSourceServer(
   const fetchTextByRef = async (refStr: string): Promise<SefariaLookupResult | null> => {
     // Sefaria URL refs use dot-separated section levels (e.g. 263.10),
     // even though human citations commonly use colons (263:10).
-    const normalizedPath = encodeURIComponent(refStr.replace(/\s+/g, "_").replace(/:(?=\d)/g, "."));
+    const sefariaRefPath = refStr.trim().replace(/\s+(?=\d+[ab]?(?::\d+)*(?:-\d+[ab]?(?::\d+)*)?$)/, ".").replace(/\s+/g, "_").replace(/:(?=\d)/g, ".");\n    const normalizedPath = encodeURIComponent(sefariaRefPath);
     const targetUrl = `${SEFARIA_TEXTS_BASE}${normalizedPath}?context=0&pad=0`;
     const res = await fetchImpl(targetUrl, {
       method: "GET",
