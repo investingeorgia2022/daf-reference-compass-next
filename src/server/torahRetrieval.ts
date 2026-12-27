@@ -82,18 +82,22 @@ export function extractTorahResearchQuestions(query: string, maxQuestions = 5): 
 export function mergeTorahRetrievalOutputs(outputs: RetrievalOutput[], maxSources = 10): RetrievalOutput {
   const seen = new Set<string>();
   const sources: RetrievedTorahSource[] = [];
-  for (const output of outputs) {
-    for (const source of output.sources) {
+  // Round-robin selection prevents early subquestions from consuming the whole evidence budget.
+  const maxDepth = Math.max(0, ...outputs.map((output) => output.sources.length));
+  for (let depth = 0; depth < maxDepth && sources.length < maxSources; depth += 1) {
+    for (const output of outputs) {
+      const source = output.sources[depth];
+      if (!source || sources.length >= maxSources) continue;
       const key = source.canonicalRef.trim().toLowerCase();
-      if (!key || seen.has(key) || sources.length >= maxSources) continue;
+      if (!key || seen.has(key)) continue;
       seen.add(key);
       sources.push({ ...source, sourceId: 'S' + (sources.length + 1) });
     }
   }
   return {
     sources,
-    pgvectorCount: outputs.reduce((sum, output) => sum + output.pgvectorCount, 0),
-    sefariaCount: outputs.reduce((sum, output) => sum + output.sefariaCount, 0),
+    pgvectorCount: sources.filter((source) => source.retrievalOrigin === 'pgvector').length,
+    sefariaCount: sources.filter((source) => source.retrievalOrigin === 'sefaria').length,
     usedFallback: outputs.length > 0 && outputs.every((output) => output.usedFallback),
   };
 }
