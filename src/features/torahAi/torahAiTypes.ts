@@ -271,7 +271,7 @@ export interface TorahClaimEvidence {
 
 export interface TorahStructuredAnswer {
   /** Claim-level anchors; excerpts are exact substrings of retrieved source text. */
-  claimEvidence: TorahClaimEvidence[];
+  claimEvidence?: TorahClaimEvidence[] | undefined;
 
   answer: string;
   mode?: TorahStudyMode | undefined;
