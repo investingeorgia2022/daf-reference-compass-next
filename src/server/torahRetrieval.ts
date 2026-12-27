@@ -589,6 +589,23 @@ export function splitConceptQuery(mapped: string): { refs: string[]; keywords: s
   return { refs, keywords };
 }
 
+/**
+ * Adds exact, topic-specific halachic anchors for Shabbat-candle acceptance questions.
+ * A generic concept mapping to OC 263:1 is not adequate evidence for the acceptance
+ * discussion in OC 263:10 and Mishnah Berurah 263:43-44.
+ */
+export function buildFocusedHalachicRefs(query: string): string[] {
+  const isShabbatCandleQuestion =
+    /(?:שבת|shabbat|sabbath|შაბათ)/i.test(query) &&
+    /(?:נרות|הדלקת|candle|lighting|სანთ)/i.test(query);
+  if (!isShabbatCandleQuestion) return [];
+  return [
+    'Shulchan Arukh, Orach Chayim 263:10',
+    'Mishnah Berurah 263:43',
+    'Mishnah Berurah 263:44',
+  ];
+}
+
 /** Builds paired Sephardic/Ashkenazi complementary refs when a halachic Shulchan Arukh siman is referenced. */
 export function buildPairedTraditionRefs(existingRefs: string[], query: string, scope: TorahTopicScope): string[] {
   const isHalachic =
@@ -1313,7 +1330,15 @@ export async function retrieveVerifiedTorahSources(params: {
     candidateRefs.length === 0 && !validOverride ? matchGeorgianConceptQuery(query) : null;
   const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
 
-  const baseRefs = candidateRefs.length > 0 ? candidateRefs : conceptSplit?.refs ?? [];
+  const focusedHalachicRefs = buildFocusedHalachicRefs(query);
+  // Prefer precise topic anchors over a broad concept-mapped parent section (e.g. OC 263:1).
+  // The exact passages are still fetched live and are never treated as evidence if unavailable.
+  const baseRefs =
+    candidateRefs.length > 0
+      ? candidateRefs
+      : focusedHalachicRefs.length > 0
+        ? focusedHalachicRefs
+        : conceptSplit?.refs ?? [];
   const pairedRefs = buildPairedTraditionRefs(
     [...baseRefs, ...combined.map((s) => s.canonicalRef)],
     query,
