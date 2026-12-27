@@ -398,7 +398,8 @@ function extractHebrewHalachicRefs(query: string): string[] {
 /** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
 export function extractCandidateRefs(query: string): string[] {
   const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query));
-  const candidates: string[] = extractHebrewHalachicRefs(normalizedQuery);
+  // Parse the original Hebrew before normalizeMultilingualRefs rewrites משנה to Mishnah.
+  const candidates: string[] = extractHebrewHalachicRefs(query);
   const rawMatched: string[] = candidates.map((ref) => ref.toLowerCase());
   const patterns: Array<{ re: RegExp; prefix?: string }> = [
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
