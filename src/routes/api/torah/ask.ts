@@ -247,10 +247,13 @@ export function findMissingRequestedTraditionEvidence(
   ];
   const requestedSephardic = sephardicAuthorities.filter((authority) => authority.pattern.test(question));
   const requestedAshkenazi = ashkenaziAuthorities.filter((authority) => authority.pattern.test(question));
+  const contemporarySephardicAuthorities = sephardicAuthorities.filter(
+    (authority) => authority.label !== 'Kaf HaChaim',
+  );
   const sephardicFound = requestedSephardic.length
     ? requestedSephardic.filter((authority) => citedRefs.some((ref) => authority.pattern.test(ref))).map((authority) => authority.label)
-    : citedRefs.some((ref) => sephardicAuthorities.some((authority) => authority.pattern.test(ref)))
-      ? ['Sephardic authority']
+    : citedRefs.some((ref) => contemporarySephardicAuthorities.some((authority) => authority.pattern.test(ref)))
+      ? ['contemporary Sephardic authority']
       : [];
   const ashkenaziFound = requestedAshkenazi.length
     ? requestedAshkenazi.filter((authority) => citedRefs.some((ref) => authority.pattern.test(ref))).map((authority) => authority.label)
