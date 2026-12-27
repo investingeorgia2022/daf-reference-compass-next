@@ -63,6 +63,21 @@ export function sourceHash(row) {
     row.source_meta?.sefaria_license ?? '',
   ].join('\u001f')).digest('hex');
 }
+
+export function validPromotionRow(row) {
+  const corpora = ['torah', 'talmud', 'halacha', 'rishonim', 'acharonim', 'kabbalah', 'sefaria'];
+  const traditions = ['sephardic', 'ashkenazi', 'general'];
+  const rulingKinds = ['din', 'minhag', 'segulah', 'practice', 'aggadah', 'commentary'];
+  return Boolean(
+    row?.canonical_ref?.trim() && row?.book?.trim() && row?.he_text?.trim() &&
+    corpora.includes(row.corpus) && traditions.includes(row.tradition) &&
+    rulingKinds.includes(row.ruling_kind) && validProvenance(row) &&
+    /^[a-f0-9]{64}$/i.test(row.content_sha256 ?? '') &&
+    sourceHash(row) === row.content_sha256 &&
+    validEmbedding(row.embedding) && row.embedding_dim === DIM &&
+    row.embedding_model === MODEL
+  );
+}
 async function getJson(url, options = {}) {
   const response = await fetch(url, { ...options, headers: { accept: 'application/json', ...(options.headers ?? {}) } });
   if (!response.ok) throw new Error('HTTP ' + response.status + ' from ' + url + ': ' + (await response.text()).slice(0, 240));
@@ -130,13 +145,8 @@ async function main() {
     const rows = await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false&select=id,canonical_ref,book,corpus,tradition,ruling_kind,he_text,embedding,embedding_model,embedding_dim,source_url,source_meta,content_sha256');
     if (!rows.length) throw new Error('No unverified rows for batch ' + batch);
     for (const row of rows) {
-      if (!row.canonical_ref?.trim() || !row.book?.trim() || !row.he_text?.trim() ||
-          !['torah', 'talmud', 'halacha', 'rishonim', 'acharonim', 'kabbalah', 'sefaria'].includes(row.corpus) ||
-          !['sephardic', 'ashkenazi', 'general'].includes(row.tradition) ||
-          !['din', 'minhag', 'segulah', 'practice', 'aggadah', 'commentary'].includes(row.ruling_kind) ||
-          !validProvenance(row) || !/^[a-f0-9]{64}$/i.test(row.content_sha256 ?? '') ||
-          !validEmbedding(row.embedding) || row.embedding_dim !== DIM || row.embedding_model !== MODEL) {
-        throw new Error('Promotion validation failed for ' + row.canonical_ref + ': source text, attribution, provenance, hash, or embedding metadata is invalid.');
+      if (!validPromotionRow(row)) {
+        throw new Error('Promotion validation failed for ' + row.canonical_ref + ': source text, attribution, provenance, content hash, or embedding metadata is invalid.');
       }
     }
     await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false', {
