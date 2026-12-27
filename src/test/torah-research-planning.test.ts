@@ -11,6 +11,12 @@ describe('multi-part Torah research planning', () => {
     expect(plan.some((step) => step.includes('do not omit any numbered part'))).toBe(true);
   });
 
+  it('requires contemporary tradition sources to be text-verified before citation', () => {
+    const plan = buildTorahResearchPlan('Compare Sephardic and Ashkenazic Shabbat candle customs.');
+    expect(plan.some((step) => step.includes('Seek relevant contemporary responsa'))).toBe(true);
+    expect(plan.some((step) => step.includes('exact retrieved text'))).toBe(true);
+  });
+
   it('adds dispute mapping only when the question raises a dispute', () => {
     const plan = buildTorahResearchPlan('Compare the disputed opinions about this halacha.');
     expect(plan.some((step) => step.includes('Map each dispute'))).toBe(true);
