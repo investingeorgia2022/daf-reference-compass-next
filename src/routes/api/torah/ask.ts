@@ -212,6 +212,60 @@ export function filterStreamDeltaText(chunk: string): string {
   return containsLeakedInternalToken(rebuilt) ? '' : rebuilt;
 }
 
+
+/**
+ * Hard gate for explicit tradition comparisons. A retrieved passage only counts
+ * when the answer actually cites it; merely finding a Sephardic/Ashkenazic work
+ * in the retrieval pool is not enough to substantiate the comparison.
+ */
+export function findMissingRequestedTraditionEvidence(
+  question: string,
+  sources: Array<{ sourceId: string; canonicalRef: string }>,
+  citedSourceIds: string[],
+): string[] {
+  const asksSephardic = /sephard|sefard|ספרד|סეფარდ|სეფარდ/i.test(question);
+  const asksAshkenazi = /ashkenaz|אשכנז|აშკენაზ/i.test(question);
+  if (!asksSephardic || !asksAshkenazi) return [];
+
+  const cited = new Set(citedSourceIds.map((id) => id.toUpperCase()));
+  const citedRefs = sources
+    .filter((source) => cited.has(source.sourceId.toUpperCase()))
+    .map((source) => source.canonicalRef.toLowerCase());
+
+  const sephardicAuthorities = [
+    { label: 'Yalkut Yosef', pattern: /yalkut\s*yosef|ילקוט\s*יוסף|იალკუტ\s*იოსეფი/i },
+    { label: 'Yabia Omer', pattern: /yabia\s*omer|יביע\s*אומר|იაბია\s*ომერი/i },
+    { label: 'Yechaveh Daat', pattern: /yechaveh\s*daat|יחוה\s*דעת/i },
+    { label: 'Chazon Ovadia', pattern: /chazon\s*ovadia|חזון\s*עובדיה/i },
+    { label: 'Kaf HaChaim', pattern: /kaf\s*ha.?chaim|כף\s*החיים/i },
+  ];
+  const ashkenaziAuthorities = [
+    { label: 'Rema', pattern: /\brema\b|רמ״?א|רמא/i },
+    { label: 'Mishnah Berurah', pattern: /mishnah\s*berurah|משנה\s*ברורה/i },
+    { label: 'Aruch HaShulchan', pattern: /aruch\s*hashulchan|ערוך\s*השולחן/i },
+    { label: 'Igrot Moshe', pattern: /igrot\s*moshe|אגרות\s*משה/i },
+  ];
+  const requestedSephardic = sephardicAuthorities.filter((authority) => authority.pattern.test(question));
+  const requestedAshkenazi = ashkenaziAuthorities.filter((authority) => authority.pattern.test(question));
+  const sephardicFound = requestedSephardic.length
+    ? requestedSephardic.filter((authority) => citedRefs.some((ref) => authority.pattern.test(ref))).map((authority) => authority.label)
+    : citedRefs.some((ref) => sephardicAuthorities.some((authority) => authority.pattern.test(ref)))
+      ? ['Sephardic authority']
+      : [];
+  const ashkenaziFound = requestedAshkenazi.length
+    ? requestedAshkenazi.filter((authority) => citedRefs.some((ref) => authority.pattern.test(ref))).map((authority) => authority.label)
+    : citedRefs.some((ref) => ashkenaziAuthorities.some((authority) => authority.pattern.test(ref)))
+      ? ['Ashkenazic authority']
+      : [];
+  const missing = [
+    ...requestedSephardic.filter((authority) => !sephardicFound.includes(authority.label)).map((authority) => authority.label),
+    ...requestedAshkenazi.filter((authority) => !ashkenaziFound.includes(authority.label)).map((authority) => authority.label),
+  ];
+  if (!requestedSephardic.length && !sephardicFound.length) missing.push('a cited contemporary Sephardic authority');
+  if (!requestedAshkenazi.length && !ashkenaziFound.length) missing.push('a cited Ashkenazic authority');
+  return [...new Set(missing)];
+}
+
 export async function handleTorahAskPost(request: Request): Promise<Response> {
   const runtimeEnv = await ensureChavrutaRuntimeEnv(request);
 
@@ -556,8 +610,14 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         // Explicitly requested source coverage is a hard gate: never issue a substantive
         // ruling when even one named citation was not retrieved at its exact reference.
         const missingExplicitRefs = findMissingExplicitTorahRefs(question, retrieval.sources);
-        if (missingExplicitRefs.length > 0) {
-          const missingList = missingExplicitRefs.join(', ');
+        const missingTraditionEvidence = findMissingRequestedTraditionEvidence(
+          question,
+          retrieval.sources,
+          validated.citations.map((citation) => citation.sourceId),
+        );
+        const missingEvidence = [...missingExplicitRefs, ...missingTraditionEvidence];
+        if (missingEvidence.length > 0) {
+          const missingList = missingEvidence.join(', ');
           const coverageNote =
             lang === 'he'
               ? `לא ניתן לתת מסקנה הלכתית מלאה: המקורות המבוקשים הבאים לא אותרו במדויק: ${missingList}. יש להשלים את המקורות לפני קביעת ההלכה.`
