@@ -625,8 +625,10 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
 
   for (const ref of existingRefs) {
     // Only pair canonical Shulchan Arukh/Orach Chayim sections, not responsa titles.
-    const ocMatch = ref.match(/^(?:Shulchan Aru?kh,?\s*)?Orach Chayim\s+(\d{1,4})(?::\d{1,3})?$/i);
-    if (ocMatch) {
+    const ocMatch = ref.match(/^(?:Shulchan Aru?kh,?\s*)?Orach Chayim\s+(\d{1,4})(?::(\d{1,3}))?$/i);
+    // Pair only a whole-siman request. An exact SA se'if (e.g. 263:10)
+    // must not silently add Mishnah Berurah 263 as if it were the requested passage.
+    if (ocMatch && !ocMatch[2]) {
       const siman = ocMatch[1];
       const mbRef = `Mishnah Berurah ${siman}`;
       const saRef = `Shulchan Arukh, Orach Chayim ${siman}:1`;
