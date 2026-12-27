@@ -249,7 +249,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
     return 80;
   }
   if (
-    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf HaChaim|Ben Ish Chai|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|ערוך השולחן|מגן אברהם|כף החיים|חזון איש/i.test(
+    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf HaChaim|Ben Ish Chai|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|ערוך השולחן|מגן אברהם|כף החיים|בן איש חי|חזון איש/i.test(
       clean,
     )
   ) {
