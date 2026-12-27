@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeTradition } from '../server/torahRetrieval';
+import { computeAuthorityRank, normalizeTradition } from '../server/torahRetrieval';
 
 describe('halachic source tradition attribution', () => {
   it('keeps Shulchan Arukh as general rather than Sephardic-only', () => {
@@ -9,6 +9,11 @@ describe('halachic source tradition attribution', () => {
   it('recognizes Rema and Mishnah Berurah as Ashkenazic authorities', () => {
     expect(normalizeTradition('', 'Rema, Orach Chayim 263:10')).toBe('ashkenazi');
     expect(normalizeTradition('', 'Mishnah Berurah 263:43')).toBe('ashkenazi');
+  });
+
+  it('classifies Ben Ish Chai as a Sephardic halachic authority, not as Kabbalah', () => {
+    expect(normalizeTradition('', 'Ben Ish Chai, Parashat Vayakhel')).toBe('sephardic');
+    expect(computeAuthorityRank('Ben Ish Chai, Parashat Vayakhel')).toBe(70);
   });
 
   it('recognizes distinct Sephardic authorities', () => {
