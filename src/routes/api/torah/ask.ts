@@ -55,6 +55,32 @@ import {
 } from '@/server/torahPlatformConfig';
 import type { TorahPlanTier } from '@/features/torahAi/torahPlatformTypes';
 
+/** A reviewer pass counts only when it returns a machine-checkable, unanimous claim audit. */
+export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
+  const start = rawOutput.indexOf('[[TORAH_META_JSON]]');
+  if (start < 0) return false;
+  const bodyStart = start + '[[TORAH_META_JSON]]'.length;
+  const end = rawOutput.indexOf('[[/TORAH_META_JSON]]', bodyStart);
+  if (end < 0) return false;
+  try {
+    const meta = JSON.parse(rawOutput.slice(bodyStart, end).replace(/^\\s*\\x60{3}(?:json)?/i, '').replace(/\\x60{3}\\s*$/, '').trim()) as Record<string, unknown>;
+    const audit = meta['claimAudit'];
+    if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return false;
+    const claims = (audit as Record<string, unknown>)['claims'];
+    if (!Array.isArray(claims) || claims.length === 0 || claims.length > 40) return false;
+    return claims.every((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const claim = item as Record<string, unknown>;
+      return claim['status'] === 'supported' &&
+        typeof claim['claim'] === 'string' && claim['claim'].trim().length >= 8 &&
+        typeof claim['sourceId'] === 'string' && /^S\\d+$/i.test(claim['sourceId']) &&
+        typeof claim['passageExcerpt'] === 'string' && claim['passageExcerpt'].trim().length >= 12;
+    });
+  } catch {
+    return false;
+  }
+}
+
 const MAX_QUESTION_LEN = 4000;
 const GUEST_RATE_LIMIT_PER_MIN = 12;
 const USER_RATE_LIMIT_PER_MIN = 30;
@@ -616,7 +642,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           });
           if (reviewedOutput && !streamAbort.signal.aborted) {
             fullRawOutput = reviewedOutput;
-            independentReviewCompleted = true;
+            independentReviewCompleted = hasCompleteIndependentClaimAudit(reviewedOutput);
           }
         }
         if (streamAbort.signal.aborted) return;
