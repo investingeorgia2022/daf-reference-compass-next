@@ -177,7 +177,7 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
     return 'sephardic';
   }
   if (
-    /(?:^|[^a-z])(?:rema|ramah)(?:$|[^a-z])|mishnah berurah|biur halacha|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\\btaz\\b|\\bshach\\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
+    /(?:^|[^a-z])(?:rema|ramah)(?:$|[^a-z])|mishnah berurah|biur halacha|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
       ref,
     )
   ) {
