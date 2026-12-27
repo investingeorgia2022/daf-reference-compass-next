@@ -27,7 +27,7 @@ describe('per-question Torah evidence retrieval helpers', () => {
       tradition: 'general' as const,
       rulingKind: 'din' as const,
       sourceUrl: 'https://www.sefaria.org/',
-      retrievalOrigin: 'sefaria' as const,
+      retrievalOrigin: canonicalRef.includes('Mishnah') ? 'pgvector' as const : 'sefaria' as const,
       score: 0.9,
     });
     const first = source('Shulchan Arukh, Orach Chayim 263:10', 'S1');
