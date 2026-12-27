@@ -1508,7 +1508,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     <div className="max-w-xl">
                       <p className="mb-2 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DFC27C]">
                         <span className="h-px w-6 bg-[#C69E4B]/70" />
-                        Torah AI · Source-grounded learning
+                        {lang === 'he' ? 'תורה AI · לימוד מבוסס מקורות' : lang === 'en' ? 'Torah AI · Source-grounded learning' : 'თორა AI · წყაროებზე დაფუძნებული სწავლა'}
                         <span className="h-px w-6 bg-[#C69E4B]/70" />
                       </p>
                       <p className="text-xs font-medium tracking-wider text-[#C9B98F]">
