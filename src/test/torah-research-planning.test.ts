@@ -8,7 +8,7 @@ describe('multi-part Torah research planning', () => {
     );
     expect(plan.some((step) => step.includes('Compare Sephardic'))).toBe(true);
     expect(plan.some((step) => step.includes('timing, conditions'))).toBe(true);
-    expect(plan.some((step) => step.includes('every numbered part'))).toBe(true);
+    expect(plan.some((step) => step.includes('do not omit any numbered part'))).toBe(true);
   });
 
   it('adds dispute mapping only when the question raises a dispute', () => {
