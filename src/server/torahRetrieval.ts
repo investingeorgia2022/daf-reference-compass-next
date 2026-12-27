@@ -1500,32 +1500,44 @@ export async function retrieveVerifiedTorahSources(params: {
     }
   }
 
-  // Rank all retrieved evidence, but reserve a slot for an actually retrieved contemporary
-  // Sephardic authority during explicit comparisons. Otherwise a full pgvector result set
-  // could silently crowd out every supplemental Sephardic source before answer generation.
+  // Preserve evidence for exact citations explicitly requested by the user before
+  // filling the remaining budget with ranked topical results. This prevents a full
+  // pgvector result set from crowding out the very passage the user asked us to examine.
   const rankedAll = sortSourcesByAuthority(combined);
-  let selectedSources = rankedAll.slice(0, limit);
+  const normalizeRefForSelection = (value: string) =>
+    value.toLowerCase().replace(/[’'״׳".,]/g, '').replace(/\\s+/g, ' ').trim();
+  const explicitlyRequestedSources = candidateRefs
+    .map((ref) => rankedAll.find((source) =>
+      normalizeRefForSelection(source.canonicalRef) === normalizeRefForSelection(ref),
+    ))
+    .filter((source): source is RetrievedTorahSource => Boolean(source));
+  const selectedSources: RetrievedTorahSource[] = [];
+  const addSelected = (source: RetrievedTorahSource | undefined) => {
+    if (
+      source &&
+      selectedSources.length < limit &&
+      !selectedSources.some((item) => item.canonicalRef.toLowerCase() === source.canonicalRef.toLowerCase())
+    ) selectedSources.push(source);
+  };
+  explicitlyRequestedSources.forEach(addSelected);
+
+  // For an explicit Sephardic comparison, also retain one actually retrieved
+  // contemporary Sephardic authority when the budget permits.
   if (contemporaryQueries.length > 0) {
     const contemporarySephardicSource = rankedAll.find((source) =>
       /yalkut yosef|yabia omer|yechaveh daat|chazon ovadia|kaf hachaim|ילקוט יוסף|יביע אומר|יחוה דעת|חזון עובדיה|כף החיים/i.test(
         source.canonicalRef,
       ),
     );
-    const hasContemporarySephardicSource = selectedSources.some((source) =>
-      /yalkut yosef|yabia omer|yechaveh daat|chazon ovadia|kaf hachaim|ילקוט יוסף|יביע אומר|יחוה דעת|חזון עובדיה|כף החיים/i.test(
-        source.canonicalRef,
-      ),
-    );
-    if (contemporarySephardicSource && !hasContemporarySephardicSource) {
-      selectedSources = [
-        ...selectedSources.slice(0, Math.max(0, limit - 1)),
-        contemporarySephardicSource,
-      ];
-      selectedSources = sortSourcesByAuthority(selectedSources);
-    }
+    addSelected(contemporarySephardicSource);
   }
+  for (const source of rankedAll) {
+    if (selectedSources.length >= limit) break;
+    addSelected(source);
+  }
+  const finalSelectedSources = sortSourcesByAuthority(selectedSources);
   // Re-index sourceIds sequentially (S1, S2, ...) after final evidence selection.
-  const ranked = selectedSources.map((src, i) => ({
+  const ranked = finalSelectedSources.map((src, i) => ({
     ...src,
     sourceId: `S${i + 1}`,
   }));
