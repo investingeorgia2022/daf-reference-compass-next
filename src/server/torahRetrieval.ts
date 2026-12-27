@@ -338,11 +338,68 @@ function normalizeMultilingualRefs(raw: string): string {
   return out;
 }
 
+/**
+ * Parses explicit Hebrew halachic citations before broad topic retrieval.
+ * Examples:
+ *   שולחן ערוך, אורח חיים סימן רס״ג סעיף י׳ -> Shulchan Arukh, Orach Chayim 263:10
+ *   משנה ברורה סימן רס״ג סעיפים קטנים מ״ג–מ״ד -> Mishnah Berurah 263:43 + 263:44
+ *
+ * Hebrew numerals are converted with the same gematria parser used by the
+ * multilingual Tanakh/Mishnah citation normalizer. A range is expanded into
+ * separate exact subsection lookups; it is never widened to the whole siman.
+ */
+function extractHebrewHalachicRefs(query: string): string[] {
+  const text = query
+    .normalize('NFKC')
+    .replace(/[\\u0591-\\u05C7]/g, '')
+    .replace(/[־]/g, ' ')
+    .replace(/\\s+/g, ' ');
+  const refs: string[] = [];
+  const seen = new Set<string>();
+  const add = (ref: string) => {
+    const key = ref.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      refs.push(ref);
+    }
+  };
+
+  const saPattern =
+    /(?:שולחן\\s+ערוך|שלחן\\s+ערוך|שו[״״"]?ע)\\s*,?\\s*(?:אורח\\s+חיים|או[״״"]?ח)\\s+(?:סימן\\s*)?([א-ת״׳'""]{1,6})\\s+(?:סעיף|סעי[׳״']?|סע[׳״']?)\\s*([א-ת״׳'""]{1,6})/g;
+  for (const match of text.matchAll(saPattern)) {
+    const siman = convertHebrewNumeral(match[1] ?? '');
+    const seif = convertHebrewNumeral(match[2] ?? '');
+    if (siman !== null && seif !== null && siman <= 1500 && seif <= 500) {
+      add(`Shulchan Arukh, Orach Chayim ${siman}:${seif}`);
+    }
+  }
+
+  const mbPattern =
+    /(?:משנה\\s+ברורה|משנ[״״"]?ב)\\s+(?:סימן\\s*)?([א-ת״׳'""]{1,6})\\s+(?:סעיפים?\\s+קטנים?|סע[״״"]?ק|ס[״״"]?ק|סק)\\s*([א-ת״׳'""]{1,6})(?:\\s*(?:-|–|—|עד|ועד)\\s*([א-ת״׳'""]{1,6}))?/g;
+  for (const match of text.matchAll(mbPattern)) {
+    const siman = convertHebrewNumeral(match[1] ?? '');
+    const first = convertHebrewNumeral(match[2] ?? '');
+    const last = match[3] ? convertHebrewNumeral(match[3]) : first;
+    if (siman === null || first === null || last === null || siman > 1500 || first > 500 || last > 500) {
+      continue;
+    }
+    const low = Math.min(first, last);
+    const high = Math.max(first, last);
+    // Guard against malformed or accidentally enormous ranges.
+    if (high - low > 20) continue;
+    for (let seifKatan = low; seifKatan <= high; seifKatan += 1) {
+      add(`Mishnah Berurah ${siman}:${seifKatan}`);
+    }
+  }
+
+  return refs;
+}
+
 /** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
 export function extractCandidateRefs(query: string): string[] {
   const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query));
-  const candidates: string[] = [];
-  const rawMatched: string[] = [];
+  const candidates: string[] = extractHebrewHalachicRefs(normalizedQuery);
+  const rawMatched: string[] = candidates.map((ref) => ref.toLowerCase());
   const patterns: Array<{ re: RegExp; prefix?: string }> = [
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
     {
