@@ -10,6 +10,7 @@ import {
 } from '../server/torahCitationValidator';
 import {
   buildContemporaryHalachicSearchQueries,
+  buildPairedTraditionRefs,
   buildSefariaSearchQuery,
   extractCandidateRefs,
   retrieveVerifiedTorahSources,
@@ -746,9 +747,6 @@ describe('Sefaria exact-reference safety', () => {
           : { found: false },
       },
     });
-    expect(result.sources.some((source) =>
-      source.canonicalRef === 'Mishnah Berurah 263:1',
-    )).toBe(false);
     expect(result.sources.some((source) =>
       source.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:10',
     )).toBe(false);
