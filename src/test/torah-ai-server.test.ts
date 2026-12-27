@@ -27,7 +27,7 @@ import {
   TorahProviderError,
 } from '../server/torahAiStream';
 import { handleTorahSessionsGet, handleTorahSessionsPost } from '../routes/api/torah/sessions';
-import { applyIndependentReviewGate, findMissingRequestedTraditionEvidence, handleTorahAskPost } from '../routes/api/torah/ask';
+import { applyIndependentReviewGate, findMissingRequestedTraditionEvidence, handleTorahAskPost, hasCompleteIndependentClaimAudit } from '../routes/api/torah/ask';
 import { handleTorahSourcesGet } from '../routes/api/torah/sources';
 import { resolveOpenAiModel } from '../server/openaiRouter';
 import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
@@ -623,6 +623,22 @@ describe('/api/torah/* authorization and input validation', () => {
   });
 });
 
+
+describe('structured independent claim audit', () => {
+  const buildOutput = (status = 'supported', mismatch = false) => {
+    const claim = { claim: 'The source establishes the stated time.', sourceId: 'S1', passageExcerpt: 'From when do we recite Shema', status };
+    const evidence = { ...claim, ...(mismatch ? { passageExcerpt: 'different passage excerpt' } : {}) };
+    return ['Answer text.', TORAH_META_DELIMITER, JSON.stringify({ claimAudit: { claims: [claim] }, claimEvidence: [evidence] }), TORAH_META_END_DELIMITER].join('\\n');
+  };
+  it('accepts a unanimous supported audit bound to the same exact evidence anchor', () => {
+    expect(hasCompleteIndependentClaimAudit(buildOutput())).toBe(true);
+  });
+  it('rejects missing, non-supported, or mismatched claim evidence', () => {
+    expect(hasCompleteIndependentClaimAudit('Answer without audit')).toBe(false);
+    expect(hasCompleteIndependentClaimAudit(buildOutput('ambiguous'))).toBe(false);
+    expect(hasCompleteIndependentClaimAudit(buildOutput('supported', true))).toBe(false);
+  });
+});
 
 describe('independent halachic review confidence gate', () => {
   it('downgrades citation-only verification when no independent review completed', () => {
