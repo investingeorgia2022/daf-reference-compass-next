@@ -1500,8 +1500,32 @@ export async function retrieveVerifiedTorahSources(params: {
     }
   }
 
-  // Sort by authoritative primary-source hierarchy, then re-index sourceIds sequentially (S1, S2, ...)
-  const ranked = sortSourcesByAuthority(combined).slice(0, limit).map((src, i) => ({
+  // Rank all retrieved evidence, but reserve a slot for an actually retrieved contemporary
+  // Sephardic authority during explicit comparisons. Otherwise a full pgvector result set
+  // could silently crowd out every supplemental Sephardic source before answer generation.
+  const rankedAll = sortSourcesByAuthority(combined);
+  let selectedSources = rankedAll.slice(0, limit);
+  if (contemporaryQueries.length > 0) {
+    const contemporarySephardicSource = rankedAll.find((source) =>
+      /yalkut yosef|yabia omer|yechaveh daat|chazon ovadia|kaf hachaim|ילקוט יוסף|יביע אומר|יחוה דעת|חזון עובדיה|כף החיים/i.test(
+        source.canonicalRef,
+      ),
+    );
+    const hasContemporarySephardicSource = selectedSources.some((source) =>
+      /yalkut yosef|yabia omer|yechaveh daat|chazon ovadia|kaf hachaim|ילקוט יוסף|יביע אומר|יחוה דעת|חזון עובדיה|כף החיים/i.test(
+        source.canonicalRef,
+      ),
+    );
+    if (contemporarySephardicSource && !hasContemporarySephardicSource) {
+      selectedSources = [
+        ...selectedSources.slice(0, Math.max(0, limit - 1)),
+        contemporarySephardicSource,
+      ];
+      selectedSources = sortSourcesByAuthority(selectedSources);
+    }
+  }
+  // Re-index sourceIds sequentially (S1, S2, ...) after final evidence selection.
+  const ranked = selectedSources.map((src, i) => ({
     ...src,
     sourceId: `S${i + 1}`,
   }));
