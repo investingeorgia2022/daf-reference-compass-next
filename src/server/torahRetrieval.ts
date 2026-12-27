@@ -266,7 +266,7 @@ function convertHebrewNumeral(raw: string): number | null {
     if (!val) return null;
     total += val;
   }
-  return total > 0 && total <= 250 ? total : null;
+  return total > 0 && total <= 1500 ? total : null;
 }
 
 /** Normalizes Georgian/Hebrew canonical tractate & Tanakh citations (preserving unknown words untouched). */
