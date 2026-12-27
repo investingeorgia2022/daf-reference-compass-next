@@ -1505,7 +1505,7 @@ export async function retrieveVerifiedTorahSources(params: {
   // pgvector result set from crowding out the very passage the user asked us to examine.
   const rankedAll = sortSourcesByAuthority(combined);
   const normalizeRefForSelection = (value: string) =>
-    value.toLowerCase().replace(/[’'״׳".,]/g, '').replace(/\\s+/g, ' ').trim();
+    value.toLowerCase().replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
   const explicitlyRequestedSources = candidateRefs
     .map((ref) => rankedAll.find((source) =>
       normalizeRefForSelection(source.canonicalRef) === normalizeRefForSelection(ref),
