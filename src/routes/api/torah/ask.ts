@@ -359,7 +359,9 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     providerPref === 'auto'
       ? platformSettings.openaiEnabled
         ? 'openai'
-        : platformSettings.defaultProvider
+        : platformSettings.geminiEnabled
+          ? 'gemini'
+          : platformSettings.defaultProvider
       : providerPref;
   const configuredOpenAiModel =
     platformSettings.openaiModel === 'gpt-4o-mini' || platformSettings.openaiModel === 'gpt-4o'
