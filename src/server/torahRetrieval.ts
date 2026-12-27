@@ -675,9 +675,13 @@ export function buildContemporaryHalachicSearchQueries(query: string): string[] 
     /שבת|שבתית|shabbat|sabbath|შაბათ|נרות|הדלקת|candle|lighting|სანთ/i.test(query);
   if (isShabbatCandleTopic) {
     return [
-      'Yabia Omer 2:16 candle lighting Shabbat acceptance',
-      'Yalkut Yosef 263:44 Shabbat candle lighting condition',
-      'Yabia Omer Yechaveh Daat Shabbat candle lighting acceptance',
+      // Search both the foundational Rav Ovadia Yosef responsa and the practical
+      // Yalkut Yosef rulings. These are search phrases, not assumed canonical refs:
+      // only Sefaria passages returned with actual text may be cited as evidence.
+      'Yalkut Yosef Kitzur Shulchan Arukh Orach Chayim 263:52 woman candle lighting Shabbat acceptance',
+      'Yalkut Yosef Orach Chayim 263:33 condition before candle lighting Shabbat',
+      'Yabia Omer Orach Chayim 2:16 candle lighting Shabbat acceptance',
+      'Yechaveh Daat woman Shabbat candle lighting acceptance',
       'Chazon Ovadia Yalkut Yosef Shabbat candles lighting',
     ];
   }
