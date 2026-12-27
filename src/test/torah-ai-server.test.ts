@@ -21,6 +21,7 @@ import {
 } from '../server/torahAiAuth';
 import {
   resolveTorahProvider,
+  reviewTorahAnswerWithGemini,
   streamTorahAiResponse,
   TorahProviderError,
 } from '../server/torahAiStream';
@@ -242,7 +243,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
 
   it('allows the configured GPT-6.3 Astra API model and uses the admin model override for system OpenAI', () => {
     expect(resolveOpenAiModel('gpt-6.3-astra')).toBe('gpt-6.3-astra');
-    expect(resolveOpenAiModel('unapproved-model')).toBe('gpt-4o');
+    expect(resolveOpenAiModel('unapproved-model')).toBe('gpt-6.3-astra');
 
     const req = new Request('https://daf.linguavision.net/api/torah/ask');
     const provider = resolveTorahProvider(req, 'openai', { OPENAI_API_KEY: 'sk-system-test' }, 'gpt-6.3-astra');
@@ -272,9 +273,39 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
       fetchImpl: fetchMock as unknown as typeof fetch,
     })) chunks.push(chunk);
     expect(chunks.join('')).toBe('OK');
-    expect(requestBody).toMatchObject({ model: 'gpt-6.3-astra', stream: true, max_completion_tokens: 3200 });
+    expect(requestBody).toMatchObject({ model: 'gpt-6.3-astra', stream: true, reasoning_effort: 'high', max_completion_tokens: 10000 });
+    expect((requestBody?.['messages'] as Array<{ role: string }>)[0]?.role).toBe('developer');
     expect(requestBody).not.toHaveProperty('temperature');
     expect(requestBody).not.toHaveProperty('max_tokens');
+  });
+
+  it('runs the independent Gemini 4 Argon audit only against retrieved source evidence', async () => {
+    let requestedUrl = '';
+    let requestBody: Record<string, unknown> | null = null;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requestedUrl = String(input);
+      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Corrected source-grounded answer' }] }, finishReason: 'STOP' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+    const reviewed = await reviewTorahAnswerWithGemini({
+      request: new Request('https://daf.linguavision.net/api/torah/ask'),
+      runtimeEnv: { GEMINI_API_KEY: 'AIzaTestKey' },
+      question: 'When does Shabbat begin after candle lighting?',
+      draft: 'Draft answer [S1].',
+      retrievedSources: [makeSource()],
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    expect(reviewed).toBe('Corrected source-grounded answer');
+    expect(requestedUrl).toContain('/models/gemini-4-argon:generateContent');
+    const contents = requestBody?.['contents'] as Array<{ parts: Array<{ text: string }> }>;
+    expect(contents[0]?.parts[0]?.text).toContain('VERIFIED SOURCE PASSAGES');
+    expect(contents[0]?.parts[0]?.text).toContain('Berakhot 2a');
+    expect(contents[0]?.parts[0]?.text).toContain('Do not introduce any new source');
   });
 
   it('resolves Gemini BYOK, OpenAI BYOK, or system keys without Lovable AI Gateway', () => {
