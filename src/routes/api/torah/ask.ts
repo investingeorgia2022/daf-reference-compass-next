@@ -70,6 +70,7 @@ export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
     const claims = (audit as Record<string, unknown>)['claims'];
     const evidence = meta['claimEvidence'];
     if (!Array.isArray(claims) || claims.length === 0 || claims.length > 40 || !Array.isArray(evidence) || evidence.length !== claims.length) return false;
+    const matchedEvidence = new Set<number>();
     return claims.every((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
       const claim = item as Record<string, unknown>;
@@ -79,8 +80,8 @@ export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
         typeof claim['sourceId'] !== 'string' || !/^S\d+$/i.test(claim['sourceId']) ||
         typeof claim['passageExcerpt'] !== 'string' || claim['passageExcerpt'].trim().length < 12
       ) return false;
-      return evidence.some((item) => {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const evidenceIndex = evidence.findIndex((item, index) => {
+        if (matchedEvidence.has(index) || !item || typeof item !== 'object' || Array.isArray(item)) return false;
         const rec = item as Record<string, unknown>;
         return typeof rec['claim'] === 'string' &&
           typeof rec['sourceId'] === 'string' &&
@@ -89,6 +90,9 @@ export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
           rec['sourceId'].trim() === claim['sourceId'].trim() &&
           rec['passageExcerpt'].trim() === claim['passageExcerpt'].trim();
       });
+      if (evidenceIndex < 0) return false;
+      matchedEvidence.add(evidenceIndex);
+      return true;
     });
   } catch {
     return false;
