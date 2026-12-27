@@ -225,6 +225,15 @@ export async function reviewTorahAnswerWithGemini(params: {
   const reviewer = resolveTorahProvider(params.request, 'gemini', params.runtimeEnv);
   if (reviewer.provider !== 'gemini' || !reviewer.apiKey) return null;
 
+  // Gemini 4 Carbon is served through the Vertex AI publisher endpoint, not
+  // the public Gemini Developer API. Do not attempt an unsupported endpoint
+  // when the operator has not configured the owning Google Cloud project.
+  const vertexProjectId = readTorahEnv('GEMINI_VERTEX_PROJECT_ID', params.runtimeEnv);
+  if (!vertexProjectId) return null;
+  const vertexLocation = readTorahEnv('GEMINI_VERTEX_LOCATION', params.runtimeEnv) || 'global';
+  const reviewerUrl =
+    `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(vertexProjectId)}/locations/${encodeURIComponent(vertexLocation)}/publishers/google/models/gemini-4-carbon:generateContent`;
+
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   params.signal?.addEventListener('abort', onAbort, { once: true });
@@ -259,7 +268,7 @@ export async function reviewTorahAnswerWithGemini(params: {
   try {
     const fetchImpl = params.fetchImpl ?? fetch;
     const response = await fetchImpl(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent',
+      reviewerUrl,
       {
         method: 'POST',
         headers: {
