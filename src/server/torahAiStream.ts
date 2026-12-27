@@ -750,6 +750,7 @@ export function isRetryableProviderFailure(err: unknown): boolean {
   // System credential rejected (401/403): allow the route's configured
   // secondary provider to answer. BYOK invalid-key errors use a distinct code.
   if (err.status === 429 || err.status === 503 || err.status === 504) return true;
+  if (err.code === 'invalid_key' && (err.status === 401 || err.status === 403)) return true;
   return (
     err.code === 'rate_limited' ||
     err.code === 'provider_timeout' ||
