@@ -222,17 +222,18 @@ export async function reviewTorahAnswerWithGemini(params: {
   fetchImpl?: typeof fetch;
 }): Promise<string | null> {
   if (params.signal?.aborted || !params.draft.trim()) return null;
-  const reviewer = resolveTorahProvider(params.request, 'gemini', params.runtimeEnv);
-  if (reviewer.provider !== 'gemini' || !reviewer.apiKey) return null;
-
-  // Gemini 4 Carbon is served through the Vertex AI publisher endpoint, not
-  // the public Gemini Developer API. Do not attempt an unsupported endpoint
-  // when the operator has not configured the owning Google Cloud project.
+  // Gemini 4 Carbon is served through the Gemini platform (Vertex AI), not
+  // the Gemini Developer API. Keep its Google Cloud API key separate from
+  // GEMINI_API_KEY, which may be an AI Studio Developer API key.
+  const vertexApiKey = readTorahEnv('GEMINI_VERTEX_API_KEY', params.runtimeEnv);
   const vertexProjectId = readTorahEnv('GEMINI_VERTEX_PROJECT_ID', params.runtimeEnv);
-  if (!vertexProjectId) return null;
+  if (!vertexApiKey || !vertexProjectId) return null;
   const vertexLocation = readTorahEnv('GEMINI_VERTEX_LOCATION', params.runtimeEnv) || 'global';
+  if (!['global', 'us', 'eu'].includes(vertexLocation)) return null;
+  const vertexHost =
+    vertexLocation === 'global' ? 'aiplatform.googleapis.com' : `${vertexLocation}-aiplatform.googleapis.com`;
   const reviewerUrl =
-    `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(vertexProjectId)}/locations/${encodeURIComponent(vertexLocation)}/publishers/google/models/gemini-4-carbon:generateContent`;
+    `https://${vertexHost}/v1/projects/${encodeURIComponent(vertexProjectId)}/locations/${encodeURIComponent(vertexLocation)}/publishers/google/models/gemini-4-carbon:generateContent`;
 
   const controller = new AbortController();
   const onAbort = () => controller.abort();
@@ -273,7 +274,7 @@ export async function reviewTorahAnswerWithGemini(params: {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-goog-api-key': reviewer.apiKey,
+          'x-goog-api-key': vertexApiKey,
         },
         body: JSON.stringify({
           systemInstruction: {
