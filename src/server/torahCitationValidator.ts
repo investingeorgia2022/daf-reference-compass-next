@@ -20,6 +20,7 @@ import type {
   TorahRulingBreakdown,
   TorahRulingKind,
   TorahStructuredAnswer,
+  TorahClaimEvidence,
   TorahStructuredLesson,
   TorahStructuredLessonCommentary,
   TorahStructuredLessonTerm,
@@ -940,6 +941,27 @@ export function validateAndBuildTorahAnswer(params: {
         .slice(0, 4)
     : [];
 
+  const rawClaimEvidence = Array.isArray(meta['claimEvidence']) ? meta['claimEvidence'] as unknown[] : [];
+  const claimEvidence: TorahClaimEvidence[] = [];
+  let rejectedClaimEvidence = 0;
+  for (const item of rawClaimEvidence) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) { rejectedClaimEvidence += 1; continue; }
+    const rec = item as Record<string, unknown>;
+    const claim = cleanSafeText(rec['claim'], 600);
+    const sourceId = typeof rec['sourceId'] === 'string' ? rec['sourceId'].trim().toUpperCase() : '';
+    const passageExcerpt = cleanShortText(rec['passageExcerpt'], 600);
+    const source = sourceById.get(sourceId);
+    const sourceText = source ? [source.heText, source.enText, source.kaText].filter(Boolean).join(' ') : '';
+    const normalizedExcerpt = passageExcerpt ? normalizeForQuoteMatch(passageExcerpt) : '';
+    const normalizedSource = normalizeForQuoteMatch(sourceText);
+    if (!claim || !passageExcerpt || !source || !verifiedCitations.some((c) => c.sourceId === sourceId) || normalizedExcerpt.length < 12 || !normalizedSource.includes(normalizedExcerpt)) {
+      rejectedClaimEvidence += 1;
+      continue;
+    }
+    claimEvidence.push({ claim, sourceId, passageExcerpt });
+    if (claimEvidence.length >= 20) break;
+  }
+
   let verificationStatus: TorahVerificationStatus;
   let uncertaintyNote = cleanShortText(meta['uncertaintyNote'], 500);
   let clarificationQuestion = sanitizeLeakedInternalTokens(
@@ -960,6 +982,8 @@ export function validateAndBuildTorahAnswer(params: {
     clarificationQuestion = clarificationQuestion || DEFAULT_CLARIFICATION[params.lang];
   } else if (
     droppedUnverifiedRefs.length > 0 ||
+    claimEvidence.length === 0 ||
+    rejectedClaimEvidence > 0 ||
     meta['confidence'] === 'low' ||
     meta['confidence'] === 'medium'
   ) {
@@ -1014,6 +1038,7 @@ export function validateAndBuildTorahAnswer(params: {
     uncertaintyNote,
     clarificationQuestion,
     citations: verifiedCitations,
+    claimEvidence,
     opinions,
     rulingBreakdown,
     conflicts: conflicts.length > 0 ? conflicts : undefined,
