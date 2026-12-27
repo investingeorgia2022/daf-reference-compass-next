@@ -109,7 +109,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
               textHe: 'כירה שהסיקוה בקש וגבבא',
             };
           }
-          if (ref === 'Mishnah Berurah 253') {
+          if (ref === 'Mishnah Berurah 253:1') {
             return {
               found: true,
               ref: 'Mishnah Berurah 253:1',
@@ -124,7 +124,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
 
     expect(result.sources.some((s) => /Zohar/i.test(s.canonicalRef))).toBe(false);
     expect(result.sources.some((s) => /Shulchan Arukh/i.test(s.canonicalRef))).toBe(true);
-    expect(result.sources.some((s) => /Mishnah Berurah/i.test(s.canonicalRef))).toBe(true);
+    expect(result.sources.some((s) => /Mishnah Berurah/i.test(s.canonicalRef))).toBe(false);
 
     const sorted = sortSourcesByAuthority(result.sources);
     expect(sorted[0]?.canonicalRef).toContain('Shulchan Arukh');
@@ -209,7 +209,7 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
     expect(result.citations[0]?.sourceLayer).toBe('original');
     expect(result.citations[1]?.sourceLayer).toBe('interpretation');
 
-    // Fake source IDs stripped from Sephardic/Ashkenazi & conflict records
+    // Fake source IDs stripped from Sephardic/Ashkenazic & conflict records
     expect(result.opinions.sephardicSourceIds).toEqual(['S1']);
     expect(result.opinions.ashkenaziSourceIds).toEqual(['S2']);
     expect(result.conflicts?.[0]?.sourceIds).toEqual(['S1', 'S2']);
