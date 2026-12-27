@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanText, sourceHash, validEmbedding, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
+import { cleanText, sourceHash, validEmbedding, validProvenance, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
 
 describe('Stage 12.1 corpus ingestion safety', () => {
   it('accepts only explicitly reusable licenses', () => {
@@ -14,6 +14,22 @@ describe('Stage 12.1 corpus ingestion safety', () => {
   });
   it('cleans HTML and flattens Sefaria text arrays', () => {
     expect(cleanText(['<b>שבת</b>', ['שלום&nbsp;עולם']])).toBe('שבת\nשלום עולם');
+  });
+  it('accepts only complete Sefaria provenance with an explicit reusable license', () => {
+    const valid = {
+      source_url: 'https://www.sefaria.org/Genesis_1.1',
+      source_meta: {
+        provider: 'Sefaria',
+        source_url: 'https://www.sefaria.org/Genesis_1.1',
+        sefaria_version_title: 'Tanach with Text Only',
+        sefaria_license: 'CC-BY 4.0',
+      },
+    };
+    expect(validProvenance(valid)).toBe(true);
+    expect(validProvenance({ ...valid, source_url: 'https://example.com/text' })).toBe(false);
+    expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, sefaria_license: 'CC-BY-NC 4.0' } })).toBe(false);
+    expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org/other' } })).toBe(false);
+    expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, sefaria_version_title: '' } })).toBe(false);
   });
   it('requires finite, non-zero 768-dimensional vectors', () => {
     expect(validEmbedding(Array(768).fill(0.1))).toBe(true);
