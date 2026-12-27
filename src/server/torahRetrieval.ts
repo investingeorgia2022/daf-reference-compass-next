@@ -683,6 +683,9 @@ export function buildContemporaryHalachicSearchQueries(query: string): string[] 
       'Yabia Omer Orach Chayim 2:16 candle lighting Shabbat acceptance',
       'Yechaveh Daat woman Shabbat candle lighting acceptance',
       'Chazon Ovadia Yalkut Yosef Shabbat candles lighting',
+      // Hebrew-native searches improve recall for Sefaria records indexed under Hebrew titles.
+      'ילקוט יוסף שבת הדלקת נרות קבלת שבת תנאי אורח חיים רסג',
+      'יביע אומר חלק ב אורח חיים סימן טז הדלקת נרות שבת קבלת שבת',
     ];
   }
 
