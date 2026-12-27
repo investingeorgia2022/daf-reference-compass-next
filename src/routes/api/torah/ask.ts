@@ -31,6 +31,7 @@ import {
 } from '@/server/torahCitationValidator';
 import {
   extractCandidateRefs,
+  findMissingExplicitTorahRefs,
   hasGeorgianScript,
   retrieveVerifiedTorahSources,
   type RetrievalOutput,
@@ -496,6 +497,29 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           pgvectorCount: retrieval.pgvectorCount,
           sefariaCount: retrieval.sefariaCount,
         });
+        // Explicitly requested source coverage is a hard gate: never issue a substantive
+        // ruling when even one named citation was not retrieved at its exact reference.
+        const missingExplicitRefs = findMissingExplicitTorahRefs(question, retrieval.sources);
+        if (missingExplicitRefs.length > 0) {
+          const missingList = missingExplicitRefs.join(', ');
+          const coverageNote =
+            lang === 'he'
+              ? `לא ניתן לתת מסקנה הלכתית מלאה: המקורות המבוקשים הבאים לא אותרו במדויק: ${missingList}. יש להשלים את המקורות לפני קביעת ההלכה.`
+              : lang === 'en'
+                ? `A complete halachic conclusion cannot be given: these explicitly requested sources were not retrieved at their exact references: ${missingList}. Retrieve and verify them before reaching a ruling.`
+                : `სრული ჰალახური დასკვნა ვერ გაიცემა: ზუსტად ვერ მოიძებნა მოთხოვნილი წყარო(ები): ${missingList}. დასკვნამდე აუცილებელია ამ მონაკვეთების მოძიება და გადამოწმება.`;
+          validated.answer = coverageNote;
+          validated.verificationStatus = 'insufficient';
+          validated.confidenceLabel = 'low';
+          validated.uncertaintyNote = coverageNote;
+          validated.clarificationQuestion =
+            lang === 'he'
+              ? 'האם תרצה להמשיך לאחר איתור המקורות החסרים?'
+              : lang === 'en'
+                ? 'Would you like to continue once the missing sources are retrieved?'
+                : 'გსურთ გაგრძელება მას შემდეგ, რაც დაკარგული წყაროები მოიძებნება?';
+        }
+
         // Emit only the validator-approved answer, never the raw provider stream.
         if (validated.answer) {
           send({ type: 'delta', text: validated.answer });
