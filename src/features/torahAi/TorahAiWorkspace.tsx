@@ -1365,7 +1365,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
 
           {/* Scrollable editorial conversation thread */}
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-            <div className="mx-auto w-full max-w-2xl">
+            <div className="mx-auto w-full max-w-3xl">
               {!isOnline && (
                 <div
                   role="status"
@@ -1491,9 +1491,31 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     </div>
                   )}
 
-                  <p className="text-xs font-medium tracking-wider text-muted-foreground">
-                    {s.modeLabels[mode]} · {s.scopes[scope]}
-                  </p>
+                  <div className="mb-7 flex flex-col items-center gap-5 rounded-2xl border border-[#C69E4B]/20 bg-[radial-gradient(ellipse_at_center,rgba(198,158,75,0.12),transparent_68%),linear-gradient(145deg,rgba(18,22,32,0.94),rgba(9,12,18,0.96))] px-5 py-7 text-center shadow-[0_18px_55px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(228,207,163,0.07)] sm:flex-row sm:justify-center sm:gap-8 sm:px-8 sm:py-8 sm:text-start">
+                    <div aria-hidden="true" className="relative flex h-28 w-36 shrink-0 items-center justify-center">
+                      <div className="absolute inset-x-3 top-3 h-20 rounded-full bg-[#C69E4B]/10 blur-2xl" />
+                      <svg viewBox="0 0 180 118" className="relative h-full w-full drop-shadow-[0_8px_18px_rgba(198,158,75,0.16)]" fill="none">
+                        <path d="M25 23C25 14 32 8 41 8H139C148 8 155 14 155 23V94C155 103 148 110 139 110H41C32 110 25 103 25 94V23Z" stroke="#C69E4B" strokeWidth="2"/>
+                        <path d="M35 22H145V96H35V22Z" fill="#C69E4B" fillOpacity=".08" stroke="#DFC27C" strokeOpacity=".65"/>
+                        <path d="M42 22V96M138 22V96" stroke="#DFC27C" strokeWidth="3" strokeLinecap="round"/>
+                        <path d="M42 29C55 23 68 23 90 29C112 23 125 23 138 29M42 89C55 95 68 95 90 89C112 95 125 95 138 89" stroke="#C69E4B" strokeOpacity=".75"/>
+                        <path d="M53 42H79M53 51H82M53 60H76M53 69H81M101 42H127M98 51H127M103 60H127M99 69H127" stroke="#DFC27C" strokeWidth="2" strokeLinecap="round" strokeOpacity=".72"/>
+                        <path d="M17 19V99M163 19V99" stroke="#C69E4B" strokeWidth="5" strokeLinecap="round"/>
+                        <path d="M12 19H22M12 99H22M158 19H168M158 99H168" stroke="#DFC27C" strokeWidth="3" strokeLinecap="round"/>
+                        <path d="M90 4V114" stroke="#C69E4B" strokeOpacity=".22" strokeDasharray="2 5"/>
+                      </svg>
+                    </div>
+                    <div className="max-w-xl">
+                      <p className="mb-2 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DFC27C]">
+                        <span className="h-px w-6 bg-[#C69E4B]/70" />
+                        Torah AI · Source-grounded learning
+                        <span className="h-px w-6 bg-[#C69E4B]/70" />
+                      </p>
+                      <p className="text-xs font-medium tracking-wider text-[#C9B98F]">
+                        {s.modeLabels[mode]} · {s.scopes[scope]}
+                      </p>
+                    </div>
+                  </div>
                   <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-semibold tracking-tight text-foreground text-balance">
                     {mode === 'teacher'
                       ? s.teacherTitle
@@ -1526,16 +1548,20 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   )}
 
                   {mode !== 'daily_halachot' && mode !== 'structured_study' && (
-                    <div className="mt-7 grid gap-2.5">
+                    <div className="mt-7 grid gap-3 sm:grid-cols-2">
                       {(mode === 'teacher' ? TEACHER_STARTER_PROMPTS[lang] : s.starterQuestions).map(
                         (q) => (
                           <button
                             key={q}
                             type="button"
                             onClick={() => void handleSubmitQuestion(q)}
-                            className="group block w-full rounded-xl border border-[#C69E4B]/22 bg-[#0F131B]/85 px-4 py-3 text-start text-sm text-[#F6EFE0]/92 hover:border-[#DFC27C]/60 hover:bg-[#161B26] hover:text-[#FFF6DC] transition-all cursor-pointer leading-relaxed shadow-[inset_0_1px_0_rgba(228,207,163,0.06)]"
+                            className="group flex min-h-[88px] w-full items-start gap-3 rounded-xl border border-[#C69E4B]/22 bg-[linear-gradient(145deg,rgba(18,22,32,0.96),rgba(12,15,22,0.94))] px-4 py-4 text-start text-sm leading-relaxed text-[#F6EFE0]/92 shadow-[inset_0_1px_0_rgba(228,207,163,0.06)] transition-all hover:-translate-y-0.5 hover:border-[#DFC27C]/65 hover:bg-[#161B26] hover:text-[#FFF6DC] hover:shadow-[0_10px_28px_rgba(0,0,0,0.24)] cursor-pointer"
                           >
-                            {q}
+                            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#C69E4B]/25 bg-[#C69E4B]/10 text-[#DFC27C]">
+                              <BookOpen className="h-4 w-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">{q}</span>
+                            <span aria-hidden="true" className="mt-1 text-[#C69E4B]/70 transition-transform group-hover:translate-x-0.5">↗</span>
                           </button>
                         ),
                       )}
@@ -2089,7 +2115,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                 e.preventDefault();
                 void handleSubmitQuestion();
               }}
-              className="mx-auto max-w-2xl"
+              className="mx-auto max-w-3xl"
             >
               {retrievalStatus && (
                 <p className="mb-1.5 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
