@@ -1040,7 +1040,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         <>
           <aside
             data-testid="torah-history-sidebar"
-            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-56 xl:w-[17rem] flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
+            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-52 xl:w-60 flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
           >
             <div className="mb-3 flex items-center justify-between border-b border-[#C69E4B]/25 px-1 pb-3">
               <div className="flex items-center gap-2 text-[#E7C77E]">
@@ -1499,48 +1499,25 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     </div>
                   )}
 
-                  <div className="relative mb-5 flex min-h-[19rem] flex-col items-center justify-center gap-3 overflow-hidden rounded-[1.5rem] border border-[#C69E4B]/25 bg-[radial-gradient(ellipse_at_18%_55%,rgba(198,158,75,0.2),transparent_38%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.52),transparent_68%),linear-gradient(115deg,#0B1019,#090D15_58%,#0A0E16)] px-5 py-7 text-center shadow-[0_20px_60px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(223,194,124,0.08)] sm:min-h-[21rem] sm:flex-row sm:justify-center sm:gap-10 sm:px-10">
-                    <div aria-hidden="true" className="relative flex h-40 w-48 shrink-0 items-center justify-center sm:h-52 sm:w-64 lg:h-56 lg:w-72">
-                      <div className="absolute inset-x-5 top-5 h-24 rounded-full bg-[#C69E4B]/20 blur-2xl" />
-                      <svg viewBox="0 0 240 160" className="relative h-full w-full drop-shadow-[0_14px_22px_rgba(0,0,0,0.55)]" fill="none">
-                        <defs>
-                          <linearGradient id="torah-parchment" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0" stopColor="#F5E6BD"/>
-                            <stop offset=".38" stopColor="#D9BD83"/>
-                            <stop offset=".72" stopColor="#F0DDAE"/>
-                            <stop offset="1" stopColor="#B99458"/>
-                          </linearGradient>
-                          <linearGradient id="torah-wood" x1="0" y1="0" x2="1" y2="0">
-                            <stop offset="0" stopColor="#4B2D19"/>
-                            <stop offset=".25" stopColor="#B98743"/>
-                            <stop offset=".52" stopColor="#E1BD75"/>
-                            <stop offset=".78" stopColor="#8A572A"/>
-                            <stop offset="1" stopColor="#3B2418"/>
-                          </linearGradient>
-                          <linearGradient id="torah-shadow" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0" stopColor="#2A1A11" stopOpacity=".58"/>
-                            <stop offset=".18" stopColor="#2A1A11" stopOpacity="0"/>
-                            <stop offset=".82" stopColor="#2A1A11" stopOpacity="0"/>
-                            <stop offset="1" stopColor="#2A1A11" stopOpacity=".5"/>
-                          </linearGradient>
-                        </defs>
-                        <ellipse cx="120" cy="139" rx="91" ry="9" fill="#000" fillOpacity=".42"/>
-                        <path d="M43 28C58 19 76 20 91 27C108 34 127 34 145 26C164 18 182 20 197 29V128C179 119 161 119 144 127C125 136 106 136 89 128C72 120 57 120 43 129V28Z" fill="url(#torah-parchment)" stroke="#8E6837" strokeWidth="1.5"/>
-                        <path d="M43 28C58 19 76 20 91 27C108 34 127 34 145 26C164 18 182 20 197 29V128C179 119 161 119 144 127C125 136 106 136 89 128C72 120 57 120 43 129V28Z" fill="url(#torah-shadow)"/>
-                        <path d="M51 38C66 31 77 33 92 39M51 48C66 41 78 43 93 49M51 58C66 51 78 53 93 59M51 68C66 61 78 63 93 69M51 78C66 71 78 73 93 79M51 88C66 81 78 83 93 89M51 98C66 91 78 93 93 99M51 108C66 101 78 103 93 109" stroke="#62462A" strokeWidth="1.7" strokeLinecap="round" opacity=".78"/>
-                        <path d="M108 39C122 44 132 43 146 37M108 49C122 54 132 53 146 47M108 59C122 64 132 63 146 57M108 69C122 74 132 73 146 67M108 79C122 84 132 83 146 77M108 89C122 94 132 93 146 87M108 99C122 104 132 103 146 97M108 109C122 114 132 113 146 107" stroke="#62462A" strokeWidth="1.7" strokeLinecap="round" opacity=".72"/>
-                        <path d="M91 27C99 34 101 43 101 56V122M145 26C151 34 153 44 153 57V122" stroke="#9D7846" strokeOpacity=".5" strokeWidth="1.2"/>
-                        <rect x="31" y="17" width="13" height="124" rx="6.5" fill="url(#torah-wood)" stroke="#D8B36D" strokeWidth="1.2"/>
-                        <rect x="196" y="17" width="13" height="124" rx="6.5" fill="url(#torah-wood)" stroke="#D8B36D" strokeWidth="1.2"/>
-                        <ellipse cx="37.5" cy="17" rx="9" ry="5" fill="#D5AD69" stroke="#7A4F27"/>
-                        <ellipse cx="202.5" cy="17" rx="9" ry="5" fill="#D5AD69" stroke="#7A4F27"/>
-                        <ellipse cx="37.5" cy="141" rx="9" ry="5" fill="#8D5D30" stroke="#D5AD69"/>
-                        <ellipse cx="202.5" cy="141" rx="9" ry="5" fill="#8D5D30" stroke="#D5AD69"/>
-                        <path d="M34 30V128M41 30V128M199 30V128M206 30V128" stroke="#F0D18F" strokeOpacity=".62" strokeWidth="1.1"/>
-                        <path d="M25 14H215" stroke="#DFC27C" strokeOpacity=".16" strokeWidth="1"/>
-                      </svg>
+                  <div className="relative mb-5 flex min-h-[19rem] flex-col items-center justify-center gap-3 overflow-hidden rounded-[1.5rem] border border-[#C69E4B]/25 bg-[radial-gradient(ellipse_at_18%_55%,rgba(198,158,75,0.2),transparent_38%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.52),transparent_68%),linear-gradient(115deg,#0B1019,#090D15_58%,#0A0E16)] px-5 py-7 text-center shadow-[0_20px_60px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(223,194,124,0.08)] sm:min-h-[21rem] sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:px-8">
+                    <div className="relative h-44 w-full max-w-[25rem] shrink-0 overflow-hidden rounded-2xl border border-[#C69E4B]/45 bg-[#100E0B] shadow-[0_18px_48px_rgba(0,0,0,0.5)] sm:h-[18.5rem] sm:w-[42%] sm:max-w-none lg:w-[40%]">
+                      <img
+                        src="https://commons.wikimedia.org/wiki/Special:FilePath/Closeup_of_Torah_Scroll.jpg?width=1200"
+                        alt={lang === 'he' ? 'ספר תורה פתוח עם כתב עברי על קלף' : lang === 'en' ? 'Open Sefer Torah with handwritten Hebrew on parchment' : 'გაშლილი სეფერ თორა, ხელნაწერი ებრაული ტექსტით პერგამენტზე'}
+                        loading="eager"
+                        className="absolute inset-0 h-full w-full object-cover object-center"
+                      />
+                      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#08090D]/85 via-[#08090D]/10 to-[#08090D]/15" />
+                      <div className="absolute inset-x-0 bottom-0 p-3 text-start">
+                        <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-[#F0D99D]">
+                          {lang === 'he' ? 'ספר התורה' : lang === 'en' ? 'SEFER TORAH' : 'სეფერ თორა'}
+                        </p>
+                        <p className="mt-1 font-serif text-sm text-[#FFF5DC]">
+                          {lang === 'he' ? 'תורת חיים' : lang === 'en' ? 'The living text' : 'ცოცხალი ტექსტი'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="relative z-10 max-w-2xl text-center">
+                    <div className="relative z-10 max-w-2xl flex-1 text-center sm:text-start">
                       <p className="mb-2 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DFC27C]">
                         <span className="h-px w-6 bg-[#C69E4B]/70" />
                         {lang === 'he' ? 'תורה AI · לימוד מבוסס מקורות' : lang === 'en' ? 'Torah AI · Source-grounded learning' : 'თორა AI · წყაროებზე დაფუძნებული სწავლა'}
@@ -1549,8 +1526,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                       <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#C9B98F]">
                         {s.modeLabels[mode]} · {s.scopes[scope]}
                       </p>
-                      <div className="mx-auto mt-4 flex w-full max-w-[19rem] items-center justify-center gap-3 text-[#DFC27C] sm:mx-auto"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C69E4B]/70"/><span aria-hidden="true" className="text-xl leading-none drop-shadow-[0_0_12px_rgba(223,194,124,0.35)]">✡</span><span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C69E4B]/70"/></div>
-                      <h1 className="mt-3 text-center text-[1.55rem] sm:text-center sm:text-[1.85rem] lg:text-[2.15rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.35] drop-shadow-[0_2px_18px_rgba(198,158,75,0.13)]">
+                      <div className="mx-auto mt-4 flex w-full max-w-[19rem] items-center justify-center gap-3 text-[#DFC27C] sm:mx-0"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C69E4B]/70"/><span aria-hidden="true" className="text-xl leading-none drop-shadow-[0_0_12px_rgba(223,194,124,0.35)]">✡</span><span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C69E4B]/70"/></div>
+                      <h1 className="mt-3 text-center text-[1.55rem] sm:text-start sm:text-[1.85rem] lg:text-[2.15rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.35] drop-shadow-[0_2px_18px_rgba(198,158,75,0.13)]">
                         {mode === 'teacher'
                           ? s.teacherTitle
                           : mode === 'daily_halachot'
@@ -1563,7 +1540,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                                   ? s.structuredTitle
                                   : s.title}
                       </h1>
-                      <p className="mt-3 mx-auto max-w-2xl text-center text-sm leading-[1.9] text-[#D2CCBF] sm:mx-auto sm:text-center sm:text-[15px]">
+                      <p className="mt-3 mx-auto max-w-2xl text-center text-sm leading-[1.9] text-[#D2CCBF] sm:mx-0 sm:text-start sm:text-[15px]">
                         {mode === 'teacher'
                           ? s.teacherSubtitle
                           : mode === 'daily_halachot'
