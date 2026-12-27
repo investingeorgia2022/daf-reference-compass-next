@@ -913,10 +913,20 @@ export function validateAndBuildTorahAnswer(params: {
       : [];
     const sourceIds = [...new Set(filterVerifiedSourceIds(rec['sourceIds'], verifiedIds))];
     const distinctAuthorities = [...new Set(authorities.map((authority) => authority.toLocaleLowerCase()))];
+    const citedSources = sourceIds
+      .map((sourceId) => sourceById.get(sourceId))
+      .filter((source): source is RetrievedTorahSource => Boolean(source));
+    const attributedAuthorities = distinctAuthorities.filter((authority) =>
+      citedSources.some((source) =>
+        [source.book, source.canonicalRef].some((identity) =>
+          typeof identity === 'string' && identity.toLocaleLowerCase().includes(authority),
+        ),
+      ),
+    );
     // A declared disagreement needs at least two independently retrieved, verified
-    // source records and two separately named authorities. Otherwise it is only
-    // an unsubstantiated model assertion, not a validated conflict.
-    if (sourceIds.length < 2 || distinctAuthorities.length < 2) continue;
+    // source records and two separately named authorities that actually match those
+    // cited works. Otherwise it is an unsubstantiated model assertion.
+    if (sourceIds.length < 2 || attributedAuthorities.length < 2) continue;
     conflicts.push({ topic, authorities: [...new Set(authorities)], summary, sourceIds });
     if (conflicts.length >= 4) break;
   }
