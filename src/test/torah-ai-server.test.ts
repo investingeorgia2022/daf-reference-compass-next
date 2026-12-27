@@ -27,7 +27,7 @@ import {
   TorahProviderError,
 } from '../server/torahAiStream';
 import { handleTorahSessionsGet, handleTorahSessionsPost } from '../routes/api/torah/sessions';
-import { handleTorahAskPost } from '../routes/api/torah/ask';
+import { findMissingRequestedTraditionEvidence, handleTorahAskPost } from '../routes/api/torah/ask';
 import { handleTorahSourcesGet } from '../routes/api/torah/sources';
 import { resolveOpenAiModel } from '../server/openaiRouter';
 import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
@@ -52,6 +52,38 @@ function makeSource(overrides: Partial<RetrievedTorahSource> = {}): RetrievedTor
     ...overrides,
   };
 }
+
+describe('requested halachic tradition evidence gate', () => {
+  it('requires a cited Sephardic authority and does not treat Shulchan Arukh alone as that authority', () => {
+    const sources = [
+      makeSource({ sourceId: 'S1', canonicalRef: 'Shulchan Arukh, Orach Chayim 263:10' }),
+      makeSource({ sourceId: 'S2', canonicalRef: 'Rema, Orach Chayim 263:10' }),
+      makeSource({ sourceId: 'S3', canonicalRef: 'Yalkut Yosef, Orach Chayim 263:52' }),
+    ];
+    const question = 'Compare Sephardic and Ashkenazic practice for Shabbat candle lighting.';
+    expect(findMissingRequestedTraditionEvidence(question, sources.slice(0, 2), ['S1', 'S2']))
+      .toContain('a cited contemporary Sephardic authority');
+    expect(findMissingRequestedTraditionEvidence(question, sources, ['S1', 'S2', 'S3']))
+      .toEqual([]);
+  });
+
+  it('requires every explicitly named contemporary authority to be both retrieved and cited', () => {
+    const sources = [
+      makeSource({ sourceId: 'S1', canonicalRef: 'Yabia Omer, Orach Chayim 2:16' }),
+      makeSource({ sourceId: 'S2', canonicalRef: 'Mishnah Berurah 263:44' }),
+    ];
+    const question = 'Compare Sephardic and Ashkenazic practice using Yabia Omer and Mishnah Berurah.';
+    expect(findMissingRequestedTraditionEvidence(question, sources, ['S2']))
+      .toContain('Yabia Omer');
+    expect(findMissingRequestedTraditionEvidence(question, sources, ['S1', 'S2']))
+      .toEqual([]);
+  });
+
+  it('does not activate for questions that do not request a tradition comparison', () => {
+    expect(findMissingRequestedTraditionEvidence('When does Shabbat begin?', [], []))
+      .toEqual([]);
+  });
+});
 
 describe('torahCitationValidator', () => {
   it('validates direct quotations strictly and downgrades fabricated quotes to paraphrase', () => {
