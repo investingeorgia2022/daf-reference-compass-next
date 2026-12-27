@@ -1351,7 +1351,7 @@ export async function retrieveVerifiedTorahSources(params: {
     params.scope === 'all' ? 'sefaria' : params.scope;
 
   if (needSefaria) {
-    const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult; isDirectRef: boolean }>> = [];
+    const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult; isDirectRef: boolean; searchPhrase?: string }>> = [];
     let effectiveSearchPhrase = '';
 
     for (const ref of allDirectRefs) {
@@ -1378,7 +1378,7 @@ export async function retrieveVerifiedTorahSources(params: {
       );
     }
 
-    if ((lookups.length === 0 || combined.length === 0) && contemporaryQueries.length === 0) {
+    if (lookups.length === 0 || combined.length === 0) {
       const searchPhrase =
         validOverride ||
         (conceptSplit ? conceptSplit.keywords : buildSefariaSearchQuery(query, params.scope));
@@ -1390,6 +1390,7 @@ export async function retrieveVerifiedTorahSources(params: {
               ref: searchPhrase,
               res,
               isDirectRef: false,
+              searchPhrase,
             })),
             SEFARIA_TIMEOUT_MS,
             { ref: searchPhrase, res: { found: false }, isDirectRef: false },
@@ -1401,11 +1402,11 @@ export async function retrieveVerifiedTorahSources(params: {
     const settled = await Promise.all(lookups);
     const secondaryCandidates: string[] = [];
 
-    for (const { ref, res, isDirectRef } of settled) {
+    for (const { ref, res, isDirectRef, searchPhrase } of settled) {
       if (res.found) {
         const mapped = mapSefariaResult(res, ref, combined.length, corpusHint, {
           scope: params.scope,
-          searchPhrase: effectiveSearchPhrase,
+          searchPhrase: searchPhrase || effectiveSearchPhrase,
           isDirectRef,
         });
         if (mapped && !seenRefs.has(mapped.canonicalRef.toLowerCase())) {
