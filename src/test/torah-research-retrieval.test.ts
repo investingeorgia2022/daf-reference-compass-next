@@ -168,6 +168,37 @@ describe('per-question Torah evidence retrieval helpers', () => {
     ]));
   });
 
+  it('preserves a retrieved contemporary Sephardic authority when pgvector fills the entire source budget', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Compare Sephardic and Ashkenazic customs on Shabbat candle lighting',
+      scope: 'all',
+      maxSources: 10,
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => Array.from({ length: 10 }, (_, index) => ({
+          canonical_ref: 'General source ' + index,
+          corpus: 'halacha',
+          he_text: 'טקסט מקור ' + index,
+          en_text: 'General source text ' + index,
+        })),
+        sefariaLookup: async (args) => args.query?.includes('Yalkut Yosef')
+          ? {
+              found: true,
+              ref: 'Yalkut Yosef, Orach Chayim 263:52',
+              textHe: 'אין האשה מקבלת שבת בהדלקה בלבד.',
+            }
+          : { found: false },
+      },
+    });
+    expect(result.sources).toHaveLength(10);
+    expect(result.sources.some((source) =>
+      source.canonicalRef.includes('Yalkut Yosef') && source.heText?.includes('אין האשה'),
+    )).toBe(true);
+    expect(result.sources.map((source) => source.sourceId)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `S${index + 1}`),
+    );
+  });
+
   it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
     expect(buildContemporaryHalachicSearchQueries('When does Shabbat begin?')).toEqual([]);
   });
