@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { cleanText, sourceHash, validEmbedding, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
+
+describe('Stage 12.1 corpus ingestion safety', () => {
+  it('accepts only explicitly reusable licenses', () => {
+    expect(normalizeLicense('CC0')).toBe('CC0');
+    expect(normalizeLicense('CC-BY 4.0')).toBe('CC-BY');
+    expect(normalizeLicense('Public Domain')).toBe('Public Domain');
+    expect(normalizeLicense('CC-BY-NC')).toBeNull();
+    expect(normalizeLicense('')).toBeNull();
+    expect(normalizeLicense(null)).toBeNull();
+  });
+  it('cleans HTML and flattens Sefaria text arrays', () => {
+    expect(cleanText(['<b>שבת</b>', ['שלום&nbsp;עולם']])).toBe('שבת\\nשלום עולם');
+  });
+  it('requires finite, non-zero 768-dimensional vectors', () => {
+    expect(validEmbedding(Array(768).fill(0.1))).toBe(true);
+    expect(validEmbedding(Array(767).fill(0.1))).toBe(false);
+    expect(validEmbedding(Array(768).fill(0))).toBe(false);
+    const bad = Array(768).fill(0.1); bad[4] = Number.NaN;
+    expect(validEmbedding(bad)).toBe(false);
+  });
+  it('hashes source content deterministically', () => {
+    const row = { canonical_ref: 'Genesis 1:1', he_text: 'בראשית', tradition: 'general', ruling_kind: 'commentary' };
+    expect(sourceHash(row)).toBe(sourceHash({ ...row }));
+    expect(sourceHash(row)).not.toBe(sourceHash({ ...row, he_text: 'בראשית ברא' }));
+  });
+});
