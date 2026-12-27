@@ -11,6 +11,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  MessageSquare,
   Plus,
   Send,
   Settings,
