@@ -8,6 +8,7 @@ import {
   type TorahHistoryTurn,
   type TorahSseEvent,
   type TorahTopicScope,
+  type TorahStructuredAnswer,
 } from '@/features/torahAi/torahAiTypes';
 import { ensureChavrutaRuntimeEnv } from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
@@ -267,6 +268,26 @@ export function findMissingRequestedTraditionEvidence(
   if (!requestedSephardic.length && !sephardicFound.length) missing.push('a cited contemporary Sephardic authority');
   if (!requestedAshkenazi.length && !ashkenaziFound.length) missing.push('a cited Ashkenazic authority');
   return [...new Set(missing)];
+}
+
+/** A retrieved citation is not proof that every halachic claim was independently checked. */
+export function applyIndependentReviewGate(
+  answer: TorahStructuredAnswer,
+  independentReviewCompleted: boolean,
+  lang: 'ka' | 'he' | 'en',
+): TorahStructuredAnswer {
+  if (independentReviewCompleted || answer.verificationStatus !== 'verified') return answer;
+  const note = lang === 'he'
+    ? 'המקורות וההפניות נבדקו מול המאגר, אך לא הושלמה ביקורת הלכתית עצמאית של הטענות. לכן התשובה מסומנת כאימות חלקי.'
+    : lang === 'en'
+      ? 'The source references were matched to retrieved passages, but an independent review of the halachic claims was not completed. This answer is therefore marked as partially verified.'
+      : 'წყაროებისა და მითითებების შესაბამისობა მოძიებულ ტექსტებთან შემოწმდა, თუმცა ჰალახური მტკიცებების დამოუკიდებელი გადახედვა არ დასრულებულა. ამიტომ პასუხი ნაწილობრივ გადამოწმებულად ინიშნება.';
+  return {
+    ...answer,
+    verificationStatus: 'partial',
+    confidenceLabel: 'medium',
+    uncertaintyNote: note,
+  };
 }
 
 export async function handleTorahAskPost(request: Request): Promise<Response> {
@@ -580,6 +601,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         }
         if (streamAbort.signal.aborted) return;
 
+        let independentReviewCompleted = false;
         // A separate Gemini Pro pass audits GPT's complete draft against the
         // exact retrieved passages. If the reviewer is unavailable, keep the
         // GPT draft and let the deterministic validator fail closed as usual.
@@ -594,6 +616,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           });
           if (reviewedOutput && !streamAbort.signal.aborted) {
             fullRawOutput = reviewedOutput;
+            independentReviewCompleted = true;
           }
         }
         if (streamAbort.signal.aborted) return;
@@ -610,6 +633,8 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           pgvectorCount: retrieval.pgvectorCount,
           sefariaCount: retrieval.sefariaCount,
         });
+        applyIndependentReviewGate(validated, independentReviewCompleted, lang);
+
         // Explicitly requested source coverage is a hard gate: never issue a substantive
         // ruling when even one named citation was not retrieved at its exact reference.
         const missingExplicitRefs = findMissingExplicitTorahRefs(question, retrieval.sources);
