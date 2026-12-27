@@ -74,13 +74,6 @@ import {
 import { TalmudBelowDafSections } from './TalmudBelowDafSections';
 import type { VilnaPdfHotspot } from './VilnaPdfInteractiveViewer';
 
-// Keep PDF.js and the large Vilna scan interaction code out of the initial Talmud bundle.
-// The viewer is loaded only when this daf-view surface is rendered.
-const VilnaPdfInteractiveViewer = React.lazy(() =>
-  import('./VilnaPdfInteractiveViewer').then((module) => ({
-    default: module.VilnaPdfInteractiveViewer,
-  }))
-);
 import { DafAudioSyncPanel } from './DafAudioSyncPanel';
 import {
   PerushChavrutaDrawer,
@@ -135,6 +128,14 @@ import {
   loadLastDafStateIfMatches,
   patchLastDafState,
 } from '../utils/lastDafPersistence';
+
+// Keep PDF.js and the large Vilna scan interaction code out of the initial Talmud bundle.
+// The viewer is loaded only when this daf-view surface is rendered.
+const VilnaPdfInteractiveViewer = React.lazy(() =>
+  import('./VilnaPdfInteractiveViewer').then((module) => ({
+    default: module.VilnaPdfInteractiveViewer,
+  }))
+);
 
 export type DafLayoutMode = 'vilna-classic' | 'rashi-focus' | 'chavruta-cards' | 'bilingual-flow';
 
