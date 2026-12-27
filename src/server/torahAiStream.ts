@@ -233,6 +233,7 @@ export function buildTorahRabbiSystemPrompt(params: {
   studyLevel?: TorahStudyLevel | undefined;
   revealAnswer?: boolean | undefined;
   lessonTopic?: string | undefined;
+  researchPlan?: string[] | undefined;
 }): string {
   const mode = params.mode ?? 'qa';
   const studyLevel = params.studyLevel ?? 'intermediate';
@@ -304,6 +305,14 @@ export function buildTorahRabbiSystemPrompt(params: {
     `Active topic scope: ${params.scope}.`,
     georgianPhoneticRule,
     '',
+    ...(params.researchPlan && params.researchPlan.length > 0
+      ? [
+          '',
+          'MANDATORY RESEARCH PLAN (complete every applicable step; this is a checklist, not evidence):',
+          ...params.researchPlan.map((step, index) => `${index + 1}. ${step}`),
+          '- Address every numbered subquestion in the user request. If evidence for one part is missing, label that part unresolved instead of silently skipping it.',
+        ]
+      : []),
     'CRITICAL STAGE-2 ACCURACY & VERIFICATION RULES (NON-NEGOTIABLE):',
     '1. Cite ONLY passages explicitly listed in RETRIEVED_SOURCES below using their bracketed IDs (e.g. [S1], [S2]).',
     '2. NEVER invent, guess, or fabricate references, quotations, tractate numbers, chapter numbers, simanim, se\'ifim, URLs, or rabbinic opinions that are not grounded in RETRIEVED_SOURCES. Do NOT mention unretrieved canonical citations in prose.',
