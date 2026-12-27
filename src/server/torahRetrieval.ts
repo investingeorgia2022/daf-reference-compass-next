@@ -1367,7 +1367,7 @@ export async function retrieveVerifiedTorahSources(params: {
   }
 
   const normalizeExactRef = (value: string) =>
-    value.toLowerCase().replace(/_/g, ' ').replace(/[’'״׳".,]/g, '').replace(/\\s+/g, ' ').trim();
+    value.toLowerCase().replace(/_/g, ' ').replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
 
   const runDirectRefWithRetry = async (ref: string): Promise<SefariaLookupResult> => {
     const first = await withTimeout(
