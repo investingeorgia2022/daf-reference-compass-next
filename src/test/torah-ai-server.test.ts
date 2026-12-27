@@ -27,7 +27,7 @@ import {
   TorahProviderError,
 } from '../server/torahAiStream';
 import { handleTorahSessionsGet, handleTorahSessionsPost } from '../routes/api/torah/sessions';
-import { findMissingRequestedTraditionEvidence, handleTorahAskPost } from '../routes/api/torah/ask';
+import { applyIndependentReviewGate, findMissingRequestedTraditionEvidence, handleTorahAskPost } from '../routes/api/torah/ask';
 import { handleTorahSourcesGet } from '../routes/api/torah/sources';
 import { resolveOpenAiModel } from '../server/openaiRouter';
 import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
@@ -578,5 +578,27 @@ describe('/api/torah/* authorization and input validation', () => {
     expect(missingSrcQ.status).toBe(400);
     expect(isValidUuid('550e8400-e29b-41d4-a716-446655440000')).toBe(true);
     expect(isValidUuid('not-a-uuid')).toBe(false);
+  });
+});
+
+
+describe('independent halachic review confidence gate', () => {
+  it('downgrades citation-only verification when no independent review completed', () => {
+    const answer = {
+      verificationStatus: 'verified',
+      confidenceLabel: 'high',
+    } as unknown as import('../features/torahAi/torahAiTypes').TorahStructuredAnswer;
+    const result = applyIndependentReviewGate(answer, false, 'ka');
+    expect(result.verificationStatus).toBe('partial');
+    expect(result.confidenceLabel).toBe('medium');
+    expect(result.uncertaintyNote).toContain('დამოუკიდებელი გადახედვა');
+  });
+
+  it('preserves verified status after the independent review pass', () => {
+    const answer = {
+      verificationStatus: 'verified',
+      confidenceLabel: 'high',
+    } as unknown as import('../features/torahAi/torahAiTypes').TorahStructuredAnswer;
+    expect(applyIndependentReviewGate(answer, true, 'ka').verificationStatus).toBe('verified');
   });
 });
