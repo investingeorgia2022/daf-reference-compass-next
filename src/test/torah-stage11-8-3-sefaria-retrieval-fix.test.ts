@@ -11,6 +11,7 @@ import {
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import type { SefariaLookupResult } from '@/server/chavrutaLiveBridge';
+import { lookupSefariaSourceServer } from '@/server/chavrutaLiveBridge';
 
 const MISHNAH_SHABBAT_2_1: SefariaLookupResult = {
   found: true,
@@ -29,6 +30,33 @@ const GENESIS_1_1: SefariaLookupResult = {
 };
 
 describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
+  it('converts human colon refs to Sefaria dot-separated URL paths', async () => {
+    let requestedUrl = '';
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      requestedUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          ref: 'Shulchan Arukh, Orach Chayim 263:10',
+          heRef: 'שולחן ערוך, אורח חיים רס״ג:י׳',
+          he: 'לבעל הלכות גדולות כיון שהדליק נר של שבת חל עליו שבת ונאסר במלאכה.',
+          text: 'According to Behag, once the Shabbat lamp is lit, Shabbat takes effect.',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    const result = await lookupSefariaSourceServer(
+      { ref: 'Shulchan Arukh, Orach Chayim 263:10', maxChars: 2400 },
+      fetchImpl,
+    );
+
+    expect(requestedUrl).toContain('Shulchan_Arukh%2C_Orach_Chayim_263.10');
+    expect(result.found).toBe(true);
+    expect(result.ref).toBe('Shulchan Arukh, Orach Chayim 263:10');
+    expect(result.textHe).toContain('לבעל הלכות גדולות');
+    expect(result.textEn).toContain('Behag');
+  });
+
   it('parses Georgian, Hebrew, and bare English Shabbat 2:1 refs without hijacking to Orach Chayim 253', () => {
     const variants = [
       'შაბათი 2:1',
