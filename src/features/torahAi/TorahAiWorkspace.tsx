@@ -1041,6 +1041,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
             data-testid="torah-history-sidebar"
             className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-72 xl:w-[24rem] flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
           >
+            <div className="mb-3 flex items-center justify-between border-b border-[#C69E4B]/25 px-1 pb-3">
+              <div className="flex items-center gap-2 text-[#E7C77E]">
+                <MessageSquare className="h-4 w-4" />
+                <span className="text-sm font-semibold">{lang === 'he' ? 'השאלות שלי' : lang === 'en' ? 'My Questions' : 'ჩემი კითხვები'}</span>
+              </div>
+              <History className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+            </div>
             <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
               <div className="inline-flex min-w-0 flex-wrap rounded-xl border border-[#C69E4B]/20 bg-[#090D14]/80 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
                 <button
