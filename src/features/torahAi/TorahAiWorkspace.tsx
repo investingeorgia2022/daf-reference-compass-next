@@ -1491,8 +1491,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     </div>
                   )}
 
-                  <div className="mb-7 flex flex-col items-center gap-5 rounded-2xl border border-[#C69E4B]/20 bg-[radial-gradient(ellipse_at_center,rgba(198,158,75,0.12),transparent_68%),linear-gradient(145deg,rgba(18,22,32,0.94),rgba(9,12,18,0.96))] px-5 py-7 text-center shadow-[0_18px_55px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(228,207,163,0.07)] sm:flex-row sm:justify-center sm:gap-8 sm:px-8 sm:py-8 sm:text-start">
-                    <div aria-hidden="true" className="relative flex h-28 w-36 shrink-0 items-center justify-center">
+                  <div className="mb-5 flex flex-col items-center gap-4 rounded-[1.35rem] border border-[#C69E4B]/14 bg-[radial-gradient(ellipse_at_18%_50%,rgba(198,158,75,0.13),transparent_48%),linear-gradient(115deg,rgba(18,24,34,0.78),rgba(9,12,18,0.35))] px-5 py-6 text-center sm:flex-row sm:justify-start sm:gap-7 sm:px-8 sm:py-7 sm:text-start">
+                    <div aria-hidden="true" className="relative flex h-36 w-44 shrink-0 items-center justify-center sm:h-40 sm:w-52">
                       <div className="absolute inset-x-3 top-3 h-20 rounded-full bg-[#C69E4B]/10 blur-2xl" />
                       <svg viewBox="0 0 180 118" className="relative h-full w-full drop-shadow-[0_8px_18px_rgba(198,158,75,0.16)]" fill="none">
                         <path d="M25 23C25 14 32 8 41 8H139C148 8 155 14 155 23V94C155 103 148 110 139 110H41C32 110 25 103 25 94V23Z" stroke="#C69E4B" strokeWidth="2"/>
@@ -1505,7 +1505,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         <path d="M90 4V114" stroke="#C69E4B" strokeOpacity=".22" strokeDasharray="2 5"/>
                       </svg>
                     </div>
-                    <div className="max-w-xl">
+                    <div className="max-w-2xl">
                       <p className="mb-2 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DFC27C]">
                         <span className="h-px w-6 bg-[#C69E4B]/70" />
                         {lang === 'he' ? 'תורה AI · לימוד מבוסס מקורות' : lang === 'en' ? 'Torah AI · Source-grounded learning' : 'თორა AI · წყაროებზე დაფუძნებული სწავლა'}
@@ -1548,14 +1548,14 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   )}
 
                   {mode !== 'daily_halachot' && mode !== 'structured_study' && (
-                    <div className="mt-7 grid gap-3 sm:grid-cols-2">
+                    <div className="mt-8 grid gap-3 sm:grid-cols-2">
                       {(mode === 'teacher' ? TEACHER_STARTER_PROMPTS[lang] : s.starterQuestions).map(
                         (q) => (
                           <button
                             key={q}
                             type="button"
                             onClick={() => void handleSubmitQuestion(q)}
-                            className="group flex min-h-[88px] w-full items-start gap-3 rounded-xl border border-[#C69E4B]/22 bg-[linear-gradient(145deg,rgba(18,22,32,0.96),rgba(12,15,22,0.94))] px-4 py-4 text-start text-sm leading-relaxed text-[#F6EFE0]/92 shadow-[inset_0_1px_0_rgba(228,207,163,0.06)] transition-all hover:-translate-y-0.5 hover:border-[#DFC27C]/65 hover:bg-[#161B26] hover:text-[#FFF6DC] hover:shadow-[0_10px_28px_rgba(0,0,0,0.24)] cursor-pointer"
+                            className="group flex min-h-[82px] w-full items-start gap-3 rounded-xl border border-white/[0.075] bg-[linear-gradient(145deg,rgba(19,25,36,0.9),rgba(11,15,22,0.88))] px-4 py-4 text-start text-sm leading-[1.7] text-[#EAE3D5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-all hover:-translate-y-0.5 hover:border-[#DFC27C]/45 hover:bg-[#171E2A] hover:text-[#FFF6DC] hover:shadow-[0_12px_32px_rgba(0,0,0,0.22)] cursor-pointer"
                           >
                             <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#C69E4B]/25 bg-[#C69E4B]/10 text-[#DFC27C]">
                               <BookOpen className="h-4 w-4" />
@@ -2109,7 +2109,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </div>
 
           {/* Bottom Composer (cleanly docked at bottom, obsidian-gold capsule styling) */}
-          <div className="shrink-0 border-t border-[#C69E4B]/22 bg-[#0B0E14]/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl sm:px-6">
+          <div className="shrink-0 border-t border-white/[0.06] bg-[linear-gradient(180deg,rgba(9,12,18,0.94),rgba(7,9,13,0.99))] px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur-2xl sm:px-6">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -2120,7 +2120,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               {retrievalStatus && (
                 <p className="mb-1.5 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
               )}
-              <div className="flex items-end gap-2 rounded-2xl border border-[#C69E4B]/32 bg-[#121620] p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(228,207,163,0.06)] focus-within:border-[#DFC27C]/70 focus-within:ring-2 focus-within:ring-[#C69E4B]/25">
+              <div className="flex items-end gap-2 rounded-[1.35rem] border border-[#C69E4B]/35 bg-[linear-gradient(145deg,#151C28,#0E131C)] p-2 shadow-[0_14px_38px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(228,207,163,0.07)] transition-all focus-within:border-[#DFC27C]/75 focus-within:ring-2 focus-within:ring-[#C69E4B]/20">
                 <textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -2133,7 +2133,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   rows={1}
                   placeholder={mode === 'teacher' ? s.teacherInputPlaceholder : s.inputPlaceholder}
                   data-testid="torah-question-input"
-                  className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent px-2.5 py-2.5 text-[16px] sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  className="max-h-40 min-h-[52px] flex-1 resize-none bg-transparent px-3 py-3 text-[16px] sm:text-[15px] leading-relaxed text-[#F6EFE0] placeholder:text-[#8F928F] focus:outline-none"
                 />
 
                 <button
