@@ -72,7 +72,15 @@ import {
   TosafotDeepLinkRef,
 } from './TalmudModals';
 import { TalmudBelowDafSections } from './TalmudBelowDafSections';
-import { VilnaPdfInteractiveViewer, type VilnaPdfHotspot } from './VilnaPdfInteractiveViewer';
+import type { VilnaPdfHotspot } from './VilnaPdfInteractiveViewer';
+
+// Keep PDF.js and the large Vilna scan interaction code out of the initial Talmud bundle.
+// The viewer is loaded only when this daf-view surface is rendered.
+const VilnaPdfInteractiveViewer = React.lazy(() =>
+  import('./VilnaPdfInteractiveViewer').then((module) => ({
+    default: module.VilnaPdfInteractiveViewer,
+  }))
+);
 import { DafAudioSyncPanel } from './DafAudioSyncPanel';
 import {
   PerushChavrutaDrawer,
@@ -4990,7 +4998,14 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             </>
           }
         >
-          <VilnaPdfInteractiveViewer
+          <React.Suspense
+            fallback={
+              <div className="flex min-h-[240px] w-full items-center justify-center text-xs opacity-70">
+                იტვირთება ვილნის სკანი...
+              </div>
+            }
+          >
+            <VilnaPdfInteractiveViewer
             dafData={dafData}
             tractateNameHe={tractateNameHe}
             tractateNameKa={tractateNameKa}
@@ -5057,7 +5072,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             onHotspotsExtracted={setAudioSyncHotspots}
             onAudioSyncHotspotClick={handleAudioSyncHotspotClick}
           />
-              </Talmud3DViewer>
+
+          </React.Suspense>              </Talmud3DViewer>
             </div>
 
             {/* CHAVRUTA AI RABBI RESIZABLE SIDE-BY-SIDE SPLIT DOCK */}
