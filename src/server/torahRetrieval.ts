@@ -84,11 +84,19 @@ export function extractTorahResearchQuestions(query: string, maxQuestions = 5): 
     }
   }
   if (numbered.length < 2) return [query.trim().slice(0, 500)];
-  const context = lines
+
+  // Preserve explicit source citations even when they appear after a long numbered list.
+  // Each independent retrieval pass must receive the same exact-reference requirements.
+  const explicitRefs = extractCandidateRefs(query);
+  const exactRefsContext = explicitRefs.length
+    ? 'Exact requested source references: ' + explicitRefs.join('; ')
+    : '';
+  const sharedContext = lines
     .filter((line) => !/^(\d{1,2})[.)]\s+/.test(normalizeNumberedResearchLine(line)))
-    .join(' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+    .join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+
   return numbered.slice(0, Math.max(1, Math.min(maxQuestions, 5))).map((part) =>
-    (context ? context + ' — ' + part : part).slice(0, 500),
+    [exactRefsContext, sharedContext, part].filter(Boolean).join(' — ').slice(0, 500),
   );
 }
 
