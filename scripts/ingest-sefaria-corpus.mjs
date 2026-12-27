@@ -40,6 +40,22 @@ export function validEmbedding(values) {
   return Array.isArray(parsed) && parsed.length === DIM &&
     parsed.every(Number.isFinite) && parsed.some((value) => value !== 0);
 }
+
+export function validProvenance(row) {
+  try {
+    const sourceUrl = new URL(String(row?.source_url ?? ''));
+    const metaUrl = new URL(String(row?.source_meta?.source_url ?? ''));
+    return sourceUrl.protocol === 'https:' &&
+      sourceUrl.hostname === 'www.sefaria.org' &&
+      metaUrl.href === sourceUrl.href &&
+      row?.source_meta?.provider === 'Sefaria' &&
+      typeof row?.source_meta?.sefaria_version_title === 'string' &&
+      row.source_meta.sefaria_version_title.trim().length > 0 &&
+      Boolean(normalizeLicense(row?.source_meta?.sefaria_license));
+  } catch {
+    return false;
+  }
+}
 export function sourceHash(row) {
   return createHash('sha256').update([
     row.canonical_ref, row.he_text, row.en_text ?? '', row.ka_text ?? '',
@@ -111,12 +127,16 @@ async function main() {
       throw new Error('Promotion requires --promote-batch <id> --confirm-golden-queries.');
     }
     const filter = encodeURIComponent(batch);
-    const rows = await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false&select=id,canonical_ref,he_text,embedding,source_meta,embedding_dim');
+    const rows = await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false&select=id,canonical_ref,book,corpus,tradition,ruling_kind,he_text,embedding,embedding_model,embedding_dim,source_url,source_meta,content_sha256');
     if (!rows.length) throw new Error('No unverified rows for batch ' + batch);
     for (const row of rows) {
-      if (!row.he_text || !normalizeLicense(row.source_meta?.sefaria_license) ||
-          !validEmbedding(row.embedding) || row.embedding_dim !== DIM) {
-        throw new Error('Promotion validation failed for ' + row.canonical_ref);
+      if (!row.canonical_ref?.trim() || !row.book?.trim() || !row.he_text?.trim() ||
+          !['torah', 'talmud', 'halacha', 'rishonim', 'acharonim', 'kabbalah', 'sefaria'].includes(row.corpus) ||
+          !['sephardic', 'ashkenazi', 'general'].includes(row.tradition) ||
+          !['din', 'minhag', 'segulah', 'practice', 'aggadah', 'commentary'].includes(row.ruling_kind) ||
+          !validProvenance(row) || !/^[a-f0-9]{64}$/i.test(row.content_sha256 ?? '') ||
+          !validEmbedding(row.embedding) || row.embedding_dim !== DIM || row.embedding_model !== MODEL) {
+        throw new Error('Promotion validation failed for ' + row.canonical_ref + ': source text, attribution, provenance, hash, or embedding metadata is invalid.');
       }
     }
     await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false', {
@@ -179,4 +199,7 @@ async function main() {
     note: 'Rows remain verified=false until multilingual golden-query review and explicit promotion.',
   }, null, 2));
 }
-main().catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+// Keep this module safe to import from tests and other tooling. Execute only as a CLI entry point.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+}
