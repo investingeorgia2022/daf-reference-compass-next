@@ -143,6 +143,31 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[6]).toContain('יביע אומר');
   });
 
+  it('still searches contemporary Sephardic authorities when pgvector already returns four general sources', async () => {
+    const calls: Array<{ ref?: string; query?: string }> = [];
+    await retrieveVerifiedTorahSources({
+      query: 'Compare Sephardic and Ashkenazic customs on an obscure halachic topic',
+      scope: 'all',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => Array.from({ length: 4 }, (_, index) => ({
+          canonical_ref: 'General source ' + index,
+          corpus: 'halacha',
+          he_text: 'טקסט מקור ' + index,
+          en_text: 'General source text ' + index,
+        })),
+        sefariaLookup: async (args) => {
+          calls.push(args);
+          return { found: false };
+        },
+      },
+    });
+    expect(calls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ query: 'Yabia Omer Yechaveh Daat Sephardic halacha' }),
+      expect.objectContaining({ query: 'Chazon Ovadia Yalkut Yosef Sephardic halacha' }),
+    ]));
+  });
+
   it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
     expect(buildContemporaryHalachicSearchQueries('When does Shabbat begin?')).toEqual([]);
   });
