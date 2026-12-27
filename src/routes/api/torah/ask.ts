@@ -366,6 +366,9 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       ? 'gpt-6.3-astra'
       : platformSettings.openaiModel;
   let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, configuredOpenAiModel);
+  if (providerPref === 'auto' && provider.provider === 'gemini' && provider.source === 'system') {
+    provider = { ...provider, model: 'gemini-4-argon' };
+  }
   // Honor admin provider disable flags when credentials are present
   if (
     (provider.provider === 'gemini' && !platformSettings.geminiEnabled) ||
@@ -414,7 +417,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       candidate.provider !== provider.provider &&
       candidate.apiKey
     ) {
-      runtimeFallbackProvider = candidate;
+      runtimeFallbackProvider =
+        candidate.provider === 'gemini' && candidate.source === 'system'
+          ? { ...candidate, model: 'gemini-4-argon' }
+          : candidate;
     }
   }
 
@@ -518,7 +524,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         // A separate Gemini Pro pass audits GPT's complete draft against the
         // exact retrieved passages. If the reviewer is unavailable, keep the
         // GPT draft and let the deterministic validator fail closed as usual.
-        if (activeProvider === 'openai' && fullRawOutput) {
+        if (activeProvider === 'openai' && platformSettings.geminiEnabled && fullRawOutput) {
           const reviewedOutput = await reviewTorahAnswerWithGemini({
             request,
             runtimeEnv,
