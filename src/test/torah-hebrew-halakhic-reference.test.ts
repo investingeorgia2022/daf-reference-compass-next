@@ -24,6 +24,18 @@ describe('Hebrew halachic citation extraction', () => {
     );
   });
 
+  it('normalizes Rambam Shabbat references to Sefaria’s Mishneh Torah title, not Mishnah Shabbat', () => {
+    expect(extractCandidateRefs('Rambam Shabbat 5:1')).toEqual([
+      'Mishneh Torah, Sabbath 5:1',
+    ]);
+    expect(extractCandidateRefs('Maimonides Hilchot Shabbat 5:1')).toEqual([
+      'Mishneh Torah, Sabbath 5:1',
+    ]);
+    expect(extractCandidateRefs('Mishneh Torah, Shabbat 5:1')).toEqual([
+      'Mishneh Torah, Sabbath 5:1',
+    ]);
+  });
+
   it('does not widen an explicit subsection to the whole siman', () => {
     const refs = extractCandidateRefs(
       'שולחן ערוך אורח חיים סימן רס״ג סעיף י׳',
