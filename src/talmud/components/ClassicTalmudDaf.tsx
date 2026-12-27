@@ -5073,7 +5073,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             onAudioSyncHotspotClick={handleAudioSyncHotspotClick}
           />
 
-          </React.Suspense>              </Talmud3DViewer>
+          </React.Suspense>
+              </Talmud3DViewer>
             </div>
 
             {/* CHAVRUTA AI RABBI RESIZABLE SIDE-BY-SIDE SPLIT DOCK */}
