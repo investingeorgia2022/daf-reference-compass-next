@@ -27,7 +27,6 @@ import {
 } from '@/server/torahAiStream';
 import {
   containsLeakedInternalToken,
-  safeStreamProseLength,
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import {
@@ -462,8 +461,9 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         let activeProvider = provider.provider;
         let selectedModel = provider.model;
         let fullRawOutput = '';
-        let emittedProseLen = 0;
 
+        // Buffer model output until deterministic citation/source validation finishes.
+        // Never stream unvalidated model prose to the learner.
         for await (const chunk of streamTorahAiResponse({
           provider,
           fallbackProvider: runtimeFallbackProvider,
@@ -481,35 +481,6 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         })) {
           if (streamAbort.signal.aborted) return;
           fullRawOutput += chunk;
-          const safeLen = safeStreamProseLength(fullRawOutput);
-          if (safeLen > emittedProseLen) {
-            const safeSlice = fullRawOutput.slice(0, safeLen);
-            // Hold back the trailing partial sentence/line until a delimiter arrives so
-            // multi-chunk internal tokens (e.g. "RETRIEVED_SOURCES=NONE") never leak live.
-            const flushIdx = Math.max(
-              safeSlice.lastIndexOf('\n'),
-              safeSlice.lastIndexOf('. '),
-              safeSlice.lastIndexOf('! '),
-              safeSlice.lastIndexOf('? '),
-            );
-            const flushEnd = flushIdx >= emittedProseLen ? flushIdx + 1 : emittedProseLen;
-            if (flushEnd > emittedProseLen) {
-              const candidate = safeSlice.slice(emittedProseLen, flushEnd);
-              emittedProseLen = flushEnd;
-              const cleaned = filterStreamDeltaText(candidate);
-              if (cleaned) {
-                send({ type: 'delta', text: cleaned });
-              }
-            }
-          }
-        }
-        // Flush any remaining safe trailing prose that contains no internal tokens
-        const finalSafeLen = safeStreamProseLength(fullRawOutput);
-        if (finalSafeLen > emittedProseLen) {
-          const tail = filterStreamDeltaText(fullRawOutput.slice(emittedProseLen, finalSafeLen));
-          if (tail) {
-            send({ type: 'delta', text: tail });
-          }
         }
         if (streamAbort.signal.aborted) return;
 
@@ -525,6 +496,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           pgvectorCount: retrieval.pgvectorCount,
           sefariaCount: retrieval.sefariaCount,
         });
+        // Emit only the validator-approved answer, never the raw provider stream.
+        if (validated.answer) {
+          send({ type: 'delta', text: validated.answer });
+        }
 
         // 4. Optional authenticated persistence under PostgreSQL RLS
         let savedSessionId: string | undefined = requestedSessionId;
