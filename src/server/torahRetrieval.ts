@@ -1097,7 +1097,7 @@ async function defaultEmbedQuery(
   if (Date.now() < embeddingUnavailableUntilMs) return null;
   try {
     const res = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent',
       {
         method: 'POST',
         headers: {
@@ -1105,7 +1105,7 @@ async function defaultEmbedQuery(
           'x-goog-api-key': key,
         },
         body: JSON.stringify({
-          model: 'models/text-embedding-004',
+          model: 'models/gemini-embedding-001',
           content: { parts: [{ text: query.slice(0, 1500) }] },
           outputDimensionality: 768,
         }),
