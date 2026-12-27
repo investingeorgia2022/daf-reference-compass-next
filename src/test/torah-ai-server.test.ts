@@ -940,7 +940,7 @@ describe('halachic conflict evidence validation', () => {
         }],
       }),
       TORAH_META_END_DELIMITER,
-    ].join('\\n');
+    ].join('\n');
 
     const result = validateAndBuildTorahAnswer({
       rawOutput,
@@ -971,7 +971,7 @@ describe('halachic conflict evidence validation', () => {
         }],
       }),
       TORAH_META_END_DELIMITER,
-    ].join('\\n');
+    ].join('\n');
 
     const result = validateAndBuildTorahAnswer({
       rawOutput,
