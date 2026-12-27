@@ -61,4 +61,18 @@ describe('requested tradition evidence gate', () => {
       ),
     ).toEqual(['a cited contemporary Sephardic authority']);
   });
+  it('does not treat Kaf HaChaim alone as a contemporary Sephardic authority for a general comparison', () => {
+    const olderSephardicSource = [
+      { sourceId: 'S1', canonicalRef: 'Kaf HaChaim 263:1' },
+      { sourceId: 'S2', canonicalRef: 'Mishnah Berurah 263:43' },
+    ];
+    expect(
+      findMissingRequestedTraditionEvidence(
+        'Compare Sephardic and Ashkenazi practice.',
+        olderSephardicSource,
+        ['S1', 'S2'],
+      ),
+    ).toEqual(['a cited contemporary Sephardic authority']);
+  });
+
 });
