@@ -182,6 +182,7 @@ async function main() {
   const batchId = batchAt >= 0 ? args[batchAt + 1] : null;
   if (commit && !batchId) throw new Error('--commit requires --batch-id <unique-id>.');
   const seeds = JSON.parse(await readFile(path.join(ROOT, 'torah-corpus-seed.json'), 'utf8'));
+  if (!Array.isArray(seeds) || !seeds.every(validSeed)) throw new Error('Corpus seed validation failed: invalid reference, corpus, tradition attribution, or ruling kind.');
   const prepared = [];
   for (const seed of seeds) {
     const source = await fetchSource(seed);
