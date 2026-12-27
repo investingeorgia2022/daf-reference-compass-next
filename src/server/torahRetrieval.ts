@@ -249,7 +249,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
     return 80;
   }
   if (
-    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf HaChaim|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|ערוך השולחן|מגן אברהם|כף החיים|חזון איש/i.test(
+    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf HaChaim|Ben Ish Chai|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|ערוך השולחן|מגן אברהם|כף החיים|חזון איש/i.test(
       clean,
     )
   ) {
@@ -258,7 +258,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
   if (/\b(Shulchan Aru?kh|Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Rema)\b|שולחן ערוך|רמ״א/i.test(clean)) {
     return 60;
   }
-  if (/\b(Zohar|Tikunei|Etz Chayim|Ben Ish Chai)\b|זוהר|קבלה/i.test(clean) || corpus === 'kabbalah') {
+  if (/\b(Zohar|Tikunei|Etz Chayim)\b|זוהר|קבלה/i.test(clean) || corpus === 'kabbalah') {
     return 90;
   }
   if (corpus === 'torah') return 15;
