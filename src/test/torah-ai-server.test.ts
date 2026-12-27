@@ -660,7 +660,7 @@ describe('structured independent claim audit', () => {
 
   it('does not confuse source-text provenance with semantic entailment', () => {
     const misleading = buildOutput().replaceAll(
-      'The source establishes a final ruling for every community.',
+      'The source establishes the stated time.',
       'The source establishes a final ruling for every community.',
     );
     // This deterministic layer checks only exact excerpt provenance. The separate
