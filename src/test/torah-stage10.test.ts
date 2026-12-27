@@ -65,13 +65,13 @@ describe('Stage 10 — Embedding compatibility & safe fallback', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps text-embedding-004 and vector(768) aligned while DB row count is unverified', () => {
+  it('uses the live-supported gemini-embedding-001 model with the vector(768) schema', () => {
     const retrievalSrc = readFileSync(resolve('src/server/torahRetrieval.ts'), 'utf8');
     const migrationSrc = readFileSync(
       resolve('supabase/migrations/20261223120000_create_torah_ai_rabbi.sql'),
       'utf8',
     );
-    expect(retrievalSrc).toContain('models/text-embedding-004:embedContent');
+    expect(retrievalSrc).toContain('models/gemini-embedding-001:embedContent');
     expect(retrievalSrc).toContain('outputDimensionality: 768');
     expect(retrievalSrc).toContain('values.length === 768');
     expect(migrationSrc).toContain('embedding vector(768)');
