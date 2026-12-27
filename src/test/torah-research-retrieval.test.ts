@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildContemporaryHalachicSearchQueries,
   buildTorahEvidenceMatrix,
   extractTorahResearchQuestions,
   mergeTorahRetrievalOutputs,
@@ -55,6 +56,21 @@ describe('per-question Torah evidence retrieval helpers', () => {
       expect(subquery).toContain('Mishnah Berurah 263:43');
       expect(subquery).toContain('Mishnah Berurah 263:44');
     }
+  });
+
+  it('searches contemporary Sephardic authorities for Shabbat candle questions without asserting they were found', () => {
+    const queries = buildContemporaryHalachicSearchQueries(
+      'שאלת שבת: מה ההבדל בין מנהג ספרדי לאשכנזי בהדלקת נרות שבת?',
+    );
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toContain('Yabia Omer');
+    expect(queries[0]).toContain('Yechaveh Daat');
+    expect(queries[1]).toContain('Chazon Ovadia');
+    expect(queries[1]).toContain('Yalkut Yosef');
+  });
+
+  it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
+    expect(buildContemporaryHalachicSearchQueries('When does Shabbat begin?')).toEqual([]);
   });
 
   it('allocates the limited source budget fairly across five subquestions', () => {
