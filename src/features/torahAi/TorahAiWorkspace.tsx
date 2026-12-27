@@ -1035,12 +1035,12 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       </div>
 
       {/* Main 3-zone sculpted layout with independent column scrolling */}
-      <div className="mx-auto flex min-h-0 w-full max-w-[1760px] flex-1 items-stretch gap-0 overflow-hidden">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1880px] flex-1 items-stretch gap-0 overflow-hidden">
         {/* Start-edge Sidebar: Session History & Saved References */}
         <>
           <aside
             data-testid="torah-history-sidebar"
-            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-64 xl:w-[20rem] flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
+            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-56 xl:w-[17rem] flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
           >
             <div className="mb-3 flex items-center justify-between border-b border-[#C69E4B]/25 px-1 pb-3">
               <div className="flex items-center gap-2 text-[#E7C77E]">
@@ -1373,7 +1373,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
 
           {/* Scrollable editorial conversation thread */}
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-7 sm:px-8 xl:px-10">
-            <div className="mx-auto w-full max-w-5xl">
+            <div className="mx-auto w-full max-w-6xl">
               {!isOnline && (
                 <div
                   role="status"
@@ -1499,8 +1499,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     </div>
                   )}
 
-                  <div className="mb-4 flex min-h-[17rem] flex-col items-center justify-center gap-2 rounded-xl border border-[#C69E4B]/10 bg-[radial-gradient(ellipse_at_12%_68%,rgba(198,158,75,0.23),transparent_42%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.48),transparent_68%),linear-gradient(110deg,#0B1019,#090D15_65%,#0A0E16)] px-5 py-5 text-center sm:min-h-[19rem] sm:flex-row sm:justify-center sm:gap-8 sm:px-8">
-                    <div aria-hidden="true" className="relative flex h-36 w-44 shrink-0 items-center justify-center sm:h-44 sm:w-60">
+                  <div className="relative mb-5 flex min-h-[19rem] flex-col items-center justify-center gap-3 overflow-hidden rounded-[1.5rem] border border-[#C69E4B]/25 bg-[radial-gradient(ellipse_at_18%_55%,rgba(198,158,75,0.2),transparent_38%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.52),transparent_68%),linear-gradient(115deg,#0B1019,#090D15_58%,#0A0E16)] px-5 py-7 text-center shadow-[0_20px_60px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(223,194,124,0.08)] sm:min-h-[21rem] sm:flex-row sm:justify-center sm:gap-10 sm:px-10">
+                    <div aria-hidden="true" className="relative flex h-40 w-48 shrink-0 items-center justify-center sm:h-52 sm:w-64 lg:h-56 lg:w-72">
                       <div className="absolute inset-x-5 top-5 h-24 rounded-full bg-[#C69E4B]/20 blur-2xl" />
                       <svg viewBox="0 0 240 160" className="relative h-full w-full drop-shadow-[0_14px_22px_rgba(0,0,0,0.55)]" fill="none">
                         <defs>
@@ -1540,17 +1540,17 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         <path d="M25 14H215" stroke="#DFC27C" strokeOpacity=".16" strokeWidth="1"/>
                       </svg>
                     </div>
-                    <div className="max-w-2xl text-center">
+                    <div className="relative z-10 max-w-2xl text-center">
                       <p className="mb-2 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DFC27C]">
                         <span className="h-px w-6 bg-[#C69E4B]/70" />
                         {lang === 'he' ? 'תורה AI · לימוד מבוסס מקורות' : lang === 'en' ? 'Torah AI · Source-grounded learning' : 'თორა AI · წყაროებზე დაფუძნებული სწავლა'}
                         <span className="h-px w-6 bg-[#C69E4B]/70" />
                       </p>
-                      <p className="text-xs font-medium tracking-wider text-[#C9B98F]">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#C9B98F]">
                         {s.modeLabels[mode]} · {s.scopes[scope]}
                       </p>
-                      <div className="mx-auto mt-4 h-px w-24 bg-gradient-to-r from-transparent via-[#C69E4B]/75 to-transparent sm:mx-0" />
-                      <h1 className="mt-3 text-center text-[1.45rem] sm:text-start sm:text-[1.7rem] lg:text-[1.9rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.4]">
+                      <div className="mx-auto mt-4 flex w-full max-w-[19rem] items-center justify-center gap-3 text-[#DFC27C] sm:mx-auto"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C69E4B]/70"/><span aria-hidden="true" className="text-xl leading-none drop-shadow-[0_0_12px_rgba(223,194,124,0.35)]">✡</span><span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C69E4B]/70"/></div>
+                      <h1 className="mt-3 text-center text-[1.55rem] sm:text-center sm:text-[1.85rem] lg:text-[2.15rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.35] drop-shadow-[0_2px_18px_rgba(198,158,75,0.13)]">
                         {mode === 'teacher'
                           ? s.teacherTitle
                           : mode === 'daily_halachot'
@@ -1563,7 +1563,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                                   ? s.structuredTitle
                                   : s.title}
                       </h1>
-                      <p className="mt-2 mx-auto max-w-2xl text-center text-sm leading-[1.8] text-[#D2CCBF] sm:mx-0 sm:text-start sm:text-[15px]">
+                      <p className="mt-3 mx-auto max-w-2xl text-center text-sm leading-[1.9] text-[#D2CCBF] sm:mx-auto sm:text-center sm:text-[15px]">
                         {mode === 'teacher'
                           ? s.teacherSubtitle
                           : mode === 'daily_halachot'
@@ -2229,7 +2229,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           data-testid="torah-sources-rail"
           className={`${
             sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden'
-          } w-64 xl:w-[19rem] flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
+          } w-56 xl:w-[17rem] flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
             <h2 className="text-sm font-semibold text-[#E4CFA3] tabular-nums">
