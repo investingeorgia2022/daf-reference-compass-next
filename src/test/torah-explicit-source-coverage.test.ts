@@ -5,6 +5,21 @@ describe('explicit halachic source coverage', () => {
   const query =
     'שולחן ערוך, אורח חיים סימן רס״ג סעיף י׳; משנה ברורה סימן רס״ג סעיפים קטנים מ״ג–מ״ד';
 
+  it('requires the exact candle-acceptance passages even when the user names the topic but not the simanim', () => {
+    expect(
+      findMissingExplicitTorahRefs('ქალმა შაბათის სანთლები აანთო და შემდეგ გაახსენდა აკრძალული სამუშაო', [
+        { canonicalRef: 'Shulchan Arukh, Orach Chayim 263:10' },
+      ]),
+    ).toEqual(['Mishnah Berurah 263:43', 'Mishnah Berurah 263:44']);
+    expect(
+      findMissingExplicitTorahRefs('ქალმა შაბათის სანთლები აანთო და შემდეგ გაახსენდა აკრძალული სამუშაო', [
+        { canonicalRef: 'Shulchan Arukh, Orach Chayim 263:10' },
+        { canonicalRef: 'Mishnah Berurah 263:43' },
+        { canonicalRef: 'Mishnah Berurah 263:44' },
+      ]),
+    ).toEqual([]);
+  });
+
   it('requires every explicitly requested subsection, not just the parent siman', () => {
     expect(
       findMissingExplicitTorahRefs(query, [
