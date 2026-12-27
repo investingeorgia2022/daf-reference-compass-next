@@ -17,7 +17,7 @@ const VERSION = '12.1.0';
 export function normalizeLicense(input) {
   const value = String(input ?? '').trim().toUpperCase().replaceAll('_', '-');
   if (value === 'CC0' || value === 'CC-0') return 'CC0';
-  if (/^CC-BY(?:\\s+[0-9.]+)?$/.test(value)) return 'CC-BY';
+  if (/^CC-BY(?:\s+[0-9.]+)?$/.test(value)) return 'CC-BY';
   if (value === 'PD' || value === 'PUBLIC DOMAIN' || value === 'PUBLIC-DOMAIN') return 'Public Domain';
   return null;
 }
