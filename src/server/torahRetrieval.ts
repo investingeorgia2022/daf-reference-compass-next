@@ -523,6 +523,8 @@ export function extractCandidateRefs(query: string): string[] {
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
+    // Parse named responsa before generic bare siman refs so the work title is not lost.
+    { re: /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
