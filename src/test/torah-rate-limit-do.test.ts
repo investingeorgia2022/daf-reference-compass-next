@@ -49,6 +49,14 @@ describe('TorahRateLimitDurableObject', () => {
     expect((await limit(limiter, { now: 1_060_001 })).body).toMatchObject({ allowed: true });
   });
 
+  it('calculates retry time from the oldest timestamp when requests arrive out of order', async () => {
+    const { limiter } = makeDo();
+    expect((await limit(limiter, { maxRequests: 2, now: 1_000_000 })).body.allowed).toBe(true);
+    expect((await limit(limiter, { maxRequests: 2, now: 999_900 })).body.allowed).toBe(true);
+    expect((await limit(limiter, { maxRequests: 2, now: 999_950 })).body)
+      .toMatchObject({ allowed: false, retryAfterSec: 60 });
+  });
+
   it('persists the shared window when a Durable Object instance is recreated', async () => {
     const storage = new MemoryRateLimitStorage();
     const first = makeDo(storage).limiter;
