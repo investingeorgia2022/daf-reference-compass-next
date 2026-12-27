@@ -4,6 +4,7 @@ import {
   buildTorahEvidenceMatrix,
   extractTorahResearchQuestions,
   mergeTorahRetrievalOutputs,
+  retrieveVerifiedTorahSources,
   type RetrievalOutput,
 } from '@/server/torahRetrieval';
 
@@ -84,6 +85,27 @@ describe('per-question Torah evidence retrieval helpers', () => {
 
   it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
     expect(buildContemporaryHalachicSearchQueries('When does Shabbat begin?')).toEqual([]);
+  });
+
+  it('runs a general Sefaria fallback when contemporary Sephardic searches return no text', async () => {
+    const calls: Array<{ ref?: string; query?: string }> = [];
+    await retrieveVerifiedTorahSources({
+      query: 'מנהג ספרדי בהדלקת נרות שבת',
+      scope: 'all',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async (args) => {
+          calls.push(args);
+          return { found: false };
+        },
+      },
+    });
+    expect(calls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ query: 'Yabia Omer Yechaveh Daat Shabbat candle lighting acceptance' }),
+      expect.objectContaining({ query: 'Chazon Ovadia Yalkut Yosef Shabbat candles lighting' }),
+    ]));
+    expect(calls.some((call) => call.query && !call.query.startsWith('Yabia Omer') && !call.query.startsWith('Chazon Ovadia'))).toBe(true);
   });
 
   it('allocates the limited source budget fairly across five subquestions', () => {
