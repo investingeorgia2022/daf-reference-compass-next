@@ -101,7 +101,7 @@ import {
 import { SearchableSelect, SelectOption } from './components/SearchableSelect';
 import { VoiceSearchMicButton } from './components/VoiceSearchMicButton';
 import { WindowsWindowControls } from './components/WindowsWindowControls';
-import { ClassicTalmudDaf } from './components/ClassicTalmudDaf';
+import type { ClassicTalmudDafProps } from './components/ClassicTalmudDaf';
 import { WordSentencePopover } from './components/WordSentencePopover';
 import { SmartStudyPanels } from './components/SmartStudyPanels';
 import { VoiceAndAiNavModal } from './components/VoiceAndAiNavModal';
@@ -203,6 +203,13 @@ import {
   translateWithTorahTalmudSpecServer,
   transliterateHebrewToGeorgian,
 } from './utils/georgianTranslator';
+
+// Split the substantial daf-reading interface from the application shell.
+const ClassicTalmudDaf = React.lazy(() =>
+  import('./components/ClassicTalmudDaf').then((module) => ({
+    default: module.ClassicTalmudDaf,
+  }))
+);
 
 export interface FloatingViewportClampInput {
   anchorRect: {
@@ -5929,6 +5936,13 @@ export function App() {
             onExternalToggleFullViewport={handleToggleDafFullscreen}
           />
         ) : (
+          <React.Suspense
+          fallback={
+            <div className="flex min-h-[320px] w-full items-center justify-center text-sm opacity-70">
+              იტვირთება თალმუდის გვერდი...
+            </div>
+          }
+        >
           <ClassicTalmudDaf
             dafData={dafData}
             tractateNameHe={currentTractate.nameHe}
@@ -6035,6 +6049,7 @@ export function App() {
               ) : null
             }
           />
+        </React.Suspense>
         )}
         </div>
 
