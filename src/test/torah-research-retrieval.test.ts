@@ -136,9 +136,9 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[1]).toContain('Yalkut Yosef Orach Chayim 263:33');
     expect(queries[2]).toContain('Yabia Omer Orach Chayim 2:16');
     expect(queries[2]).toContain('Yabia Omer');
-    expect(queries[2]).toContain('Yechaveh Daat');
-    expect(queries[3]).toContain('Chazon Ovadia');
-    expect(queries[3]).toContain('Yalkut Yosef');
+    expect(queries[3]).toContain('Yechaveh Daat');
+    expect(queries[4]).toContain('Chazon Ovadia');
+    expect(queries[4]).toContain('Yalkut Yosef');
   });
 
   it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
@@ -188,7 +188,7 @@ describe('per-question Torah evidence retrieval helpers', () => {
       },
     });
     expect(calls).toEqual(expect.arrayContaining([
-      expect.objectContaining({ query: 'Yabia Omer Yechaveh Daat Shabbat candle lighting acceptance' }),
+      expect.objectContaining({ query: 'Yechaveh Daat woman Shabbat candle lighting acceptance' }),
       expect.objectContaining({ query: 'Chazon Ovadia Yalkut Yosef Shabbat candles lighting' }),
     ]));
     expect(calls.some((call) =>
