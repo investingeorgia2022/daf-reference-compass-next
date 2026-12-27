@@ -48,7 +48,7 @@ const ALLOWED_RULING_KINDS = ['din', 'minhag', 'segulah', 'practice', 'disputed'
 export function expectedSeedTradition(seed) {
   const identity = [seed?.canonical_ref, seed?.index_title, seed?.author].filter(Boolean).join(' ');
   if (/beit yosef|yalkut yosef|yabia omer|kaf hachaim|ben ish chai|ovadia|sephard/i.test(identity)) return 'sephardic';
-  if (/rema|ramah|mishnah berurah|biur halacha|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b/i.test(identity)) return 'ashkenazi';
+  if (/(?:^|[^a-z])(?:rema|ramah)(?:$|[^a-z])|mishnah berurah|biur halacha|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\\btaz\\b|\\bshach\\b/i.test(identity)) return 'ashkenazi';
   if (/^Shulchan Arukh(?:,|\s)/i.test(String(seed?.canonical_ref ?? ''))) return 'general';
   return null;
 }
