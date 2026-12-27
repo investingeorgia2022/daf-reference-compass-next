@@ -45,7 +45,7 @@ describe('Stage 12.2 — Torah AI golden-query and evidence integrity', () => {
       '1. What is the base ruling in Shulchan Arukh Orach Chayim 263:10?',
       '2. How does Mishnah Berurah 263:43 explain this ruling?',
       '3. What does Yalkut Yosef, Orach Chayim 263:1 say?',
-    ].join('\\n');
+    ].join('\n');
 
     const questions = extractTorahResearchQuestions(query);
     expect(questions).toHaveLength(3);
