@@ -53,7 +53,7 @@ export function emitChavrutaDoWorkerEntry(serverDirInput?: string): boolean {
     ),
     "export default nitroWorker;",
     "",
-  ].join("\\n");
+  ].join("\n");
   writeFileSync(workerEntryPath, workerEntrySource, "utf8");
 
   const wranglerConfig = JSON.parse(readFileSync(wranglerFile, "utf8")) as Record<string, unknown>;
