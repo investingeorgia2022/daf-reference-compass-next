@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { cleanText, expectedSeedTradition, sourceHash, validEmbedding, validProvenance, validPromotionRow, validSeed, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
+import corpusSeeds from '../../scripts/torah-corpus-seed.json';
 
 describe('Stage 12.1 corpus ingestion safety', () => {
+  it('validates every checked-in corpus seed before any network request', () => {
+    expect(Array.isArray(corpusSeeds)).toBe(true);
+    expect(corpusSeeds.length).toBeGreaterThan(0);
+    expect(corpusSeeds.every(validSeed)).toBe(true);
+  });
   it('keeps the Mechaber base text general and preserves author-specific tradition attribution', () => {
     const shulchanArukh = { canonical_ref: 'Shulchan Arukh, Orach Chayim 263:1', he_ref: 'שולחן ערוך', book: 'Shulchan Arukh', index_title: 'Shulchan Arukh, Orach Chayim', corpus: 'halacha', tradition: 'general', ruling_kind: 'din' };
     const mishnahBerurah = { canonical_ref: 'Mishnah Berurah 263:1', he_ref: 'משנה ברורה', book: 'Mishnah Berurah', index_title: 'Mishnah Berurah', author: 'Rabbi Yisrael Meir Kagan', corpus: 'acharonim', tradition: 'ashkenazi', ruling_kind: 'commentary' };
