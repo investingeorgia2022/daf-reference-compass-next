@@ -1385,7 +1385,11 @@ export async function retrieveVerifiedTorahSources(params: {
     return first;
   };
 
-  const needSefaria = combined.length < Math.min(4, limit) || allDirectRefs.length > 0;
+  // Contemporary authority checks are mandatory when the user asks for a Sephardic comparison,
+  // even if pgvector already returned enough general sources to satisfy the normal fallback threshold.
+  const contemporaryQueries = buildContemporaryHalachicSearchQueries(query);
+  const needSefaria =
+    combined.length < Math.min(4, limit) || allDirectRefs.length > 0 || contemporaryQueries.length > 0;
   let sefariaCount = 0;
   const corpusHint: Exclude<TorahCorpusKind, 'all'> =
     params.scope === 'all' ? 'sefaria' : params.scope;
@@ -1403,7 +1407,6 @@ export async function retrieveVerifiedTorahSources(params: {
 
     // Search contemporary Sephardic authorities independently from exact primary refs.
     // Sefaria results are accepted only when the lookup returns actual Hebrew/English text.
-    const contemporaryQueries = buildContemporaryHalachicSearchQueries(query);
     for (const supplementalQuery of contemporaryQueries) {
       lookups.push(
         withTimeout(
