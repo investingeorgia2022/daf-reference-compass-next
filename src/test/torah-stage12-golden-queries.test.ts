@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RetrievedTorahSource } from '../features/torahAi/torahAiTypes';
 import {
   buildTorahEvidenceMatrix,
+  buildTorahResearchPlan,
   classifySourceLayer,
   computeAuthorityRank,
   extractTorahResearchQuestions,
@@ -115,4 +116,36 @@ describe('Stage 12.2 — Torah AI golden-query and evidence integrity', () => {
     expect(matrix[2]).toContain('Retrieved source IDs: NONE');
     expect(matrix[2]).toContain('do not infer or fabricate an answer');
   });
+  it('keeps conflicting halachic positions attributable and forbids flattening them into one ruling', () => {
+    const ashkenazi = source('Mishnah Berurah 263:43', 'ashkenazi');
+    const sephardic = source('Yalkut Yosef, Orach Chayim 263:1', 'sephardic');
+    const merged = mergeTorahRetrievalOutputs([
+      output([ashkenazi]),
+      output([sephardic]),
+    ]);
+
+    expect(merged.sources).toHaveLength(2);
+    expect(merged.sources.map((item) => item.tradition)).toEqual(['ashkenazi', 'sephardic']);
+    expect(merged.sources.map((item) => item.canonicalRef)).toEqual([
+      'Mishnah Berurah 263:43',
+      'Yalkut Yosef, Orach Chayim 263:1',
+    ]);
+
+    const plan = buildTorahResearchPlan(
+      'Compare Sephardic and Ashkenazic opinions; identify the dispute and explain the differences.',
+    );
+    expect(plan.some((item) => item.includes('Map each dispute by named authority and exact source'))).toBe(true);
+    expect(plan.some((item) => item.includes('do not flatten conflicting views into a single ruling'))).toBe(true);
+    expect(plan.some((item) => item.includes('avoid a practical ruling beyond the sources'))).toBe(true);
+  });
+
+  it('requires missing or incomplete evidence to remain explicitly unresolved', () => {
+    const plan = buildTorahResearchPlan(
+      'What is the disputed halacha? Compare Sephardic and Ashkenazic authorities.',
+    );
+    expect(plan.some((item) => item.includes('exact passages present in the retrieved evidence'))).toBe(true);
+    expect(plan.some((item) => item.includes('exact retrieved text is available'))).toBe(true);
+    expect(plan.some((item) => item.includes('what remains unresolved or missing'))).toBe(true);
+  });
+
 });
