@@ -16,6 +16,10 @@
       {
         "name": "CHAVRUTA_ROOMS",
         "class_name": "ChavrutaRoomDurableObject"
+      },
+      {
+        "name": "TORAH_RATE_LIMITER_DO",
+        "class_name": "TorahRateLimitDurableObject"
       }
     ]
   },
