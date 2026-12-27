@@ -83,6 +83,33 @@ describe('TorahRateLimitDurableObject', () => {
     expect(second).toMatchObject({ allowed: false, scope: 'durable_object' });
   });
 
+  it('fails closed rather than downgrading to isolate memory when a configured Durable Object is unavailable', async () => {
+    const env = {
+      TORAH_RATE_LIMITER_DO: {
+        idFromName: (name: string) => name,
+        get: () => ({ fetch: async () => { throw new Error('DO unavailable'); } }),
+      },
+    };
+    const result = await checkTorahGlobalRateLimit('torah:user:outage', 10, 60_000, env, 1_000_000);
+    expect(result).toMatchObject({
+      allowed: false,
+      retryAfterSec: 60,
+      scope: 'binding_unavailable',
+    });
+  });
+
+  it('fails closed when the configured Cloudflare rate-limit binding errors and no fallback is available', async () => {
+    const env = {
+      TORAH_RATE_LIMITER: { limit: async () => { throw new Error('binding unavailable'); } },
+    };
+    const result = await checkTorahGlobalRateLimit('torah:user:cf-outage', 10, 60_000, env, 1_000_000);
+    expect(result).toMatchObject({
+      allowed: false,
+      retryAfterSec: 60,
+      scope: 'binding_unavailable',
+    });
+  });
+
   it('rejects malformed or out-of-range requests', async () => {
     const { limiter } = makeDo();
     const response = await limiter.fetch(new Request('https://torah-ratelimit.internal/limit', {
