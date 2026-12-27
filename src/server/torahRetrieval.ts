@@ -1338,12 +1338,15 @@ export async function retrieveVerifiedTorahSources(params: {
   const focusedHalachicRefs = buildFocusedHalachicRefs(query);
   // Prefer precise topic anchors over a broad concept-mapped parent section (e.g. OC 263:1).
   // The exact passages are still fetched live and are never treated as evidence if unavailable.
-  const baseRefs =
-    candidateRefs.length > 0
-      ? candidateRefs
-      : focusedHalachicRefs.length > 0
-        ? focusedHalachicRefs
-        : conceptSplit?.refs ?? [];
+  const baseRefs = [
+    ...new Set([
+      ...candidateRefs,
+      ...focusedHalachicRefs,
+      ...(candidateRefs.length === 0 && focusedHalachicRefs.length === 0
+        ? conceptSplit?.refs ?? []
+        : []),
+    ]),
+  ];
   const pairedRefs = buildPairedTraditionRefs(
     [...baseRefs, ...combined.map((s) => s.canonicalRef)],
     query,
