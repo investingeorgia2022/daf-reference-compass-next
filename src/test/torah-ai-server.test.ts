@@ -985,4 +985,37 @@ describe('halachic conflict evidence validation', () => {
 
     expect(result.conflicts).toBeUndefined();
   });
+  it('drops conflict authorities that cannot be matched to the cited works', () => {
+    const sources = [
+      makeSource({ sourceId: 'S1', canonicalRef: 'Mishnah Berurah 263:43', book: 'Mishnah Berurah' }),
+      makeSource({ sourceId: 'S2', canonicalRef: 'Mishnah Berurah 263:44', book: 'Mishnah Berurah' }),
+    ];
+    const rawOutput = [
+      'The cited works allegedly disagree [S1] [S2].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        citations: [{ sourceId: 'S1', quoteType: 'paraphrase' }, { sourceId: 'S2', quoteType: 'paraphrase' }],
+        conflicts: [{
+          topic: 'Unsupported authority attribution',
+          authorities: ['Mishnah Berurah', 'Yalkut Yosef'],
+          summary: 'The model attributes a position to an authority absent from the cited works.',
+          sourceIds: ['S1', 'S2'],
+        }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+
+    const result = validateAndBuildTorahAnswer({
+      rawOutput,
+      retrievedSources: sources,
+      lang: 'en',
+      provider: 'gemini',
+      model: 'test-model',
+      pgvectorCount: 0,
+      sefariaCount: 2,
+    });
+
+    expect(result.conflicts).toBeUndefined();
+  });
+
 });
