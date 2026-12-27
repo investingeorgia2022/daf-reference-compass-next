@@ -24,8 +24,8 @@ describe('Stage 12.1 corpus ingestion safety', () => {
   it('allows disputed rulings through the same promotion gate as retrieval normalization', () => {
     const row = {
       canonical_ref: 'Responsa Example 1:1', book: 'Responsa Example', corpus: 'acharonim', tradition: 'general', ruling_kind: 'disputed',
-      he_text: 'מחלוקת', source_url: 'https://www.sefaria.org/Genesis_1.1',
-      source_meta: { provider: 'Sefaria', source_url: 'https://www.sefaria.org/Genesis_1.1', sefaria_version_title: 'Edition', sefaria_license: 'CC-BY 4.0' },
+      he_text: 'מחלוקת', source_url: 'https://www.sefaria.org/Responsa_Example_1.1',
+      source_meta: { provider: 'Sefaria', source_url: 'https://www.sefaria.org/Responsa_Example_1.1', sefaria_version_title: 'Edition', sefaria_license: 'CC-BY 4.0' },
       embedding: Array(768).fill(0.01), embedding_dim: 768, embedding_model: 'models/gemini-embedding-001',
     };
     expect(validPromotionRow({ ...row, content_sha256: sourceHash(row) })).toBe(true);
@@ -45,6 +45,7 @@ describe('Stage 12.1 corpus ingestion safety', () => {
   });
   it('accepts only complete Sefaria provenance with an explicit reusable license', () => {
     const valid = {
+      canonical_ref: 'Genesis 1:1',
       source_url: 'https://www.sefaria.org/Genesis_1.1',
       source_meta: {
         provider: 'Sefaria',
@@ -58,6 +59,9 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, sefaria_license: 'CC-BY-NC 4.0' } })).toBe(false);
     expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org/other' } })).toBe(false);
     expect(validProvenance({ ...valid, source_meta: { ...valid.source_meta, sefaria_version_title: '' } })).toBe(false);
+    expect(validProvenance({ ...valid, canonical_ref: 'Exodus 1:1' })).toBe(false);
+    expect(validProvenance({ ...valid, source_url: 'https://www.sefaria.org:444/Genesis_1.1', source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org:444/Genesis_1.1' } })).toBe(false);
+    expect(validProvenance({ ...valid, source_url: 'https://www.sefaria.org/Genesis_1.1?redirect=1', source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org/Genesis_1.1?redirect=1' } })).toBe(false);
   });
   it('blocks promotion when staged source text no longer matches its SHA-256 digest', () => {
     const row = {
