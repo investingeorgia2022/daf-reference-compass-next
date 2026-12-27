@@ -1040,7 +1040,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         <>
           <aside
             data-testid="torah-history-sidebar"
-            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-72 xl:w-[24rem] flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
+            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-64 xl:w-[20rem] flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
           >
             <div className="mb-3 flex items-center justify-between border-b border-[#C69E4B]/25 px-1 pb-3">
               <div className="flex items-center gap-2 text-[#E7C77E]">
@@ -2229,7 +2229,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           data-testid="torah-sources-rail"
           className={`${
             sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden'
-          } w-72 xl:w-[22rem] flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
+          } w-64 xl:w-[19rem] flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
             <h2 className="text-sm font-semibold text-[#E4CFA3] tabular-nums">
