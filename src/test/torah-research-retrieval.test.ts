@@ -135,9 +135,9 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[0]).toContain('Yabia Omer 2:16');
     expect(queries[1]).toContain('Yalkut Yosef 263:44');
     expect(queries[2]).toContain('Yabia Omer');
-    expect(queries[0]).toContain('Yechaveh Daat');
-    expect(queries[1]).toContain('Chazon Ovadia');
-    expect(queries[1]).toContain('Yalkut Yosef');
+    expect(queries[2]).toContain('Yechaveh Daat');
+    expect(queries[3]).toContain('Chazon Ovadia');
+    expect(queries[3]).toContain('Yalkut Yosef');
   });
 
   it('does not add Sephardic-only searches when no Sephardic comparison is requested', () => {
