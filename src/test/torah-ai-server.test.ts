@@ -919,12 +919,14 @@ describe('halachic conflict evidence validation', () => {
         canonicalRef: 'Mishnah Berurah 263:43',
         book: 'Mishnah Berurah',
         tradition: 'ashkenazi',
+        enText: 'MB verified excerpt about candle lighting.',
       }),
       makeSource({
         sourceId: 'S2',
         canonicalRef: 'Yalkut Yosef, Orach Chayim 263:1',
         book: 'Yalkut Yosef',
         tradition: 'sephardic',
+        enText: 'Yalkut verified excerpt about candle lighting.',
       }),
     ];
     const rawOutput = [
@@ -937,6 +939,10 @@ describe('halachic conflict evidence validation', () => {
           authorities: ['Mishnah Berurah', 'Yalkut Yosef'],
           summary: 'The cited authorities present different approaches.',
           sourceIds: ['S1', 'S2'],
+          positions: [
+            { authority: 'Mishnah Berurah', sourceId: 'S1', position: 'Position A', passageExcerpt: 'MB verified excerpt about candle lighting.' },
+            { authority: 'Yalkut Yosef', sourceId: 'S2', position: 'Position B', passageExcerpt: 'Yalkut verified excerpt about candle lighting.' },
+          ],
         }],
       }),
       TORAH_META_END_DELIMITER,
