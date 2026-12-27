@@ -387,7 +387,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     expect(requestBody).not.toHaveProperty('max_tokens');
   });
 
-  it('runs the independent Gemini 4 Argon audit only against retrieved source evidence', async () => {
+  it('runs the independent Gemini 4 Carbon high-reasoning audit only against retrieved source evidence', async () => {
     let requestedUrl = '';
     let requestBody: Record<string, unknown> | null = null;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -409,7 +409,8 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
     expect(reviewed).toBe('Corrected source-grounded answer');
-    expect(requestedUrl).toContain('/models/gemini-4-argon:generateContent');
+    expect(requestedUrl).toContain('/models/gemini-4-carbon:generateContent');
+    expect(requestBody?.['generationConfig']).toMatchObject({ temperature: 0.1, maxOutputTokens: 16000, thinkingConfig: { thinkingLevel: 'HIGH' } });
     const contents = requestBody?.['contents'] as Array<{ parts: Array<{ text: string }> }>;
     expect(contents[0]?.parts[0]?.text).toContain('VERIFIED SOURCE PASSAGES');
     expect(contents[0]?.parts[0]?.text).toContain('Berakhot 2a');
