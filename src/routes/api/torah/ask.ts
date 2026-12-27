@@ -30,6 +30,7 @@ import {
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import {
+  buildTorahEvidenceMatrix,
   buildTorahResearchPlan,
   extractCandidateRefs,
   extractTorahResearchQuestions,
@@ -458,7 +459,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           })),
         });
 
-        const researchPlan = buildTorahResearchPlan(question);
+        const researchPlan = [
+          ...buildTorahResearchPlan(question),
+          ...buildTorahEvidenceMatrix(researchQueries, retrievalPasses, retrieval),
+        ];
         const systemPrompt = buildTorahRabbiSystemPrompt({
           lang,
           scope,
