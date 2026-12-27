@@ -13,7 +13,7 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(normalizeLicense(null)).toBeNull();
   });
   it('cleans HTML and flattens Sefaria text arrays', () => {
-    expect(cleanText(['<b>שבת</b>', ['שלום&nbsp;עולם']])).toBe('שבת\\nשלום עולם');
+    expect(cleanText(['<b>שבת</b>', ['שלום&nbsp;עולם']])).toBe('שבת\nשלום עולם');
   });
   it('requires finite, non-zero 768-dimensional vectors', () => {
     expect(validEmbedding(Array(768).fill(0.1))).toBe(true);
