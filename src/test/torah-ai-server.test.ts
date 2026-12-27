@@ -404,14 +404,14 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     });
     const reviewed = await reviewTorahAnswerWithGemini({
       request: new Request('https://daf.linguavision.net/api/torah/ask'),
-      runtimeEnv: { GEMINI_API_KEY: 'AIzaTestKey' },
+      runtimeEnv: { GEMINI_API_KEY: 'AIzaTestKey', GEMINI_VERTEX_PROJECT_ID: 'test-project-123', GEMINI_VERTEX_LOCATION: 'global' },
       question: 'When does Shabbat begin after candle lighting?',
       draft: 'Draft answer [S1].',
       retrievedSources: [makeSource()],
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
     expect(reviewed).toBe('Corrected source-grounded answer');
-    expect(requestedUrl).toContain('/models/gemini-4-carbon:generateContent');
+    expect(requestedUrl).toBe('https://aiplatform.googleapis.com/v1/projects/test-project-123/locations/global/publishers/google/models/gemini-4-carbon:generateContent');
     expect(requestBody?.['generationConfig']).toMatchObject({ temperature: 0.1, maxOutputTokens: 16000, thinkingConfig: { thinkingLevel: 'HIGH' } });
     const contents = requestBody?.['contents'] as Array<{ parts: Array<{ text: string }> }>;
     expect(contents[0]?.parts[0]?.text).toContain('VERIFIED SOURCE PASSAGES');
@@ -422,6 +422,20 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     expect(contents[0]?.parts[0]?.text).toContain('complete sentence or full immediately relevant textual unit');
     expect(contents[0]?.parts[0]?.text).toContain('qualifying words, exceptions, negations, conditions');
     expect(contents[0]?.parts[0]?.text).toContain('Do not infer a broader ruling from a narrower text');
+  });
+
+  it('does not call the Gemini Developer API for Carbon when Vertex project configuration is absent', async () => {
+    const fetchMock = vi.fn();
+    const reviewed = await reviewTorahAnswerWithGemini({
+      request: new Request('https://daf.linguavision.net/api/torah/ask'),
+      runtimeEnv: { GEMINI_API_KEY: 'AIzaTestKey' },
+      question: 'When does Shabbat begin after candle lighting?',
+      draft: 'Draft answer [S1].',
+      retrievedSources: [makeSource()],
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    expect(reviewed).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('resolves Gemini BYOK, OpenAI BYOK, or system keys without Lovable AI Gateway', () => {
