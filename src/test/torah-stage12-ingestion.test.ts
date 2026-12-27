@@ -79,6 +79,10 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validPromotionRow({ ...staged, he_text: 'სხვა ტექსტი' })).toBe(false);
     expect(validPromotionRow({ ...staged, en_text: 'In the beginning' })).toBe(false);
     expect(validPromotionRow({ ...staged, ka_text: 'დასაწყისში' })).toBe(false);
+    expect(validPromotionRow({ ...staged, book: 'Different book' })).toBe(false);
+    expect(validPromotionRow({ ...staged, corpus: 'acharonim' })).toBe(false);
+    expect(validPromotionRow({ ...staged, author: 'Different author' })).toBe(false);
+    expect(validPromotionRow({ ...staged, source_url: 'https://www.sefaria.org/Genesis_1.2', source_meta: { ...staged.source_meta, source_url: 'https://www.sefaria.org/Genesis_1.2' } })).toBe(false);
     expect(validPromotionRow({ ...staged, content_sha256: '0'.repeat(64) })).toBe(false);
     expect(validPromotionRow({ ...staged, embedding_model: 'different-model' })).toBe(false);
   });
