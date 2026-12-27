@@ -48,6 +48,7 @@ jobs:
           src/test/torah-stage11-8-3-sefaria-retrieval-fix.test.ts
           src/test/torah-explicit-source-coverage.test.ts
           src/test/torah-research-planning.test.ts
+          src/test/torah-research-retrieval.test.ts
           src/test/torah-tradition-attribution.test.ts
 
       - name: Build application
