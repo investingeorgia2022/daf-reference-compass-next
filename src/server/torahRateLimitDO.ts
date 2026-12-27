@@ -104,9 +104,12 @@ export class TorahRateLimitDurableObject {
     // Persist even rejected requests so expired timestamps are continuously pruned.
     await this.state.storage.put(STORAGE_KEY, recent);
 
+    // Requests can reach the same DO with slightly out-of-order Worker
+    // timestamps. Use the true oldest live hit, not insertion order.
+    const oldestTimestamp = recent.length > 0 ? Math.min(...recent) : now;
     const retryAfterSec = allowed || recent.length === 0
       ? 0
-      : Math.max(1, Math.ceil((recent[0]! + windowMs - now) / 1_000));
+      : Math.max(1, Math.ceil((oldestTimestamp + windowMs - now) / 1_000));
 
     return { allowed, retryAfterSec };
   }
