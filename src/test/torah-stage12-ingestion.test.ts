@@ -1,7 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { cleanText, sourceHash, validEmbedding, validProvenance, validPromotionRow, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
+import { cleanText, expectedSeedTradition, sourceHash, validEmbedding, validProvenance, validPromotionRow, validSeed, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
 
 describe('Stage 12.1 corpus ingestion safety', () => {
+  it('keeps the Mechaber base text general and preserves author-specific tradition attribution', () => {
+    const shulchanArukh = { canonical_ref: 'Shulchan Arukh, Orach Chayim 263:1', he_ref: 'שולחן ערוך', book: 'Shulchan Arukh', index_title: 'Shulchan Arukh, Orach Chayim', corpus: 'halacha', tradition: 'general', ruling_kind: 'din' };
+    const mishnahBerurah = { canonical_ref: 'Mishnah Berurah 263:1', he_ref: 'משנה ברורה', book: 'Mishnah Berurah', index_title: 'Mishnah Berurah', author: 'Rabbi Yisrael Meir Kagan', corpus: 'acharonim', tradition: 'ashkenazi', ruling_kind: 'commentary' };
+    const yalkutYosef = { canonical_ref: 'Yalkut Yosef, Orach Chayim 263:1', he_ref: 'ילקוט יוסף', book: 'Yalkut Yosef', index_title: 'Yalkut Yosef', corpus: 'halacha', tradition: 'sephardic', ruling_kind: 'din' };
+    expect(expectedSeedTradition(shulchanArukh)).toBe('general');
+    expect(validSeed(shulchanArukh)).toBe(true);
+    expect(validSeed({ ...shulchanArukh, tradition: 'sephardic' })).toBe(false);
+    expect(expectedSeedTradition(mishnahBerurah)).toBe('ashkenazi');
+    expect(validSeed(mishnahBerurah)).toBe(true);
+    expect(expectedSeedTradition(yalkutYosef)).toBe('sephardic');
+    expect(validSeed(yalkutYosef)).toBe(true);
+    expect(validSeed({ ...mishnahBerurah, tradition: 'general' })).toBe(false);
+  });
+  it('allows disputed rulings through the same promotion gate as retrieval normalization', () => {
+    const row = {
+      canonical_ref: 'Responsa Example 1:1', book: 'Responsa Example', corpus: 'acharonim', tradition: 'general', ruling_kind: 'disputed',
+      he_text: 'מחלוקת', source_url: 'https://www.sefaria.org/Genesis_1.1',
+      source_meta: { provider: 'Sefaria', source_url: 'https://www.sefaria.org/Genesis_1.1', sefaria_version_title: 'Edition', sefaria_license: 'CC-BY 4.0' },
+      embedding: Array(768).fill(0.01), embedding_dim: 768, embedding_model: 'models/gemini-embedding-001',
+    };
+    expect(validPromotionRow({ ...row, content_sha256: sourceHash(row) })).toBe(true);
+  });
   it('accepts only explicitly reusable licenses', () => {
     expect(normalizeLicense('CC0')).toBe('CC0');
     expect(normalizeLicense('CC-BY 4.0')).toBe('CC-BY');
