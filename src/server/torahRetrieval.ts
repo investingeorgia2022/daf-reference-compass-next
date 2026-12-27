@@ -1371,9 +1371,10 @@ export async function retrieveVerifiedTorahSources(params: {
             ref: supplementalQuery,
             res,
             isDirectRef: false,
+            searchPhrase: supplementalQuery,
           })),
           SEFARIA_TIMEOUT_MS,
-          { ref: supplementalQuery, res: { found: false }, isDirectRef: false },
+          { ref: supplementalQuery, res: { found: false }, isDirectRef: false, searchPhrase: supplementalQuery },
         ),
       );
     }
