@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { checkTorahGlobalRateLimit } from '@/server/torahAiAuth';
 import {
   TorahRateLimitDurableObject,
   type TorahRateLimitState,
@@ -64,6 +65,22 @@ describe('TorahRateLimitDurableObject', () => {
     );
     expect(results.filter((result) => result.body.allowed)).toHaveLength(5);
     expect(results.filter((result) => result.body.allowed === false)).toHaveLength(15);
+  });
+
+  it('is selected by the production rate-limit helper and reports durable-object scope', async () => {
+    const { limiter } = makeDo();
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({
+        fetch: (input: Request | string, init?: RequestInit) =>
+          limiter.fetch(typeof input === 'string' ? new Request(input, init) : input),
+      }),
+    };
+    const env = { TORAH_RATE_LIMITER_DO: namespace };
+    const first = await checkTorahGlobalRateLimit('torah:user:test', 1, 60_000, env, 1_000_000);
+    const second = await checkTorahGlobalRateLimit('torah:user:test', 1, 60_000, env, 1_000_001);
+    expect(first).toMatchObject({ allowed: true, scope: 'durable_object' });
+    expect(second).toMatchObject({ allowed: false, scope: 'durable_object' });
   });
 
   it('rejects malformed or out-of-range requests', async () => {
