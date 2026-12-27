@@ -13,7 +13,6 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MODEL = 'models/gemini-embedding-001';
 const DIM = 768;
 const VERSION = '12.1.0';
-const ALLOWED = new Set(['CC0', 'CC-BY', 'PUBLIC DOMAIN', 'PD']);
 
 export function normalizeLicense(input) {
   const value = String(input ?? '').trim().toUpperCase().replaceAll('_', '-');
