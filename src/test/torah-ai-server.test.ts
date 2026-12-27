@@ -795,3 +795,22 @@ describe('explicit citations do not fall through to broad Sefaria search', () =>
     )).toBe(false);
   });
 });
+
+
+describe('exact Shulchan Arukh subsection pairing', () => {
+  it('does not add a whole Mishnah Berurah siman for an exact Shulchan Arukh seif request', () => {
+    expect(buildPairedTraditionRefs(
+      ['Shulchan Arukh, Orach Chayim 263:10'],
+      'Shulchan Arukh, Orach Chayim 263:10',
+      'halacha',
+    )).not.toContain('Mishnah Berurah 263');
+  });
+
+  it('still pairs a whole Shulchan Arukh siman with the complementary Mishnah Berurah siman', () => {
+    expect(buildPairedTraditionRefs(
+      ['Shulchan Arukh, Orach Chayim 263'],
+      'Shulchan Arukh, Orach Chayim 263',
+      'halacha',
+    )).toContain('Mishnah Berurah 263');
+  });
+});
