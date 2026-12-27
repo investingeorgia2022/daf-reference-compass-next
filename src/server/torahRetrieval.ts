@@ -91,12 +91,18 @@ export function extractTorahResearchQuestions(query: string, maxQuestions = 5): 
   const exactRefsContext = explicitRefs.length
     ? 'Exact requested source references: ' + explicitRefs.join('; ')
     : '';
+  const requiresTraditionComparison =
+    /sephard|sefard|ספרד|סეფარდ|სეფარდ/i.test(query) &&
+    /ashkenaz|אשכנז|აშკენაზ/i.test(query);
+  const traditionContext = requiresTraditionComparison
+    ? 'Compare Sephardic and Ashkenazic traditions; retrieve relevant contemporary authorities.'
+    : '';
   const sharedContext = lines
     .filter((line) => !/^(\d{1,2})[.)]\s+/.test(normalizeNumberedResearchLine(line)))
-    .join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    .join(' ').replace(/\s+/g, ' ').trim().slice(0, 100);
 
   return numbered.slice(0, Math.max(1, Math.min(maxQuestions, 5))).map((part) =>
-    [exactRefsContext, sharedContext, part].filter(Boolean).join(' — ').slice(0, 500),
+    [exactRefsContext, traditionContext, sharedContext, part].filter(Boolean).join(' — ').slice(0, 500),
   );
 }
 
