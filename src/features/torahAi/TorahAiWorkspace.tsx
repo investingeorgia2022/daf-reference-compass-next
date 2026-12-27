@@ -866,13 +866,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[radial-gradient(ellipse_at_top,_rgba(198,158,75,0.11),_transparent_52%),linear-gradient(180deg,#090B10_0%,#07090D_100%)] text-[#F6EFE0] [--background:#07090D] [--card:#0F131B] [--muted:#171B24] [--border:rgba(198,158,75,0.22)] [--input:rgba(198,158,75,0.28)] [--foreground:#F6EFE0] [--muted-foreground:#B7B0A1] [--primary:#C69E4B] [--primary-foreground:#0B0D12] [--study-accent:#DFC27C] [--ring:rgba(223,194,124,0.45)]"
     >
       {/* Sculpted single-row obsidian-gold study toolbar matching app chrome */}
-      <div className="shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#C69E4B]/24 bg-[#0D1017]/95 px-3 py-2 backdrop-blur-xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] sm:px-5">
+      <div className="sticky top-0 shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#C69E4B]/18 bg-[#0B0E14]/96 px-3 py-1.5 backdrop-blur-2xl sm:px-5">
         <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
             data-testid="torah-history-toggle"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C69E4B]/28 bg-[#151923] px-3 text-xs font-medium text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 text-xs font-medium text-[#C9C1B0] hover:border-[#C69E4B]/20 hover:bg-[#C69E4B]/[0.07] hover:text-[#FFF6DC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <History className="w-3.5 h-3.5 shrink-0 text-[#C69E4B]" />
             <span className="hidden sm:inline">{s.history}</span>
@@ -1034,7 +1034,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       </div>
 
       {/* Main 3-zone sculpted layout with independent column scrolling */}
-      <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 items-stretch overflow-hidden">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1760px] flex-1 items-stretch gap-0 overflow-hidden">
         {/* Start-edge Sidebar: Session History & Saved References */}
         {sidebarOpen && (
           <aside
@@ -1364,8 +1364,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </div>
 
           {/* Scrollable editorial conversation thread */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-            <div className="mx-auto w-full max-w-3xl">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-7 sm:px-8 xl:px-10">
+            <div className="mx-auto w-full max-w-5xl">
               {!isOnline && (
                 <div
                   role="status"
@@ -1516,7 +1516,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                       </p>
                     </div>
                   </div>
-                  <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-semibold tracking-tight text-foreground text-balance">
+                  <h1 className="mt-2 text-3xl sm:text-4xl lg:text-[2.65rem] font-serif font-semibold tracking-tight text-[#F6EFE0] text-balance leading-[1.16]">
                     {mode === 'teacher'
                       ? s.teacherTitle
                       : mode === 'daily_halachot'
@@ -1529,7 +1529,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                               ? s.structuredTitle
                               : s.title}
                   </h1>
-                  <p className="mt-3 max-w-xl text-sm sm:text-[15px] leading-relaxed text-muted-foreground">
+                  <p className="mt-4 max-w-2xl text-base sm:text-[17px] leading-[1.8] text-[#C8C1B4]">
                     {mode === 'teacher'
                       ? s.teacherSubtitle
                       : mode === 'daily_halachot'
@@ -2115,7 +2115,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                 e.preventDefault();
                 void handleSubmitQuestion();
               }}
-              className="mx-auto max-w-3xl"
+              className="mx-auto w-full max-w-5xl"
             >
               {retrievalStatus && (
                 <p className="mb-1.5 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
@@ -2193,7 +2193,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           data-testid="torah-sources-rail"
           className={`${
             sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden lg:flex'
-          } w-80 xl:w-96 flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
+          } w-72 xl:w-[22rem] flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
             <h2 className="text-sm font-semibold text-[#E4CFA3] tabular-nums">
