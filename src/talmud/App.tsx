@@ -136,8 +136,8 @@ import {
   dispatchOpenDafSefariaDrawer,
   type DafSefariaDrawerRequest,
 } from './components/DafSefariaSlideUpDrawer';
-import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
-import { TorahAiWorkspace } from '../features/torahAi/TorahAiWorkspace';
+
+
 import {
   CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO,
   CHAVRUTA_MOBILE_SPLIT_MAX_RATIO,
@@ -207,6 +207,18 @@ import {
 const ClassicTalmudDaf = React.lazy(() =>
   import('./components/ClassicTalmudDaf').then((module) => ({
     default: module.ClassicTalmudDaf,
+  }))
+);
+
+// Defer large specialist workspaces until the user opens them.
+const ChavrutaPanel = React.lazy(() =>
+  import('../features/chavruta/ChavrutaPanel').then((module) => ({
+    default: module.ChavrutaPanel,
+  }))
+);
+const TorahAiWorkspace = React.lazy(() =>
+  import('../features/torahAi/TorahAiWorkspace').then((module) => ({
+    default: module.TorahAiWorkspace,
   }))
 );
 
@@ -5693,7 +5705,14 @@ export function App() {
           }}
           className="fixed inset-x-0 bottom-0 z-[85] w-full overflow-hidden bg-[#07090D] transition-[top,padding-top] duration-500 ease-in-out"
         >
-          <TorahAiWorkspace
+          <React.Suspense
+          fallback={
+            <div className="flex min-h-[240px] w-full items-center justify-center text-sm opacity-70">
+              იტვირთება AI რაბინის სამუშაო სივრცე...
+            </div>
+          }
+          >
+            <TorahAiWorkspace
             initialLang={uiLang}
             onClose={() => setWorkspaceTab('daf')}
             onOpenAiSettings={() => setIsSettingsModalOpen(true)}
@@ -5705,6 +5724,7 @@ export function App() {
               setWorkspaceTab('daf');
             }}
           />
+          </React.Suspense>
         </div>
       )}
 
@@ -6261,7 +6281,14 @@ export function App() {
                       }`
               }
             >
-              <ChavrutaPanel
+              <React.Suspense
+              fallback={
+                <div className="flex min-h-[240px] w-full items-center justify-center text-sm opacity-70">
+                  იტვირთება ხავრუთას სივრცე...
+                </div>
+              }
+              >
+                <ChavrutaPanel
                 open={isAiChavrutaOpen}
                 isWide={isAiChavrutaWide}
                 compactMobileSplit={isMobileChavrutaSplitActive}
@@ -6316,6 +6343,7 @@ export function App() {
                   return target.localTalmud ? true : 'pending';
                 }}
               />
+              </React.Suspense>
             </div>
           </>
         )}
