@@ -785,6 +785,11 @@ describe('explicit citations do not fall through to broad Sefaria search', () =>
       },
     });
     expect(calls.some((call) => Boolean(call.query))).toBe(false);
+    expect(buildPairedTraditionRefs(
+      ['Yabia Omer Orach Chayim 2:16'],
+      'Yabia Omer Orach Chayim 2:16',
+      'halacha',
+    )).not.toContain('Shulchan Arukh, Orach Chayim 2:1');
     expect(result.sources.some((source) =>
       source.canonicalRef === 'Shulchan Arukh, Orach Chayim 2:1',
     )).toBe(false);
