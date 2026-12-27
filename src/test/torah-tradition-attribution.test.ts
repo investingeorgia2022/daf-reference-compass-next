@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeAuthorityRank, normalizeTradition } from '../server/torahRetrieval';
+import { findMissingRequestedTraditionEvidence } from '../routes/api/torah/ask';
 
 describe('halachic source tradition attribution', () => {
   it('keeps Shulchan Arukh as general rather than Sephardic-only', () => {
@@ -21,5 +22,43 @@ describe('halachic source tradition attribution', () => {
   it('recognizes distinct Sephardic authorities', () => {
     expect(normalizeTradition('', 'Yabia Omer, Orach Chayim 6:22')).toBe('sephardic');
     expect(normalizeTradition('', 'Kaf HaChaim 263:1')).toBe('sephardic');
+  });
+});
+
+
+describe('requested tradition evidence gate', () => {
+  const sources = [
+    { sourceId: 'S1', canonicalRef: 'Yalkut Yosef, Shabbat, vol. 1' },
+    { sourceId: 'S2', canonicalRef: 'Mishnah Berurah 263:43' },
+  ];
+
+  it('requires a specifically requested authority to be cited, not merely retrieved', () => {
+    expect(
+      findMissingRequestedTraditionEvidence(
+        'Compare Sephardic and Ashkenazi practice, including Yalkut Yosef and Mishnah Berurah.',
+        sources,
+        ['S2'],
+      ),
+    ).toEqual(['Yalkut Yosef']);
+  });
+
+  it('passes when both specifically requested traditions are supported by cited retrieved sources', () => {
+    expect(
+      findMissingRequestedTraditionEvidence(
+        'Compare Sephardic and Ashkenazi practice, including Yalkut Yosef and Mishnah Berurah.',
+        sources,
+        ['S1', 'S2'],
+      ),
+    ).toEqual([]);
+  });
+
+  it('does not treat an uncited Sephardic source as evidence for a comparison', () => {
+    expect(
+      findMissingRequestedTraditionEvidence(
+        'Compare Sephardic and Ashkenazi practice.',
+        sources,
+        ['S2'],
+      ),
+    ).toEqual(['a cited contemporary Sephardic authority']);
   });
 });
