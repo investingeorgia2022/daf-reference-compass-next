@@ -32,8 +32,10 @@ import {
 import {
   buildTorahResearchPlan,
   extractCandidateRefs,
+  extractTorahResearchQuestions,
   findMissingExplicitTorahRefs,
   hasGeorgianScript,
+  mergeTorahRetrievalOutputs,
   retrieveVerifiedTorahSources,
   type RetrievalOutput,
 } from '@/server/torahRetrieval';
@@ -425,15 +427,21 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       try {
         // 1. Retrieval-first pass (Supabase pgvector + live Sefaria fallback + Georgian translation fallback)
         const retrievalQuery = buildRetrievalQuery(question, mode, history);
-        const retrieval = await runTorahRetrievalWithTranslationFallback({
-          query: retrievalQuery,
-          scope,
-          maxSources: 8,
-          provider,
-          geminiApiKey: embeddingKey,
-          runtimeEnv,
-          signal: streamAbort.signal,
-        });
+        const researchQueries = extractTorahResearchQuestions(retrievalQuery, 4);
+        const retrievalPasses = await Promise.all(
+          researchQueries.map((researchQuery) =>
+            runTorahRetrievalWithTranslationFallback({
+              query: researchQuery,
+              scope,
+              maxSources: 4,
+              provider,
+              geminiApiKey: embeddingKey,
+              runtimeEnv,
+              signal: streamAbort.signal,
+            }),
+          ),
+        );
+        const retrieval = mergeTorahRetrievalOutputs(retrievalPasses, 10);
         if (streamAbort.signal.aborted) return;
 
         send({
