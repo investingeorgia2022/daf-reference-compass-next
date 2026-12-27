@@ -2,7 +2,10 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
 
-const DO_CLASS_NAME = "ChavrutaRoomDurableObject";
+const DO_CLASSES = [
+  "ChavrutaRoomDurableObject",
+  "TorahRateLimitDurableObject",
+] as const;
 
 function findChunkExportingClass(ssrDir: string, className: string): string | null {
   if (!existsSync(ssrDir)) return null;
@@ -12,9 +15,7 @@ function findChunkExportingClass(ssrDir: string, className: string): string | nu
   );
   for (const file of files) {
     const content = readFileSync(join(ssrDir, file), "utf8");
-    if (exportPattern.test(content)) {
-      return file;
-    }
+    if (exportPattern.test(content)) return file;
   }
   return null;
 }
@@ -23,8 +24,7 @@ function resolveExportAlias(chunkContent: string, className: string): string {
   const match = chunkContent.match(
     new RegExp(`export\\s*\\{[^}]*?\\b([A-Za-z0-9_$]+)\\s+as\\s+${className}\\b[^}]*\\}`),
   );
-  if (match?.[1]) return className;
-  return className;
+  return match?.[1] ?? className;
 }
 
 export function emitChavrutaDoWorkerEntry(serverDirInput?: string): boolean {
@@ -34,48 +34,43 @@ export function emitChavrutaDoWorkerEntry(serverDirInput?: string): boolean {
   if (!existsSync(indexFile) || !existsSync(wranglerFile)) return false;
 
   const ssrDir = join(serverDir, "_ssr");
-  const doChunk = findChunkExportingClass(ssrDir, DO_CLASS_NAME);
-  if (!doChunk) {
-    console.warn(
-      `[chavruta-do-build] Could not locate compiled chunk exporting ${DO_CLASS_NAME} in ${ssrDir}`,
-    );
-    return false;
+  const exports: Array<{ className: (typeof DO_CLASSES)[number]; chunk: string; exportedName: string }> = [];
+  for (const className of DO_CLASSES) {
+    const chunk = findChunkExportingClass(ssrDir, className);
+    if (!chunk) {
+      console.warn(`[durable-object-build] Could not locate compiled chunk exporting ${className} in ${ssrDir}`);
+      return false;
+    }
+    const chunkContent = readFileSync(join(ssrDir, chunk), "utf8");
+    exports.push({ className, chunk, exportedName: resolveExportAlias(chunkContent, className) });
   }
-
-  const chunkContent = readFileSync(join(ssrDir, doChunk), "utf8");
-  const exportedName = resolveExportAlias(chunkContent, DO_CLASS_NAME);
 
   const workerEntryPath = join(serverDir, "worker-entry.mjs");
   const workerEntrySource = [
     'import nitroWorker from "./index.mjs";',
-    `export { ${exportedName} } from "./_ssr/${doChunk}";`,
+    ...exports.map(({ chunk, exportedName, className }) =>
+      `export { ${exportedName} as ${className} } from "./_ssr/${chunk}";`,
+    ),
     "export default nitroWorker;",
     "",
-  ].join("\n");
+  ].join("\\n");
   writeFileSync(workerEntryPath, workerEntrySource, "utf8");
 
-  const wranglerConfig = JSON.parse(readFileSync(wranglerFile, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const wranglerConfig = JSON.parse(readFileSync(wranglerFile, "utf8")) as Record<string, unknown>;
   wranglerConfig["main"] = "worker-entry.mjs";
   wranglerConfig["durable_objects"] = {
     bindings: [
-      {
-        name: "CHAVRUTA_ROOMS",
-        class_name: DO_CLASS_NAME,
-      },
+      { name: "CHAVRUTA_ROOMS", class_name: "ChavrutaRoomDurableObject" },
+      { name: "TORAH_RATE_LIMITER_DO", class_name: "TorahRateLimitDurableObject" },
     ],
   };
   wranglerConfig["migrations"] = [
-    {
-      tag: "v1",
-      new_sqlite_classes: [DO_CLASS_NAME],
-    },
+    { tag: "v1", new_sqlite_classes: ["ChavrutaRoomDurableObject"] },
+    { tag: "v2", new_sqlite_classes: ["TorahRateLimitDurableObject"] },
   ];
   writeFileSync(wranglerFile, JSON.stringify(wranglerConfig, null, 2), "utf8");
   console.info(
-    `[chavruta-do-build] Generated worker-entry.mjs exporting ${DO_CLASS_NAME} from _ssr/${doChunk}`,
+    `[durable-object-build] Generated Worker entry with ${DO_CLASSES.join(" and ")} exports.`,
   );
   return true;
 }
@@ -91,9 +86,8 @@ interface NitroInstanceLike {
 }
 
 /**
- * Nitro module that runs after Nitro finishes writing `.output/server/index.mjs`
- * and `.output/server/wrangler.json`, emitting `worker-entry.mjs` so Cloudflare
- * Workers exports `ChavrutaRoomDurableObject` alongside the default fetch handler.
+ * Nitro module that runs after Nitro finishes writing the Worker output,
+ * exporting both the Chavruta room and shared Torah rate-limit Durable Objects.
  */
 export function chavrutaDurableObjectNitroModule(): (nitro: NitroInstanceLike) => void {
   return (nitro: NitroInstanceLike) => {
@@ -103,9 +97,7 @@ export function chavrutaDurableObjectNitroModule(): (nitro: NitroInstanceLike) =
   };
 }
 
-/**
- * Vite fallback plugin (kept for direct Vite builds outside Nitro's compiled hook).
- */
+/** Vite fallback plugin (kept for direct Vite builds outside Nitro's compiled hook). */
 export function chavrutaDurableObjectBuildPlugin(): Plugin {
   return {
     name: "chavruta:durable-object-worker-entry",
