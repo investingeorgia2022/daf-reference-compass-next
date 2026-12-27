@@ -428,6 +428,8 @@ export function buildTorahRabbiSystemPrompt(params: {
     '  "confidence": "high" | "medium" | "low",',
     '  "uncertaintyNote": "optional brief note if any point is unverified or partial",',
     '  "clarificationQuestion": "optional clarifying question when evidence is insufficient",',
+    '  "claimEvidence": [{ "claim": "one concise factual or halachic claim from the prose", "sourceId": "S1", "passageExcerpt": "an exact verbatim substring copied from that source text, at least 12 characters" }],',
+    '  IMPORTANT: Provide claimEvidence for EVERY substantive factual or halachic claim in the prose. Each passageExcerpt MUST be copied verbatim from the cited source identified by sourceId; never translate, paraphrase, combine, or invent the excerpt. If a claim cannot be anchored to an exact retrieved passage, omit that claim from the conclusion and state that evidence is insufficient.',
     '  "citations": [{ "sourceId": "S1", "quoteType": "direct" | "paraphrase", "quotedText": "exact short quote copied verbatim from source when direct", "rulingKind": "din" | "minhag" | "segulah" | "practice" | "disputed" | "aggadah" | "commentary" }],',
     '  "opinions": {',
     '    "hasDifference": true | false,',
