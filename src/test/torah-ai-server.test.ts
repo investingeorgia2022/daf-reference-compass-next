@@ -90,6 +90,9 @@ describe('torahCitationValidator', () => {
     const src = makeSource();
     expect(isQuoteSupportedBySource('מאימתי קורין את שמע בערבית', src)).toBe(true);
     expect(isQuoteSupportedBySource('Completely invented Hebrew phrase שלא כתוב בשום מקום', src)).toBe(false);
+    expect(isQuoteSupportedBySource('שעה שהכהנים נכנסים לאכול בתרומתן', src)).toBe(true);
+    // All words occur in the passage, but this reordered phrase is not a verbatim quotation.
+    expect(isQuoteSupportedBySource('לאכול בתרומתן הכהנים נכנסים שעה שה', src)).toBe(false);
 
     const rawOutput = [
       'საღამოს კრიათ შემა იწყება იმ დროიდან, როცა კოჰენები თერუმას საჭმელად შედიან [S1].',
