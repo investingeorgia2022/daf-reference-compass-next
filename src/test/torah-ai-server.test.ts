@@ -846,3 +846,66 @@ describe('exact Shulchan Arukh subsection pairing', () => {
     )).toContain('Mishnah Berurah 263');
   });
 });
+
+
+describe('/api/torah/ask POST/SSE integration', () => {
+  it('retrieves evidence, validates the model draft, and emits ordered SSE events', async () => {
+    const previousGeminiKey = process.env['GEMINI_API_KEY'];
+    process.env['GEMINI_API_KEY'] = 'test-gemini-system-key';
+    try {
+      const source = makeSource();
+      const retrieval = vi.fn(async () => ({
+        sources: [source],
+        pgvectorCount: 0,
+        sefariaCount: 1,
+        usedFallback: true,
+      }));
+      const rawOutput = [
+        'The evening Shema is recited from the time the priests enter to eat terumah [S1].',
+        TORAH_META_DELIMITER,
+        JSON.stringify({
+          confidence: 'high',
+          citations: [{ sourceId: 'S1', quoteType: 'paraphrase' }],
+        }),
+        TORAH_META_END_DELIMITER,
+      ].join('\n');
+      const stream = vi.fn(async function* () {
+        yield rawOutput;
+      });
+
+      const response = await handleTorahAskPost(
+        new Request('https://daf.linguavision.net/api/torah/ask', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'cf-connecting-ip': '203.0.113.77',
+          },
+          body: JSON.stringify({
+            question: 'When does evening Shema begin?',
+            lang: 'en',
+            provider: 'gemini',
+          }),
+        }),
+        {
+          retrieve: retrieval as unknown as typeof import('../routes/api/torah/ask').runTorahRetrievalWithTranslationFallback,
+          stream: stream as unknown as typeof import('../server/torahAiStream').streamTorahAiResponse,
+        },
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      const body = await response.text();
+      const events = [...body.matchAll(/^event: ([a-z]+)$/gm)].map((match) => match[1]);
+      expect(events).toEqual(['retrieval', 'delta', 'sources', 'done']);
+      expect(retrieval).toHaveBeenCalledTimes(1);
+      expect(stream).toHaveBeenCalledTimes(1);
+      expect(body).toContain('"canonicalRef":"Berakhot 2a"');
+      expect(body).toContain('The evening Shema is recited');
+      expect(body).toContain('"verificationStatus"');
+      expect(body).not.toContain('[[TORAH_META_JSON]]');
+    } finally {
+      if (previousGeminiKey === undefined) delete process.env['GEMINI_API_KEY'];
+      else process.env['GEMINI_API_KEY'] = previousGeminiKey;
+    }
+  });
+});
