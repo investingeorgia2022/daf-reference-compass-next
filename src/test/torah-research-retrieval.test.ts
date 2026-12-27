@@ -38,6 +38,25 @@ describe('per-question Torah evidence retrieval helpers', () => {
     expect(queries[0]).not.toContain('სეფარდულ და აშკენაზურ');
   });
 
+  it('carries exact source references at the end of the prompt into every subquestion search', () => {
+    const query = [
+      'გთხოვ, საფუძვლიანი კვლევა ჩაატარე და ხუთივე ქვეკითხვას უპასუხე.',
+      '1. როდის ითვლება შაბათი მიღებულად სანთლების ანთების შემდეგ?',
+      '2. რა განსხვავებაა სეფარდულ და აშკენაზურ წეს-ჩვეულებებს შორის?',
+      '3. შეუძლია თუ არა ქალს ანთების შემდეგ აკრძალული საქმის გაგრძელება?',
+      '4. რა მნიშვნელობა აქვს წინასწარ תנאי-ს?',
+      '5. რა პრაქტიკული დასკვნა გამომდინარეობს წყაროებიდან?',
+      'ზუსტი წყაროები: שולחן ערוך, אורח חיים סימן רס״ג סעיף י׳; משנה ברורה סימן רס״ג סעיפים קטנים מ״ג–מ״ד.',
+    ].join('\n');
+    const queries = extractTorahResearchQuestions(query);
+    expect(queries).toHaveLength(5);
+    for (const subquery of queries) {
+      expect(subquery).toContain('Shulchan Arukh, Orach Chayim 263:10');
+      expect(subquery).toContain('Mishnah Berurah 263:43');
+      expect(subquery).toContain('Mishnah Berurah 263:44');
+    }
+  });
+
   it('allocates the limited source budget fairly across five subquestions', () => {
     const outputs: RetrievalOutput[] = Array.from({ length: 5 }, (_, index) => ({
       sources: Array.from({ length: 4 }, (_, depth) => ({
