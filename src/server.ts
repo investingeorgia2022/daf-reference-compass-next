@@ -13,6 +13,7 @@ import { registerChavrutaRuntimeEnv } from "./server/chavrutaRoomStore";
 import { routeRoomWsToDurableObject } from "./server/chavrutaRoomDO";
 
 export { ChavrutaRoomDurableObject } from "./server/chavrutaRoomDO";
+export { TorahRateLimitDurableObject } from "./server/torahRateLimitDO";
 
 interface WorkersWebSocket {
   accept: () => void;
