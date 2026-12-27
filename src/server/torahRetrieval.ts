@@ -1379,7 +1379,7 @@ export async function retrieveVerifiedTorahSources(params: {
       );
     }
 
-    if (lookups.length === 0 || combined.length === 0) {
+    if (lookups.length === 0 || combined.length < Math.min(4, limit)) {
       const searchPhrase =
         validOverride ||
         (conceptSplit ? conceptSplit.keywords : buildSefariaSearchQuery(query, params.scope));
