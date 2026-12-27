@@ -1516,7 +1516,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                       </p>
                     </div>
                   </div>
-                  <h1 className="mt-2 text-3xl sm:text-4xl lg:text-[2.65rem] font-serif font-semibold tracking-tight text-[#F6EFE0] text-balance leading-[1.16]">
+                  <div className="mx-auto mb-3 flex max-w-xl items-center gap-3 text-[#C69E4B]/80"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C69E4B]/70" /><span aria-hidden="true" className="text-xl">✡</span><span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C69E4B]/70" /></div><h1 className="mt-1 text-center text-[1.35rem] sm:text-[1.55rem] lg:text-[1.7rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.45]">
                     {mode === 'teacher'
                       ? s.teacherTitle
                       : mode === 'daily_halachot'
@@ -1529,7 +1529,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                               ? s.structuredTitle
                               : s.title}
                   </h1>
-                  <p className="mt-4 max-w-2xl text-base sm:text-[17px] leading-[1.8] text-[#C8C1B4]">
+                  <p className="mt-2 mx-auto max-w-2xl text-center text-sm sm:text-[15px] leading-[1.8] text-[#D2CCBF]">
                     {mode === 'teacher'
                       ? s.teacherSubtitle
                       : mode === 'daily_halachot'
@@ -1544,7 +1544,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   </p>
 
                   {!accessToken && (
-                    <p className="mt-3 text-xs text-muted-foreground">{s.guestNotice}</p>
+                    <p className="mt-3 text-center text-xs text-muted-foreground">{s.guestNotice}</p>
                   )}
 
                   {mode !== 'daily_halachot' && mode !== 'structured_study' && (
@@ -1555,7 +1555,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                             key={q}
                             type="button"
                             onClick={() => void handleSubmitQuestion(q)}
-                            className="group flex min-h-[82px] w-full items-start gap-3 rounded-xl border border-white/[0.075] bg-[linear-gradient(145deg,rgba(19,25,36,0.9),rgba(11,15,22,0.88))] px-4 py-4 text-start text-sm leading-[1.7] text-[#EAE3D5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-all hover:-translate-y-0.5 hover:border-[#DFC27C]/45 hover:bg-[#171E2A] hover:text-[#FFF6DC] hover:shadow-[0_12px_32px_rgba(0,0,0,0.22)] cursor-pointer"
+                            className="group flex min-h-[49px] w-full items-center gap-3 rounded-xl border border-white/[0.09] bg-[linear-gradient(145deg,rgba(19,25,36,0.92),rgba(11,15,22,0.94))] px-3 py-2.5 text-start text-[13px] leading-[1.55] text-[#EAE3D5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-all hover:border-[#DFC27C]/45 hover:bg-[#171E2A] hover:text-[#FFF6DC] cursor-pointer"
                           >
                             <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#C69E4B]/25 bg-[#C69E4B]/10 text-[#DFC27C]">
                               <BookOpen className="h-4 w-4" />
