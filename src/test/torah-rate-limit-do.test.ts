@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import {
+  TorahRateLimitDurableObject,
+  type TorahRateLimitState,
+} from '@/server/torahRateLimitDO';
+
+class MemoryRateLimitStorage {
+  readonly values = new Map<string, unknown>();
+
+  async get<T = unknown>(key: string): Promise<T | undefined> {
+    return this.values.get(key) as T | undefined;
+  }
+
+  async put(key: string, value: unknown): Promise<void> {
+    this.values.set(key, structuredClone(value));
+  }
+}
+
+function makeDo(storage = new MemoryRateLimitStorage()) {
+  const state: TorahRateLimitState = { storage };
+  return { limiter: new TorahRateLimitDurableObject(state), storage };
+}
+
+async function limit(
+  limiter: TorahRateLimitDurableObject,
+  options: { key?: string; maxRequests?: number; windowMs?: number; now?: number } = {},
+) {
+  const response = await limiter.fetch(new Request('https://torah-ratelimit.internal/limit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      key: options.key ?? 'guest:127.0.0.1',
+      maxRequests: options.maxRequests ?? 2,
+      windowMs: options.windowMs ?? 60_000,
+      now: options.now ?? 1_000_000,
+    }),
+  }));
+  return { response, body: await response.json() as { allowed?: boolean; retryAfterSec?: number; error?: string } };
+}
+
+describe('TorahRateLimitDurableObject', () => {
+  it('enforces a sliding window and returns a useful retry delay', async () => {
+    const { limiter } = makeDo();
+    expect((await limit(limiter)).body).toMatchObject({ allowed: true, retryAfterSec: 0 });
+    expect((await limit(limiter, { now: 1_000_100 })).body).toMatchObject({ allowed: true });
+    expect((await limit(limiter, { now: 1_000_200 })).body).toMatchObject({ allowed: false, retryAfterSec: 60 });
+    expect((await limit(limiter, { now: 1_060_001 })).body).toMatchObject({ allowed: true });
+  });
+
+  it('persists the shared window when a Durable Object instance is recreated', async () => {
+    const storage = new MemoryRateLimitStorage();
+    const first = makeDo(storage).limiter;
+    expect((await limit(first, { maxRequests: 1 })).body.allowed).toBe(true);
+
+    const restarted = makeDo(storage).limiter;
+    expect((await limit(restarted, { maxRequests: 1, now: 1_000_010 })).body)
+      .toMatchObject({ allowed: false, retryAfterSec: 60 });
+  });
+
+  it('serializes concurrent requests so the configured limit cannot be exceeded', async () => {
+    const { limiter } = makeDo();
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => limit(limiter, { maxRequests: 5, now: 1_000_000 + i })),
+    );
+    expect(results.filter((result) => result.body.allowed).toHaveLength(5);
+    expect(results.filter((result) => result.body.allowed === false)).toHaveLength(15);
+  });
+
+  it('rejects malformed or out-of-range requests', async () => {
+    const { limiter } = makeDo();
+    const response = await limiter.fetch(new Request('https://torah-ratelimit.internal/limit', {
+      method: 'POST',
+      body: JSON.stringify({ key: '', maxRequests: 0, windowMs: 1 }),
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'invalid_rate_limit_parameters' });
+
+    const wrongMethod = await limiter.fetch(new Request('https://torah-ratelimit.internal/limit'));
+    expect(wrongMethod.status).toBe(404);
+  });
+});
