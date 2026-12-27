@@ -311,6 +311,13 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
               quote: 'במה מדליקין ובמה אין מדליקין.',
             },
           ],
+          claimEvidence: [
+            {
+              claim: 'The Mishnah asks which materials may be used to light the Shabbat lamp.',
+              sourceId: 'S1',
+              passageExcerpt: 'במה מדליקין ובמה אין מדליקין.',
+            },
+          ],
         }) +
         `${TORAH_META_END_DELIMITER}`,
       retrievedSources: retrieved.sources,
