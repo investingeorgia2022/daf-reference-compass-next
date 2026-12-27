@@ -5,6 +5,8 @@ describe('Stage 12.1 corpus ingestion safety', () => {
   it('accepts only explicitly reusable licenses', () => {
     expect(normalizeLicense('CC0')).toBe('CC0');
     expect(normalizeLicense('CC-BY 4.0')).toBe('CC-BY');
+    expect(normalizeLicense('CC-BY-ND 4.0')).toBeNull();
+    expect(normalizeLicense('CC-BY-NC 4.0')).toBeNull();
     expect(normalizeLicense('Public Domain')).toBe('Public Domain');
     expect(normalizeLicense('CC-BY-NC')).toBeNull();
     expect(normalizeLicense('')).toBeNull();
@@ -24,5 +26,6 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     const row = { canonical_ref: 'Genesis 1:1', he_text: 'בראשית', tradition: 'general', ruling_kind: 'commentary' };
     expect(sourceHash(row)).toBe(sourceHash({ ...row }));
     expect(sourceHash(row)).not.toBe(sourceHash({ ...row, he_text: 'בראשית ברא' }));
+    expect(sourceHash(row)).not.toBe(sourceHash({ ...row, source_meta: { sefaria_version_title: 'Different edition' } }));
   });
 });
