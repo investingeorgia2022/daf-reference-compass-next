@@ -428,7 +428,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       try {
         // 1. Retrieval-first pass (Supabase pgvector + live Sefaria fallback + Georgian translation fallback)
         const retrievalQuery = buildRetrievalQuery(question, mode, history);
-        const researchQueries = extractTorahResearchQuestions(retrievalQuery, 4);
+        const researchQueries = extractTorahResearchQuestions(retrievalQuery, 5);
         const retrievalPasses = await Promise.all(
           researchQueries.map((researchQuery) =>
             runTorahRetrievalWithTranslationFallback({
