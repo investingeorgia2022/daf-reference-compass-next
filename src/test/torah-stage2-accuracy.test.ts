@@ -132,7 +132,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
 });
 
 describe('Stage 2 — citation stripping, 5-way classification, conflicts & layers', () => {
-  it('strips fabricated prose references, preserves disputed category, conflicts, layers, and tradition sourceIds', () => {
+  it('strips fabricated prose references, preserves disputed category and layers, and rejects unsupported conflict metadata', () => {
     const sa = makeSource({ sourceId: 'S1', tradition: 'sephardic' });
     const mb = makeSource({
       sourceId: 'S2',
@@ -209,10 +209,11 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
     expect(result.citations[0]?.sourceLayer).toBe('original');
     expect(result.citations[1]?.sourceLayer).toBe('interpretation');
 
-    // Fake source IDs stripped from Sephardic/Ashkenazic & conflict records
+    // Fake source IDs are stripped from tradition records; conflict metadata without
+    // two exact, separately attributed passage excerpts is rejected.
     expect(result.opinions.sephardicSourceIds).toEqual(['S1']);
     expect(result.opinions.ashkenaziSourceIds).toEqual(['S2']);
-    expect(result.conflicts?.[0]?.sourceIds).toEqual(['S1', 'S2']);
+    expect(result.conflicts).toBeUndefined();
     expect(result.layerSummary?.original).toContain('Shulchan Arukh');
     expect(result.layerSummary?.interpretation).toContain('Mishnah Berurah');
     expect(result.layerSummary?.aiExplanation).toContain('Summary');
