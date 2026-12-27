@@ -394,9 +394,11 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
   it('runs the independent Gemini 4 Carbon high-reasoning audit only against retrieved source evidence', async () => {
     let requestedUrl = '';
     let requestBody: Record<string, unknown> | null = null;
+    let requestHeaders: HeadersInit | undefined;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       requestedUrl = String(input);
       requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      requestHeaders = init?.headers;
       return new Response(
         JSON.stringify({
           candidates: [{ content: { parts: [{ text: 'Corrected source-grounded answer' }] }, finishReason: 'STOP' }],
