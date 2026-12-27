@@ -740,7 +740,7 @@ describe('Sefaria exact-reference safety', () => {
           ? {
               found: true,
               ref: 'Mishnah Berurah 263:1',
-              textHe: 'טקסט שאינו המקור המבוק requested',
+              textHe: 'טקסט שאינו המקור המבוקש',
               textEn: 'This is not the requested passage.',
             }
           : { found: false },
