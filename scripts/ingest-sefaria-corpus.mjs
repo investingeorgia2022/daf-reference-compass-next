@@ -32,8 +32,12 @@ export function cleanText(value) {
     .replace(/[\t\r ]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 2400);
 }
 export function validEmbedding(values) {
-  return Array.isArray(values) && values.length === DIM &&
-    values.every(Number.isFinite) && values.some((value) => value !== 0);
+  let parsed = values;
+  if (typeof values === 'string') {
+    try { parsed = JSON.parse(values); } catch { return false; }
+  }
+  return Array.isArray(parsed) && parsed.length === DIM &&
+    parsed.every(Number.isFinite) && parsed.some((value) => value !== 0);
 }
 export function sourceHash(row) {
   return createHash('sha256').update([
