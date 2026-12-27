@@ -449,7 +449,17 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
 
   const requestId = createTorahRequestTraceId();
   const requestStartMs = Date.now();
+  const authorizationHeader = (request.headers.get('authorization') || '').trim();
   const authedUser = await tryVerifyTorahBearerUser(request, runtimeEnv);
+  // Guests may omit Authorization, but a supplied invalid/expired credential must
+  // never be downgraded to guest access or consume the guest quota.
+  if (authorizationHeader && !authedUser) {
+    return jsonResponse(
+      { error: 'unauthorized', message: 'Session expired or invalid. Please sign in again.' },
+      401,
+      { 'x-request-id': requestId },
+    );
+  }
   const subjectKey = authedUser ? `user:${authedUser.userId}` : `guest:${getClientIp(request)}`;
   const rateKey = authedUser ? `torah:user:${authedUser.userId}` : `torah:ip:${getClientIp(request)}`;
   const rateLimit = await checkTorahGlobalRateLimit(
