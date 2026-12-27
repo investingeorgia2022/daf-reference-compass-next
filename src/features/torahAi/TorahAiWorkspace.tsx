@@ -1036,10 +1036,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       {/* Main 3-zone sculpted layout with independent column scrolling */}
       <div className="mx-auto flex min-h-0 w-full max-w-[1760px] flex-1 items-stretch gap-0 overflow-hidden">
         {/* Start-edge Sidebar: Session History & Saved References */}
-        {sidebarOpen && (
+        <>
           <aside
             data-testid="torah-history-sidebar"
-            className="fixed inset-y-0 start-0 z-40 flex w-[min(19rem,88vw)] flex-col border-e border-[#C69E4B]/30 bg-[linear-gradient(180deg,#111722_0%,#0A0D13_100%)] p-4 pt-20 shadow-[18px_0_60px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:static lg:z-0 lg:w-72 lg:pt-4 lg:shadow-[8px_0_28px_rgba(0,0,0,0.22)] shrink-0"
+            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-72 xl:w-[24rem] flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
           >
             <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
               <div className="inline-flex min-w-0 flex-wrap rounded-xl border border-[#C69E4B]/20 bg-[#090D14]/80 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
@@ -1212,10 +1212,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               )}
             </div>
           </aside>
-        )}
+        </>
 
         {/* Center Main Column (Chat | Knowledge Library | Learning Profile) */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="order-first flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {activeView === 'library' ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <TorahKnowledgeNav
@@ -1491,7 +1491,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     </div>
                   )}
 
-                  <div className="mb-5 flex flex-col items-center gap-4 rounded-[1.35rem] border border-[#C69E4B]/14 bg-[radial-gradient(ellipse_at_18%_50%,rgba(198,158,75,0.13),transparent_48%),linear-gradient(115deg,rgba(18,24,34,0.78),rgba(9,12,18,0.35))] px-5 py-6 text-center sm:flex-row sm:justify-start sm:gap-7 sm:px-8 sm:py-7 sm:text-start">
+                  <div className="mb-4 flex min-h-[17rem] flex-col items-center justify-center gap-2 rounded-xl border border-[#C69E4B]/10 bg-[radial-gradient(ellipse_at_12%_68%,rgba(198,158,75,0.23),transparent_42%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.48),transparent_68%),linear-gradient(110deg,#0B1019,#090D15_65%,#0A0E16)] px-5 py-5 text-center sm:min-h-[19rem] sm:flex-row sm:justify-center sm:gap-8 sm:px-8">
                     <div aria-hidden="true" className="relative flex h-36 w-44 shrink-0 items-center justify-center sm:h-40 sm:w-52">
                       <div className="absolute inset-x-3 top-3 h-20 rounded-full bg-[#C69E4B]/10 blur-2xl" />
                       <svg viewBox="0 0 180 118" className="relative h-full w-full drop-shadow-[0_8px_18px_rgba(198,158,75,0.16)]" fill="none">
@@ -1505,7 +1505,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         <path d="M90 4V114" stroke="#C69E4B" strokeOpacity=".22" strokeDasharray="2 5"/>
                       </svg>
                     </div>
-                    <div className="max-w-2xl">
+                    <div className="max-w-2xl text-center">
                       <p className="mb-2 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DFC27C]">
                         <span className="h-px w-6 bg-[#C69E4B]/70" />
                         {lang === 'he' ? 'תורה AI · לימוד מבוסס מקורות' : lang === 'en' ? 'Torah AI · Source-grounded learning' : 'თორა AI · წყაროებზე დაფუძნებული სწავლა'}
@@ -1548,7 +1548,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   )}
 
                   {mode !== 'daily_halachot' && mode !== 'structured_study' && (
-                    <div className="mt-8 grid gap-3 sm:grid-cols-2">
+                    <div className="mt-6 grid gap-2.5 sm:grid-cols-1">
                       {(mode === 'teacher' ? TEACHER_STARTER_PROMPTS[lang] : s.starterQuestions).map(
                         (q) => (
                           <button
