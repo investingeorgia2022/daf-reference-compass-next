@@ -665,19 +665,22 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         }
         if (streamAbort.signal.aborted) return;
 
-        const validated = validateAndBuildTorahAnswer({
-          rawOutput: fullRawOutput,
-          retrievedSources: retrieval.sources,
+        const validated = applyIndependentReviewGate(
+          validateAndBuildTorahAnswer({
+            rawOutput: fullRawOutput,
+            retrievedSources: retrieval.sources,
+            lang,
+            mode,
+            studyLevel,
+            revealAnswer,
+            provider: activeProvider,
+            model: selectedModel,
+            pgvectorCount: retrieval.pgvectorCount,
+            sefariaCount: retrieval.sefariaCount,
+          }),
+          independentReviewCompleted,
           lang,
-          mode,
-          studyLevel,
-          revealAnswer,
-          provider: activeProvider,
-          model: selectedModel,
-          pgvectorCount: retrieval.pgvectorCount,
-          sefariaCount: retrieval.sefariaCount,
-        });
-        applyIndependentReviewGate(validated, independentReviewCompleted, lang);
+        );
 
         // Explicitly requested source coverage is a hard gate: never issue a substantive
         // ruling when even one named citation was not retrieved at its exact reference.
