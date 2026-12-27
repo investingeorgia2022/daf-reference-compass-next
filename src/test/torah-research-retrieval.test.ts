@@ -110,8 +110,10 @@ describe('per-question Torah evidence retrieval helpers', () => {
     const queries = buildContemporaryHalachicSearchQueries(
       'שאלת שבת: מה ההבדל בין מנהג ספרדי לאשכנזי בהדלקת נרות שבת?',
     );
-    expect(queries).toHaveLength(2);
-    expect(queries[0]).toContain('Yabia Omer');
+    expect(queries).toHaveLength(4);
+    expect(queries[0]).toContain('Yabia Omer 2:16');
+    expect(queries[1]).toContain('Yalkut Yosef 263:44');
+    expect(queries[2]).toContain('Yabia Omer');
     expect(queries[0]).toContain('Yechaveh Daat');
     expect(queries[1]).toContain('Chazon Ovadia');
     expect(queries[1]).toContain('Yalkut Yosef');
@@ -136,6 +138,8 @@ describe('per-question Torah evidence retrieval helpers', () => {
       },
     });
     expect(calls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ query: 'Yabia Omer 2:16 candle lighting Shabbat acceptance' }),
+      expect.objectContaining({ query: 'Yalkut Yosef 263:44 Shabbat candle lighting condition' }),
       expect.objectContaining({ query: 'Yabia Omer Yechaveh Daat Shabbat candle lighting acceptance' }),
       expect.objectContaining({ query: 'Chazon Ovadia Yalkut Yosef Shabbat candles lighting' }),
     ]));
