@@ -500,7 +500,12 @@ export function findMissingExplicitTorahRefs(
 
 /** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
 export function extractCandidateRefs(query: string): string[] {
-  const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query));
+  const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query))
+    // Sefaria indexes Rambam's Hilchot Shabbat under the canonical title "Mishneh Torah, Sabbath".
+    // Normalize common author/work aliases before generic tractate patterns can misclassify
+    // "Rambam Shabbat 5:1" as the Mishnah's Shabbat 5:1.
+    .replace(/\\b(?:Rambam|Maimonides)\\s+(?:Hilchot\\s+)?(?:Shabbat|Sabbath)\\b/gi, 'Mishneh Torah, Sabbath')
+    .replace(/\\bMishneh Torah,\\s+Shabbat\\b/gi, 'Mishneh Torah, Sabbath');
   // Parse the original Hebrew before normalizeMultilingualRefs rewrites משנה to Mishnah.
   const candidates: string[] = extractHebrewHalachicRefs(query);
   const rawMatched: string[] = candidates.map((ref) => ref.toLowerCase());
