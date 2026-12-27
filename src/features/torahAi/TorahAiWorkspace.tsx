@@ -1500,17 +1500,44 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   )}
 
                   <div className="mb-4 flex min-h-[17rem] flex-col items-center justify-center gap-2 rounded-xl border border-[#C69E4B]/10 bg-[radial-gradient(ellipse_at_12%_68%,rgba(198,158,75,0.23),transparent_42%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.48),transparent_68%),linear-gradient(110deg,#0B1019,#090D15_65%,#0A0E16)] px-5 py-5 text-center sm:min-h-[19rem] sm:flex-row sm:justify-center sm:gap-8 sm:px-8">
-                    <div aria-hidden="true" className="relative flex h-36 w-44 shrink-0 items-center justify-center sm:h-40 sm:w-52">
-                      <div className="absolute inset-x-3 top-3 h-20 rounded-full bg-[#C69E4B]/10 blur-2xl" />
-                      <svg viewBox="0 0 180 118" className="relative h-full w-full drop-shadow-[0_8px_18px_rgba(198,158,75,0.16)]" fill="none">
-                        <path d="M25 23C25 14 32 8 41 8H139C148 8 155 14 155 23V94C155 103 148 110 139 110H41C32 110 25 103 25 94V23Z" stroke="#C69E4B" strokeWidth="2"/>
-                        <path d="M35 22H145V96H35V22Z" fill="#C69E4B" fillOpacity=".08" stroke="#DFC27C" strokeOpacity=".65"/>
-                        <path d="M42 22V96M138 22V96" stroke="#DFC27C" strokeWidth="3" strokeLinecap="round"/>
-                        <path d="M42 29C55 23 68 23 90 29C112 23 125 23 138 29M42 89C55 95 68 95 90 89C112 95 125 95 138 89" stroke="#C69E4B" strokeOpacity=".75"/>
-                        <path d="M53 42H79M53 51H82M53 60H76M53 69H81M101 42H127M98 51H127M103 60H127M99 69H127" stroke="#DFC27C" strokeWidth="2" strokeLinecap="round" strokeOpacity=".72"/>
-                        <path d="M17 19V99M163 19V99" stroke="#C69E4B" strokeWidth="5" strokeLinecap="round"/>
-                        <path d="M12 19H22M12 99H22M158 19H168M158 99H168" stroke="#DFC27C" strokeWidth="3" strokeLinecap="round"/>
-                        <path d="M90 4V114" stroke="#C69E4B" strokeOpacity=".22" strokeDasharray="2 5"/>
+                    <div aria-hidden="true" className="relative flex h-36 w-44 shrink-0 items-center justify-center sm:h-44 sm:w-60">
+                      <div className="absolute inset-x-5 top-5 h-24 rounded-full bg-[#C69E4B]/20 blur-2xl" />
+                      <svg viewBox="0 0 240 160" className="relative h-full w-full drop-shadow-[0_14px_22px_rgba(0,0,0,0.55)]" fill="none" role="img">
+                        <defs>
+                          <linearGradient id="torah-parchment" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stopColor="#F5E6BD"/>
+                            <stop offset=".38" stopColor="#D9BD83"/>
+                            <stop offset=".72" stopColor="#F0DDAE"/>
+                            <stop offset="1" stopColor="#B99458"/>
+                          </linearGradient>
+                          <linearGradient id="torah-wood" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0" stopColor="#4B2D19"/>
+                            <stop offset=".25" stopColor="#B98743"/>
+                            <stop offset=".52" stopColor="#E1BD75"/>
+                            <stop offset=".78" stopColor="#8A572A"/>
+                            <stop offset="1" stopColor="#3B2418"/>
+                          </linearGradient>
+                          <linearGradient id="torah-shadow" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" stopColor="#2A1A11" stopOpacity=".58"/>
+                            <stop offset=".18" stopColor="#2A1A11" stopOpacity="0"/>
+                            <stop offset=".82" stopColor="#2A1A11" stopOpacity="0"/>
+                            <stop offset="1" stopColor="#2A1A11" stopOpacity=".5"/>
+                          </linearGradient>
+                        </defs>
+                        <ellipse cx="120" cy="139" rx="91" ry="9" fill="#000" fillOpacity=".42"/>
+                        <path d="M43 28C58 19 76 20 91 27C108 34 127 34 145 26C164 18 182 20 197 29V128C179 119 161 119 144 127C125 136 106 136 89 128C72 120 57 120 43 129V28Z" fill="url(#torah-parchment)" stroke="#8E6837" strokeWidth="1.5"/>
+                        <path d="M43 28C58 19 76 20 91 27C108 34 127 34 145 26C164 18 182 20 197 29V128C179 119 161 119 144 127C125 136 106 136 89 128C72 120 57 120 43 129V28Z" fill="url(#torah-shadow)"/>
+                        <path d="M51 38C66 31 77 33 92 39M51 48C66 41 78 43 93 49M51 58C66 51 78 53 93 59M51 68C66 61 78 63 93 69M51 78C66 71 78 73 93 79M51 88C66 81 78 83 93 89M51 98C66 91 78 93 93 99M51 108C66 101 78 103 93 109" stroke="#62462A" strokeWidth="1.7" strokeLinecap="round" opacity=".78"/>
+                        <path d="M108 39C122 44 132 43 146 37M108 49C122 54 132 53 146 47M108 59C122 64 132 63 146 57M108 69C122 74 132 73 146 67M108 79C122 84 132 83 146 77M108 89C122 94 132 93 146 87M108 99C122 104 132 103 146 97M108 109C122 114 132 113 146 107" stroke="#62462A" strokeWidth="1.7" strokeLinecap="round" opacity=".72"/>
+                        <path d="M91 27C99 34 101 43 101 56V122M145 26C151 34 153 44 153 57V122" stroke="#9D7846" strokeOpacity=".5" strokeWidth="1.2"/>
+                        <rect x="31" y="17" width="13" height="124" rx="6.5" fill="url(#torah-wood)" stroke="#D8B36D" strokeWidth="1.2"/>
+                        <rect x="196" y="17" width="13" height="124" rx="6.5" fill="url(#torah-wood)" stroke="#D8B36D" strokeWidth="1.2"/>
+                        <ellipse cx="37.5" cy="17" rx="9" ry="5" fill="#D5AD69" stroke="#7A4F27"/>
+                        <ellipse cx="202.5" cy="17" rx="9" ry="5" fill="#D5AD69" stroke="#7A4F27"/>
+                        <ellipse cx="37.5" cy="141" rx="9" ry="5" fill="#8D5D30" stroke="#D5AD69"/>
+                        <ellipse cx="202.5" cy="141" rx="9" ry="5" fill="#8D5D30" stroke="#D5AD69"/>
+                        <path d="M34 30V128M41 30V128M199 30V128M206 30V128" stroke="#F0D18F" strokeOpacity=".62" strokeWidth="1.1"/>
+                        <path d="M25 14H215" stroke="#DFC27C" strokeOpacity=".16" strokeWidth="1"/>
                       </svg>
                     </div>
                     <div className="max-w-2xl text-center">
