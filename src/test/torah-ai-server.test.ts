@@ -659,7 +659,7 @@ describe('structured independent claim audit', () => {
   });
 
   it('does not confuse source-text provenance with semantic entailment', () => {
-    const misleading = buildOutput().replace(
+    const misleading = buildOutput().replaceAll(
       'The source establishes a final ruling for every community.',
       'The source establishes a final ruling for every community.',
     );
