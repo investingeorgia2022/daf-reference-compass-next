@@ -162,16 +162,10 @@ export function isQuoteSupportedBySource(
 
   if (haystacks.some((h) => h.includes(cleanQuote))) return true;
 
-  const quoteTokens = cleanQuote.split(' ').filter((w) => w.length >= 2);
-  if (quoteTokens.length < 3) return false;
-  return haystacks.some((h) => {
-    const hTokens = new Set(h.split(' '));
-    let matched = 0;
-    for (const tok of quoteTokens) {
-      if (hTokens.has(tok)) matched += 1;
-    }
-    return matched / quoteTokens.length >= 0.85;
-  });
+  // Direct quotations must preserve the source's word order and contiguous wording.
+  // Token-overlap matching can falsely accept reordered or stitched-together phrases.
+  // When punctuation/formatting differs, normalized substring matching above is sufficient;
+  // otherwise the citation is safely downgraded to a paraphrase.
 }
 
 export function parseRefMetadata(canonicalRef: string): {
