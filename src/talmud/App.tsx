@@ -167,7 +167,12 @@ import {
   LifelikeGlassOrbKacunaAvatar,
 } from './components/GalacticGlobeAndAiGreeter';
 import { SpinningCrystalCrownMagenDavidEmblem, AnimatedMiniGlobeIcon, AnimatedGlobeIconWrapper, AxialRotatingSphereCanvas } from './components/CrystalGlobeHelpers';
-import { PopularTractatesD3Chart } from './components/PopularTractatesD3Chart';
+// Keep D3 out of the initial reader bundle; load it only when the discovery chart is visible.
+const PopularTractatesD3Chart = React.lazy(() =>
+  import('./components/PopularTractatesD3Chart').then((module) => ({
+    default: module.PopularTractatesD3Chart,
+  }))
+);
 import {
   getTopSearchedTractates30Days,
   recordTractateSearch,
@@ -7050,21 +7055,23 @@ export function App() {
 
                     {/* TOP 5 SEARCHED TRACTATES D3 BUBBLE VISUALIZATION (SCROLLS NATURALLY — NEVER STICKY) */}
                     {globalBottomSearchQuery.trim().length === 0 && activeRealm !== 'torah' && (
-                      <PopularTractatesD3Chart
-                        stats={topTractates30Days}
-                        theme={theme}
-                        isDark={isDark}
-                        onSelectTractate={(tractateId) => {
-                          recordTractateSearch(tractateId);
-                          setTopTractates30Days(getTopSearchedTractates30Days(5));
-                          setActiveRealm('talmud');
-                          setSelectedTractateId(tractateId);
-                          setSelectedDafId('2a');
-                          setGlobalBottomSearchQuery('');
-                          setBottomSearchMatchIndex(0);
-                          setIsGlobalBottomSheetOpen(false);
-                        }}
-                      />
+                      <React.Suspense fallback={null}>
+                        <PopularTractatesD3Chart
+                          stats={topTractates30Days}
+                          theme={theme}
+                          isDark={isDark}
+                          onSelectTractate={(tractateId) => {
+                            recordTractateSearch(tractateId);
+                            setTopTractates30Days(getTopSearchedTractates30Days(5));
+                            setActiveRealm('talmud');
+                            setSelectedTractateId(tractateId);
+                            setSelectedDafId('2a');
+                            setGlobalBottomSearchQuery('');
+                            setBottomSearchMatchIndex(0);
+                            setIsGlobalBottomSheetOpen(false);
+                          }}
+                        />
+                      </React.Suspense>
                     )}
 
                     {/* SACRED REALMS SELECTOR (CLEAR LABELS + UNIFIED CRYSTAL NAVY/GOLD PALETTE) */}
