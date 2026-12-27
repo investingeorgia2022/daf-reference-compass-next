@@ -63,18 +63,27 @@ export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
   const end = rawOutput.indexOf('[[/TORAH_META_JSON]]', bodyStart);
   if (end < 0) return false;
   try {
-    const meta = JSON.parse(rawOutput.slice(bodyStart, end).replace(/^\\s*\\x60{3}(?:json)?/i, '').replace(/\\x60{3}\\s*$/, '').trim()) as Record<string, unknown>;
+    const metaText = rawOutput.slice(bodyStart, end).replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+    const meta = JSON.parse(metaText) as Record<string, unknown>;
     const audit = meta['claimAudit'];
     if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return false;
     const claims = (audit as Record<string, unknown>)['claims'];
-    if (!Array.isArray(claims) || claims.length === 0 || claims.length > 40) return false;
+    const evidence = meta['claimEvidence'];
+    if (!Array.isArray(claims) || claims.length === 0 || claims.length > 40 || !Array.isArray(evidence) || evidence.length !== claims.length) return false;
+    const evidenceKeys = new Set(evidence.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return '';
+      const rec = item as Record<string, unknown>;
+      return [rec['claim'], rec['sourceId'], rec['passageExcerpt']].map((v) => typeof v === 'string' ? v.trim() : '').join('\\u0000');
+    }));
     return claims.every((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
       const claim = item as Record<string, unknown>;
+      const key = [claim['claim'], claim['sourceId'], claim['passageExcerpt']].map((v) => typeof v === 'string' ? v.trim() : '').join('\\u0000');
       return claim['status'] === 'supported' &&
         typeof claim['claim'] === 'string' && claim['claim'].trim().length >= 8 &&
         typeof claim['sourceId'] === 'string' && /^S\\d+$/i.test(claim['sourceId']) &&
-        typeof claim['passageExcerpt'] === 'string' && claim['passageExcerpt'].trim().length >= 12;
+        typeof claim['passageExcerpt'] === 'string' && claim['passageExcerpt'].trim().length >= 12 &&
+        evidenceKeys.has(key);
     });
   } catch {
     return false;
