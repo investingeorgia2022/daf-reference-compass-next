@@ -362,6 +362,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
 
   it('sends GPT-6.3 Astra compatible streaming parameters through Chat Completions', async () => {
     let requestBody: Record<string, unknown> | null = null;
+    let requestHeaders: HeadersInit | undefined;
     const encoder = new TextEncoder();
     const responseBody = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -372,6 +373,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     });
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      requestHeaders = init?.headers;
       return new Response(responseBody, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     });
     const chunks: string[] = [];
@@ -404,7 +406,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     });
     const reviewed = await reviewTorahAnswerWithGemini({
       request: new Request('https://daf.linguavision.net/api/torah/ask'),
-      runtimeEnv: { GEMINI_API_KEY: 'AIzaTestKey', GEMINI_VERTEX_PROJECT_ID: 'test-project-123', GEMINI_VERTEX_LOCATION: 'global' },
+      runtimeEnv: { GEMINI_API_KEY: 'AIzaDeveloperKey', GEMINI_VERTEX_API_KEY: 'AIzaVertexKey', GEMINI_VERTEX_PROJECT_ID: 'test-project-123', GEMINI_VERTEX_LOCATION: 'global' },
       question: 'When does Shabbat begin after candle lighting?',
       draft: 'Draft answer [S1].',
       retrievedSources: [makeSource()],
@@ -412,6 +414,7 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     });
     expect(reviewed).toBe('Corrected source-grounded answer');
     expect(requestedUrl).toBe('https://aiplatform.googleapis.com/v1/projects/test-project-123/locations/global/publishers/google/models/gemini-4-carbon:generateContent');
+    expect(new Headers(requestHeaders).get('x-goog-api-key')).toBe('AIzaVertexKey');
     expect(requestBody?.['generationConfig']).toMatchObject({ temperature: 0.1, maxOutputTokens: 16000, thinkingConfig: { thinkingLevel: 'HIGH' } });
     const contents = requestBody?.['contents'] as Array<{ parts: Array<{ text: string }> }>;
     expect(contents[0]?.parts[0]?.text).toContain('VERIFIED SOURCE PASSAGES');
@@ -424,11 +427,11 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     expect(contents[0]?.parts[0]?.text).toContain('Do not infer a broader ruling from a narrower text');
   });
 
-  it('does not call the Gemini Developer API for Carbon when Vertex project configuration is absent', async () => {
+  it('does not reuse the Gemini Developer API key as a Vertex AI credential', async () => {
     const fetchMock = vi.fn();
     const reviewed = await reviewTorahAnswerWithGemini({
       request: new Request('https://daf.linguavision.net/api/torah/ask'),
-      runtimeEnv: { GEMINI_API_KEY: 'AIzaTestKey' },
+      runtimeEnv: { GEMINI_API_KEY: 'AIzaDeveloperKey', GEMINI_VERTEX_PROJECT_ID: 'test-project-123' },
       question: 'When does Shabbat begin after candle lighting?',
       draft: 'Draft answer [S1].',
       retrievedSources: [makeSource()],
