@@ -865,7 +865,7 @@ export const SiddurInteractiveView: React.FC<SiddurInteractiveViewProps> = ({
           </div>
         }
       /
-    </React.Suspense>>
+    </React.Suspense>
     </div>
   );
 };
