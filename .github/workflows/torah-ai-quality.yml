@@ -55,6 +55,7 @@ jobs:
           src/test/torah-tradition-attribution.test.ts
           src/test/torah-rate-limit-do.test.ts
           src/test/torah-stage12-ingestion.test.ts
+          src/test/torah-stage12-golden-queries.test.ts
           src/test/vite-chavruta-do-plugin.test.ts
 
       - name: Build application
