@@ -53,6 +53,48 @@ function makeSource(overrides: Partial<RetrievedTorahSource> = {}): RetrievedTor
   };
 }
 
+  it('accepts a claim only when its cited passage is an exact retrieved-text substring', () => {
+    const src = makeSource();
+    const excerpt = 'From when do we recite Shema in the evening?';
+    const rawOutput = [
+      'The evening Shema discussion opens with the question of its time [S1].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        confidence: 'high',
+        citations: [{ sourceId: 'S1', quoteType: 'paraphrase' }],
+        claimEvidence: [{ claim: 'The passage asks when evening Shema is recited.', sourceId: 'S1', passageExcerpt: excerpt }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+    const result = validateAndBuildTorahAnswer({
+      rawOutput, retrievedSources: [src], lang: 'en', provider: 'gemini',
+      model: 'gemini-flash-latest', pgvectorCount: 0, sefariaCount: 1,
+    });
+    expect(result.claimEvidence).toHaveLength(1);
+    expect(result.claimEvidence[0]?.sourceId).toBe('S1');
+    expect(result.verificationStatus).toBe('verified');
+  });
+
+  it('downgrades claims whose purported source excerpt is not present in retrieved text', () => {
+    const src = makeSource();
+    const rawOutput = [
+      'The passage establishes a specific final halachic ruling [S1].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        confidence: 'high',
+        citations: [{ sourceId: 'S1', quoteType: 'paraphrase' }],
+        claimEvidence: [{ claim: 'The passage establishes a specific final halachic ruling.', sourceId: 'S1', passageExcerpt: 'This fabricated passage does not occur in the source text.' }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+    const result = validateAndBuildTorahAnswer({
+      rawOutput, retrievedSources: [src], lang: 'en', provider: 'gemini',
+      model: 'gemini-flash-latest', pgvectorCount: 0, sefariaCount: 1,
+    });
+    expect(result.claimEvidence).toHaveLength(0);
+    expect(result.verificationStatus).toBe('partial');
+  });
+
 describe('requested halachic tradition evidence gate', () => {
   it('requires a cited Sephardic authority and does not treat Shulchan Arukh alone as that authority', () => {
     const sources = [
