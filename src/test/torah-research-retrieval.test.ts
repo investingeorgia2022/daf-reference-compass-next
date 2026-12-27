@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildContemporaryHalachicSearchQueries,
+  buildFocusedHalachicRefs,
   buildTorahEvidenceMatrix,
   extractTorahResearchQuestions,
   mergeTorahRetrievalOutputs,
@@ -70,6 +71,39 @@ describe('per-question Torah evidence retrieval helpers', () => {
     for (const query of queries) {
       expect(query).toContain('Compare Sephardic and Ashkenazic traditions');
     }
+  });
+
+  it('selects the exact Shulchan Arukh and Mishnah Berurah passages for Shabbat-candle acceptance', () => {
+    expect(buildFocusedHalachicRefs(
+      'ქალმა შაბათის სანთლები აანთო და შემდეგ გაახსენდა აკრძალული სამუშაო',
+    )).toEqual([
+      'Shulchan Arukh, Orach Chayim 263:10',
+      'Mishnah Berurah 263:43',
+      'Mishnah Berurah 263:44',
+    ]);
+    expect(buildFocusedHalachicRefs('How do I prepare for Shabbat?')).toEqual([]);
+  });
+
+  it('retrieves exact Shabbat-candle acceptance anchors instead of only the generic OC 263:1 concept hit', async () => {
+    const calls: Array<{ ref?: string; query?: string }> = [];
+    await retrieveVerifiedTorahSources({
+      query: 'ქალმა შაბათის სანთლები აანთო და შემდეგ გაახსენდა აკრძალული სამუშაო',
+      scope: 'all',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async (args) => {
+          calls.push(args);
+          return { found: false };
+        },
+      },
+    });
+    expect(calls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ref: 'Shulchan Arukh, Orach Chayim 263:10' }),
+      expect.objectContaining({ ref: 'Mishnah Berurah 263:43' }),
+      expect.objectContaining({ ref: 'Mishnah Berurah 263:44' }),
+    ]));
+    expect(calls).not.toContain(expect.objectContaining({ ref: 'Shulchan Arukh, Orach Chayim 263:1' }));
   });
 
   it('searches contemporary Sephardic authorities for Shabbat candle questions without asserting they were found', () => {
