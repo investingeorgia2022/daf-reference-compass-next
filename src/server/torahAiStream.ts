@@ -228,7 +228,7 @@ export async function reviewTorahAnswerWithGemini(params: {
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   params.signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), 45_000);
+  const timer = setTimeout(() => controller.abort(), 90_000);
   const sourceContext = buildSourcesContextBlock(params.retrievedSources);
   const reviewPrompt = [
     'You are an independent senior halachic source auditor reviewing a draft written by another AI.',
@@ -259,7 +259,7 @@ export async function reviewTorahAnswerWithGemini(params: {
   try {
     const fetchImpl = params.fetchImpl ?? fetch;
     const response = await fetchImpl(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-argon:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent',
       {
         method: 'POST',
         headers: {
@@ -271,7 +271,11 @@ export async function reviewTorahAnswerWithGemini(params: {
             parts: [{ text: 'Independently audit source-grounded halachic answers. Accuracy and source fidelity outrank fluency.' }],
           },
           contents: [{ role: 'user', parts: [{ text: reviewPrompt }] }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 12000 },
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 16000,
+            thinkingConfig: { thinkingLevel: 'HIGH' },
+          },
         }),
         signal: controller.signal,
       },
