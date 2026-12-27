@@ -551,6 +551,31 @@ export function sortSourcesByAuthority(sources: RetrievedTorahSource[]): Retriev
   });
 }
 
+/**
+ * Creates a deterministic research checklist for multi-part Torah/halachic questions.
+ * This is a reasoning plan, not evidence: every conclusion must still be grounded in
+ * the exact passages returned by retrieval and checked by the citation validator.
+ */
+export function buildTorahResearchPlan(query: string): string[] {
+  const q = query.toLowerCase();
+  const plan = [
+    'Decompose the user question into distinct factual and halachic subquestions; do not omit any numbered part.',
+    'Identify the governing primary sources and analyze only exact passages present in the retrieved evidence.',
+    'Trace relevant interpretations through Rishonim and Acharonim when such sources were actually retrieved.',
+  ];
+  if (/סეფარდ|ספרד|אשכנז|אשכנזי|sephard|ashkenaz|מנהג|מינהג|minhag|tradition|custom|სეფარდ|აშკენაზ|ჩვეულებ|ტრადიცი/i.test(q)) {
+    plan.push('Compare Sephardic, Ashkenazic, and shared practice separately; do not infer a community-wide custom from one authority.');
+  }
+  if (/תנאי|תנאי|condition|stipulat|accept|קבלת שבת|הדלקת נרות|שבת|shabbat|candle|lighting|work|מלאכה|מלאכות|შაბათ|სანთ|პირობ|სამუშაო/i.test(q)) {
+    plan.push('Examine timing, conditions, exceptions, and practical consequences separately; distinguish the legal rule from custom and recommended practice.');
+  }
+  if (/מחלוקת|disput|controvers|difference|განსხვავებ|დავა/i.test(q)) {
+    plan.push('Map each dispute by named authority and exact source; do not flatten conflicting views into a single ruling.');
+  }
+  plan.push('State what the retrieved evidence establishes, what remains unresolved or missing, and avoid a practical ruling beyond the sources.');
+  return plan;
+}
+
 /** Returns true when text contains Georgian (Mkhedruli/Asomtavruli) characters. */
 export function hasGeorgianScript(text: string): boolean {
   return /[\u10A0-\u10FF]/.test(text);
