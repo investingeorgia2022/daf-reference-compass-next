@@ -628,7 +628,7 @@ describe('structured independent claim audit', () => {
   const buildOutput = (status = 'supported', mismatch = false) => {
     const claim = { claim: 'The source establishes the stated time.', sourceId: 'S1', passageExcerpt: 'From when do we recite Shema', status };
     const evidence = { ...claim, ...(mismatch ? { passageExcerpt: 'different passage excerpt' } : {}) };
-    return ['Answer text.', TORAH_META_DELIMITER, JSON.stringify({ claimAudit: { claims: [claim] }, claimEvidence: [evidence] }), TORAH_META_END_DELIMITER].join('\\n');
+    return ['Answer text.', TORAH_META_DELIMITER, JSON.stringify({ claimAudit: { claims: [claim] }, claimEvidence: [evidence] }), TORAH_META_END_DELIMITER].join('\n');
   };
   it('accepts a unanimous supported audit bound to the same exact evidence anchor', () => {
     expect(hasCompleteIndependentClaimAudit(buildOutput())).toBe(true);
