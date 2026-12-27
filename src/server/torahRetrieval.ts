@@ -622,7 +622,8 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
   const lowerSet = new Set(existingRefs.map((r) => r.toLowerCase()));
 
   for (const ref of existingRefs) {
-    const ocMatch = ref.match(/Orach Chayim\s+(\d{1,4})/i);
+    // Only pair canonical Shulchan Arukh/Orach Chayim sections, not responsa titles.
+    const ocMatch = ref.match(/^(?:Shulchan Aru?kh,?\s*)?Orach Chayim\s+(\d{1,4})(?::\d{1,3})?$/i);
     if (ocMatch) {
       const siman = ocMatch[1];
       const mbRef = `Mishnah Berurah ${siman}`;
@@ -1366,8 +1367,16 @@ export async function retrieveVerifiedTorahSources(params: {
     }
   }
 
-  const normalizeExactRef = (value: string) =>
-    value.toLowerCase().replace(/_/g, ' ').replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
+  const normalizeExactRef = (value: string) => {
+    let normalized = value.toLowerCase().replace(/_/g, ' ').replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
+    normalized = normalized.replace(/^orach chayim\s+/, 'shulchan arukh orach chayim ');
+    return normalized;
+  };
+  const isExactOrParentRefMatch = (requested: string, returned: string) => {
+    const expected = normalizeExactRef(requested);
+    const actual = normalizeExactRef(returned);
+    return actual === expected || (!expected.includes(':') && actual.startsWith(expected + ':'));
+  };
 
   const runDirectRefWithRetry = async (ref: string): Promise<SefariaLookupResult> => {
     const first = await withTimeout(
@@ -1387,7 +1396,7 @@ export async function retrieveVerifiedTorahSources(params: {
     // Some search fallbacks/redirects may return a different Sefaria ref with
     // real text. A direct citation is valid only if the returned canonical ref
     // is the exact requested passage (after harmless punctuation normalization).
-    if (result.found && normalizeExactRef(result.ref || ref) !== normalizeExactRef(ref)) {
+    if (result.found && !isExactOrParentRefMatch(ref, result.ref || ref)) {
       return { found: false, reason: 'direct_ref_mismatch' };
     }
     return result;
