@@ -184,7 +184,8 @@ describe('Stage 10 — Gemini to OpenAI runtime failover', () => {
     expect(isRetryableProviderFailure(new TorahProviderError('empty', 502, 'empty_response'))).toBe(true);
 
     expect(isRetryableProviderFailure(new TorahProviderError('bad req', 400, 'invalid_input'))).toBe(false);
-    expect(isRetryableProviderFailure(new TorahProviderError('unauth', 401, 'invalid_key'))).toBe(false);
+    expect(isRetryableProviderFailure(new TorahProviderError('unauth', 401, 'invalid_key'))).toBe(true);
+    expect(isRetryableProviderFailure(new TorahProviderError('forbidden', 403, 'invalid_key'))).toBe(true);
     expect(isRetryableProviderFailure(new TorahProviderError('forb', 403, 'byok_invalid_key'))).toBe(false);
     expect(isRetryableProviderFailure(new TorahProviderError('byok limit', 429, 'byok_quota_exceeded'))).toBe(false);
   });
@@ -292,7 +293,7 @@ describe('Stage 10 — Gemini to OpenAI runtime failover', () => {
     await expect(
       (async () => {
         for await (const _ of streamTorahAiResponse({
-          provider: makeGeminiProvider(),
+          provider: makeGeminiProvider({ source: 'byok' }),
           fallbackProvider: makeOpenAiProvider(),
           systemPrompt: 'sys',
           history: [],
