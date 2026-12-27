@@ -81,7 +81,7 @@ export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
       const key = [claim['claim'], claim['sourceId'], claim['passageExcerpt']].map((v) => typeof v === 'string' ? v.trim() : '').join('\\u0000');
       return claim['status'] === 'supported' &&
         typeof claim['claim'] === 'string' && claim['claim'].trim().length >= 8 &&
-        typeof claim['sourceId'] === 'string' && /^S\\d+$/i.test(claim['sourceId']) &&
+        typeof claim['sourceId'] === 'string' && /^S\d+$/i.test(claim['sourceId']) &&
         typeof claim['passageExcerpt'] === 'string' && claim['passageExcerpt'].trim().length >= 12 &&
         evidenceKeys.has(key);
     });
