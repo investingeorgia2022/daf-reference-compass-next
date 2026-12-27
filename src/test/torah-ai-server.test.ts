@@ -27,7 +27,7 @@ import {
   TorahProviderError,
 } from '../server/torahAiStream';
 import { handleTorahSessionsGet, handleTorahSessionsPost } from '../routes/api/torah/sessions';
-import { applyIndependentReviewGate, findMissingRequestedTraditionEvidence, handleTorahAskPost, hasCompleteIndependentClaimAudit } from '../routes/api/torah/ask';
+import { applyIndependentReviewGate, findMissingRequestedTraditionEvidence, handleTorahAskPost, hasCompleteIndependentClaimAudit, hasSourceGroundedIndependentClaimAudit } from '../routes/api/torah/ask';
 import { handleTorahSourcesGet } from '../routes/api/torah/sources';
 import { resolveOpenAiModel } from '../server/openaiRouter';
 import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
@@ -640,6 +640,32 @@ describe('structured independent claim audit', () => {
     expect(hasCompleteIndependentClaimAudit('Answer without audit')).toBe(false);
     expect(hasCompleteIndependentClaimAudit(buildOutput('ambiguous'))).toBe(false);
     expect(hasCompleteIndependentClaimAudit(buildOutput('supported', true))).toBe(false);
+  });
+
+
+  it('accepts an independent audit only when each excerpt exists in its identified retrieved source', () => {
+    const source = makeSource();
+    expect(hasSourceGroundedIndependentClaimAudit(buildOutput(), [source])).toBe(true);
+  });
+
+  it('rejects an audit with a fabricated excerpt or unknown source ID', () => {
+    const fabricated = buildOutput().replace(
+      'From when do we recite Shema',
+      'A fabricated passage that is not in the source',
+    );
+    const unknownSource = buildOutput().replace('"sourceId":"S1"', '"sourceId":"S9"');
+    expect(hasSourceGroundedIndependentClaimAudit(fabricated, [makeSource()])).toBe(false);
+    expect(hasSourceGroundedIndependentClaimAudit(unknownSource, [makeSource()])).toBe(false);
+  });
+
+  it('does not confuse source-text provenance with semantic entailment', () => {
+    const misleading = buildOutput().replace(
+      'The source establishes the stated time.',
+      'The source establishes a final ruling for every community.',
+    );
+    // This deterministic layer checks only exact excerpt provenance. The separate
+    // reviewer must still decide whether the passage entails the broader claim.
+    expect(hasSourceGroundedIndependentClaimAudit(misleading, [makeSource()])).toBe(true);
   });
 
   it('does not allow one evidence anchor to be reused to cover multiple audited claims', () => {
