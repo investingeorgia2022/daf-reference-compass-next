@@ -672,6 +672,8 @@ export function buildContemporaryHalachicSearchQueries(query: string): string[] 
     /שבת|שבתית|shabbat|sabbath|შაბათ|נרות|הדלקת|candle|lighting|სანთ/i.test(query);
   if (isShabbatCandleTopic) {
     return [
+      'Yabia Omer 2:16 candle lighting Shabbat acceptance',
+      'Yalkut Yosef 263:44 Shabbat candle lighting condition',
       'Yabia Omer Yechaveh Daat Shabbat candle lighting acceptance',
       'Chazon Ovadia Yalkut Yosef Shabbat candles lighting',
     ];
