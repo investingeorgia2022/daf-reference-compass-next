@@ -21,6 +21,7 @@ import {
   buildTorahRabbiSystemPrompt,
   resolveTorahProvider,
   streamTorahAiResponse,
+  reviewTorahAnswerWithGemini,
   TorahProviderError,
   translateTorahSearchQuery,
   type ResolvedTorahProvider,
@@ -351,9 +352,20 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   }
 
   const platformSettings = await loadPlatformSettings(runtimeEnv);
+  // In automatic mode, use the strongest configured OpenAI reasoning model as
+  // the Torah research author. Gemini remains the independent reviewer/fallback.
+  // Explicit user provider choices are still respected.
   const resolvedPref =
-    providerPref === 'auto' ? platformSettings.defaultProvider : providerPref;
-  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel);
+    providerPref === 'auto'
+      ? platformSettings.openaiEnabled
+        ? 'openai'
+        : platformSettings.defaultProvider
+      : providerPref;
+  const configuredOpenAiModel =
+    platformSettings.openaiModel === 'gpt-4o-mini' || platformSettings.openaiModel === 'gpt-4o'
+      ? 'gpt-6.3-astra'
+      : platformSettings.openaiModel;
+  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, configuredOpenAiModel);
   // Honor admin provider disable flags when credentials are present
   if (
     (provider.provider === 'gemini' && !platformSettings.geminiEnabled) ||
@@ -366,7 +378,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       ((fallback === 'gemini' && platformSettings.geminiEnabled) ||
         (fallback === 'openai' && platformSettings.openaiEnabled));
     provider = canFallback
-      ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel)
+      ? resolveTorahProvider(request, fallback, runtimeEnv, configuredOpenAiModel)
       : { provider: 'none', apiKey: '', source: 'none', model: '' };
   }
   if (provider.provider === 'none') {
@@ -384,7 +396,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   }
 
   let runtimeFallbackProvider: ResolvedTorahProvider | undefined;
-  const fallbackName = platformSettings.fallbackProvider;
+  const fallbackName =
+    platformSettings.fallbackProvider === provider.provider
+      ? provider.provider === 'openai' ? 'gemini' : 'openai'
+      : platformSettings.fallbackProvider;
   if (
     providerPref === 'auto' &&
     provider.source !== 'byok' &&
@@ -434,7 +449,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
             runTorahRetrievalWithTranslationFallback({
               query: researchQuery,
               scope,
-              maxSources: 4,
+              maxSources: 6,
               provider,
               geminiApiKey: embeddingKey,
               runtimeEnv,
@@ -442,7 +457,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
             }),
           ),
         );
-        const retrieval = mergeTorahRetrievalOutputs(retrievalPasses, 10);
+        const retrieval = mergeTorahRetrievalOutputs(retrievalPasses, 18);
         if (streamAbort.signal.aborted) return;
 
         send({
@@ -497,6 +512,24 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         })) {
           if (streamAbort.signal.aborted) return;
           fullRawOutput += chunk;
+        }
+        if (streamAbort.signal.aborted) return;
+
+        // A separate Gemini Pro pass audits GPT's complete draft against the
+        // exact retrieved passages. If the reviewer is unavailable, keep the
+        // GPT draft and let the deterministic validator fail closed as usual.
+        if (activeProvider === 'openai' && fullRawOutput) {
+          const reviewedOutput = await reviewTorahAnswerWithGemini({
+            request,
+            runtimeEnv,
+            question,
+            draft: fullRawOutput,
+            retrievedSources: retrieval.sources,
+            signal: streamAbort.signal,
+          });
+          if (reviewedOutput && !streamAbort.signal.aborted) {
+            fullRawOutput = reviewedOutput;
+          }
         }
         if (streamAbort.signal.aborted) return;
 
