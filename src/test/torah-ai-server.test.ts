@@ -373,6 +373,67 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     }).rejects.toMatchObject({ status: 429, code: 'byok_quota_exceeded' });
   });
 
+  it('fails over from a rejected SYSTEM OpenAI key to configured Gemini, but never bypasses BYOK', async () => {
+    const systemOpenAi = {
+      provider: 'openai' as const,
+      apiKey: 'bad-system-key',
+      source: 'system' as const,
+      model: 'gpt-6.3-astra',
+    };
+    const systemGemini = {
+      provider: 'gemini' as const,
+      apiKey: 'good-system-gemini-key',
+      source: 'system' as const,
+      model: 'gemini-4-argon',
+      geminiUser: {
+        key: 'good-system-gemini-key',
+        mode: 'fixed' as const,
+        fixedModel: 'gemini-4-argon',
+        complexModel: '',
+      },
+    };
+    const encoder = new TextEncoder();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('api.openai.com')) {
+        return new Response('unauthorized', { status: 401 });
+      }
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Gemini fallback answer"}]}}]}\\n\\n'));
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      );
+    });
+    const chunks: string[] = [];
+    for await (const chunk of streamTorahAiResponse({
+      provider: systemOpenAi,
+      fallbackProvider: systemGemini,
+      systemPrompt: 'Use verified sources only.',
+      history: [],
+      question: 'Test',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })) chunks.push(chunk);
+    expect(chunks.join('')).toContain('Gemini fallback answer');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const byokOpenAi = { ...systemOpenAi, source: 'byok' as const };
+    const byokFetch = vi.fn(async () => new Response('unauthorized', { status: 401 }));
+    await expect(async () => {
+      for await (const _ of streamTorahAiResponse({
+        provider: byokOpenAi,
+        fallbackProvider: systemGemini,
+        systemPrompt: 'sys',
+        history: [],
+        question: 'q',
+        fetchImpl: byokFetch as unknown as typeof fetch,
+      })) { /* consume */ }
+    }).rejects.toMatchObject({ code: 'byok_invalid_key', status: 401 });
+    expect(byokFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('enforces sliding-window rate limits', () => {
     expect(checkTorahRateLimit('ip:1', 2, 60_000, 1000).allowed).toBe(true);
     expect(checkTorahRateLimit('ip:1', 2, 60_000, 2000).allowed).toBe(true);
