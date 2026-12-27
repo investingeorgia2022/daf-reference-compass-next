@@ -65,8 +65,12 @@ export function validProvenance(row) {
   try {
     const sourceUrl = new URL(String(row?.source_url ?? ''));
     const metaUrl = new URL(String(row?.source_meta?.source_url ?? ''));
+    const expectedPath = '/' + String(row?.canonical_ref ?? '').replaceAll(':', '.').replaceAll(' ', '_');
     return sourceUrl.protocol === 'https:' &&
       sourceUrl.hostname === 'www.sefaria.org' &&
+      !sourceUrl.username && !sourceUrl.password && !sourceUrl.port &&
+      !sourceUrl.search && !sourceUrl.hash &&
+      sourceUrl.pathname === expectedPath &&
       metaUrl.href === sourceUrl.href &&
       row?.source_meta?.provider === 'Sefaria' &&
       typeof row?.source_meta?.sefaria_version_title === 'string' &&
@@ -125,7 +129,7 @@ async function fetchSource(seed) {
   const heText = cleanText(selected?.text ?? data.text);
   const license = normalizeLicense(selected?.license ?? chosen.license);
   if (!heText || !license) throw new Error('Missing Hebrew text or permitted edition license for ' + seed.canonical_ref);
-  const sourceUrl = 'https://www.sefaria.org/' + encodeURIComponent(seed.canonical_ref.replaceAll(' ', '_'));
+  const sourceUrl = 'https://www.sefaria.org/' + seed.canonical_ref.replaceAll(':', '.').replaceAll(' ', '_');
   return {
     ...seed, he_text: heText, en_text: null, ka_text: null, source_url: sourceUrl,
     source_meta: {
