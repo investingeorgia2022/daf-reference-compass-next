@@ -406,7 +406,6 @@ const ABBREVIATION_MAP: [RegExp, string][] = [
   [/רת["״]/g, 'רבינו תם'],
   [/ר["״]ת/g, 'רבינו תם'],
   [/ר["״]ח/g, 'רבינו חננאל'],
-  [/ר["״]ג/g, 'רבינו גרשום'],
   [/רי["״]ף/g, 'רבי יצחק אלפסי'],
   [/רא["״]ש/g, 'רבינו אשר'],
   [/רשב["״]א/g, 'רבי שלמה בן אדרת'],
@@ -417,6 +416,15 @@ const ABBREVIATION_MAP: [RegExp, string][] = [
   [/מהר["״]ם/g, 'מורנו הרב מאיר'],
   [/ת["״]ר/g, 'תנו רבנן בברייתא'],
   [/ת["״]ש/g, 'תא שמע'],
+  [/ת["״]ל/g, 'תלמוד לומר'],
+  [/א["״]ר/g, 'אמר רבי'],
+  [/א["״]ל/g, 'אמר לו'],
+  [/אר["״]י/g, 'אמר רבי יוחנן'],
+  [/ה["״]ג/g, 'הכי גרסינן'],
+  [/פ["״]ק/g, 'פרק קמא'],
+  [/מ["״]מ/g, 'מכל מקום'],
+  [/מנ["״]ל/g, 'מנא לן'],
+  [/דא["״]כ/g, 'דאם כן'],
   [/קמ["״]ל/g, 'קא משמע לן'],
   [/ש["״]מ/g, 'שמע מינה'],
   [/מנא["״]מ/g, 'מנא הני מילי'],
@@ -437,6 +445,8 @@ const ABBREVIATION_MAP: [RegExp, string][] = [
   [/פירש["״]י/g, 'פירוש רשי'],
   [/רש["״]י/g, 'רשי'],
   [/תוס['׳]/g, 'תוספות'],
+  [/מתני['׳]/g, 'משנה'],
+  [/גמ['׳]/g, 'גמרא'],
   [/אע["״]פ/g, 'אף על פי'],
   [/אע["״]ג/g, 'אף על גב'],
   [/אא["״]כ/g, 'אלא אם כן'],
@@ -457,6 +467,8 @@ const ABBREVIATION_MAP: [RegExp, string][] = [
   [/ע["״]ז/g, 'עבודה זרה'],
   [/ש["״]ע/g, 'שולחן ערוך'],
   [/שו["״]ע/g, 'שולחן ערוך'],
+  [/ד["״]א/g, 'דבר אחר'],
+  [/כלו['׳]/g, 'כלומר'],
 ];
 
 /**
@@ -544,6 +556,40 @@ export function expandHebrewAbbreviations(text: string): string {
     out = out.replace(pattern, replacement);
   }
   return out.replace(/[״׳]/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * Improves Hebrew/Aramaic Talmudic input specifically before sending to Google Translate fallback,
+ * rewriting classic literal-trap idioms into clear Modern Hebrew so machine translation reads naturally.
+ */
+export function prepareHebrewTalmudForGoogleFallback(text: string): string {
+  const expanded = expandHebrewAbbreviations(text);
+  if (!expanded) return '';
+  return expanded
+    .replace(/שואל(?:ים|ין)\s+את\s+הגשמים/g, 'מתחילים לבקש גשמים בתפילה')
+    .replace(/שואל(?:ים|ין)\s+גשמים/g, 'מבקשים גשמים בתפילה')
+    .replace(/מזכיר(?:ים|ין)\s+גבורות\s+גשמים/g, 'מזכירים גבורות גשמים בתפילה')
+    .replace(/ב?שבעה\s+במרחשון/g, 'ביום השביעי של חודש מרחשוון')
+    .replace(/ב?שלשה\s+במרחשון/g, 'ביום השלישי של חודש מרחשוון')
+    .replace(/ב?שבעה\s+עשר\s+במרחשון/g, 'ביום השבעה עשר של חודש מרחשוון')
+    .replace(/ב?חמשה\s+עשר\s+במרחשון/g, 'ביום החמישה עשר של חודש מרחשוון')
+    .replace(/כ?דכתיב/g, 'כפי שכתוב')
+    .replace(/תלמוד\s+לומר/g, 'התורה מלמדת ואומרת')
+    .replace(/תנו\s+רבנן(?:\s+בברייתא)?/g, 'שנו חכמינו בברייתא')
+    .replace(/תא\s+שמע/g, 'בוא ושמע ראיה')
+    .replace(/מנא\s+הני\s+מילי/g, 'מניין למדים דברים אלה')
+    .replace(/מנא\s+לן/g, 'מניין לנו זאת')
+    .replace(/מאי\s+טעמא/g, 'מה הטעם')
+    .replace(/קא\s+משמע\s+לן/g, 'זה מלמד אותנו')
+    .replace(/שמע\s+מינה/g, 'למד מכאן')
+    .replace(/הכי\s+גרסינן/g, 'כך הגירסה הנכונה')
+    .replace(/מכל\s+מקום/g, 'בכל אופן')
+    .replace(/אף\s+על\s+גב/g, 'אף על פי')
+    .replace(/איבעיא\s+להו/g, 'נשאלה להם שאלה')
+    .replace(/הלכתא/g, 'ההלכה הפסוקה')
+    .replace(/תיובתא/g, 'קושיה מכרעת')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 /**
@@ -718,34 +764,64 @@ export function normalizeGeorgianJewishTerms(text: string): string {
     .replace(/პურიმ/g, 'ფურიმ')
     .replace(/კოჰენ/g, 'ქოჰენ')
     .replace(/კოენ/g, 'ქოჰენ')
+    .replace(/მღვდელმთავარი/g, 'ქოჰენ გადოლი')
+    .replace(/მღვდელმთავარს/g, 'ქოჰენ გადოლს')
+    .replace(/მღვდელმთავრის/g, 'ქოჰენ გადოლის')
+    .replace(/მღვდელმთავარმა/g, 'ქოჰენ გადოლმა')
     .replace(/მღვდელმთავარ/g, 'ქოჰენ გადოლ')
-    .replace(/უმაღლესი მღვდელ/g, 'ქოჰენ გადოლ')
-    .replace(/მღვდლებ/g, 'ქოჰენებ')
-    .replace(/მღვდელ/g, 'ქოჰენ')
+    .replace(/უმაღლესი მღვდელი/g, 'ქოჰენ გადოლი')
+    .replace(/მღვდლები/g, 'ქოჰენები')
+    .replace(/მღვდლებს/g, 'ქოჰენებს')
+    .replace(/მღვდლების/g, 'ქოჰენების')
+    .replace(/მღვდელმა/g, 'ქოჰენმა')
+    .replace(/მღვდელი/g, 'ქოჰენი')
+    .replace(/მღვდელს/g, 'ქოჰენს')
+    .replace(/მღვდლის/g, 'ქოჰენის')
     .replace(/პეტიხა/g, 'ფეთიხა')
     .replace(/ფეტიხა/g, 'ფეთიხა')
     .replace(/აბრეხ/g, 'ავრეხ')
     .replace(/ტერუმა/g, 'თრუმა')
     .replace(/თერუმა/g, 'თრუმა')
     .replace(/ტეფილინ/g, 'თფილინ')
+    .replace(/ფილაქტერიები/g, 'თფილინი')
     .replace(/ფილაქტერი/g, 'თფილინ')
     .replace(/კრიატ შმა/g, 'კრიათ შემაყ')
     .replace(/შემას კითხვა/g, 'კრიათ შემაყ')
     .replace(/შმას კითხვა/g, 'კრიათ შემაყ')
     .replace(/შემას წაკითხვა/g, 'კრიათ შემაყ')
-    .replace(/თორის გრაგნილ/g, 'სეფერ თორ')
-    .replace(/თორას გრაგნილ/g, 'სეფერ თორ')
-    .replace(/წმინდა წერილის ლექს/g, 'თორის ფასუკ')
-    .replace(/ბიბლიური ლექს/g, 'თორის ფასუკ')
-    .replace(/თორის ლექს/g, 'თორის ფასუკ')
-    .replace(/უფუარი პურ/g, 'მაც')
-    .replace(/საფუვრიანი პურ/g, 'ხამეც')
-    .replace(/რიტუალურ აბაზან/g, 'მიკვე')
-    .replace(/სასწავლო დარბაზ/g, 'ბეთ ჰამიდრაშ')
-    .replace(/წმინდა ტაძარ/g, 'ბეთ ჰამიკდაშ')
-    .replace(/ღვთაებრივი თანდასწრებ/g, 'შეხინა — ღვთაებრივი თანდასწრებ')
-    .replace(/ბარაიტ/g, 'ბარაით')
-    .replace(/ჰალახურ კანონ/g, 'ჰალახ')
+    .replace(/თორის გრაგნილი/g, 'სეფერ თორა')
+    .replace(/თორას გრაგნილი/g, 'სეფერ თორა')
+    .replace(/თორის გრაგნილის/g, 'სეფერ თორის')
+    .replace(/თორის გრაგნილს/g, 'სეფერ თორას')
+    .replace(/თორის გრაგნილში/g, 'სეფერ თორაში')
+    .replace(/წმინდა წერილის ლექსი/g, 'თორის ფასუკი')
+    .replace(/წმინდა წერილის ლექსები/g, 'თორის ფასუკები')
+    .replace(/ბიბლიური ლექსი/g, 'თორის ფასუკი')
+    .replace(/ბიბლიური ლექსები/g, 'თორის ფასუკები')
+    .replace(/თორის ლექსი/g, 'თორის ფასუკი')
+    .replace(/თორის ლექსები/g, 'თორის ფასუკები')
+    .replace(/უფუარი პური/g, 'მაცა')
+    .replace(/უფუარი პურის/g, 'მაცის')
+    .replace(/უფუარ პურს/g, 'მაცას')
+    .replace(/საფუვრიანი პური/g, 'ხამეცი')
+    .replace(/საფუვრიანი პურის/g, 'ხამეცის')
+    .replace(/საფუვრიან პურს/g, 'ხამეცს')
+    .replace(/რიტუალური აბაზანა/g, 'მიკვე')
+    .replace(/რიტუალურ აბაზანაში/g, 'მიკვეში')
+    .replace(/რიტუალური აბაზანის/g, 'მიკვეს')
+    .replace(/სასწავლო დარბაზი/g, 'ბეთ ჰამიდრაში')
+    .replace(/სასწავლო დარბაზში/g, 'ბეთ ჰამიდრაშში')
+    .replace(/სასწავლო დარბაზის/g, 'ბეთ ჰამიდრაშის')
+    .replace(/წმინდა ტაძარი/g, 'ბეთ ჰამიკდაში')
+    .replace(/წმინდა ტაძარში/g, 'ბეთ ჰამიკდაშში')
+    .replace(/წმინდა ტაძრის/g, 'ბეთ ჰამიკდაშის')
+    .replace(/ბარაიტა/g, 'ბარაითა')
+    .replace(/ბარაიტის/g, 'ბარაითის')
+    .replace(/ბარაიტაში/g, 'ბარაითაში')
+    .replace(/ჰალახური კანონი/g, 'ჰალახა')
+    .replace(/ჰალახური კანონები/g, 'ჰალახები')
+    .replace(/ჰალახურ კანონს/g, 'ჰალახას')
+    .replace(/ჰალახური კანონის/g, 'ჰალახის')
     .replace(/ტოსაფოტ/g, 'თოსაფოთ')
     .replace(/ტოსაფოთ/g, 'თოსაფოთ')
     .replace(/\s+([,.;:?!])/g, '$1')
@@ -846,9 +922,9 @@ export async function translateWithTorahTalmudSpecWithMeta(
       effectiveSl === 'en'
         ? prepareEnglishTalmudForScholarlyTranslation(sourceText) || sourceText
         : effectiveSl === 'iw'
-          ? expandHebrewAbbreviations(repairSiddurOcrLine(sourceText))
+          ? prepareHebrewTalmudForGoogleFallback(repairSiddurOcrLine(sourceText))
           : sourceText;
-    const gtCacheKey = `gt-spec-v2:${targetLang}:${secType}:${effectiveSl}:${prepared.slice(0, 500)}`;
+    const gtCacheKey = `gt-spec-v3:${targetLang}:${secType}:${effectiveSl}:${prepared.slice(0, 500)}`;
     if (!forceRefresh && translationCache.has(gtCacheKey)) {
       return {
         text: translationCache.get(gtCacheKey)!,
@@ -881,7 +957,7 @@ export async function translateWithTorahTalmudSpecWithMeta(
     };
   }
 
-  const aiCacheKey = `prof-spec-v6:${targetLang}:${secType}:${tractate.toLowerCase()}:${daf.toLowerCase()}:${headingHe}:${(heOrig || raw).slice(0, 500)}`;
+  const aiCacheKey = `prof-spec-v7:${targetLang}:${secType}:${tractate.toLowerCase()}:${daf.toLowerCase()}:${headingHe}:${(heOrig || raw).slice(0, 500)}`;
   const aiMetaCacheKey = `${aiCacheKey}:sef`;
 
   if (!forceRefresh && translationCache.has(aiCacheKey)) {
@@ -932,8 +1008,8 @@ export async function translateWithTorahTalmudSpecWithMeta(
   const preparedFallback =
     fallbackSl === 'en'
       ? prepareEnglishTalmudForScholarlyTranslation(fallbackSourceText) || fallbackSourceText
-      : expandHebrewAbbreviations(repairSiddurOcrLine(fallbackSourceText));
-  const gtFallbackKey = `gt-spec-v2:${targetLang}:${secType}:${fallbackSl}:${preparedFallback.slice(0, 500)}`;
+      : prepareHebrewTalmudForGoogleFallback(repairSiddurOcrLine(fallbackSourceText));
+  const gtFallbackKey = `gt-spec-v3:${targetLang}:${secType}:${fallbackSl}:${preparedFallback.slice(0, 500)}`;
 
   if (!forceRefresh && translationCache.has(gtFallbackKey)) {
     return {
@@ -1036,7 +1112,7 @@ export async function translateToGeorgianLive(
       context?.hebrewOriginal || (/[\u0590-\u05FF]/.test(raw) ? raw : '');
     const enPayload =
       context?.englishHint || (sourceLang === 'en' || /[A-Za-z]{4,}/.test(raw) ? raw : '');
-    const aiCacheKey = `ka:gemini-v2:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${context?.headingHe || ''}:${(hePayload || enPayload).slice(0, 400)}`;
+    const aiCacheKey = `ka:gemini-v3:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${context?.headingHe || ''}:${(hePayload || enPayload).slice(0, 400)}`;
     if (!context?.forceRefresh && translationCache.has(aiCacheKey)) {
       return translationCache.get(aiCacheKey)!;
     }
@@ -1082,10 +1158,10 @@ export async function translateToGeorgianLive(
     if (siddurLineRepairedKa) {
       return siddurLineRepairedKa;
     }
-    cleanSource = expandHebrewAbbreviations(repairedHe);
+    cleanSource = prepareHebrewTalmudForGoogleFallback(repairedHe);
   }
 
-  const cachePrefix = engine === 'google' ? 'gt:ka-v2' : 'gt-fallback:ka-v2';
+  const cachePrefix = engine === 'google' ? 'gt:ka-v3' : 'gt-fallback:ka-v3';
   const cacheKey = `${cachePrefix}:${effectiveSl}:${cleanSource.slice(0, 600)}`;
   if (!context?.forceRefresh && translationCache.has(cacheKey)) {
     return translationCache.get(cacheKey)!;

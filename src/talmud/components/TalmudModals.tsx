@@ -473,7 +473,7 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
         fullscreenSection.sentences.map(async (sent) => {
           const rawHe = sent.hebrewText || sent.hebrew || '';
           const profKa = await translateWithTorahTalmudSpecServer(
-            sent.translationKa || rawHe,
+            rawHe,
             {
               hebrewOriginal: rawHe,
               sectionType:
@@ -483,7 +483,7 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                 sent.source === 'tosafot'
                   ? sent.source
                   : 'meforshim',
-              tractate: tractateNameKa,
+              tractate: dafData.tractateId,
               daf: dafData.dafId,
               targetLang: 'ka',
             }

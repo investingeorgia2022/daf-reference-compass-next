@@ -2168,6 +2168,19 @@ export function App() {
   );
   const [mobileSplitTopOffset, setMobileSplitTopOffset] = useState<number>(56);
   const topHeaderRef = useRef<HTMLElement | null>(null);
+  const [topHeaderDragOffsetY, setTopHeaderDragOffsetY] = useState<number>(0);
+  const topHeaderSwipeRef = useRef<{
+    startY: number;
+    startX: number;
+    lastY: number;
+    source: 'pointer' | 'touch';
+    axisLocked: 'x' | 'y' | null;
+    didSwipe: boolean;
+    hiddenAtStart: boolean;
+  } | null>(null);
+  const suppressTopHeaderHandleClickRef = useRef<{ expiresAt: number; sourceHidden: boolean } | null>(
+    null
+  );
   const [dockSplitStyle, setDockSplitStyle] = useState<{ left: number; width: number } | null>(null);
   const hideBarsBeforeSearchRef = useRef<boolean>(false);
   const [isScrolledCompact, setIsScrolledCompact] = useState<boolean>(false);
@@ -2179,6 +2192,109 @@ export function App() {
   isGlobeOpenRef.current = isGlobeOpen;
   const activeRealmRef = useRef<SacredRealmId>(activeRealm);
   activeRealmRef.current = activeRealm;
+
+  const startTopHeaderSwipe = useCallback(
+    (y: number, x: number, source: 'pointer' | 'touch', target: EventTarget | null) => {
+      if (topHeaderSwipeRef.current && topHeaderSwipeRef.current.source !== source) return;
+      const startedInGroove = Boolean(
+        (target as HTMLElement | null)?.closest?.('[data-top-header-scroll="true"]')
+      );
+      topHeaderSwipeRef.current = {
+        startY: y,
+        startX: x,
+        lastY: y,
+        source,
+        axisLocked: null,
+        didSwipe: false,
+        hiddenAtStart: hideBarsOnScrollRef.current,
+      };
+      if (startedInGroove) {
+        topHeaderSwipeRef.current.axisLocked = null;
+      }
+    },
+    []
+  );
+
+  const moveTopHeaderSwipe = useCallback(
+    (y: number, x: number, source: 'pointer' | 'touch', target?: EventTarget | null) => {
+      const st = topHeaderSwipeRef.current;
+      if (!st || st.source !== source) return;
+      st.lastY = y;
+      const dy = y - st.startY;
+      const dx = x - st.startX;
+      if (st.axisLocked === null && Math.max(Math.abs(dx), Math.abs(dy)) >= 6) {
+        const startedInGroove = Boolean(
+          (target as HTMLElement | null)?.closest?.('[data-top-header-scroll="true"]')
+        );
+        if (startedInGroove && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          st.axisLocked = 'x';
+          return;
+        }
+        if (Math.abs(dy) >= Math.abs(dx)) {
+          st.axisLocked = 'y';
+          st.didSwipe = true;
+        }
+      }
+      if (st.axisLocked === 'y') {
+        if (!st.hiddenAtStart) {
+          setTopHeaderDragOffsetY(dy <= 0 ? Math.max(-72, dy) : Math.min(18, dy * 0.35));
+        } else {
+          setTopHeaderDragOffsetY(Math.max(0, Math.min(48, dy)));
+        }
+      }
+    },
+    []
+  );
+
+  const endTopHeaderSwipe = useCallback(
+    (y: number | undefined, source: 'pointer' | 'touch') => {
+      const st = topHeaderSwipeRef.current;
+      if (!st || st.source !== source) return;
+      const finalY = typeof y === 'number' && !Number.isNaN(y) ? y : st.lastY;
+      const dy = finalY - st.startY;
+      if (st.axisLocked !== 'x' && (st.didSwipe || Math.abs(dy) >= 22)) {
+        suppressTopHeaderHandleClickRef.current = {
+          expiresAt: Date.now() + 90,
+          sourceHidden: st.hiddenAtStart,
+        };
+        if (!st.hiddenAtStart && dy <= -20) {
+          setHideBarsOnScroll(true);
+        } else if (st.hiddenAtStart && dy >= 18) {
+          setHideBarsOnScroll(false);
+        }
+      }
+      topHeaderSwipeRef.current = null;
+      setTopHeaderDragOffsetY(0);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onWinPointerMove = (e: PointerEvent) => {
+      if (topHeaderSwipeRef.current?.source === 'pointer') {
+        moveTopHeaderSwipe(e.clientY, e.clientX, 'pointer', e.target);
+      }
+    };
+    const onWinPointerUp = (e: PointerEvent) => {
+      if (topHeaderSwipeRef.current?.source === 'pointer') {
+        endTopHeaderSwipe(e.clientY, 'pointer');
+      }
+    };
+    const onWinPointerCancel = () => {
+      if (topHeaderSwipeRef.current?.source === 'pointer') {
+        topHeaderSwipeRef.current = null;
+        setTopHeaderDragOffsetY(0);
+      }
+    };
+    window.addEventListener('pointermove', onWinPointerMove);
+    window.addEventListener('pointerup', onWinPointerUp);
+    window.addEventListener('pointercancel', onWinPointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', onWinPointerMove);
+      window.removeEventListener('pointerup', onWinPointerUp);
+      window.removeEventListener('pointercancel', onWinPointerCancel);
+    };
+  }, [moveTopHeaderSwipe, endTopHeaderSwipe]);
 
   useEffect(() => {
     const syncTopDrawerBars = (wasAnyOpen: boolean, isAnyOpen: boolean) => {
@@ -2883,128 +2999,9 @@ export function App() {
       )
         return;
       scheduleCheckDafVisibility();
-      if (Date.now() < manualRevealLockUntilRef.current) return;
-
       const target = (e?.target as HTMLElement | Document | Window) || window;
       if (isIgnoredControlTarget(target)) return;
-
-      let currentY = 0;
-      if (
-        target === window ||
-        target === document ||
-        target === document.documentElement ||
-        target === document.body
-      ) {
-        currentY = window.scrollY || document.documentElement.scrollTop || 0;
-        const compact = currentY > 36;
-        setIsScrolledCompact((prev) => (prev === compact ? prev : compact));
-      } else if (target instanceof HTMLElement) {
-        currentY = target.scrollTop || 0;
-      }
-
-      const prevY = lastScrollPosRef.current.get(target) ?? currentY;
-      const delta = currentY - prevY;
-      lastScrollPosRef.current.set(target, currentY);
-
-      if (Math.abs(delta) < 2) return;
-
-      if (
-        isDafSearchOpenRef.current ||
-        isGazeHudOpenRef.current ||
-        isAudioSyncOpenRef.current
-      )
-        return;
-
-      const winY = window.scrollY || document.documentElement.scrollTop || 0;
-      if (winY < 16 && currentY < 16 && delta < 0) {
-        scrollDeltaAccumRef.current = 0;
-        setHideBarsOnScroll((prev) => (prev ? false : prev));
-        return;
-      }
-
-      if (
-        (delta > 0 && scrollDeltaAccumRef.current < 0) ||
-        (delta < 0 && scrollDeltaAccumRef.current > 0)
-      ) {
-        scrollDeltaAccumRef.current = delta;
-      } else {
-        scrollDeltaAccumRef.current += delta;
-      }
-
-      if (scrollDeltaAccumRef.current > 18) {
-        setHideBarsOnScroll((prev) => (prev ? prev : true));
-        scrollDeltaAccumRef.current = 0;
-      } else if (scrollDeltaAccumRef.current < -14) {
-        setHideBarsOnScroll((prev) => (prev ? false : prev));
-        scrollDeltaAccumRef.current = 0;
-      }
-    };
-
-    const handleWheelGlobal = (e: WheelEvent) => {
-      if (
-        isGlobeOpenRef.current ||
-        activeRealmRef.current === 'sefaria-ka' ||
-        workspaceTabRef.current === 'torah-ai' ||
-        isDafSearchOpenRef.current ||
-        isGazeHudOpenRef.current ||
-        isAudioSyncOpenRef.current
-      )
-        return;
-      if (Date.now() < manualRevealLockUntilRef.current) return;
-      if (e.ctrlKey || e.metaKey) return;
-      if (isIgnoredControlTarget(e.target)) return;
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-
-      if (e.deltaY > 18) {
-        setHideBarsOnScroll(true);
-      } else if (e.deltaY < -14) {
-        setHideBarsOnScroll(false);
-      }
-    };
-
-    const handleTouchStartGlobal = (e: TouchEvent) => {
-      if (
-        isGlobeOpenRef.current ||
-        activeRealmRef.current === 'sefaria-ka' ||
-        workspaceTabRef.current === 'torah-ai' ||
-        isDafSearchOpenRef.current ||
-        isGazeHudOpenRef.current ||
-        isAudioSyncOpenRef.current ||
-        isIgnoredControlTarget(e.target)
-      ) {
-        touchStartYRef.current = null;
-        return;
-      }
-      if (e.touches.length === 1) {
-        touchStartYRef.current = e.touches[0].clientY;
-      } else {
-        touchStartYRef.current = null;
-      }
-    };
-
-    const handleTouchMoveGlobal = (e: TouchEvent) => {
-      if (
-        isGlobeOpenRef.current ||
-        activeRealmRef.current === 'sefaria-ka' ||
-        workspaceTabRef.current === 'torah-ai' ||
-        isDafSearchOpenRef.current ||
-        isGazeHudOpenRef.current ||
-        isAudioSyncOpenRef.current
-      )
-        return;
-      if (Date.now() < manualRevealLockUntilRef.current) return;
-      if (isIgnoredControlTarget(e.target)) return;
-      if (e.touches.length !== 1 || touchStartYRef.current === null) return;
-      if (document.body.dataset.talmudPanning === 'true') return;
-      const currentTouchY = e.touches[0].clientY;
-      const fingerDeltaY = touchStartYRef.current - currentTouchY; // > 0 means swiping up (scrolling down)
-      if (fingerDeltaY > 28) {
-        setHideBarsOnScroll(true);
-        touchStartYRef.current = currentTouchY;
-      } else if (fingerDeltaY < -22) {
-        setHideBarsOnScroll(false);
-        touchStartYRef.current = currentTouchY;
-      }
+      // Top header visibility is strictly swipe/handle-controlled (never auto-hides or compacts on scroll).
     };
 
     const handleRevealEvent = () => {
@@ -3015,17 +3012,11 @@ export function App() {
     };
 
     window.addEventListener('scroll', handleDynamicScroll, { passive: true, capture: true });
-    window.addEventListener('wheel', handleWheelGlobal, { passive: true });
-    window.addEventListener('touchstart', handleTouchStartGlobal, { passive: true });
-    window.addEventListener('touchmove', handleTouchMoveGlobal, { passive: true });
     window.addEventListener('resize', checkDafVisibility, { passive: true });
     window.addEventListener('reveal-top-header-bar', handleRevealEvent);
     return () => {
       if (dafVisRaf) cancelAnimationFrame(dafVisRaf);
       window.removeEventListener('scroll', handleDynamicScroll, { capture: true } as EventListenerOptions);
-      window.removeEventListener('wheel', handleWheelGlobal);
-      window.removeEventListener('touchstart', handleTouchStartGlobal);
-      window.removeEventListener('touchmove', handleTouchMoveGlobal);
       window.removeEventListener('resize', checkDafVisibility);
       window.removeEventListener('reveal-top-header-bar', handleRevealEvent);
     };
@@ -4969,10 +4960,31 @@ export function App() {
               : 'bg-[#F2F0EB] text-[#1A1C22]'
       }`}
     >
-      {/* FIXED CRYSTAL TOP HEADER — UNIFIED WITH BOTTOM CRYSTAL DOCK (GRAPHITE & GOLD / CLASSIC SAPPHIRE) */}
+      {/* FIXED CRYSTAL TOP HEADER — SWIPE-ONLY HIDE/REVEAL (GRAPHITE & GOLD / CLASSIC SAPPHIRE) */}
       <header
         ref={topHeaderRef}
         data-crystal-bar="true"
+        onPointerDown={(e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          startTopHeaderSwipe(e.clientY, e.clientX, 'pointer', e.target);
+        }}
+        onTouchStart={(e) => {
+          if (e.touches.length === 1) {
+            startTopHeaderSwipe(e.touches[0].clientY, e.touches[0].clientX, 'touch', e.target);
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 1) {
+            moveTopHeaderSwipe(e.touches[0].clientY, e.touches[0].clientX, 'touch', e.target);
+          }
+        }}
+        onTouchEnd={(e) => {
+          endTopHeaderSwipe(e.changedTouches[0]?.clientY, 'touch');
+        }}
+        onTouchCancel={() => {
+          topHeaderSwipeRef.current = null;
+          setTopHeaderDragOffsetY(0);
+        }}
         style={{
           background: isClassicPalette
             ? 'linear-gradient(180deg, rgba(12, 37, 84, 0.96) 0%, rgba(7, 24, 59, 0.97) 54%, rgba(3, 11, 30, 0.98) 100%)'
@@ -4980,14 +4992,17 @@ export function App() {
           boxShadow: isClassicPalette
             ? '0 4px 22px rgba(56, 189, 248, 0.28), 0 2px 10px rgba(2, 8, 25, 0.62), inset 0 -1px 0 rgba(186, 230, 253, 0.56)'
             : '0 4px 22px rgba(198, 158, 75, 0.22), 0 2px 10px rgba(0, 0, 0, 0.58), inset 0 -1px 0 rgba(212, 180, 106, 0.52)',
+          ...(topHeaderDragOffsetY !== 0 && !isTopHeaderHidden
+            ? { transform: `translateY(${topHeaderDragOffsetY}px)`, transition: 'none' }
+            : {}),
         }}
         className={`fixed top-0 left-0 right-0 z-[95] w-full max-w-[100vw] box-border px-1.5 sm:px-4 lg:px-6 rounded-b-[20px] sm:rounded-b-[24px] border-b-[1.5px] ${
           isClassicPalette ? 'border-[#38BDF8]/80 text-[#F0F9FF]' : 'border-[#C69E4B]/80 text-[#F5F2EB]'
         } ${
           isScrolledCompact
-            ? 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 sm:py-1.5'
-            : 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 sm:py-2'
-        } backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-3 transition-all duration-500 ease-in-out ${
+            ? 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-2 sm:py-1.5'
+            : 'pt-[max(0.375rem,env(safe-area-inset-top))] pb-2 sm:py-2'
+        } backdrop-blur-xl flex items-center justify-between gap-1.5 sm:gap-3 transition-all duration-300 ease-in-out ${
           isTopHeaderHidden
             ? '-translate-y-full opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
@@ -5023,7 +5038,7 @@ export function App() {
               : 'bg-gradient-to-b from-[#0B0C0F]/95 to-[#1E2028]/68 border border-[#C69E4B]/28'
           }`}
         >
-          <div className="w-full flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap scroll-smooth rounded-full px-0.5 sm:px-1 py-0.5 [mask-image:linear-gradient(to_right,transparent,black_6px,black_calc(100%-10px),transparent)] sm:[mask-image:none]">
+          <div data-top-header-scroll="true" className="w-full flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap scroll-smooth rounded-full px-0.5 sm:px-1 py-0.5 [mask-image:linear-gradient(to_right,transparent,black_6px,black_calc(100%-10px),transparent)] sm:[mask-image:none]">
           {/* Tab Concept Switcher styled to match bottom dock pills */}
           <div
             className={`inline-flex items-center gap-0.5 sm:gap-1 p-0.5 rounded-full shrink-0 ${
@@ -5489,7 +5504,97 @@ export function App() {
             </AnimatedGlobeIconWrapper>
           </button>
         </div>
+
+        {/* Subtle bottom-edge swipe/tap handle to hide the top header */}
+        <button
+          type="button"
+          data-raw-btn="true"
+          data-testid="top-header-swipe-handle"
+          data-top-header-handle="visible"
+          aria-label="ზედა პანელის დამალვა"
+          title="აიქაჩეთ ზემოთ ან დააჭირეთ ზედა პანელის დასამალად"
+          style={{ touchAction: 'none' }}
+          onClick={() => {
+            const sup = suppressTopHeaderHandleClickRef.current;
+            if (sup && !sup.sourceHidden && Date.now() < sup.expiresAt) return;
+            suppressTopHeaderHandleClickRef.current = null;
+            setHideBarsOnScroll(true);
+          }}
+          className="group absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-[4px] w-24 h-5 flex items-center justify-center cursor-ns-resize focus:outline-none z-20"
+        >
+          <span
+            className={`block w-11 h-[3px] rounded-full transition-all duration-200 ${
+              isClassicPalette
+                ? 'bg-[#7DD3FC]/35 group-hover:bg-[#38BDF8]/85 group-focus-visible:bg-[#38BDF8]'
+                : 'bg-[#E5C97B]/35 group-hover:bg-[#C69E4B]/90 group-focus-visible:bg-[#C69E4B]'
+            }`}
+          />
+        </button>
       </header>
+
+      {/* Subtle collapsed top-edge swipe/tap handle to reveal the hidden top header */}
+      {isTopHeaderHidden &&
+        activeRealm !== 'sefaria-ka' &&
+        !isDafMobileFullscreen &&
+        !isDafSearchOpen &&
+        !isGazeHudOpen &&
+        !isAudioSyncOpen && (
+          <div
+            data-top-header-collapsed-swipe-strip="true"
+            className="fixed top-0 inset-x-0 z-[96] flex justify-center pointer-events-none pt-[env(safe-area-inset-top)]"
+          >
+            <button
+              type="button"
+              data-raw-btn="true"
+              data-testid="top-header-collapsed-handle"
+              data-top-header-handle="collapsed"
+              aria-label="ზედა პანელის გამოჩენა"
+              title="ჩამოქაჩეთ ქვემოთ ან დააჭირეთ ზედა პანელის გასახსნელად"
+              style={{
+                touchAction: 'none',
+                ...(topHeaderDragOffsetY > 0
+                  ? { transform: `translateY(${Math.min(18, topHeaderDragOffsetY * 0.4)}px)` }
+                  : {}),
+              }}
+              onPointerDown={(e) => {
+                if (e.button !== 0 && e.pointerType === 'mouse') return;
+                startTopHeaderSwipe(e.clientY, e.clientX, 'pointer', e.target);
+              }}
+              onTouchStart={(e) => {
+                if (e.touches.length === 1) {
+                  startTopHeaderSwipe(e.touches[0].clientY, e.touches[0].clientX, 'touch', e.target);
+                }
+              }}
+              onTouchMove={(e) => {
+                if (e.touches.length === 1) {
+                  moveTopHeaderSwipe(e.touches[0].clientY, e.touches[0].clientX, 'touch', e.target);
+                }
+              }}
+              onTouchEnd={(e) => {
+                endTopHeaderSwipe(e.changedTouches[0]?.clientY, 'touch');
+              }}
+              onTouchCancel={() => {
+                topHeaderSwipeRef.current = null;
+                setTopHeaderDragOffsetY(0);
+              }}
+              onClick={() => {
+                const sup = suppressTopHeaderHandleClickRef.current;
+                if (sup && sup.sourceHidden && Date.now() < sup.expiresAt) return;
+                suppressTopHeaderHandleClickRef.current = null;
+                setHideBarsOnScroll(false);
+              }}
+              className="group pointer-events-auto w-28 h-6 flex items-start justify-center pt-1 cursor-ns-resize focus:outline-none"
+            >
+              <span
+                className={`block w-14 h-[4px] rounded-full shadow-md transition-all duration-200 ${
+                  isClassicPalette
+                    ? 'bg-[#38BDF8]/55 group-hover:bg-[#38BDF8] border border-[#BAE6FD]/40'
+                    : 'bg-[#C69E4B]/55 group-hover:bg-[#E5C97B] border border-[#F2D89D]/40'
+                }`}
+              />
+            </button>
+          </div>
+        )}
 
       {/* VIEWPORT-CLAMPED RECENTLY VIEWED DAFIM DROPDOWN (SOFT SLOW FADE-IN / FADE-OUT) */}
       <AnimatePresence>
@@ -6003,9 +6108,11 @@ export function App() {
                     setHighlightedSentenceId(null);
                     setTimeout(() => {
                       setHighlightedSentenceId(id);
-                      const anchorEl = document.getElementById('talmud-daf-folio-anchor');
-                      if (anchorEl) {
-                        anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      if (!id || !id.startsWith('chav-')) {
+                        const anchorEl = document.getElementById('talmud-daf-folio-anchor');
+                        if (anchorEl) {
+                          anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }
                       }
                     }, 25);
                   }}

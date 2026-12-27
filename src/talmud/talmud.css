@@ -763,6 +763,28 @@ button[data-crystal-gold="true"] div {
 .dark .crystal-orb::before {
   opacity: 0.34;
 }
+/* Compact catchword-sized twin of the bottom-dock dark-gold rotating next-page orb */
+.crystal-orb.crystal-orb-mini,
+.dark .crystal-orb.crystal-orb-mini,
+html[data-color-palette="classic-sapphire"] .crystal-orb.crystal-orb-mini,
+html.dark[data-color-palette="classic-sapphire"] .crystal-orb.crystal-orb-mini {
+  border: 1px solid rgba(212, 164, 74, 0.88) !important;
+  background:
+    radial-gradient(ellipse 46% 24% at 34% 22%, rgba(255, 250, 235, 0.62) 0%, rgba(218, 190, 128, 0.18) 64%, transparent 100%),
+    radial-gradient(circle at 50% 58%, rgba(50, 53, 62, 0.88) 0%, rgba(18, 20, 26, 0.94) 60%, rgba(12, 13, 17, 0.97) 78%, rgba(180, 130, 38, 0.50) 100%) !important;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.58),
+    0 0 5px rgba(212, 164, 74, 0.28),
+    inset 0 2px 3px rgba(0, 0, 0, 0.58),
+    inset 0 -1.5px 3px rgba(212, 164, 74, 0.36),
+    inset 0 0.5px 1px rgba(255, 245, 214, 0.48) !important;
+  color: #DFC27C !important;
+}
+html[data-color-palette="classic-sapphire"] .crystal-orb.crystal-orb-mini::before {
+  background:
+    linear-gradient(transparent calc(50% - 0.5px), rgba(218, 190, 128, 0.38) 50%, transparent calc(50% + 0.5px)),
+    repeating-radial-gradient(ellipse 22% 100% at 50% 50%, transparent 0 92%, rgba(218, 190, 128, 0.32) 94%, transparent 100%);
+}
 [data-crystal-bar] button[class*="w-9"][class*="h-9"].bg-amber-500,
 [data-crystal-bar] button[class*="w-8"][class*="h-8"][class*="bg-emerald"],
 [data-crystal-bar] button[class*="w-8"][class*="h-8"][class*="bg-[#C89456]"] {

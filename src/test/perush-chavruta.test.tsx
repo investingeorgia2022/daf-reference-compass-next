@@ -3,12 +3,16 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  extractChavrutaAnchorSegmentsHe,
   extractChavrutaAnchorSnippetHe,
   fetchLiveChavrutaForDaf,
   findMatchingChavrutaPassageId,
+  findMatchingDafSentenceForChavruta,
   hasBuiltinChavrutaDataset,
   loadChavrutaForDaf,
+  parseChavrutaParagraphRichTokens,
   parseChavrutaParagraphTokens,
+  splitChavrutaAnchorSegments,
 } from '../talmud/data/chavrutaCommentary';
 import * as georgianTranslator from '../talmud/utils/georgianTranslator';
 import { sefariaTtsEngine } from '../talmud/utils/sefariaTtsEngine';
@@ -540,5 +544,444 @@ describe('Perush Chavruta (פירוש חברותא) Integration & UI', () => {
     const closeBtn = screen.getByTestId('chavruta-panel-close-btn');
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('splits ellipsis source phrases, aligns abbreviations bidirectionally, and matches plene/defective Hebrew spelling', () => {
+    const loaded = loadChavrutaForDaf('Taanit', '6a', MOCK_TAANIT_6A_DAF.gemara);
+    const passage1 = loaded.items.find((i) => i.id === 'chav-taanit-6a-1')!;
+    const passage4 = loaded.items.find((i) => i.id === 'chav-taanit-6a-4')!;
+
+    const segments1 = splitChavrutaAnchorSegments(passage1.chavrutaSourcePhraseHe || '');
+    expect(segments1.length).toBeGreaterThanOrEqual(2);
+    expect(segments1[0]).toContain('יורה שמורה את הבריות');
+    expect(segments1[1]).toContain('שמרוה את הארץ');
+
+    const extracted1 = extractChavrutaAnchorSegmentsHe(passage1);
+    expect(extracted1.some((s) => s.includes('תלמיה רוה'))).toBe(true);
+
+    // Bidirectional abbreviations: ת״ר <-> תנו רבנן, ד״א <-> דבר אחר, ר״מ <-> רבי מאיר
+    expect(
+      findMatchingChavrutaPassageId(loaded.items, 'תנו רבנן יורה שמורה את הבריות להטיח גגותיהן'),
+    ).toBe('chav-taanit-6a-1');
+    expect(
+      findMatchingChavrutaPassageId(loaded.items, 'דבר אחר שמרוה את הארץ ומשקה עד תהום'),
+    ).toBe('chav-taanit-6a-1');
+    expect(
+      findMatchingChavrutaPassageId(loaded.items, 'דברי רבי מאיר רבי יהודה אומר בשבעה'),
+    ).toBe('chav-taanit-6a-4');
+
+    // Plene/defective spelling: תלמיה רווה <-> תלמיה רוה
+    expect(
+      findMatchingChavrutaPassageId(loaded.items, 'שנאמר תלמיה רווה נחת גדודה ברביבים'),
+    ).toBe('chav-taanit-6a-1');
+
+    // Real Gemara/Mishnah sentence resolution (never returns chav-* IDs)
+    const dafSentences = [
+      {
+        id: 'g-taanit-6a-1',
+        source: 'gemara',
+        hebrewText:
+          'תנו רבנן יורה שמורה את הבריות להטיח גגותיהן ולהכניס את פירותיהן דבר אחר שמרוה את הארץ תלמיה רווה נחת גדודה.',
+        translationKa: '',
+        explanationKa: '',
+      },
+      {
+        id: 'g-taanit-6a-4',
+        source: 'gemara',
+        hebrewText:
+          'רביעה הבכירה בשלשה במרחשון בינונית בשבעה עשר בו אפילה בעשרים ושלשה בו דברי רבי מאיר.',
+        translationKa: '',
+        explanationKa: '',
+      },
+    ];
+    const match1 = findMatchingDafSentenceForChavruta(passage1, dafSentences);
+    expect(match1?.sentence.id).toBe('g-taanit-6a-1');
+    expect(match1?.sentence.id.startsWith('chav-')).toBe(false);
+
+    const match4 = findMatchingDafSentenceForChavruta(passage4, dafSentences);
+    expect(match4?.sentence.id).toBe('g-taanit-6a-4');
+
+    // Unrelated text returns null instead of wrong jump
+    expect(
+      findMatchingDafSentenceForChavruta(
+        {
+          id: 'chav-unrelated',
+          source: 'chavruta',
+          dibburHamatchil: 'הלכות שבת פרק ראשון',
+          chavrutaSourcePhraseHe: 'יציאות השבת שתים שהן ארבע בפנים',
+          hebrewText: 'יציאות השבת שתים שהן ארבע בפנים',
+          translationKa: '',
+          explanationKa: '',
+        },
+        dafSentences,
+      ),
+    ).toBeNull();
+  });
+
+  it('triggers Daf sync from clicking the quote box even when already active, and scrolls only inside the Chavruta panel', () => {
+    const sampleItems = [
+      {
+        id: 'chav-taanit-6a-1',
+        source: 'chavruta',
+        dibburHamatchil: 'תנו רבנן יורה',
+        chavrutaSourcePhraseHe: 'ת״ר יורה שמורה את הבריות',
+        hebrewText: 'ביאור יורה בתחילת החורף.',
+        translationKa: 'განმარტება 1',
+        explanationKa: '',
+      },
+      {
+        id: 'chav-taanit-6a-2',
+        source: 'chavruta',
+        dibburHamatchil: 'ד״א שמרוה',
+        chavrutaSourcePhraseHe: 'ד״א שמרוה את הארץ',
+        hebrewText: 'ביאור שמרווה את הארץ.',
+        translationKa: 'განმარტება 2',
+        explanationKa: '',
+      },
+    ];
+    const onHighlight = vi.fn();
+    const scrollIntoViewSpy = vi.fn();
+    const origScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    try {
+      const { container, rerender } = render(
+        <PerushChavrutaPanel
+          tractateId="Taanit"
+          dafId="6a"
+          tractateNameHe="תענית"
+          tractateNameKa="თაანითი"
+          gemaraSentences={MOCK_TAANIT_6A_DAF.gemara}
+          chavrutaItems={sampleItems}
+          hasAuthenticDataset={true}
+          variant="side-by-side"
+          isDark={false}
+          activePassageId="chav-taanit-6a-2"
+          anchorSyncSeq={1}
+          onHighlightSentence={onHighlight}
+        />,
+      );
+
+      // Auto-sync scrolls within container, never via Element.scrollIntoView
+      rerender(
+        <PerushChavrutaPanel
+          tractateId="Taanit"
+          dafId="6a"
+          tractateNameHe="תענית"
+          tractateNameKa="თაანითი"
+          gemaraSentences={MOCK_TAANIT_6A_DAF.gemara}
+          chavrutaItems={sampleItems}
+          hasAuthenticDataset={true}
+          variant="side-by-side"
+          isDark={false}
+          activePassageId="chav-taanit-6a-1"
+          anchorSyncSeq={2}
+          onHighlightSentence={onHighlight}
+        />,
+      );
+      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+      // Clicking the quote box for already-active passage 1 still triggers Daf sync
+      const quoteBox = container.querySelector(
+        '[data-chavruta-quote-sync="chav-taanit-6a-1"]',
+      ) as HTMLElement;
+      expect(quoteBox).toBeTruthy();
+      fireEvent.click(quoteBox);
+      expect(onHighlight).toHaveBeenCalledWith('chav-taanit-6a-1');
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView;
+    }
+  });
+
+  it('wires #daf-section-chavruta in TalmudBelowDafSections to onHighlightChavrutaPassage', () => {
+    const onHighlightChavrutaPassage = vi.fn();
+    const onSetDeepLinkedSentenceId = vi.fn();
+    render(
+      <TalmudBelowDafSections
+        dafData={MOCK_TAANIT_6A_DAF}
+        tractateNameHe="תענית"
+        tractateNameKa="თაანითი"
+        isDark={false}
+        notes={[]}
+        onDeleteNote={() => {}}
+        onOpenAddNoteModal={() => {}}
+        onOpenSectionFullscreen={() => {}}
+        makeInteractiveSentence={(id, source, hebrewText, translationKa, explanationKa) => ({
+          id,
+          source,
+          hebrewText,
+          translationKa,
+          explanationKa,
+        })}
+        renderInlineInteractiveWords={(s) => <span>{s.hebrewText}</span>}
+        extractTosafotCitations={() => []}
+        onTriggerTosafotDeepLink={() => {}}
+        onShowTosafotCitationTooltip={() => {}}
+        onHideTosafotCitationTooltip={() => {}}
+        deepLinkedSentenceId={null}
+        onSetDeepLinkedSentenceId={onSetDeepLinkedSentenceId}
+        onHighlightChavrutaPassage={onHighlightChavrutaPassage}
+        liveCrossHighlightEnabled={true}
+        crossLinkedIds={new Set()}
+        onHoverSentence={() => {}}
+      />,
+    );
+
+    const quoteSyncBtn = document.querySelector(
+      '#daf-section-chavruta [data-chavruta-quote-sync="chav-taanit-6a-1"]',
+    ) as HTMLElement;
+    expect(quoteSyncBtn).toBeTruthy();
+    fireEvent.click(quoteSyncBtn);
+    expect(onHighlightChavrutaPassage).toHaveBeenCalledWith('chav-taanit-6a-1');
+    expect(onSetDeepLinkedSentenceId).not.toHaveBeenCalled();
+  });
+
+  it('handles ClassicTalmudDaf Text Daf chav-* highlight without crashing or jumping to raw chav-* ID', () => {
+    const { container } = render(
+      <ClassicTalmudDaf
+        dafData={MOCK_TAANIT_6A_DAF}
+        tractateNameHe="תענית"
+        tractateNameKa="თაანითი"
+        theme="parchment-day"
+        isDark={false}
+        notes={[]}
+        onDeleteNote={() => {}}
+        onSelectWordOrSentence={() => {}}
+        highlightedSentenceId="chav-taanit-6a-1"
+        selectedTarget={null}
+        showAboveDaf={false}
+        showBelowDaf={false}
+      />,
+    );
+
+    // ClassicTalmudDaf renders cleanly and opens Chavruta via dock event without TDZ/runtime errors
+    fireEvent(window, new CustomEvent('talmud-toggle-chavruta-drawer'));
+    const splitPane = container.ownerDocument.querySelector('[data-perush-chavruta-split-pane="true"]');
+    expect(splitPane).toBeTruthy();
+    expect(splitPane?.textContent).toContain('תלמיה רווה נחת גדודה');
+  });
+
+  it('extracts Torat Emet bold Gemara quotes without single-letter prefixes or footnote badges', () => {
+    const sampleHtml = `
+      <a href="#HtmpReportNum0001_L2">ו.</a>
+      <a name="HtmpReportNum0001_L2"></a>
+      <span style='color:RGB(47,109,187);'><u>דף ו - א</u></span>
+      <P><span style='color:#000000; font-size:17px'><b style='font-size:20px'>אמר רב חסדא: הלכה כרבן גמליאל</b><br><b>ש</b>פסק ההלכה הזה נאמר לענין שאלת הגשמים <nobr><b style='background-color:RGB(216,216,216);'>&nbsp;14&nbsp;</b></nobr> וכן אמרו <b>כמאן אזלא הא דתניא</b> [לפי איזו שיטה].</span>
+      <BR><P>
+      <span style='color:RGB(51,119,204);'><nobr><b>14.</b></nobr> כפי שפירש <b>ב</b>רש״י.</span>
+    `;
+    const index = buildAmudIndex(sampleHtml);
+    const slice = index.get('6a')!;
+    const passages = parseToratEmetSliceToPassages(
+      'Taanit',
+      '6a',
+      sampleHtml.slice(slice.start, slice.end),
+    );
+    expect(passages.length).toBe(1);
+    const quotes = passages[0]?.gemaraQuotesHe || [];
+    expect(quotes).toContain('אמר רב חסדא: הלכה כרבן גמליאל');
+    expect(quotes).toContain('כמאן אזלא הא דתניא');
+    expect(quotes.some((q) => q === 'ש' || q === '14')).toBe(false);
+    // Plain-text paragraphs remain completely free of HTML tags
+    expect(passages[0]?.paragraphsHe[0]).not.toMatch(/<\/?b\b/i);
+  });
+
+  it('highlights all five screenshot Gemara quotes via monotonic alignment while excluding brackets and deheinu explanations', () => {
+    const sourcePhraseHe =
+      'אמר רב חסדא: הלכה כרבן גמליאל כמאן אזלא הא דתניא רבי שמעון בן גמליאל אומר: גשמים שירדו שבעה ימים זה אחר זה, אתה מונה בהן, רביעה ראשונה, ושנייה, ושלישית? כמאן';
+    const p1 = 'אמר רב חסדא: הלכה כרבן גמליאל.';
+    const p2 = 'ולפי האופן בו שנה אמימר את דברי רב חסדא, אין פסק ההלכה שלו קשור לענין תענית גשמים, אלא לענין זמן שאלת הגשמים.';
+    const p3 =
+      'אומרת הגמרא: כמאן אזלא הא דתניא [לפי איזו שיטה הולכת הברייתא דלהלן]: רבי שמעון בן גמליאל אומר: גשמים שירדו שבעה ימים זה אחר זה, דהיינו, שירדו גשמים, ופסקו שבעה ימים, ואחר כך ירדו שבעה ימים רצופים זה אחר זה, אתה מונה בהן, באותם פרקים של ירידת גשמים, רביעה ראשונה, ושנייה, ושלישית? כמאן [כשיטתו של מי] מתבארת ברייתא זו -';
+
+    const cursor = { sourcePhraseCursor: 0 };
+    const t1 = parseChavrutaParagraphRichTokens(p1, { sourcePhraseHe }, undefined, cursor);
+    const t2 = parseChavrutaParagraphRichTokens(p2, { sourcePhraseHe }, undefined, cursor);
+    const t3 = parseChavrutaParagraphRichTokens(p3, { sourcePhraseHe }, undefined, cursor);
+
+    const quotes = [...t1, ...t2, ...t3]
+      .filter((tok) => tok.type === 'gemara-quote')
+      .map((tok) => tok.value);
+
+    expect(quotes).toEqual([
+      'אמר רב חסדא: הלכה כרבן גמליאל.',
+      'כמאן אזלא הא דתניא',
+      'רבי שמעון בן גמליאל אומר: גשמים שירדו שבעה ימים זה אחר זה,',
+      'אתה מונה בהן,',
+      'רביעה ראשונה, ושנייה, ושלישית? כמאן',
+    ]);
+    // Repeated explanatory text inside brackets and after "דהיינו" is never mis-highlighted
+    expect(quotes.some((q) => q.includes('לפי איזו') || q.includes('דהיינו') || q.includes('רצופים'))).toBe(false);
+    // Original prose text reconstructs byte-for-byte with zero dropped or duplicated characters
+    expect(t3.map((tok) => tok.value).join('')).toBe(p3);
+  });
+
+  it('aligns abbreviations and plene/defective spelling and preserves footnote buttons', () => {
+    const tokens = parseChavrutaParagraphRichTokens(
+      'מביאה הברייתא: תנו רבנן יורה שמורה את הבריות [1] שנאמר תלמיה רווה נחת גדודה.',
+      {
+        sourcePhraseHe: 'ת״ר יורה שמורה את הבריות תלמיה רוה נחת גדודה',
+      },
+    );
+    const quotes = tokens.filter((t) => t.type === 'gemara-quote').map((t) => t.value);
+    const footnotes = tokens.filter((t) => t.type === 'footnote').map((t) => t.value);
+    expect(quotes.some((q) => q.includes('תנו רבנן יורה שמורה את הבריות'))).toBe(true);
+    expect(quotes.some((q) => q.includes('תלמיה רווה נחת גדודה'))).toBe(true);
+    expect(footnotes).toEqual(['1']);
+  });
+
+  it('renders inline Gemara quotes at 1.12em bold in amber (dark) and bronze (light) in PerushChavrutaPanel', () => {
+    const items = [
+      {
+        id: 'chav-quote-style-1',
+        source: 'chavruta',
+        dibburHamatchil: 'אמר רב חסדא: הלכה כרבן גמליאל',
+        chavrutaSourcePhraseHe: 'אמר רב חסדא: הלכה כרבן גמליאל',
+        chavrutaGemaraQuotesHe: ['אמר רב חסדא: הלכה כרבן גמליאל'],
+        chavrutaParagraphsHe: ['אומרת הגמרא: אמר רב חסדא: הלכה כרבן גמליאל. ולפי האופן בו שנה אמימר.'],
+        hebrewText: 'אומרת הגמרא: אמר רב חסדא: הלכה כרבן גמליאל. ולפי האופן בו שנה אמימר.',
+        translationKa: 'ტესტი',
+        explanationKa: '',
+      },
+    ];
+
+    const { container, rerender } = render(
+      <PerushChavrutaPanel
+        tractateId="Taanit"
+        dafId="6a"
+        tractateNameHe="תענית"
+        tractateNameKa="თაანითი"
+        chavrutaItems={items}
+        hasAuthenticDataset={true}
+        variant="side-by-side"
+        isDark={true}
+      />,
+    );
+
+    const darkQuote = container.querySelector('[data-chavruta-gemara-quote="true"]') as HTMLElement;
+    expect(darkQuote).toBeTruthy();
+    expect(darkQuote.textContent).toContain('אמר רב חסדא: הלכה כרבן גמליאל');
+    expect(darkQuote.className).toContain('text-[1.12em]');
+    expect(darkQuote.className).toContain('font-bold');
+    expect(darkQuote.className).toContain('text-[#F5B951]');
+
+    rerender(
+      <PerushChavrutaPanel
+        tractateId="Taanit"
+        dafId="6a"
+        tractateNameHe="תענית"
+        tractateNameKa="თაანითი"
+        chavrutaItems={items}
+        hasAuthenticDataset={true}
+        variant="side-by-side"
+        isDark={false}
+      />,
+    );
+
+    const lightQuote = container.querySelector('[data-chavruta-gemara-quote="true"]') as HTMLElement;
+    expect(lightQuote).toBeTruthy();
+    expect(lightQuote.className).toContain('text-[1.12em]');
+    expect(lightQuote.className).toContain('font-bold');
+    expect(lightQuote.className).toContain('text-[#8B4D18]');
+  });
+
+  it('decouples Chavruta text scale completely from Daf fontScaleRatio and persists its own scale', () => {
+    window.localStorage.setItem('talmud_chavruta_text_scale_v1', '1.25');
+    const items = [
+      {
+        id: 'chav-zoom-1',
+        source: 'chavruta',
+        dibburHamatchil: 'חברותא • רבי יהודה אומר בשבעה',
+        chavrutaParagraphsHe: ['הסבר מפורט של המשנה.'],
+        hebrewText: 'הסבר מפורט של המשנה.',
+        translationKa: 'მიშნის დეტალური განმარტება.',
+        explanationKa: '',
+      },
+    ];
+
+    const { container, rerender } = render(
+      <PerushChavrutaPanel
+        tractateId="Taanit"
+        dafId="6a"
+        tractateNameHe="תענית"
+        tractateNameKa="თაანითი"
+        chavrutaItems={items}
+        hasAuthenticDataset={true}
+        variant="cards"
+        fontScaleRatio={1}
+        isDark={true}
+      />,
+    );
+
+    const panel = container.querySelector('[data-perush-chavruta-panel="true"]') as HTMLElement;
+    const titleEl = container.querySelector('[data-chavruta-card-header="true"] [dir="rtl"]') as HTMLElement;
+    const initialTitleFontSize = titleEl.style.fontSize;
+    expect(panel.getAttribute('data-chavruta-text-scale')).toBe('1.25');
+
+    // Increasing Daf zoom (fontScaleRatio) MUST NOT change Chavruta text size or scale
+    rerender(
+      <PerushChavrutaPanel
+        tractateId="Taanit"
+        dafId="6a"
+        tractateNameHe="תענית"
+        tractateNameKa="თაანითი"
+        chavrutaItems={items}
+        hasAuthenticDataset={true}
+        variant="cards"
+        fontScaleRatio={2.4}
+        isDark={true}
+      />,
+    );
+
+    expect(panel.getAttribute('data-chavruta-text-scale')).toBe('1.25');
+    expect(titleEl.style.fontSize).toBe(initialTitleFontSize);
+    window.localStorage.removeItem('talmud_chavruta_text_scale_v1');
+  });
+
+  it('stacks the Chavruta passage title horizontally on a full-width top row above the compact recessed control bar', () => {
+    const items = [
+      {
+        id: 'chav-layout-1',
+        source: 'chavruta',
+        dibburHamatchil: 'חברותא • הבכירה בשלשה במרחשון בינונית',
+        chavrutaParagraphsHe: ['טקסט הדוגמה.'],
+        hebrewText: 'טקסט הדוגמה.',
+        translationKa: 'მაგალითის ტექსტი.',
+        explanationKa: '',
+        chavrutaFootnotes: [{ marker: '1', textHe: 'הערת שוליים' }],
+      },
+    ];
+
+    const { container } = render(
+      <PerushChavrutaPanel
+        tractateId="Taanit"
+        dafId="6a"
+        tractateNameHe="תענית"
+        tractateNameKa="თაანითი"
+        chavrutaItems={items}
+        hasAuthenticDataset={true}
+        variant="cards"
+        compact
+        isDark={true}
+        onHighlightSentence={vi.fn()}
+        onOpenFullscreen={vi.fn()}
+      />,
+    );
+
+    const header = container.querySelector('[data-chavruta-card-header="true"]') as HTMLElement;
+    const actionBar = container.querySelector('[data-chavruta-action-bar="true"]') as HTMLElement;
+    const titleButton = header.querySelector('button[aria-expanded]') as HTMLElement;
+
+    expect(header.className).toContain('flex-col');
+    expect(titleButton.className).toContain('w-full');
+    expect(actionBar).toBeTruthy();
+    expect(actionBar.className).toContain('w-full');
+    expect(actionBar.textContent).toContain('ებრ.');
+    expect(actionBar.textContent).toContain('ქარ.');
+    expect(actionBar.textContent).toContain('הערות (1)');
+    // Title row precedes the compact control bar in DOM order
+    expect(
+      titleButton.compareDocumentPosition(actionBar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

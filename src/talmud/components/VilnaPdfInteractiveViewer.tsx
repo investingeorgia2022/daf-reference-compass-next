@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { needsPdfPolyfills } from '../utils/pdfPolyfills';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { Loader2, ChevronUp, ChevronDown, GripHorizontal, X, Copy, BookOpen, Check, Trash2, RotateCcw } from 'lucide-react';
+import { Loader2, ChevronUp, ChevronDown, ArrowLeft, GripHorizontal, X, Copy, BookOpen, Check, Trash2, RotateCcw } from 'lucide-react';
+import { AxialRotatingSphereCanvas } from './CrystalGlobeHelpers';
 import {
   DafPageData,
   TalmudSentence,
@@ -56,7 +57,7 @@ import {
   lookupSiddurLineTranslationKa,
 } from '../utils/siddurPdfCanonicalFixer';
 import { tintCitationHotspotsBlueOnCanvas, tintHotspotsInkOnCanvas, RASHI_INK, TOSAFOT_INK, HACHI_GARSINAN_INK, DUPLICATE_GEMARA_INK } from '../utils/pdfCitationTint';
-import { buildDibburHamatchilLinks, pickDhFocusTargets, readingOrder, splitSideAt } from '../utils/dibburHamatchilMatcher';
+import { buildDibburHamatchilLinks, pickDhFocusTargets, readingOrder, splitSideAt, wordsMatch } from '../utils/dibburHamatchilMatcher';
 import { buildMusafRashiLinks, type MusafRashiLink } from '../utils/musafRashiMatcher';
 import { decodeLegacyHebrewItems } from '../utils/legacyHebrewFont';
 import {
@@ -264,6 +265,156 @@ interface VilnaPdfInteractiveViewerProps {
   audioSyncAutoScroll?: boolean;
   onHotspotsExtracted?: (hotspots: VilnaPdfHotspot[]) => void;
   onAudioSyncHotspotClick?: (hotspot: VilnaPdfHotspot) => boolean;
+  onNextAmud?: () => void;
+}
+
+/**
+ * Computes the dynamic normalized PDF coordinate tucked tightly to the left of the
+ * Vilna catchword (shomrat daf, e.g. הנודר on Taanit 6a) directly beneath the final
+ * Gemara/Mishnah line — even if the smaller catchword font was tagged as rashi/margin.
+ * Falls back to the leftmost word of the final Gemara/Mishnah row when no standalone
+ * catchword row exists.
+ */
+export function computeNextAmudCatchwordPosition(
+  hotspots: VilnaPdfHotspot[]
+): { leftPct: number; topPct: number; anchorHeightPct: number; anchorWord: string } | null {
+  const mainSpots = hotspots.filter(
+    (h) =>
+      !h.isSmallMarker &&
+      (h.section === 'gemara' || h.section === 'mishnah') &&
+      /[\u05D0-\u05EA]/.test(h.cleanWord || h.word || '') &&
+      h.topPct >= 35
+  );
+  if (mainSpots.length === 0) return null;
+
+  let gemaraMaxBottom = -1;
+  let gemaraLeftEdge = 100;
+  let gemaraRightEdge = 0;
+  const heights: number[] = [];
+  for (const h of mainSpots) {
+    const b = h.topPct + h.heightPct;
+    if (b > gemaraMaxBottom) gemaraMaxBottom = b;
+    if (h.leftPct < gemaraLeftEdge) gemaraLeftEdge = h.leftPct;
+    if (h.leftPct + h.widthPct > gemaraRightEdge) gemaraRightEdge = h.leftPct + h.widthPct;
+    if (h.heightPct > 0.2) heights.push(h.heightPct);
+  }
+  heights.sort((a, b) => a - b);
+  const medianGemaraH = heights.length > 0 ? heights[Math.floor(heights.length / 2)] : 1.7;
+
+  const gemaraLastRow = mainSpots.filter(
+    (h) =>
+      gemaraMaxBottom - (h.topPct + h.heightPct) <=
+      Math.max(0.35, Math.min(0.65, medianGemaraH * 0.45))
+  );
+  if (gemaraLastRow.length === 0) return null;
+
+  const lastRowIds = new Set(gemaraLastRow.map((h) => h.id));
+  let lastRowLeftSpot = gemaraLastRow[0];
+  let lastRowLeft = gemaraLastRow[0].leftPct;
+  let lastRowRight = gemaraLastRow[0].leftPct + gemaraLastRow[0].widthPct;
+  for (let i = 1; i < gemaraLastRow.length; i += 1) {
+    const cand = gemaraLastRow[i];
+    if (cand.leftPct < lastRowLeft) lastRowLeft = cand.leftPct;
+    if (cand.leftPct + cand.widthPct > lastRowRight) lastRowRight = cand.leftPct + cand.widthPct;
+    if (
+      cand.leftPct < lastRowLeftSpot.leftPct - 0.1 ||
+      (Math.abs(cand.leftPct - lastRowLeftSpot.leftPct) <= 0.1 &&
+        cand.topPct > lastRowLeftSpot.topPct)
+    ) {
+      lastRowLeftSpot = cand;
+    }
+  }
+
+  // Look for a standalone catchword row (1–3 words) immediately beneath the final Gemara line,
+  // strictly inside the Gemara column (excluding side margins like Rabbeinu Chananel).
+  let anchorSpot = lastRowLeftSpot;
+  const candidateBandTop = gemaraMaxBottom - Math.max(0.5, medianGemaraH * 0.4);
+  const candidateBandBottom = gemaraMaxBottom + Math.max(2.6, medianGemaraH * 1.9);
+  const colMinLeft = Math.max(0, Math.min(gemaraLeftEdge, lastRowLeft) - 1.5);
+  const colMaxRight = Math.max(gemaraRightEdge, lastRowRight) + 0.8;
+  const minCatchwordH = Math.max(0.95, medianGemaraH * 0.72);
+  const belowInColumn = hotspots
+    .filter(
+      (h) =>
+        !h.isSmallMarker &&
+        h.section !== 'margin' &&
+        !lastRowIds.has(h.id) &&
+        /[\u05D0-\u05EA]/.test(h.cleanWord || h.word || '') &&
+        h.topPct >= candidateBandTop &&
+        h.topPct <= candidateBandBottom &&
+        h.heightPct >= minCatchwordH &&
+        h.leftPct >= colMinLeft &&
+        h.leftPct + h.widthPct <= colMaxRight
+    )
+    .sort((a, b) => a.topPct - b.topPct);
+
+  if (belowInColumn.length > 0) {
+    const firstRowTop = belowInColumn[0].topPct;
+    const firstRowH = Math.max(1.0, belowInColumn[0].heightPct);
+    const sameRowBand = (h: VilnaPdfHotspot) =>
+      Math.abs(h.topPct - firstRowTop) <= Math.max(0.65, firstRowH * 0.6);
+    const catchwordRow = belowInColumn.filter(sameRowBand);
+    // Count only words in the same horizontal cluster (gap < 3.0%) so separate Rashi columns
+    // across a gutter never disguise a catchword, while full Rashi rows underneath Gemara still
+    // count all their words (4+) even when extending past a short final Gemara line.
+    const sameLineAll = hotspots
+      .filter(
+        (h) =>
+          !h.isSmallMarker &&
+          h.section !== 'margin' &&
+          !lastRowIds.has(h.id) &&
+          /[\u05D0-\u05EA]/.test(h.cleanWord || h.word || '') &&
+          h.heightPct >= minCatchwordH &&
+          sameRowBand(h)
+      )
+      .sort((a, b) => a.leftPct - b.leftPct);
+    const anchorInLineIdx = sameLineAll.findIndex((h) => h.id === catchwordRow[0]?.id);
+    let clusterCount = catchwordRow.length;
+    if (anchorInLineIdx >= 0) {
+      let lo = anchorInLineIdx;
+      while (
+        lo > 0 &&
+        sameLineAll[lo].leftPct - (sameLineAll[lo - 1].leftPct + sameLineAll[lo - 1].widthPct) < 3.0
+      ) {
+        lo -= 1;
+      }
+      let hi = anchorInLineIdx;
+      while (
+        hi < sameLineAll.length - 1 &&
+        sameLineAll[hi + 1].leftPct - (sameLineAll[hi].leftPct + sameLineAll[hi].widthPct) < 3.0
+      ) {
+        hi += 1;
+      }
+      clusterCount = hi - lo + 1;
+    }
+    const isNearLeftEdge = catchwordRow.some(
+      (h) => h.leftPct <= Math.max(lastRowLeft + 12, gemaraLeftEdge + 12)
+    );
+    // Standalone Vilna catchwords have only 1–3 words on their line (unlike full Rashi rows).
+    if (
+      catchwordRow.length >= 1 &&
+      catchwordRow.length <= 3 &&
+      clusterCount <= 3 &&
+      isNearLeftEdge
+    ) {
+      let cwLeft = catchwordRow[0];
+      for (let i = 1; i < catchwordRow.length; i += 1) {
+        if (catchwordRow[i].leftPct < cwLeft.leftPct) {
+          cwLeft = catchwordRow[i];
+        }
+      }
+      anchorSpot = cwLeft;
+    }
+  }
+
+  return {
+    // Outer wrapper uses translate(-100%, -50%), so its right edge sits tightly beside the word.
+    // Hebrew printed glyphs sit in the lower portion of the padded PDF box (0.72 centers on the ink).
+    leftPct: Math.max(1.2, anchorSpot.leftPct - 0.55),
+    topPct: Math.min(97.5, Math.max(4, anchorSpot.topPct + anchorSpot.heightPct * 0.72)),
+    anchorHeightPct: anchorSpot.heightPct > 0.2 ? anchorSpot.heightPct : medianGemaraH,
+    anchorWord: (anchorSpot.cleanWord || anchorSpot.word || '').trim(),
+  };
 }
 
 interface VilnaHoverTooltipData {
@@ -2269,6 +2420,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   audioSyncAutoScroll = false,
   onHotspotsExtracted,
   onAudioSyncHotspotClick,
+  onNextAmud,
 }) => {
   const rashiFocusMaskId = useId();
   const prefersReducedMotion = useReducedMotion();
@@ -2577,6 +2729,11 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   useEffect(() => {
     onHotspotsExtracted?.(hotspots);
   }, [hotspots, onHotspotsExtracted]);
+
+  const nextAmudSpherePos = useMemo(() => {
+    if (isSiddurPdf || isEmbeddedInNoteWindow || !onNextAmud || hotspots.length === 0) return null;
+    return computeNextAmudCatchwordPosition(hotspots);
+  }, [hotspots, isSiddurPdf, isEmbeddedInNoteWindow, onNextAmud]);
 
   useEffect(() => {
     setInPlacePopup(null);
@@ -3554,25 +3711,74 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     );
     const snippetTokens = meaningfulTokens.length > 0 ? meaningfulTokens : rawTokens;
 
+    const isChavrutaLink = Boolean(
+      (deepLinkedSentenceId && deepLinkedSentenceId.startsWith('chav-')) ||
+        (deepLinkedCitationLabelHe && /חברותא|Perush Chavruta/i.test(deepLinkedCitationLabelHe))
+    );
+
     // 1. Try matching by exact sentence ID
     let targetLine =
       (deepLinkedSentenceId &&
         pdfLines.find((l) => l.sentence.id === deepLinkedSentenceId)) ||
       null;
+    let exactHitSpotIds: Set<string> | null = null;
 
-    // 2. Try matching by Hebrew snippet tokens using word-level + stem matching (never 2-letter substring collisions like 'של' inside 'משלהם')
+    // 2. Canonical ordered phrase matching via searchDaf (reuses wordsMatch + abbreviationSpan)
+    //    Splitting on ellipsis/newlines prevents separate quoted clauses from smearing together.
+    if (deepLinkedCitationSnippetHe && deepLinkedCitationSnippetHe.trim().length >= 3) {
+      const segments = deepLinkedCitationSnippetHe
+        .split(/(?:\.{2,}|…+|\r?\n+|•)/)
+        .map((s) => s.trim())
+        .filter((s) => s.replace(/[\u0591-\u05C7\s.:,;?!\-–—]/g, '').length >= 2);
+      const queryCandidates: string[] = [];
+      for (const seg of segments) {
+        queryCandidates.push(seg);
+        const segWords = seg.split(/\s+/).filter(Boolean);
+        if (segWords.length > 6) queryCandidates.push(segWords.slice(0, 6).join(' '));
+        if (segWords.length > 4) queryCandidates.push(segWords.slice(0, 4).join(' '));
+        if (segWords.length > 3) queryCandidates.push(segWords.slice(0, 3).join(' '));
+      }
+
+      const mainPool = hotspots.filter(
+        (h) => !h.isSmallMarker && (h.section === 'gemara' || h.section === 'mishnah')
+      );
+      const bodyPool = hotspots.filter(
+        (h) => !h.isSmallMarker && h.section !== 'header' && h.section !== 'margin'
+      );
+
+      let bestHit: DafSearchHit | null = null;
+      for (const pool of [mainPool, bodyPool]) {
+        if (pool.length === 0) continue;
+        for (const q of queryCandidates) {
+          const hits = searchDaf(pool, q, 6);
+          if (hits.length > 0) {
+            bestHit = hits[0];
+            break;
+          }
+        }
+        if (bestHit) break;
+      }
+
+      if (bestHit && bestHit.ids.length > 0) {
+        const hitSpotSet = new Set(bestHit.ids);
+        const firstHitSpot = hotspots.find((h) => hitSpotSet.has(h.id));
+        const hitLine = firstHitSpot
+          ? pdfLines.find((l) => l.rowId === firstHitSpot.rowId) || null
+          : null;
+        if (hitLine) {
+          targetLine = hitLine;
+          exactHitSpotIds = hitSpotSet;
+        }
+      }
+    }
+
+    // 3. Fallback word-level scoring using canonical wordsMatch (never 2-letter substring collisions)
     if (!targetLine && snippetTokens.length > 0) {
       let bestLine: PdfDafLine | null = null;
       let bestScore = 0;
-      const wordMatchesToken = (w: string, tok: string, stem: string): number => {
+      const wordMatchesToken = (w: string, tok: string): number => {
         if (w === tok) return tok.length >= 4 ? 6 : 4;
-        const wStem = stripHebrewPrefix(w);
-        if (stem.length >= 3 && (w === stem || wStem === stem || wStem === tok)) {
-          return stem.length >= 4 ? 4.5 : 3;
-        }
-        if (tok.length >= 4 && (w.includes(tok) || (w.length >= 4 && tok.includes(w)))) {
-          return 3;
-        }
+        if (wordsMatch(w, tok)) return tok.length >= 4 ? 4.5 : 3;
         return 0;
       };
       for (const line of pdfLines) {
@@ -3589,10 +3795,9 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           .filter((w) => w.length >= 2);
         let score = 0;
         for (const tok of snippetTokens) {
-          const stem = stripHebrewPrefix(tok);
           let lineHit = 0;
           for (const lw of lineWords) {
-            const pts = wordMatchesToken(lw, tok, stem);
+            const pts = wordMatchesToken(lw, tok);
             if (pts > lineHit) lineHit = pts;
           }
           if (lineHit > 0) {
@@ -3600,28 +3805,28 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
           } else {
             let sentHit = 0;
             for (const sw of sentWords) {
-              const pts = wordMatchesToken(sw, tok, stem) * 0.45;
+              const pts = wordMatchesToken(sw, tok) * 0.45;
               if (pts > sentHit) sentHit = pts;
             }
             score += sentHit;
           }
         }
-        // Slight preference for Gemara/Mishnah main column when scores are tied
+        // Prefer Gemara/Mishnah main column when scores are tied
         if (score > 0 && (line.section === 'gemara' || line.section === 'mishnah')) {
-          score += 0.5;
+          score += 1.0;
         }
         if (score > bestScore) {
           bestScore = score;
           bestLine = line;
         }
       }
-      if (bestLine && bestScore >= 2.5) {
+      if (bestLine && bestScore >= (isChavrutaLink ? 4.5 : 2.5)) {
         targetLine = bestLine;
       }
     }
 
-    // 3. Fallback to first Gemara or Mishnah line on the referenced Daf
-    if (!targetLine) {
+    // 4. For Chavruta links, refuse to jump blindly to line 1 if no real match was found.
+    if (!targetLine && !isChavrutaLink) {
       targetLine =
         pdfLines.find((l) => l.section === 'gemara') ||
         pdfLines.find((l) => l.section === 'mishnah') ||
@@ -3634,23 +3839,25 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     updateStoppedRow(targetLine.rowId);
 
     const rowHotspots = hotspots.filter((h) => h.rowId === targetLine!.rowId);
-    // Check if specific hotspots on the target row match our meaningful snippet tokens for tighter segment focus
-    const matchedRowSpots =
-      meaningfulTokens.length > 0
+    const matchedRowSpots = exactHitSpotIds
+      ? rowHotspots.filter((h) => exactHitSpotIds!.has(h.id))
+      : meaningfulTokens.length > 0
         ? rowHotspots.filter((h) =>
-            meaningfulTokens.some(
-              (tok) =>
-                h.cleanWord === tok ||
-                h.cleanWord.includes(tok) ||
-                tok.includes(h.cleanWord) ||
-                (stripHebrewPrefix(tok).length >= 3 &&
-                  h.cleanWord.includes(stripHebrewPrefix(tok)))
-            )
+            meaningfulTokens.some((tok) => wordsMatch(h.cleanWord, tok))
           )
         : [];
 
-    const focusSpots = matchedRowSpots.length >= 2 ? matchedRowSpots : rowHotspots;
-    const idSet = new Set<string>(rowHotspots.map((h) => h.id));
+    const focusSpots =
+      exactHitSpotIds && matchedRowSpots.length >= 1
+        ? matchedRowSpots
+        : matchedRowSpots.length >= 2
+          ? matchedRowSpots
+          : rowHotspots;
+    const idSet = new Set<string>(
+      (exactHitSpotIds && matchedRowSpots.length >= 1 ? matchedRowSpots : rowHotspots).map(
+        (h) => h.id
+      )
+    );
 
     let boxLeft = targetLine.leftPct;
     let boxTop = targetLine.topPct;
@@ -9057,6 +9264,62 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
                 />
               );
             })}
+
+            {/* Compact bottom-dock-style dark-gold rotating next-amud globe orb sized to the catchword */}
+            {nextAmudSpherePos && onNextAmud && !loadingPdf && !pdfLoadFailed && (
+              <div
+                style={{
+                  left: `${nextAmudSpherePos.leftPct}%`,
+                  top: `${nextAmudSpherePos.topPct}%`,
+                  height: `${Math.min(2.2, Math.max(1.0, nextAmudSpherePos.anchorHeightPct * 0.78))}%`,
+                  aspectRatio: '1 / 1',
+                  transform: 'translate(-100%, -50%)',
+                }}
+                className="absolute z-40 pointer-events-none"
+              >
+                <motion.button
+                  type="button"
+                  data-raw-btn="true"
+                  data-testid="vilna-next-amud-sphere"
+                  data-vilna-next-amud-sphere="true"
+                  data-anchor-word={nextAmudSpherePos.anchorWord}
+                  aria-label="შემდეგ გვერდზე გადასვლა"
+                  title="შემდეგი გვერდი (ამუდი)"
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.78 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  whileHover={prefersReducedMotion ? undefined : { scale: 1.22 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onNextAmud();
+                  }}
+                  className="group relative w-full h-full pointer-events-auto cursor-pointer flex items-center justify-center rounded-full overflow-visible before:content-[''] before:absolute before:-inset-2.5 before:rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFC27C]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="crystal-orb crystal-orb-mini relative w-full h-full rounded-full flex items-center justify-center overflow-hidden"
+                  >
+                    <AxialRotatingSphereCanvas
+                      accentColor="#B58932"
+                      idx={3}
+                      staticFrame={Boolean(prefersReducedMotion)}
+                    />
+                    <ArrowLeft className="relative z-10 w-[58%] h-[58%] stroke-[2.35] shrink-0 text-[#DFC27C]" />
+                  </span>
+                </motion.button>
+              </div>
+            )}
           </div>
 
           {/* Smart 3D Crystal Capsule (Selection Preview, Copy, Explain & Highlight) */}

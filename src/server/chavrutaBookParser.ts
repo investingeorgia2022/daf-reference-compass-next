@@ -397,6 +397,7 @@ export function parseToratEmetSliceToPassages(
     text: string;
     section: "mishnah" | "gemara";
     boldPhrases: string[];
+    gemaraQuotes: string[];
     footnoteMarkers: string[];
   }> = [];
 
@@ -414,6 +415,24 @@ export function parseToratEmetSliceToPassages(
     const boldPhrases = [...trimmedChunk.matchAll(/<b[^>]*font-size:\s*20px[^>]*>([\s\S]*?)<\/b>/gi)]
       .map((b) => stripTagsPreserveMarkers(b[1] || ""))
       .filter((s) => s.length >= 2);
+    // Extract inline Gemara quote spans from Torat Emet <b> tags (both font-size:20px and
+    // regular bold quote phrases), skipping gray footnote badges and single-letter Hebrew prefixes (e.g. <b>ש</b>).
+    const extractedQuotes = [...trimmedChunk.matchAll(/<b(\b[^>]*)>([\s\S]*?)<\/b>/gi)]
+      .filter((m) => !/background-color:\s*RGB\(\s*216\s*,\s*216\s*,\s*216\s*\)/i.test(m[1] || ""))
+      .map((m) => stripTagsPreserveMarkers(m[2] || "").replace(/\[([0-9]{1,4}|[א-ת]{1,3})\]/g, " ").replace(/\s+/g, " ").trim())
+      .filter((q) => {
+        const lettersOnly = q.replace(/[^\u05D0-\u05EA]/g, "");
+        return lettersOnly.length >= 3 && q.split(/\s+/).filter(Boolean).length >= 1;
+      });
+    const uniqueChunkQuotes: string[] = [];
+    const seenChunkQuote = new Set<string>();
+    for (const q of [...boldPhrases, ...extractedQuotes]) {
+      const cleanQ = q.replace(/\[([0-9]{1,4}|[א-ת]{1,3})\]/g, " ").replace(/\s+/g, " ").trim();
+      const lettersOnly = cleanQ.replace(/[^\u05D0-\u05EA]/g, "");
+      if (lettersOnly.length < 3 || seenChunkQuote.has(cleanQ)) continue;
+      seenChunkQuote.add(cleanQ);
+      uniqueChunkQuotes.push(cleanQ);
+    }
 
     const text = stripTagsPreserveMarkers(trimmedChunk)
       .replace(/^דף\s+[א-ת]{1,4}\s*[-–]\s*[אב]\s*/, "")
@@ -432,6 +451,7 @@ export function parseToratEmetSliceToPassages(
       text,
       section: isMishnah ? "mishnah" : "gemara",
       boldPhrases,
+      gemaraQuotes: uniqueChunkQuotes,
       footnoteMarkers: markers.filter(Boolean),
     });
   }
@@ -464,11 +484,23 @@ export function parseToratEmetSliceToPassages(
       }
     }
 
+    const groupQuotes: string[] = [];
+    const seenGroupQuotes = new Set<string>();
+    for (const para of group) {
+      for (const q of para.gemaraQuotes) {
+        if (!seenGroupQuotes.has(q)) {
+          seenGroupQuotes.add(q);
+          groupQuotes.push(q);
+        }
+      }
+    }
+
     passages.push({
       id: `chav-te-${tractateId}-${dafId}-${idx}`,
       section: group[0]?.section || "gemara",
       dibburHamatchil: cleanDh || `פירוש חברותא — קטע ${idx}`,
       ...(sourcePhrase ? { sourcePhraseHe: sourcePhrase } : {}),
+      ...(groupQuotes.length > 0 ? { gemaraQuotesHe: groupQuotes } : {}),
       paragraphsHe: group.map((g) => g.text),
       footnotes: groupFootnotes,
       translationHe: group.map((g) => g.text).join("\n\n"),
@@ -546,7 +578,7 @@ async function fetchSefariaBiurFallback(
         id: `chav-sef-${tractateId}-${dafId}-${i + 1}`,
         section: "gemara",
         dibburHamatchil: anchor || `ביאור על הדף — קטע ${i + 1}`,
-        ...(anchor ? { sourcePhraseHe: anchor } : {}),
+        ...(anchor ? { sourcePhraseHe: anchor, gemaraQuotesHe: [anchor] } : {}),
         paragraphsHe: lines,
         footnotes: [],
         translationHe: lines.join("\n\n"),

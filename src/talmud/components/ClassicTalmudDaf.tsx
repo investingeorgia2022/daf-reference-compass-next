@@ -49,14 +49,17 @@ import { normalizeHebrewWord } from '../data/lexicon';
 import { TRACTATES, generateDafListForTractate } from '../data/tractates';
 import { CURATED_DAPIM } from '../data/curatedDapim';
 import {
+  buildSearchWordTokens,
   extractChavrutaAnchorSnippetHe,
   fetchLiveChavrutaForDaf,
   findMatchingChavrutaPassageId,
+  findMatchingDafSentenceForChavruta,
   getCachedLiveChavruta,
   getChavrutaCommentaryForDaf,
   loadChavrutaForDaf,
   type LiveChavrutaPayload,
 } from '../data/chavrutaCommentary';
+import { wordsMatch } from '../utils/dibburHamatchilMatcher';
 import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { Talmud3DViewer } from './Talmud3DViewer';
 import { ReadingLineGuide } from './ReadingLineGuide';
@@ -1279,34 +1282,85 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     return loadedChavruta.items;
   }, [dafData.chavruta, loadedChavruta.items]);
 
+  const suppressNextChavrutaAutoSyncRef = useRef<number>(0);
+  const performTargetScrollRef = useRef<
+    ((targetEl: HTMLElement | null, refStr?: string, cause?: string) => void) | null
+  >(null);
+
   const matchedChavrutaPassageId = useMemo(() => {
     const query = activeDafReadingLine?.lineTextHe || '';
     if (!query || query.trim().length < 3) return null;
-    return findMatchingChavrutaPassageId(effectiveChavruta, query);
+    return findMatchingChavrutaPassageId(effectiveChavruta, query, {
+      section: activeDafReadingLine?.section,
+      sentenceId: activeDafReadingLine?.sentenceId,
+    });
   }, [effectiveChavruta, activeDafReadingLine]);
 
   const handleHighlightChavrutaPassage = useCallback(
     (sentId: string) => {
       if (!sentId) return;
       const item = effectiveChavruta.find((c) => c.id === sentId);
-      setDeepLinkedSentenceId(sentId);
+      const candidates = [...(effectiveMishnah || []), ...(effectiveGemara || [])];
+      const resolvedMatch = item
+        ? findMatchingDafSentenceForChavruta(item, candidates, {
+            preferredSection: item.chavrutaSection,
+          })
+        : null;
+      const resolvedSentenceId = resolvedMatch?.sentence?.id || sentId;
+      const snippetHe =
+        resolvedMatch?.matchedPhraseHe || (item ? extractChavrutaAnchorSnippetHe(item) : '');
+      const cleanLabelHe = item?.dibburHamatchil || 'פירוש חברותא';
+      const targetSectionId =
+        resolvedMatch?.sentence?.source === 'mishnah'
+          ? 'daf-section-mishnah'
+          : 'daf-section-gemara';
+
+      // Prevent the resulting Daf line focus from bouncing right back into Chavruta scroll
+      suppressNextChavrutaAutoSyncRef.current = Date.now() + 900;
+
+      setDeepLinkedSentenceId(resolvedSentenceId);
+      setDeepLinkedSnippet(snippetHe || null);
       if (item) {
-        const snippetHe = extractChavrutaAnchorSnippetHe(item);
-        if (snippetHe) {
-          setDeepLinkedSnippet(snippetHe);
-        }
         setActiveDeepLinkInfo({
-          type: 'gemara-ref',
-          labelHe: item.dibburHamatchil || 'פירוש חברותא',
-          labelKa: 'ფერუშ ხავრუთას მონაკვეთი',
-          targetTractateId: dafData.tractateId,
-          targetDafId: dafData.dafId,
+          id: `chav-link-${item.id}`,
+          citeHe: cleanLabelHe,
+          citeEn: 'Perush Chavruta',
+          tractateId: dafData.tractateId,
+          dafId: dafData.dafId,
+          targetSectionId,
+          targetSectionLabelKa: 'ფერუშ ხავრუთას მონაკვეთი',
+          targetSentenceId: resolvedSentenceId,
           targetSnippetHe: snippetHe,
         });
       }
       setDeepLinkTriggerSeq((prev) => prev + 1);
+
+      // In Text Daf view (when the Vilna PDF canvas is not actively visible), smoothly scroll
+      // to the matched Gemara/Mishnah sentence element.
+      if (typeof window !== 'undefined' && resolvedMatch?.sentence?.id) {
+        const targetId = resolvedMatch.sentence.id;
+        window.requestAnimationFrame(() => {
+          const pdfCanvas = document.querySelector('#talmud-daf-folio-anchor canvas');
+          const pdfVisible =
+            pdfCanvas instanceof HTMLElement && pdfCanvas.getBoundingClientRect().height > 120;
+          if (!pdfVisible) {
+            const targetEl =
+              document.getElementById(`sentence-${targetId}`) ||
+              (document.querySelector(`[data-sentence-id="${targetId}"]`) as HTMLElement | null);
+            if (targetEl) {
+              performTargetScrollRef.current?.(targetEl, cleanLabelHe, 'chavruta-to-text-daf');
+            }
+          }
+        });
+      }
     },
-    [effectiveChavruta, dafData.tractateId, dafData.dafId]
+    [
+      effectiveChavruta,
+      effectiveMishnah,
+      effectiveGemara,
+      dafData.tractateId,
+      dafData.dafId,
+    ]
   );
 
   useEffect(() => {
@@ -1315,6 +1369,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   }, [highlightedSentenceId, handleHighlightChavrutaPassage]);
 
   useEffect(() => {
+    if (Date.now() < suppressNextChavrutaAutoSyncRef.current) return;
     if (perushChavrutaOpen || dafLayoutMode === 'chavruta-cards' || showBelowDaf) {
       setChavrutaAnchorSyncSeq((prev) => prev + 1);
     }
@@ -1325,6 +1380,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     showBelowDaf,
     dafData.tractateId,
     dafData.dafId,
+    activeDafReadingLine,
   ]);
 
   // Ensure complete, authentic Vilna Shas Rashi commentary segments so the Upper Column AND Lower Stepped "Knee" (ברך) are always richly populated
@@ -2212,6 +2268,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
     },
     [isDafFullViewport]
   );
+
+  performTargetScrollRef.current = performTargetScroll;
 
   // Requirement 1: ResizeObserver to re-calculate scroll anchor positions after Sefaria text rendering completes
   // Accounts for dynamic height changes caused by images, long commentary blocks, or translated Georgian text
@@ -3134,10 +3192,17 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
       const rawHe = sentence.hebrewText || sentence.hebrew || '';
       const displayText = formatHebrewText(rawHe);
       const words = displayText.split(/\s+/).filter(Boolean);
-      const effectiveSearchQuery = searchHighlightQuery || deepLinkedSnippet || '';
-      const cleanSearchQuery = effectiveSearchQuery
-        ? normalizeHebrewWord(effectiveSearchQuery)
-        : '';
+      const rawSearchQuery = (searchHighlightQuery || '').trim();
+      const cleanShortSearchQuery =
+        rawSearchQuery && rawSearchQuery.split(/\s+/).length <= 2
+          ? normalizeHebrewWord(rawSearchQuery)
+          : '';
+      const snippetWordTokens =
+        !cleanShortSearchQuery && deepLinkedSnippet
+          ? buildSearchWordTokens(deepLinkedSnippet).slice(0, 14)
+          : rawSearchQuery
+            ? buildSearchWordTokens(rawSearchQuery).slice(0, 14)
+            : [];
 
       return (
         <span
@@ -3284,9 +3349,12 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                   selectedTarget?.cleanWord === clean &&
                   selectedTarget?.word === word);
               const isWordSearchMatch =
-                cleanSearchQuery.length >= 2 &&
-                clean.length >= 2 &&
-                (clean.includes(cleanSearchQuery) || cleanSearchQuery.includes(clean));
+                (cleanShortSearchQuery.length >= 2 &&
+                  clean.length >= 2 &&
+                  (clean.includes(cleanShortSearchQuery) || cleanShortSearchQuery.includes(clean))) ||
+                (isDeepLinkedTarget &&
+                  clean.length >= 2 &&
+                  snippetWordTokens.some((tok) => wordsMatch(clean, tok)));
               const isLeadWord = boldFirstWord && idx === 0 && !sentence.dibburHamatchil;
               const citeEntry = wordCitationMap.get(idx);
               const inlineDeepLink = citeEntry?.link || null;
@@ -3517,6 +3585,27 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                         rect,
                         isInsideSefariaAll ? 'sentence-ka' : 'word-ka'
                       );
+                      if (
+                        sentence.source === 'gemara' ||
+                        sentence.source === 'mishnah' ||
+                        sentence.source === 'rashi' ||
+                        sentence.source === 'tosafot'
+                      ) {
+                        const winStart = Math.max(0, idx - 3);
+                        const winEnd = Math.min(words.length, idx + 7);
+                        const contextPhraseHe =
+                          (activeRangeForSent && isWordActive && selectedText.split(/\s+/).length >= 2
+                            ? selectedText
+                            : words.slice(winStart, winEnd).join(' ')) ||
+                          sentence.hebrewText ||
+                          '';
+                        handleActiveReadingLineChange({
+                          rowId: `html-${sentence.id}`,
+                          section: sentence.source,
+                          lineTextHe: contextPhraseHe,
+                          sentenceId: sentence.id,
+                        });
+                      }
                       if (isInsideSefariaAll) {
                         onOpenWordNote?.();
                       }
@@ -5009,7 +5098,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             externalStoppedRowStepTrigger={effectiveStoppedRowStepTrigger}
             deepLinkedSentenceId={deepLinkedSentenceId}
             deepLinkedCitationLabelHe={
-              activeDeepLinkInfo
+              activeDeepLinkInfo && activeDeepLinkInfo.citeHe
                 ? `${activeDeepLinkInfo.citeEn ? `${activeDeepLinkInfo.citeEn} • ` : ''}${activeDeepLinkInfo.citeHe}`
                 : null
             }
@@ -5056,6 +5145,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             audioSyncAutoScroll={audioSyncAutoScroll}
             onHotspotsExtracted={setAudioSyncHotspots}
             onAudioSyncHotspotClick={handleAudioSyncHotspotClick}
+            onNextAmud={onNextAmud}
           />
               </Talmud3DViewer>
             </div>
@@ -5332,11 +5422,12 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                     headerNoteHe={loadedChavruta.headerNoteHe}
                     variant="cards"
                     isDark={isDark}
-                    fontScaleRatio={fontScaleRatio}
+                    fontScaleRatio={1}
                     compact
                     activePassageId={matchedChavrutaPassageId}
                     anchorSyncSeq={chavrutaAnchorSyncSeq}
                     activeDafAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+                    activeDafAnchorSection={activeDafReadingLine?.section}
                     onHighlightSentence={handleHighlightChavrutaPassage}
                     onOpenFullscreen={(item) =>
                       openSectionFullscreen(
@@ -5393,10 +5484,11 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           hasAuthenticDataset={loadedChavruta.hasDataset}
           headerNoteHe={loadedChavruta.headerNoteHe}
           isDark={isDark}
-          fontScaleRatio={fontScaleRatio}
+          fontScaleRatio={1}
           activePassageId={matchedChavrutaPassageId}
           anchorSyncSeq={chavrutaAnchorSyncSeq}
           activeDafAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+          activeDafAnchorSection={activeDafReadingLine?.section}
           onHighlightSentence={handleHighlightChavrutaPassage}
           onOpenFullscreen={(item) =>
             openSectionFullscreen(
@@ -5432,10 +5524,11 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             headerNoteHe={loadedChavruta.headerNoteHe}
             variant="side-by-side"
             isDark={isDark}
-            fontScaleRatio={fontScaleRatio}
+            fontScaleRatio={1}
             activePassageId={matchedChavrutaPassageId}
             anchorSyncSeq={chavrutaAnchorSyncSeq}
             activeDafAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+            activeDafAnchorSection={activeDafReadingLine?.section}
             onHighlightSentence={handleHighlightChavrutaPassage}
             onClose={() => setDafLayoutMode('vilna-classic')}
             onOpenFullscreen={(item) =>
@@ -5471,6 +5564,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           activeChavrutaPassageId={matchedChavrutaPassageId}
           chavrutaAnchorSyncSeq={chavrutaAnchorSyncSeq}
           activeChavrutaAnchorQueryHe={activeDafReadingLine?.lineTextHe || ''}
+          activeChavrutaAnchorSection={activeDafReadingLine?.section}
+          onHighlightChavrutaPassage={handleHighlightChavrutaPassage}
           dafMarkHe={dafMarkHe}
           tractateNameHe={tractateNameHe}
           tractateNameKa={tractateNameKa}
@@ -5583,7 +5678,12 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             }
             if (!ka) {
               try {
-                ka = await translateToGeorgianLive(he.slice(0, 3200), 'he');
+                ka = await translateToGeorgianLive(he.slice(0, 3200), 'iw', {
+                  tractate: dafData.tractateId,
+                  daf: dafData.dafId,
+                  section: 'meforshim',
+                  hebrewOriginal: he.slice(0, 3200),
+                });
               } catch {
                 ka = '';
               }

@@ -1049,10 +1049,16 @@ export const AxialRotatingSphereCanvas: React.FC<{
   accentColor: string;
   idx?: number;
   lightMode?: boolean;
-}> = ({ accentColor, idx = 0, lightMode = false }) => {
+  staticFrame?: boolean;
+}> = ({ accentColor, idx = 0, lightMode = false, staticFrame = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    const prefersReducedMotion =
+      staticFrame ||
+      (typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     let animId = 0;
     let currentYaw = idx * 0.85;
     const pitch = 0.22;
@@ -1061,16 +1067,20 @@ export const AxialRotatingSphereCanvas: React.FC<{
 
     let lastDraw = 0;
     const render = (now = 0) => {
-      if (now - lastDraw < MINI_SPHERE_FRAME_MS || document.hidden) {
+      if (!prefersReducedMotion && (now - lastDraw < MINI_SPHERE_FRAME_MS || document.hidden)) {
         animId = requestAnimationFrame(render);
         return;
       }
       lastDraw = now;
-      currentYaw += rotSpeed * 2.4 * (MINI_SPHERE_FRAME_MS / 40);
+      if (!prefersReducedMotion) {
+        currentYaw += rotSpeed * 2.4 * (MINI_SPHERE_FRAME_MS / 40);
+      }
       const canvas = canvasRef.current;
       if (canvas && !canvas.isConnected) return;
       if (!canvas) {
-        animId = requestAnimationFrame(render);
+        if (!prefersReducedMotion) {
+          animId = requestAnimationFrame(render);
+        }
         return;
       }
 
@@ -1211,12 +1221,18 @@ export const AxialRotatingSphereCanvas: React.FC<{
       }
 
       ctx.restore();
-      animId = requestAnimationFrame(render);
+      if (!prefersReducedMotion) {
+        animId = requestAnimationFrame(render);
+      }
     };
 
+    if (prefersReducedMotion) {
+      render(0);
+      return;
+    }
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [accentColor, idx, lightMode]);
+  }, [accentColor, idx, lightMode, staticFrame]);
 
   return (
     <canvas

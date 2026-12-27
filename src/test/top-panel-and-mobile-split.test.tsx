@@ -244,4 +244,46 @@ describe('Top panel launch visibility & mobile 55%/45% vertical Chavruta split',
     expect(screen.getByTestId('chavruta-mobile-split-footer')).toBeTruthy();
     expect(screen.getByTestId('mock-rabbi-stage')).toBeTruthy();
   });
+
+  it('keeps the main top header visible on scroll/wheel/touch and hides/reveals strictly via bottom-edge handle swipe or tap', () => {
+    render(<TalmudApp />);
+    fireEvent.click(screen.getByText('enter-talmud'));
+
+    const header = document.querySelector('header[data-crystal-bar="true"]')!;
+    expect(header.className).toContain('translate-y-0');
+    expect(header.className).not.toContain('-translate-y-full');
+
+    // Scroll, wheel, and touch moves must NEVER hide the top header
+    fireEvent.scroll(window);
+    fireEvent.wheel(window, { deltaY: 160 });
+    fireEvent.touchStart(window, { touches: [{ clientX: 120, clientY: 320 }] });
+    fireEvent.touchMove(window, { touches: [{ clientX: 120, clientY: 140 }] });
+    expect(header.className).toContain('translate-y-0');
+    expect(header.className).not.toContain('-translate-y-full');
+
+    // Clicking the subtle bottom-edge handle hides the top header and renders the collapsed top-edge handle
+    const visibleHandle = screen.getByTestId('top-header-swipe-handle');
+    fireEvent.click(visibleHandle);
+    expect(header.className).toContain('-translate-y-full');
+
+    const collapsedHandle = screen.getByTestId('top-header-collapsed-handle');
+    expect(collapsedHandle).toBeTruthy();
+
+    // Swiping down on the collapsed handle reveals the top header again
+    fireEvent.touchStart(collapsedHandle, { touches: [{ clientX: 120, clientY: 4 }] });
+    fireEvent.touchMove(collapsedHandle, { touches: [{ clientX: 120, clientY: 42 }] });
+    fireEvent.touchEnd(collapsedHandle, { changedTouches: [{ clientX: 120, clientY: 42 }] });
+    expect(header.className).toContain('translate-y-0');
+    expect(header.className).not.toContain('-translate-y-full');
+
+    // Swiping up directly on the header hides it again
+    fireEvent.touchStart(header, { touches: [{ clientX: 120, clientY: 42 }] });
+    fireEvent.touchMove(header, { touches: [{ clientX: 120, clientY: 6 }] });
+    fireEvent.touchEnd(header, { changedTouches: [{ clientX: 120, clientY: 6 }] });
+    expect(header.className).toContain('-translate-y-full');
+
+    // Tapping the collapsed handle brings it back
+    fireEvent.click(screen.getByTestId('top-header-collapsed-handle'));
+    expect(header.className).toContain('translate-y-0');
+  });
 });

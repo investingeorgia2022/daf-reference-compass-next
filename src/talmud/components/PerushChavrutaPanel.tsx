@@ -20,7 +20,9 @@ import {
 import type { ChavrutaFootnote, TalmudSentence } from "../types/talmud";
 import {
   findMatchingChavrutaPassageId,
-  parseChavrutaParagraphTokens,
+  parseChavrutaParagraphRichTokens,
+  prepareChavrutaQuoteSources,
+  type ChavrutaPreparedQuoteSources,
 } from "../data/chavrutaCommentary";
 import * as georgianTranslator from "../utils/georgianTranslator";
 import {
@@ -34,8 +36,24 @@ import {
 } from "../utils/sefariaAudioStorage";
 import { SefariaAudioHighlightText } from "./SefariaAudioHighlightText";
 
-const CHAVRUTA_KA_CACHE_KEY = "talmud_chavruta_ka_cache_v1";
+const CHAVRUTA_KA_CACHE_KEY = "talmud_chavruta_ka_cache_v2";
+const CHAVRUTA_TEXT_SCALE_KEY = "talmud_chavruta_text_scale_v1";
 const MAX_KA_CACHE_ENTRIES = 160;
+
+const clampChavrutaScale = (v: number): number =>
+  Number(Math.max(0.75, Math.min(2.2, Number.isFinite(v) ? v : 1)).toFixed(2));
+
+function readPersistedChavrutaScale(): number {
+  if (typeof window === "undefined") return 1;
+  try {
+    const raw = window.localStorage.getItem(CHAVRUTA_TEXT_SCALE_KEY);
+    if (!raw) return 1;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? clampChavrutaScale(parsed) : 1;
+  } catch {
+    return 1;
+  }
+}
 
 const safeSanitizeKa = (text: string): string => {
   try {
@@ -93,15 +111,24 @@ async function translateChavrutaHebrewToKa(
     translateWithTorahTalmudSpecServer?: (
       text: string,
       opts: {
-        tractateId?: string;
-        dafId?: string;
-        dafMarkHe?: string;
+        tractate?: string;
+        daf?: string;
+        headingHe?: string;
         sectionType?: string;
         targetLang?: string;
         hebrewOriginal?: string;
       }
     ) => Promise<string>;
-    translateToGeorgianLive?: (text: string, sl?: "iw" | "he" | "en" | "auto") => Promise<string>;
+    translateToGeorgianLive?: (
+      text: string,
+      sl?: "iw" | "en" | "auto",
+      context?: {
+        tractate?: string;
+        daf?: string;
+        section?: string;
+        hebrewOriginal?: string;
+      }
+    ) => Promise<string>;
   };
 
   if (typeof translatorMod.translateWithTorahTalmudSpecServer === "function") {
@@ -109,9 +136,8 @@ async function translateChavrutaHebrewToKa(
       const serverRes = await translatorMod.translateWithTorahTalmudSpecServer(
         cleanHe.slice(0, 5600),
         {
-          tractateId: meta.tractateId,
-          dafId: meta.dafId,
-          dafMarkHe: meta.dafMarkHe || meta.dafId,
+          tractate: meta.tractateId,
+          daf: meta.dafId,
           sectionType: "meforshim",
           targetLang: "ka",
           hebrewOriginal: cleanHe.slice(0, 5600),
@@ -128,7 +154,16 @@ async function translateChavrutaHebrewToKa(
 
   if (typeof translatorMod.translateToGeorgianLive === "function") {
     try {
-      const liveRes = await translatorMod.translateToGeorgianLive(cleanHe.slice(0, 3200), "he");
+      const liveRes = await translatorMod.translateToGeorgianLive(
+        cleanHe.slice(0, 3200),
+        "iw",
+        {
+          tractate: meta.tractateId,
+          daf: meta.dafId,
+          section: "meforshim",
+          hebrewOriginal: cleanHe.slice(0, 3200),
+        }
+      );
       const cleanLive = safeSanitizeKa(liveRes || "").trim();
       if (cleanLive && /[\u10A0-\u10FF]/.test(cleanLive)) {
         return cleanLive;
@@ -160,6 +195,7 @@ export interface PerushChavrutaPanelProps {
   activePassageId?: string | null | undefined;
   anchorSyncSeq?: number | undefined;
   activeDafAnchorQueryHe?: string | undefined;
+  activeDafAnchorSection?: string | undefined;
   onHighlightSentence?: ((sentenceId: string) => void) | undefined;
   onOpenFullscreen?: ((item: TalmudSentence) => void) | undefined;
   onClose?: (() => void) | undefined;
@@ -201,6 +237,7 @@ export interface PerushChavrutaDrawerProps {
   activePassageId?: string | null | undefined;
   anchorSyncSeq?: number | undefined;
   activeDafAnchorQueryHe?: string | undefined;
+  activeDafAnchorSection?: string | undefined;
   onHighlightSentence?: ((sentenceId: string) => void) | undefined;
   onOpenFullscreen?: ((item: TalmudSentence) => void) | undefined;
 }
@@ -208,6 +245,34 @@ export interface PerushChavrutaDrawerProps {
 const HEBREW_SERIF_STYLE: React.CSSProperties = {
   fontFamily: "'Frank Ruhl Libre', 'David Libre', 'Noto Serif Hebrew', Georgia, serif",
 };
+
+function scrollElementWithinContainer(el: HTMLElement | null, panelRoot: HTMLElement | null): void {
+  if (!el || typeof window === "undefined") return;
+  let cur: HTMLElement | null = el.parentElement;
+  let scrollParent: HTMLElement | null = null;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const style = window.getComputedStyle(cur);
+    const overflowY = style.overflowY;
+    if ((overflowY === "auto" || overflowY === "scroll") && cur.scrollHeight > cur.clientHeight + 8) {
+      scrollParent = cur;
+      break;
+    }
+    if (panelRoot && cur === panelRoot.parentElement && scrollParent) break;
+    cur = cur.parentElement;
+  }
+  if (!scrollParent) return;
+  const parentRect = scrollParent.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+  const targetTop = Math.max(0, scrollParent.scrollTop + (elRect.top - parentRect.top) - 12);
+  const reduced =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  try {
+    scrollParent.scrollTo({ top: targetTop, behavior: reduced ? "auto" : "smooth" });
+  } catch {
+    scrollParent.scrollTop = targetTop;
+  }
+}
 
 export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
   tractateId,
@@ -223,11 +288,12 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
   headerNoteHe,
   variant = "cards",
   isDark,
-  fontScaleRatio = 1,
+  fontScaleRatio: _ignoredDafFontScaleRatio = 1,
   compact = false,
   activePassageId = null,
   anchorSyncSeq = 0,
   activeDafAnchorQueryHe = "",
+  activeDafAnchorSection,
   onHighlightSentence,
   onOpenFullscreen,
   onClose,
@@ -239,10 +305,12 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
       return activePassageId;
     }
     if (activeDafAnchorQueryHe && activeDafAnchorQueryHe.trim().length >= 3) {
-      return findMatchingChavrutaPassageId(chavrutaItems, activeDafAnchorQueryHe);
+      return findMatchingChavrutaPassageId(chavrutaItems, activeDafAnchorQueryHe, {
+        section: activeDafAnchorSection,
+      });
     }
     return null;
-  }, [activePassageId, activeDafAnchorQueryHe, chavrutaItems]);
+  }, [activePassageId, activeDafAnchorQueryHe, activeDafAnchorSection, chavrutaItems]);
 
   const [expandedPassages, setExpandedPassages] = useState<Record<string, boolean>>(() => {
     const initialTarget = resolvedAnchorPassageId || chavrutaItems[0]?.id;
@@ -253,7 +321,16 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
   );
   const [expandedFootnotes, setExpandedFootnotes] = useState<Record<string, boolean>>({});
   const [showGeorgian, setShowGeorgian] = useState<boolean>(true);
-  const [localTextScale, setLocalTextScale] = useState<number>(1);
+  const [localTextScale, setLocalTextScale] = useState<number>(() => readPersistedChavrutaScale());
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(CHAVRUTA_TEXT_SCALE_KEY, String(clampChavrutaScale(localTextScale)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [localTextScale]);
   const [activeFootnote, setActiveFootnote] = useState<{
     itemId: string;
     marker: string;
@@ -313,7 +390,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
   useEffect(() => {
     const el = panelRootRef.current;
     if (!el || typeof window === "undefined") return;
-    const clampScale = (v: number) => Number(Math.max(0.75, Math.min(2.2, v)).toFixed(2));
+    const clampScale = clampChavrutaScale;
 
     const handleWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
@@ -391,9 +468,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
       if (resolvedAnchorPassageId && typeof window !== "undefined") {
         window.requestAnimationFrame(() => {
           const el = passageRefs.current.get(resolvedAnchorPassageId);
-          if (el && typeof el.scrollIntoView === "function") {
-            el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }
+          scrollElementWithinContainer(el || null, panelRootRef.current);
         });
       }
       return;
@@ -410,9 +485,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
         if (typeof window !== "undefined") {
           window.requestAnimationFrame(() => {
             const el = passageRefs.current.get(resolvedAnchorPassageId);
-            if (el && typeof el.scrollIntoView === "function") {
-              el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            }
+            scrollElementWithinContainer(el || null, panelRootRef.current);
           });
         }
         return;
@@ -762,7 +835,8 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
   const accentText = isDark ? "text-[#F5B951]" : "text-[#8B4D18]";
   const hairlineRule = isDark ? "border-[#C49A6C]/20" : "border-[#8B5A2B]/20";
 
-  const effectiveScale = fontScaleRatio * localTextScale;
+  // Intentionally decoupled from Daf fontScaleRatio/zoom so both panes scale independently
+  const effectiveScale = clampChavrutaScale(localTextScale);
   const bodySizePx = Math.max(12, Math.min(34, Math.round((compact ? 15 : 16) * effectiveScale)));
   const headingSizePx = Math.max(13, Math.min(28, Math.round(15 * effectiveScale)));
   const snippetSizePx = Math.max(11, Math.min(30, Math.round(14 * effectiveScale)));
@@ -774,6 +848,8 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
     paragraphText: string,
     itemId: string,
     footnotes: ChavrutaFootnote[],
+    quoteSources: ChavrutaPreparedQuoteSources,
+    cursorState: { sourcePhraseCursor: number },
     ttsHighlightOpts?: {
       activeHeAudio: boolean;
       isPlaying: boolean;
@@ -782,30 +858,47 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
       spokenText: string;
     }
   ) => {
-    const tokens = parseChavrutaParagraphTokens(paragraphText);
+    const tokens = parseChavrutaParagraphRichTokens(
+      paragraphText,
+      undefined,
+      quoteSources,
+      cursorState
+    );
     const footnoteSet = new Set(footnotes.map((fn) => fn.marker));
 
     return tokens.map((tok, idx) => {
-      if (tok.type === "text") {
-        if (ttsHighlightOpts?.activeHeAudio) {
+      if (tok.type === "text" || tok.type === "gemara-quote") {
+        const inner = ttsHighlightOpts?.activeHeAudio ? (
+          <SefariaAudioHighlightText
+            text={tok.value}
+            lang="he"
+            active={true}
+            isPlaying={ttsHighlightOpts.isPlaying}
+            activeWordIndex={ttsHighlightOpts.activeWordIndex}
+            activeSentenceIndex={ttsHighlightOpts.activeSentenceIndex}
+            highlightWord={audioSettings.highlightWord}
+            highlightSentence={audioSettings.highlightSentence}
+            autoScroll={audioSettings.autoScroll}
+            spokenText={ttsHighlightOpts.spokenText}
+            isDarkTheme={isDark}
+          />
+        ) : (
+          tok.value
+        );
+        if (tok.type === "gemara-quote") {
           return (
-            <SefariaAudioHighlightText
+            <span
               key={idx}
-              text={tok.value}
-              lang="he"
-              active={true}
-              isPlaying={ttsHighlightOpts.isPlaying}
-              activeWordIndex={ttsHighlightOpts.activeWordIndex}
-              activeSentenceIndex={ttsHighlightOpts.activeSentenceIndex}
-              highlightWord={audioSettings.highlightWord}
-              highlightSentence={audioSettings.highlightSentence}
-              autoScroll={audioSettings.autoScroll}
-              spokenText={ttsHighlightOpts.spokenText}
-              isDarkTheme={isDark}
-            />
+              data-chavruta-gemara-quote="true"
+              className={`font-bold text-[1.12em] leading-[1.7] ${
+                isDark ? "text-[#F5B951] tracking-[0.005em]" : "text-[#8B4D18]"
+              }`}
+            >
+              {inner}
+            </span>
           );
         }
-        return <React.Fragment key={idx}>{tok.value}</React.Fragment>;
+        return <React.Fragment key={idx}>{inner}</React.Fragment>;
       }
       const hasNote = footnoteSet.has(tok.value);
       const isSelected = activeFootnote?.itemId === itemId && activeFootnote?.marker === tok.value;
@@ -858,18 +951,19 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
       style={{ touchAction: "pan-y" }}
       className={`w-full min-w-0 max-w-full overflow-x-clip space-y-3 ${compact ? "" : "rounded-2xl border p-3 sm:p-5 " + panelSurface}`}
     >
-      {/* Editorial Header Bar */}
+      {/* Editorial Header Bar: full-width title row above a compact recessed control bar */}
       <div
-        className={`flex min-w-0 max-w-full flex-wrap items-start sm:items-center justify-between gap-2 pb-3 border-b ${hairlineRule}`}
+        data-chavruta-top-header="true"
+        className={`flex flex-col min-w-0 max-w-full gap-2 pb-2.5 border-b ${hairlineRule}`}
       >
-        <div className="min-w-0 max-w-full flex-1 space-y-0.5">
-          <div className="flex min-w-0 items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <div className="w-full min-w-0 max-w-full space-y-0.5">
+          <div className="flex w-full min-w-0 items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <h4
                 dir="rtl"
                 lang="he"
                 style={HEBREW_SERIF_STYLE}
-                className={`font-bold text-base sm:text-lg break-words ${isDark ? "text-[#F6EFE4]" : "text-[#22170E]"}`}
+                className={`font-bold text-base sm:text-lg leading-snug break-words ${isDark ? "text-[#F6EFE4]" : "text-[#22170E]"}`}
               >
                 פירוש חברותא • {tractateNameHe} {dafMarkHe || dafId}
               </h4>
@@ -884,7 +978,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 onClick={onClose}
                 aria-label="פירוש חברותא დახურვა"
                 title="ხავრუთას ტექსტის დახურვა"
-                className={`min-h-[32px] min-w-[32px] shrink-0 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                className={`min-h-[30px] min-w-[30px] shrink-0 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
                   isDark
                     ? "bg-[#251B14] border-[#C49A6C]/35 text-[#F6EFE4] hover:bg-[#31231A]"
                     : "bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#22170E] hover:bg-[#F5EEDB]"
@@ -899,17 +993,24 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
               dir="rtl"
               lang="he"
               style={HEBREW_SERIF_STYLE}
-              className={`text-xs leading-relaxed break-words ${mutedText}`}
+              className={`w-full text-xs leading-relaxed break-words ${mutedText}`}
             >
               {headerNoteHe}
             </p>
           )}
         </div>
 
-        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:w-auto">
+        <div
+          data-chavruta-top-action-bar="true"
+          className={`flex w-full min-w-0 max-w-full flex-wrap items-center gap-1 rounded-xl px-1.5 py-1 border ${
+            isDark
+              ? "bg-gradient-to-b from-[#0E0A07]/92 to-[#1D150F]/82 border-[#C69E4B]/30 shadow-[inset_0_2px_5px_rgba(0,0,0,0.68),0_1px_0_rgba(245,185,81,0.12)]"
+              : "bg-gradient-to-b from-[#EFE3CA]/90 to-[#F9F2E4]/95 border-[#8B5A2B]/28 shadow-[inset_0_1px_4px_rgba(88,54,24,0.16),0_1px_0_rgba(255,255,255,0.75)]"
+          }`}
+        >
           {/* Isolated Chavruta Text-Only Zoom Controls */}
           <div
-            className={`inline-flex items-center rounded-lg border overflow-hidden ${
+            className={`inline-flex h-7 items-center rounded-lg border overflow-hidden ${
               isDark ? "bg-[#251B14] border-[#C49A6C]/30" : "bg-[#FFFDF8] border-[#8B5A2B]/30"
             }`}
             title="ხავრუთას ტექსტის ზომის შეცვლა (მხოლოდ ამ ველში)"
@@ -921,7 +1022,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 setLocalTextScale((s) => Number(Math.max(0.75, s - 0.1).toFixed(2)))
               }
               aria-label="ტექსტის დაპატარავება"
-              className={`min-h-[30px] px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
+              className={`h-full px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
                 isDark ? "text-[#E8D8C3] hover:bg-[#31231A]" : "text-[#4A2E1B] hover:bg-[#F5EEDB]"
               }`}
             >
@@ -932,7 +1033,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
               data-testid="chavruta-zoom-reset"
               onClick={() => setLocalTextScale(1)}
               aria-label="ტექსტის საწყისი ზომა"
-              className={`min-h-[30px] px-1.5 text-[10.5px] font-mono font-bold tabular-nums border-x cursor-pointer ${
+              className={`h-full px-1.5 text-[10.5px] font-mono font-bold tabular-nums border-x cursor-pointer ${
                 isDark
                   ? "border-[#C49A6C]/20 text-[#F5B951]"
                   : "border-[#8B5A2B]/20 text-[#8B4D18]"
@@ -947,7 +1048,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 setLocalTextScale((s) => Number(Math.min(2.2, s + 0.1).toFixed(2)))
               }
               aria-label="ტექსტის გადიდება"
-              className={`min-h-[30px] px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
+              className={`h-full px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
                 isDark ? "text-[#E8D8C3] hover:bg-[#31231A]" : "text-[#4A2E1B] hover:bg-[#F5EEDB]"
               }`}
             >
@@ -969,7 +1070,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                   }
                 }}
                 aria-label="ებრაული აუდიო კითხვა"
-                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
                   isHeSessionActive
                     ? "bg-[#8B4D18] border-[#C49A6C] text-[#FAF5EB]"
                     : isDark
@@ -979,9 +1080,9 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 title="მიმდინარე მონაკვეთის ებრაულად წაკითხვა"
               >
                 {isHeSessionPlaying ? (
-                  <Pause className="w-3.5 h-3.5 shrink-0" />
+                  <Pause className="w-3 h-3 shrink-0" />
                 ) : (
-                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <Volume2 className="w-3 h-3 shrink-0" />
                 )}
                 <span>{isHeSessionPlaying ? "ებრ. პაუზა" : "ებრ. აუდიო"}</span>
               </button>
@@ -998,7 +1099,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                   }
                 }}
                 aria-label="ქართული აუდიო კითხვა"
-                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
                   isKaSessionActive
                     ? "bg-[#0F5A48] border-[#5EEAD4]/60 text-[#F0FDFA]"
                     : isDark
@@ -1008,9 +1109,9 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 title="მიმდინარე მონაკვეთის ქართული თარგმანის წაკითხვა"
               >
                 {isKaSessionPlaying ? (
-                  <Pause className="w-3.5 h-3.5 shrink-0" />
+                  <Pause className="w-3 h-3 shrink-0" />
                 ) : (
-                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <Volume2 className="w-3 h-3 shrink-0" />
                 )}
                 <span>{isKaSessionPlaying ? "ქარ. პაუზა" : "ქარ. აუდიო"}</span>
               </button>
@@ -1021,7 +1122,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
             type="button"
             onClick={() => setShowGeorgian((v) => !v)}
             aria-pressed={showGeorgian}
-            className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+            className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
               showGeorgian
                 ? isDark
                   ? "bg-[#38271B] border-[#C49A6C]/50 text-[#F5B951]"
@@ -1032,7 +1133,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
             }`}
             title="ქართული განმარტების ჩვენება / დამალვა"
           >
-            <Languages className="w-3.5 h-3.5 shrink-0" />
+            <Languages className="w-3 h-3 shrink-0" />
             <span>ქართული</span>
           </button>
 
@@ -1040,7 +1141,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
             <button
               type="button"
               onClick={toggleAllPassages}
-              className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+              className={`h-7 px-2 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                 isDark
                   ? "bg-[#251B14] hover:bg-[#31231A] border-[#C49A6C]/30 text-[#F6EFE4]"
                   : "bg-[#FFFDF8] hover:bg-[#F5EEDB] border-[#8B5A2B]/30 text-[#22170E]"
@@ -1114,6 +1215,12 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
             const paragraphs = getParagraphsForItem(item);
             const fallbackGemara = gemaraSentences[idx]?.hebrewText || gemaraSentences[idx]?.hebrew;
             const sourceSnippetHe = item.chavrutaSourcePhraseHe || fallbackGemara || "";
+            const preparedQuoteSources = prepareChavrutaQuoteSources({
+              gemaraQuotesHe: item.chavrutaGemaraQuotesHe,
+              sourcePhraseHe: item.chavrutaSourcePhraseHe,
+              gemaraSentences,
+            });
+            const passageQuoteCursor = { sourcePhraseCursor: 0 };
 
             const staticTranslationKa = (item.translationKa || "").trim();
             const resolvedTranslationKa =
@@ -1163,9 +1270,10 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                     : ""
                 }`}
               >
-                {/* Passage Accordion Header */}
+                {/* Passage Accordion Header — Full-width RTL title row above compact recessed crystal control bar */}
                 <div
-                  className={`flex items-start justify-between gap-2 px-3.5 py-2.5 ${
+                  data-chavruta-card-header="true"
+                  className={`flex flex-col gap-1.5 px-3 py-2 min-w-0 ${
                     isExpanded ? `border-b ${hairlineRule}` : ""
                   }`}
                 >
@@ -1173,7 +1281,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                     type="button"
                     aria-expanded={isExpanded}
                     onClick={() => handleTogglePassage(item.id)}
-                    className="flex-1 min-w-0 text-right cursor-pointer"
+                    className="w-full min-w-0 text-right cursor-pointer py-0.5 rounded-md focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]/70"
                   >
                     <div
                       dir="rtl"
@@ -1182,13 +1290,20 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                         ...HEBREW_SERIF_STYLE,
                         fontSize: `${headingSizePx}px`,
                       }}
-                      className={`font-bold leading-snug ${accentText}`}
+                      className={`font-bold leading-snug break-words ${accentText}`}
                     >
                       {item.dibburHamatchil || `פירוש חברותא — קטע ${idx + 1}`}
                     </div>
                   </button>
 
-                  <div className="flex min-w-0 max-w-full items-center gap-1 flex-wrap justify-end">
+                  <div
+                    data-chavruta-action-bar="true"
+                    className={`w-full min-w-0 flex items-center justify-end gap-1 flex-wrap rounded-xl px-1 py-0.5 border ${
+                      isDark
+                        ? "bg-gradient-to-b from-[#0E0A07]/92 to-[#1D150F]/82 border-[#C69E4B]/30 shadow-[inset_0_2px_5px_rgba(0,0,0,0.68),0_1px_0_rgba(245,185,81,0.12)]"
+                        : "bg-gradient-to-b from-[#EFE3CA]/90 to-[#F9F2E4]/95 border-[#8B5A2B]/28 shadow-[inset_0_1px_4px_rgba(88,54,24,0.16),0_1px_0_rgba(255,255,255,0.75)]"
+                    }`}
+                  >
                     <button
                       type="button"
                       data-testid={`chavruta-passage-audio-he-${item.id}`}
@@ -1209,18 +1324,18 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                           : "ამ მონაკვეთის ებრაულად წაკითხვა"
                       }
                       title="ამ მონაკვეთის ებრაული აუდიო"
-                      className={`h-7 px-1.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      className={`h-6 px-2 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                         activeHeAudio
-                          ? "bg-[#8B4D18] text-[#FAF5EB] border-[#C49A6C]"
+                          ? "bg-[#8B4D18] text-[#FAF5EB] border-[#C49A6C] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]"
                           : isDark
-                            ? "bg-[#1D130D] border-[#C49A6C]/25 text-[#F5B951] hover:bg-[#31231A]"
-                            : "bg-[#FBF7F0] border-[#8B5A2B]/25 text-[#8B4D18] hover:bg-[#EFE3CA]"
+                            ? "bg-[#221710]/90 border-[#C69E4B]/32 text-[#F5C77E] hover:bg-[#332318]"
+                            : "bg-[#FFFBF2] border-[#8B5A2B]/28 text-[#7A3F10] hover:bg-[#EFE2C8]"
                       }`}
                     >
                       {activeHeAudio && isThisAudioPlaying ? (
-                        <Pause className="w-3 h-3 shrink-0" />
+                        <Pause className="w-2.5 h-2.5 shrink-0" />
                       ) : (
-                        <Volume2 className="w-3 h-3 shrink-0" />
+                        <Volume2 className="w-2.5 h-2.5 shrink-0" />
                       )}
                       <span>ებრ.</span>
                     </button>
@@ -1246,18 +1361,18 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                           : "ამ მონაკვეთის ქართულად წაკითხვა"
                       }
                       title="ამ მონაკვეთის ქართული აუდიო"
-                      className={`h-7 px-1.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      className={`h-6 px-2 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                         activeKaAudio
-                          ? "bg-[#0F5A48] text-[#F0FDFA] border-[#5EEAD4]/60"
+                          ? "bg-[#0F5A48] text-[#F0FDFA] border-[#5EEAD4]/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
                           : isDark
-                            ? "bg-[#172824] border-[#5EEAD4]/30 text-[#5EEAD4] hover:bg-[#1E3530]"
-                            : "bg-[#F0FDF9] border-[#0F766E]/30 text-[#0F766E] hover:bg-[#CCFBF1]"
+                            ? "bg-[#142521]/90 border-[#5EEAD4]/32 text-[#7CEAD8] hover:bg-[#1C332E]"
+                            : "bg-[#F0FDF9] border-[#0F766E]/28 text-[#0F6B64] hover:bg-[#D2F7EC]"
                       }`}
                     >
                       {activeKaAudio && isThisAudioPlaying ? (
-                        <Pause className="w-3 h-3 shrink-0" />
+                        <Pause className="w-2.5 h-2.5 shrink-0" />
                       ) : (
-                        <Volume2 className="w-3 h-3 shrink-0" />
+                        <Volume2 className="w-2.5 h-2.5 shrink-0" />
                       )}
                       <span>ქარ.</span>
                     </button>
@@ -1272,35 +1387,36 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                         }}
                         aria-label="დაფზე მონიშვნა"
                         title="შესაბამისი ადგილის მონიშვნა ვილნის დაფზე"
-                        className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                        className={`h-6 w-6 rounded-lg border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                           isActiveAnchor
                             ? "bg-[#8B4D18] text-[#FAF5EB] border-[#C49A6C]"
                             : isDark
-                              ? "bg-[#1D130D] border-[#C49A6C]/25 text-[#E8D8C3] hover:bg-[#31231A]"
-                              : "bg-[#FBF7F0] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE3CA]"
+                              ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#E8D8C3] hover:bg-[#332318]"
+                              : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE2C8]"
                         }`}
                       >
-                        <Crosshair className="w-3.5 h-3.5" />
+                        <Crosshair className="w-3 h-3" />
                       </button>
                     )}
 
                     {hasFootnotes && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setExpandedFootnotes((prev) => ({
                             ...prev,
                             [item.id]: !prev[item.id],
-                          }))
-                        }
-                        className={`min-h-[28px] px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                          }));
+                        }}
+                        className={`h-6 px-2 rounded-lg border text-[10px] font-bold inline-flex items-center cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                           footnotesOpen
                             ? isDark
-                              ? "bg-[#38271B] border-[#C49A6C]/50 text-[#F5B951]"
-                              : "bg-[#EADBC0] border-[#8B5A2B]/40 text-[#4A2E1B]"
+                              ? "bg-[#38271B] border-[#C69E4B]/55 text-[#F5B951]"
+                              : "bg-[#E7D5B4] border-[#8B5A2B]/42 text-[#4A2E1B]"
                             : isDark
-                              ? "bg-[#1D130D] border-[#C49A6C]/25 text-[#CBB89D]"
-                              : "bg-[#FBF7F0] border-[#8B5A2B]/25 text-[#6A4F38]"
+                              ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#D6C2A5] hover:bg-[#332318]"
+                              : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#5E432C] hover:bg-[#EFE2C8]"
                         }`}
                         title="שוליים והערות"
                       >
@@ -1317,30 +1433,33 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                         }}
                         aria-label="მთელ ეკრანზე გახსნა"
                         title="მთელ ეკრანზე გახსნა"
-                        className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                        className={`h-6 w-6 rounded-lg border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                           isDark
-                            ? "bg-[#1D130D] border-[#C49A6C]/25 text-[#E8D8C3] hover:bg-[#31231A]"
-                            : "bg-[#FBF7F0] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE3CA]"
+                            ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#E8D8C3] hover:bg-[#332318]"
+                            : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE2C8]"
                         }`}
                       >
-                        <Maximize2 className="w-3.5 h-3.5" />
+                        <Maximize2 className="w-3 h-3" />
                       </button>
                     )}
 
                     <button
                       type="button"
-                      onClick={() => handleTogglePassage(item.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTogglePassage(item.id);
+                      }}
                       aria-label={isExpanded ? "ჩაკეცვა" : "გაშლა"}
-                      className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                      className={`h-6 w-6 rounded-lg border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                         isDark
-                          ? "bg-[#1D130D] border-[#C49A6C]/25 text-[#E8D8C3] hover:bg-[#31231A]"
-                          : "bg-[#FBF7F0] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE3CA]"
+                          ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#E8D8C3] hover:bg-[#332318]"
+                          : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE2C8]"
                       }`}
                     >
                       {isExpanded ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
+                        <ChevronUp className="w-3 h-3" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
+                        <ChevronDown className="w-3 h-3" />
                       )}
                     </button>
                   </div>
@@ -1361,14 +1480,36 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 min-w-0">
                         {/* Talmud Source Phrase (Placed visually on Right in desktop RTL flow) */}
                         <div
-                          className={`lg:col-span-5 lg:order-2 rounded-xl border p-3 space-y-1.5 min-w-0 ${subSurface}`}
+                          role={onHighlightSentence ? "button" : undefined}
+                          tabIndex={onHighlightSentence ? 0 : undefined}
+                          data-chavruta-quote-sync={item.id}
+                          title={onHighlightSentence ? "შესაბამისი ადგილის მონიშვნა დაფზე" : undefined}
+                          onClick={(e) => {
+                            if (!onHighlightSentence) return;
+                            e.stopPropagation();
+                            handleFocusPassageOnDaf(item.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (!onHighlightSentence) return;
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleFocusPassageOnDaf(item.id);
+                            }
+                          }}
+                          className={`lg:col-span-5 lg:order-2 rounded-xl border p-3 space-y-1.5 min-w-0 transition-colors ${subSurface} ${
+                            onHighlightSentence
+                              ? "cursor-pointer hover:border-[#8B4D18]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B4D18]/50"
+                              : ""
+                          }`}
                         >
                           <div
                             dir="rtl"
                             lang="he"
-                            className={`text-[11px] font-bold tracking-wide pb-1 border-b ${hairlineRule} ${mutedText}`}
+                            className={`text-[11px] font-bold tracking-wide pb-1 border-b flex items-center justify-between gap-2 ${hairlineRule} ${mutedText}`}
                           >
-                            {item.chavrutaSection === "mishnah" ? "מתניתין" : "גמרא על אתר"}
+                            <span>{item.chavrutaSection === "mishnah" ? "מתניתין" : "גמרא על אתר"}</span>
+                            {onHighlightSentence && <Crosshair className="w-3 h-3 opacity-70 shrink-0" />}
                           </div>
                           <p
                             dir="rtl"
@@ -1407,6 +1548,8 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                                 p,
                                 item.id,
                                 footnotes,
+                                preparedQuoteSources,
+                                passageQuoteCursor,
                                 paragraphs.length === 1
                                   ? {
                                       activeHeAudio,
@@ -1425,16 +1568,40 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                       <div className="space-y-2.5 min-w-0">
                         {sourceSnippetHe && (
                           <div
+                            role={onHighlightSentence ? "button" : undefined}
+                            tabIndex={onHighlightSentence ? 0 : undefined}
+                            data-chavruta-quote-sync={item.id}
+                            title={onHighlightSentence ? "შესაბამისი ადგილის მონიშვნა დაფზე" : undefined}
+                            onClick={(e) => {
+                              if (!onHighlightSentence) return;
+                              e.stopPropagation();
+                              handleFocusPassageOnDaf(item.id);
+                            }}
+                            onKeyDown={(e) => {
+                              if (!onHighlightSentence) return;
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleFocusPassageOnDaf(item.id);
+                              }
+                            }}
                             dir="rtl"
                             lang="he"
                             style={{
                               ...HEBREW_SERIF_STYLE,
                               fontSize: `${snippetSizePx}px`,
                             }}
-                            className={`rounded-lg border px-3 py-2 leading-relaxed ${subSurface}`}
+                            className={`rounded-lg border px-3 py-2 leading-relaxed transition-colors ${subSurface} ${
+                              onHighlightSentence
+                                ? "cursor-pointer hover:border-[#8B4D18]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B4D18]/50"
+                                : ""
+                            }`}
                           >
                             <span className={`font-bold ml-1.5 ${mutedText}`}>לשון הגמרא:</span>
                             <span>{sourceSnippetHe}</span>
+                            {onHighlightSentence && (
+                              <Crosshair className="inline-block w-3 h-3 mr-1.5 opacity-65 align-middle" />
+                            )}
                           </div>
                         )}
 
@@ -1453,6 +1620,8 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                               p,
                               item.id,
                               footnotes,
+                              preparedQuoteSources,
+                              passageQuoteCursor,
                               paragraphs.length === 1
                                 ? {
                                     activeHeAudio,
@@ -1784,10 +1953,11 @@ export const PerushChavrutaDrawer: React.FC<PerushChavrutaDrawerProps> = ({
   hasAuthenticDataset = false,
   headerNoteHe,
   isDark,
-  fontScaleRatio = 1,
+  fontScaleRatio: _ignoredDafFontScaleRatio = 1,
   activePassageId = null,
   anchorSyncSeq = 0,
   activeDafAnchorQueryHe = "",
+  activeDafAnchorSection,
   onHighlightSentence,
   onOpenFullscreen,
 }) => {
@@ -1920,11 +2090,12 @@ export const PerushChavrutaDrawer: React.FC<PerushChavrutaDrawerProps> = ({
             headerNoteHe={headerNoteHe}
             variant="cards"
             isDark={isDark}
-            fontScaleRatio={fontScaleRatio}
+            fontScaleRatio={1}
             compact
             activePassageId={activePassageId}
             anchorSyncSeq={anchorSyncSeq}
             activeDafAnchorQueryHe={activeDafAnchorQueryHe}
+            activeDafAnchorSection={activeDafAnchorSection}
             onHighlightSentence={onHighlightSentence}
             onOpenFullscreen={onOpenFullscreen}
           />

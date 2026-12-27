@@ -200,6 +200,7 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
   );
   const [isLoadingChavruta, setIsLoadingChavruta] = useState<boolean>(false);
   const [smartDafAnchorQueryHe, setSmartDafAnchorQueryHe] = useState<string>('');
+  const [smartDafAnchorSection, setSmartDafAnchorSection] = useState<string | undefined>(undefined);
   const [smartChavrutaSyncSeq, setSmartChavrutaSyncSeq] = useState<number>(0);
 
   useEffect(() => {
@@ -209,6 +210,7 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
         tractateId?: string;
         dafId?: string;
         lineTextHe?: string;
+        section?: string;
       }>).detail;
       if (
         detail &&
@@ -217,6 +219,7 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
         typeof detail.lineTextHe === 'string'
       ) {
         setSmartDafAnchorQueryHe(detail.lineTextHe);
+        setSmartDafAnchorSection(detail.section || undefined);
       }
     };
     window.addEventListener('talmud-daf-reading-line-changed', onDafLineChanged);
@@ -229,7 +232,7 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
     if (activeTab === 'chavruta' && smartDafAnchorQueryHe.trim().length >= 3) {
       setSmartChavrutaSyncSeq((prev) => prev + 1);
     }
-  }, [activeTab, smartDafAnchorQueryHe]);
+  }, [activeTab, smartDafAnchorQueryHe, smartDafAnchorSection]);
 
   useEffect(() => {
     const cached = getCachedLiveChavruta(dafData.tractateId, dafData.dafId);
@@ -1175,6 +1178,7 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
                 isDark={isDark}
                 compact
                 activeDafAnchorQueryHe={smartDafAnchorQueryHe}
+                activeDafAnchorSection={smartDafAnchorSection}
                 anchorSyncSeq={smartChavrutaSyncSeq}
                 onHighlightSentence={onHighlightSentence}
                 onOpenFullscreen={(chav) => {

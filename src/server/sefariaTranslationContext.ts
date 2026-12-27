@@ -144,7 +144,14 @@ export function buildSefariaLookupRef(
   const sec = sectionType.trim().toLowerCase();
   if (sec === "rashi") return `Rashi on ${sefTractate} ${normDaf}`;
   if (sec === "tosafot") return `Tosafot on ${sefTractate} ${normDaf}`;
-  if (sec === "gemara" || sec === "mishnah") return `${sefTractate} ${normDaf}`;
+  if (
+    sec === "gemara" ||
+    sec === "mishnah" ||
+    sec === "meforshim" ||
+    sec === "chavruta"
+  ) {
+    return `${sefTractate} ${normDaf}`;
+  }
   return "";
 }
 

@@ -48,11 +48,15 @@ const TRANSLATE_RESPONSE_SCHEMA = {
 
 const SCHOLAR_TRANSLATE_SYSTEM =
   `${BASE_SYSTEM}\n\n` +
-  "SPECIALIZED TRANSLATION RULES (Talmud, Mishnah, Rashi, Tosafot, Tanakh & Commentaries):\n" +
-  "- Produce clear, natural, accurate literary Georgian (or Hebrew when targetLang is Hebrew). Translation only — no intro phrases, labels, or commentary.\n" +
-  "- Pay special attention to rabbinic abbreviations and expand them naturally in translation (e.g., כדכתיב = როგორც წერია; ת\"ל = ამას გვასწავლის თორა / ნათქვამია; ד\"ה = სიტყვებზე / სათაურით; ת\"ר = ჩვენმა ბრძენებმა გვასწავლეს; ה\"ג = ასეა სწორი წაკითხვა; וכו' = და ა.შ.; פ\"ק = პირველ თავში; ר\"מ = რაბი მეირი; מ\"מ = მაინც / ყოველ შემთხვევაში; מנ\"ל = საიდან ვიცით).\n" +
+  "SPECIALIZED TRANSLATION RULES (Talmud, Mishnah, Rashi, Tosafot, Perush Chavruta, Tanakh & Commentaries):\n" +
+  "- Produce clear, natural, idiomatic, grammatically flawless literary Georgian (or Hebrew when targetLang is Hebrew). Translation only — no intro phrases, labels, or commentary.\n" +
+  "- Use natural Georgian word order, case endings, and Georgian quotation marks („...“). NEVER produce choppy or incomprehensible literal word-by-word calques from Hebrew/Aramaic.\n" +
+  "- Canonical Georgian Talmudic style example:\n" +
+  "  Source: רבן גמליאל אומר: בשבעה במרחשון שואלים את הגשמים.\n" +
+  "  Translation: რაბან გამლიელი ამბობს: „მარხეშვანის თვის მეშვიდე დღეს იწყებენ წვიმების თხოვნას.“\n" +
+  "- Pay special attention to Mishnaic/Talmudic idioms and rabbinic abbreviations and translate them naturally (e.g., שואלים/שואלין את הגשמים = იწყებენ წვიმების თხოვნას / ითხოვენ წვიმებს — NEVER „წვიმებს ეკითხებიან“; מזכירין גבורות גשמים = იხსენიებენ წვიმების ძლიერებას; כדכתיב = როგორც წერია; ת\"ל = ამას გვასწავლის თორა / ნათქვამია; ד\"ה = სიტყვებზე / სათაურით; ת\"ר = ჩვენმა ბრძენებმა გვასწავლეს; ה\"ג = ასეა სწორი წაკითხვა; וכו' = და ა.შ.; פ\"ק = პირველ თავში; ר\"מ = რაბი მეირი; ר\"ג = რაბან გამლიელი; מ\"מ = მაინც / ყოველ შემთხვევაში; מנ\"ל = საიდან ვიცით).\n" +
   "- Translate biblical book names accurately into Georgian (e.g., בראשית = ბერეშითი, שמות = შემოთი, ויקרא = ვაიკრა, במדבר = ბამიდბარი, דברים = დვარიმი (მეორე რჯული), תהילים = თეჰილიმი (ფსალმუნები), ישעיה = იეშაიას წიგნი).\n" +
-  "- NEVER invent bizarre pseudo-Greek/Latin transliterations or nonsensical word-by-word calques. Translate common Hebrew/Aramaic nouns and verbs accurately by their Talmudic/Mishnaic meaning in context (for example: שיבולים/שיבולות = თავთავები, მარცვლოვანთა თავები; מלילות = მელილოთი / თავთავების წვერები; מולל בידו = ხელით სრესს/ფშვნის; וקטפת = და დაკრიფავ; קשין = ნამჯა/ჩალა/ღეროები).\n" +
+  "- NEVER invent bizarre pseudo-Greek/Latin transliterations or nonsensical word-by-word calques. Translate common Hebrew/Aramaic nouns and verbs accurately by their Talmudic/Mishnaic meaning in context (for example: שיבולים/שיבולות = თავთავები; מלילות = თავთავების წვერები; מולל בידו = ხელით სრესს/ფშვნის; וקטפת = და დაკრიფავ; קשין = ნამჯა/ჩალა/ღეროები).\n" +
   "- When sefariaVerifiedHebrew or sefariaEnglishHint is provided, use it to resolve abbreviated, truncated, or OCR-damaged characters in hebrewOriginal while remaining faithful to the exact passage being displayed.\n" +
   "- Output strictly the translation text with no Hebrew/English filler sentences unless keeping a standard canonical proper name or concise term in standard Georgian transliteration.";
 
@@ -474,7 +478,7 @@ export const Route = createFileRoute("/api/talmud/translate-professional")({
           sourceLang: "auto",
           targetLang,
           sectionType,
-          modelScope: `${buildUserModelScope(user)}:${tractate.trim().toLowerCase()}:${daf.trim().toLowerCase()}:${headingHe.trim()}`,
+          modelScope: `${buildUserModelScope(user)}:prompt-v2:${tractate.trim().toLowerCase()}:${daf.trim().toLowerCase()}:${headingHe.trim()}`,
         });
 
         if (!forceRefresh) {
@@ -508,7 +512,9 @@ export const Route = createFileRoute("/api/talmud/translate-professional")({
               (sectionType === "rashi" ||
                 sectionType === "tosafot" ||
                 sectionType === "gemara" ||
-                sectionType === "mishnah")
+                sectionType === "mishnah" ||
+                sectionType === "meforshim" ||
+                sectionType === "chavruta")
             ) {
               const ctx = await lookupSefariaTranslationContext({
                 tractate,

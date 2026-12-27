@@ -144,6 +144,7 @@ export interface ChavrutaDafPassage {
   section?: 'mishnah' | 'gemara';
   dibburHamatchil: string;
   sourcePhraseHe?: string;
+  gemaraQuotesHe?: string[];
   paragraphsHe: string[];
   footnotes?: ChavrutaFootnote[];
   translationHe?: string;
@@ -182,6 +183,7 @@ export interface TalmudSentence {
   chavrutaFootnotes?: ChavrutaFootnote[];
   chavrutaParagraphsHe?: string[];
   chavrutaSourcePhraseHe?: string;
+  chavrutaGemaraQuotesHe?: string[];
   chavrutaSection?: 'mishnah' | 'gemara';
   chavrutaIsFallback?: boolean;
   chavrutaHasDataset?: boolean;

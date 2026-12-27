@@ -56,6 +56,8 @@ interface TalmudBelowDafSectionsProps {
   activeChavrutaPassageId?: string | null;
   chavrutaAnchorSyncSeq?: number;
   activeChavrutaAnchorQueryHe?: string;
+  activeChavrutaAnchorSection?: string;
+  onHighlightChavrutaPassage?: (sentId: string) => void;
   dafMarkHe?: string;
   tractateNameHe: string;
   tractateNameKa: string;
@@ -183,6 +185,8 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
   activeChavrutaPassageId = null,
   chavrutaAnchorSyncSeq = 0,
   activeChavrutaAnchorQueryHe = '',
+  activeChavrutaAnchorSection,
+  onHighlightChavrutaPassage,
   tractateNameHe,
   tractateNameKa,
   isDark,
@@ -2701,12 +2705,18 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
               headerNoteHe={chavrutaHeaderNoteHe ?? chavrutaData.headerNoteHe}
               variant="side-by-side"
               isDark={isDark}
-              fontScaleRatio={fontScaleRatio}
+              fontScaleRatio={1}
               activePassageId={activeChavrutaPassageId}
               anchorSyncSeq={chavrutaAnchorSyncSeq}
               activeDafAnchorQueryHe={activeChavrutaAnchorQueryHe}
+              activeDafAnchorSection={activeChavrutaAnchorSection}
               onHighlightSentence={(sentId) => {
-                if (sentId) onSetDeepLinkedSentenceId(sentId);
+                if (!sentId) return;
+                if (onHighlightChavrutaPassage) {
+                  onHighlightChavrutaPassage(sentId);
+                } else {
+                  onSetDeepLinkedSentenceId(sentId);
+                }
               }}
               onOpenFullscreen={(item) =>
                 onOpenSectionFullscreen(
