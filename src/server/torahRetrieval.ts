@@ -492,7 +492,10 @@ export function findMissingExplicitTorahRefs(
 ): string[] {
   const normalize = (value: string) => value.toLowerCase().replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
   const retrieved = new Set(sources.map((source) => normalize(source.canonicalRef)));
-  return extractCandidateRefs(query).filter((ref) => !retrieved.has(normalize(ref)));
+  const requiredRefs = [
+    ...new Set([...extractCandidateRefs(query), ...buildFocusedHalachicRefs(query)]),
+  ];
+  return requiredRefs.filter((ref) => !retrieved.has(normalize(ref)));
 }
 
 /** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
