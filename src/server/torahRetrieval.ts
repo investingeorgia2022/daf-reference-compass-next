@@ -80,7 +80,7 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
   const clean = (raw || '').toLowerCase();
   if (clean === 'sephardic' || clean === 'ashkenazi') return clean;
   if (
-    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf hachaim|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
+    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf hachaim|ben ish chai|ovadia|sephard|ספרד|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
       ref,
     )
   ) {
