@@ -72,6 +72,18 @@ export const SEFARIA_SHEET_CLOSE_THRESHOLD = DEFAULT_SHEET_CLOSE_THRESHOLD;
 export const SEFARIA_SHEET_MIN_RATIO = DEFAULT_SHEET_MIN_RATIO;
 export const SEFARIA_SHEET_MAX_RATIO = DEFAULT_SHEET_MAX_RATIO;
 
+export function filterSefariaCommentaryByAuthor<T extends Pick<SefariaLinkItem, 'commentatorEn'>>(
+  items: T[],
+  commentator?: 'Rashi' | 'Tosafot'
+): T[] {
+  if (!commentator) return items;
+  const requested = commentator.toLowerCase();
+  return items.filter((item) => {
+    const actual = String(item.commentatorEn || '').toLowerCase();
+    return actual === requested || actual.startsWith(`${requested} `);
+  });
+}
+
 /**
  * Resolves the final snap ratio (or 'close') after a drag release or flick gesture.
  */
@@ -528,13 +540,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     const categoryMatches = linkFilter === 'all'
       ? links
       : links.filter((l) => l.category === linkFilter);
-    const requestedCommentator = activeReq?.commentatorFilter?.toLowerCase();
-    if (!requestedCommentator) return categoryMatches;
-    return categoryMatches.filter((item) =>
-      item.commentatorEn.toLowerCase() === requestedCommentator ||
-      item.commentatorEn.toLowerCase().startsWith(`${requestedCommentator} `) ||
-      item.commentatorEn.toLowerCase().startsWith(`${requestedCommentator} on`)
-    );
+    return filterSefariaCommentaryByAuthor(categoryMatches, activeReq?.commentatorFilter);
   }, [links, linkFilter, activeReq?.commentatorFilter]);
 
   const activeSegTranslation = activeSegment ? translations[activeSegment.ref] : '';
