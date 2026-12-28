@@ -71,6 +71,16 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(canonicalSefariaPath('Shabbat 32a:1-2')).toBe('/Shabbat.32a.1-2');
     expect(canonicalSefariaPath('Genesis 1:1-2:3')).toBe('/Genesis.1.1-2.3');
   });
+  it('selects only the exact requested Hebrew edition from the v3 response', () => {
+    const versions = [
+      { language: 'en', versionTitle: 'English translation', text: ['In the beginning'] },
+      { language: 'he', versionTitle: 'Different Hebrew edition', text: ['בראשית'] },
+      { languageFamilyName: 'Hebrew', versionTitle: 'Requested Hebrew edition', text: ['בְּרֵאשִׁית'] },
+    ];
+    expect(selectHebrewVersion(versions, 'Requested Hebrew edition')?.text).toEqual(['בְּרֵאשִׁית']);
+    expect(selectHebrewVersion(versions, 'Missing edition')).toBeNull();
+    expect(selectHebrewVersion([{ language: 'en', versionTitle: 'Requested Hebrew edition' }], 'Requested Hebrew edition')).toBeNull();
+  });
   it('accepts encoded comma characters only when the decoded Sefaria path matches the canonical ref', () => {
     const canonical = 'Shulchan Arukh, Orach Chayim 263:1';
     const encodedUrl = 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim.263.1';
