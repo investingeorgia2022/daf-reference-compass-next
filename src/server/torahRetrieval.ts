@@ -466,7 +466,12 @@ export function extractCandidateRefs(query: string): string[] {
   // are evaluated before base works to prevent embedded-ref duplication.
   const sourceOrder = new Map<string, number>();
   for (const candidate of candidates) {
-    const index = normalizedQuery.toLowerCase().indexOf(candidate.toLowerCase());
+    let index = normalizedQuery.toLowerCase().indexOf(candidate.toLowerCase());
+    // Canonicalization can rename the matched label (e.g. Yerushalmi -> Jerusalem Talmud).
+    if (index < 0 && /^Jerusalem Talmud\\s+/i.test(candidate)) {
+      const sourceAlias = candidate.replace(/^Jerusalem Talmud\\s+/i, "Yerushalmi ");
+      index = normalizedQuery.toLowerCase().indexOf(sourceAlias.toLowerCase());
+    }
     sourceOrder.set(candidate, index < 0 ? Number.MAX_SAFE_INTEGER : index);
   }
   candidates.sort((a, b) => (sourceOrder.get(a) ?? 0) - (sourceOrder.get(b) ?? 0));
