@@ -2095,3 +2095,100 @@ html[data-color-palette="classic-sapphire"] [data-mini-globe-orb="true"] svg,
     min-height: 32px;
   }
 }
+
+
+/* Hybrid Beit Midrash — contextual breadcrumb above the sacred folio. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context {
+  position: relative;
+  z-index: 20;
+  padding-top: 9px;
+  padding-bottom: 7px;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 13px;
+  border: 1px solid rgba(185, 149, 80, 0.22);
+  border-radius: 13px;
+  background:
+    linear-gradient(105deg, rgba(216, 193, 141, 0.075), transparent 42%),
+    rgba(17, 23, 32, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-eyebrow {
+  color: var(--beit-gold-soft);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: rgba(239, 234, 222, 0.76);
+  font-size: 11px;
+  line-height: 1.35;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-breadcrumb strong {
+  color: #f0dfb8;
+  font-weight: 750;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-separator {
+  color: rgba(185, 149, 80, 0.55);
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(185, 149, 80, 0.38);
+  border-radius: 999px;
+  background: rgba(185, 149, 80, 0.09);
+  color: #e4d2aa;
+  font-size: 11px;
+  font-weight: 750;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger:hover {
+  border-color: rgba(216, 193, 141, 0.72);
+  background: rgba(185, 149, 80, 0.17);
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger:focus-visible {
+  outline: 2px solid var(--beit-gold-soft);
+  outline-offset: 3px;
+}
+@media (max-width: 520px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context {
+    padding: 6px 8px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+    min-height: 42px;
+    padding: 7px 9px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-eyebrow {
+    font-size: 7px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-breadcrumb {
+    gap: 4px;
+    font-size: 10px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger {
+    min-height: 31px;
+    padding-inline: 9px;
+    font-size: 10px;
+  }
+}
