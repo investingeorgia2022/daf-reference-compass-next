@@ -452,8 +452,14 @@ function validateOpinionEntries(
       .filter((part): part is string => Boolean(part))
       .map((part) => normalizeForQuoteMatch(part))
       .join(' ');
+    // Require whole-token / whole-phrase boundaries: a short name embedded inside
+    // an unrelated word must not count as evidence that the source cites that authority.
     const reportedAuthorityVerified = Boolean(
-      reportedAuthorityNeedle && sourcePassageText.includes(reportedAuthorityNeedle),
+      reportedAuthorityNeedle &&
+      (sourcePassageText === reportedAuthorityNeedle ||
+        sourcePassageText.startsWith(reportedAuthorityNeedle + ' ') ||
+        sourcePassageText.endsWith(' ' + reportedAuthorityNeedle) ||
+        sourcePassageText.includes(' ' + reportedAuthorityNeedle + ' ')),
     );
     const verifiedReportedAuthority = reportedAuthorityVerified ? rawReportedAuthority : undefined;
     const basis: TorahPositionBasis = rec['basis'] === 'explicit' ? 'explicit' : 'inferred';
