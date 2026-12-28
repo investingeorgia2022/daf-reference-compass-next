@@ -159,6 +159,7 @@ describe('Sefaria commentary source text disclosure', () => {
       />
     );
 
+    await screen.findByText('מאימתי קורין את שמע בערבית');
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Sefaria-მ წყაროს ბმული დააბრუნა, მაგრამ ტექსტი ამ მოთხოვნაში არ მოაწოდა.'
     );
@@ -205,6 +206,7 @@ describe('Sefaria commentary source text disclosure', () => {
       />
     );
 
+    await screen.findByText('מאימתי קורין את שמע בערבית');
     const rashiCard = screen.getByText('რაში').closest('article');
     expect(rashiCard).not.toBeNull();
     expect(within(rashiCard!).queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
