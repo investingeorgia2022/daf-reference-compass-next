@@ -61,6 +61,16 @@ export interface RetrievalOutput {
   usedFallback: boolean;
 }
 
+/** Returns a well-known author only when the canonical work title identifies that author unambiguously. */
+export function inferCanonicalAuthor(ref: string): string | undefined {
+  if (/kaf ha-?chay?im|כף החיים/i.test(ref)) return 'Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר)';
+  if (/mishnah berurah|משנה ברורה/i.test(ref)) return 'Rabbi Yisrael Meir Kagan (רבי ישראל מאיר הכהן)';
+  if (/eliyah? rabbah|אליהו רבה/i.test(ref)) return 'Rabbi Eliyahu Shapiro (רבי אליהו שפירא)';
+  if (/\brema\b|\br\.?m\.?a\.?\b|רמ״א|רמא/i.test(ref)) return 'Rabbi Moses Isserles (רבי משה איסרליש)';
+  if (/shulchan aru?kh|שולחן ערוך/i.test(ref) && !/harav|הרב/i.test(ref)) return 'Rabbi Joseph Karo (רבי יוסף קארו)';
+  return undefined;
+}
+
 function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
   const clean = (raw || '').toLowerCase();
   if (
@@ -963,7 +973,7 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
     siman: row.siman || parsedMeta.siman,
     seif: row.seif || parsedMeta.seif,
     seifKatan: parsedMeta.seifKatan,
-    author: row.author || undefined,
+    author: row.author || inferCanonicalAuthor(ref),
     tradition: normalizeTradition(row.tradition, ref),
     rulingKind: normalizeRulingKind(row.ruling_kind, ref),
     sourceLayer: classifySourceLayer(ref, corpus),
@@ -1044,6 +1054,7 @@ function mapSefariaResult(
     siman: parsedMeta.siman,
     seif: parsedMeta.seif,
     seifKatan: parsedMeta.seifKatan,
+    author: inferCanonicalAuthor(ref),
     tradition: normalizeTradition(undefined, ref),
     rulingKind: normalizeRulingKind(undefined, ref),
     sourceLayer: classifySourceLayer(ref, inferredCorpus),
