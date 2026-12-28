@@ -130,6 +130,12 @@ export interface VerifiedTorahCitation {
 }
 
 export interface TorahOpinionEntry {
+  /** Verified author of the retrieved work; distinct from any authority quoted inside it. */
+  sourceAuthor?: string | undefined;
+  /** Another authority explicitly named in the retrieved passage and text-matched by the validator. */
+  reportedAuthority?: string | undefined;
+  /** Whether reportedAuthority was found verbatim/normalized in the retrieved passage. */
+  reportedAuthorityVerified?: boolean | undefined;
   authority: string;
   workTitle: string;
   location: string;
@@ -206,17 +212,25 @@ export interface TorahDailyHalachaItem {
   originalHebrew?: string | undefined;
   explanation: string;
   practicalImplications?: string | undefined;
+  practicalImplicationsBasis?: 'source_based' | 'educational_inference' | undefined;
+  practicalImplicationsSourceIds?: string[] | undefined;
   comprehensionQuestion?: string | undefined;
   sourceIds: string[];
 }
 
 export interface TorahRulingBreakdown {
   din?: string | undefined;
+  dinSourceIds?: string[] | undefined;
   minhag?: string | undefined;
+  minhagSourceIds?: string[] | undefined;
   segulah?: string | undefined;
+  segulahSourceIds?: string[] | undefined;
   practice?: string | undefined;
+  practiceSourceIds?: string[] | undefined;
   disputed?: string | undefined;
+  disputedSourceIds?: string[] | undefined;
   historical?: string | undefined;
+  historicalSourceIds?: string[] | undefined;
 }
 
 export interface TorahDeepStudyLayer {
@@ -258,8 +272,11 @@ export interface TorahOpinionConflict {
 
 export interface TorahLayerSummary {
   original?: string | undefined;
+  originalSourceIds?: string[] | undefined;
   interpretation?: string | undefined;
+  interpretationSourceIds?: string[] | undefined;
   aiExplanation?: string | undefined;
+  aiExplanationSourceIds?: string[] | undefined;
 }
 
 export interface TorahHistoryTurn {

@@ -37,16 +37,6 @@ import type {
 export const TORAH_META_DELIMITER = '[[TORAH_META_JSON]]';
 export const TORAH_META_END_DELIMITER = '[[/TORAH_META_JSON]]';
 
-const ALLOWED_RULING_KINDS = new Set<TorahRulingKind>([
-  'din',
-  'minhag',
-  'segulah',
-  'practice',
-  'disputed',
-  'aggadah',
-  'commentary',
-]);
-
 const DEFAULT_UNCERTAINTY: Record<TorahAiLang, string> = {
   ka: 'მოცემულ კითხვაზე გადამოწმებული წყაროები არასაკმარისია. ზუსტი ჰალახური დასკვნისთვის გთხოვთ გადაამოწმოთ პირველწყაროები ან მიმართოთ კვალიფიციურ რაბის.',
   he: 'המקורות המאומתים שנמצאו אינם מספיקים לפסיקה מלאה. מומלץ לבדוק במקורות הראשוניים או להתייעץ עם רב מוסמך.',
@@ -197,13 +187,23 @@ function deriveSeifKatanLabel(canonicalRef: string, seif?: string): string | und
   const explicitOt = canonicalRef.match(/אות\s*([\u0590-\u05FF]{1,3}["״׳']?)/);
   if (explicitOt) return `אות ${explicitOt[1]}`;
 
+  const family = detectCanonicalWorkFamily(canonicalRef);
+  // Kaf HaChayim refs have three levels: siman:Shulchan-Arukh-seif:comment-letter.
+  // For example, 263:1:10 is אות י׳ on Shulchan Arukh 263:1.
+  if (family === 'kaf_hachayim') {
+    const commentSegment = canonicalRef.match(/:(\d{1,2})$/)?.[1];
+    if (commentSegment) {
+      const commentHebrew = formatHebrewNumeral(Number(commentSegment));
+      if (commentHebrew) return `אות ${commentHebrew}`;
+    }
+  }
+
   if (!seif || !/^\d{1,2}$/.test(seif)) return undefined;
   const num = Number(seif);
   const heNum = formatHebrewNumeral(num);
   if (!heNum) return undefined;
 
-  const family = detectCanonicalWorkFamily(canonicalRef);
-  if (family === 'mishnah_berurah') return `ס״ק ${heNum}`;
+  if (family === 'mishnah_berurah' || family === 'magen_avraham') return `ס״ק ${heNum}`;
   if (family === 'eliyah_rabbah' || family === 'kaf_hachayim') return `אות ${heNum}`;
   return undefined;
 }
@@ -220,7 +220,7 @@ export function parseRefMetadata(canonicalRef: string): {
   const clean = canonicalRef.trim();
   const dafMatch = clean.match(/\b(\d{1,3}[ab])\b/i);
   const shulchanMatch = clean.match(
-    /(?:shulchan\s+aru?kh|orach\s+chayim|yoreh\s+deah|even\s+haezer|choshen\s+mishpat|mishnah\s+berurah)[^0-9]*(\d{1,4})(?::(\d{1,3}))?/i,
+    /(?:shulchan\s+aru?kh|orach\s+chayim|yoreh\s+deah|even\s+haezer|choshen\s+mishpat|mishnah\s+berurah|magen\s+avraham)[^0-9]*(\d{1,4})(?::(\d{1,3}))?/i,
   );
   const chapterVerseMatch = !shulchanMatch ? clean.match(/\b(\d{1,3}):(\d{1,3})\b/) : null;
   const chapterOnlyMatch =
@@ -456,6 +456,22 @@ function validateOpinionEntries(
             ? `${primaryCit.siman}:${primaryCit.seif}`
             : primaryCit.siman
         : primaryCit.daf || primaryCit.chapter || primaryCit.canonicalRef);
+    const rawReportedAuthority = cleanSafeText(rec['reportedAuthority'], 120);
+    const reportedAuthorityNeedle = rawReportedAuthority ? normalizeForQuoteMatch(rawReportedAuthority) : '';
+    const sourcePassageText = [primaryCit.heText, primaryCit.enText, primaryCit.kaText]
+      .filter((part): part is string => Boolean(part))
+      .map((part) => normalizeForQuoteMatch(part))
+      .join(' ');
+    // Require whole-token / whole-phrase boundaries: a short name embedded inside
+    // an unrelated word must not count as evidence that the source cites that authority.
+    const reportedAuthorityVerified = Boolean(
+      reportedAuthorityNeedle &&
+      (sourcePassageText === reportedAuthorityNeedle ||
+        sourcePassageText.startsWith(reportedAuthorityNeedle + ' ') ||
+        sourcePassageText.endsWith(' ' + reportedAuthorityNeedle) ||
+        sourcePassageText.includes(' ' + reportedAuthorityNeedle + ' ')),
+    );
+    const verifiedReportedAuthority = reportedAuthorityVerified ? rawReportedAuthority : undefined;
     const basis: TorahPositionBasis = rec['basis'] === 'explicit' ? 'explicit' : 'inferred';
     const workSubCheck = validateWorkAndSubSectionAttribution({
       claimedRef: `${workTitle} ${rawLocation || ''}`.trim(),
@@ -478,6 +494,9 @@ function validateOpinionEntries(
         : `${workSubCheck.reason}:${workTitle} ${rawLocation || ''}`.trim();
       onAttributionMismatch?.(reason);
       out.push({
+        sourceAuthor: primaryCit.author,
+        reportedAuthority: verifiedReportedAuthority,
+        reportedAuthorityVerified: rawReportedAuthority ? reportedAuthorityVerified : undefined,
         authority,
         workTitle,
         location,
@@ -506,6 +525,9 @@ function validateOpinionEntries(
       maxExcerptLen: 420,
     });
     out.push({
+      sourceAuthor: primaryCit.author,
+      reportedAuthority: verifiedReportedAuthority,
+      reportedAuthorityVerified: rawReportedAuthority ? reportedAuthorityVerified : undefined,
       authority,
       workTitle,
       location,
@@ -646,10 +668,19 @@ function validateDailyHalachot(
     const title = cleanSafeText(rec['title'], 160) || primaryCit.canonicalRef;
     const explanation = cleanSafeText(rec['explanation'], 700);
     if (!explanation) continue;
-    const rawKind = typeof rec['rulingKind'] === 'string' ? rec['rulingKind'] : '';
-    const rulingKind: TorahRulingKind = ALLOWED_RULING_KINDS.has(rawKind as TorahRulingKind)
-      ? (rawKind as TorahRulingKind)
-      : primaryCit.rulingKind;
+    // Daily-halacha entries inherit the classification of their exact verified source.
+    const rulingKind: TorahRulingKind = primaryCit.rulingKind;
+    const practicalSourceIds = filterVerifiedSourceIds(rec['practicalImplicationsSourceIds'], verifiedIds)
+      .filter((id) => sourceIds.includes(id));
+    const rawPracticalBasis = rec['practicalImplicationsBasis'];
+    const practicalBasis = rawPracticalBasis === 'source_based' || rawPracticalBasis === 'educational_inference'
+      ? rawPracticalBasis
+      : undefined;
+    // A practical takeaway is displayed only when separately bound to verified evidence
+    // included in this lesson card and explicitly labelled by its epistemic status.
+    const practicalImplications = practicalSourceIds.length > 0 && practicalBasis
+      ? cleanSafeText(rec['practicalImplications'], 420)
+      : undefined;
     out.push({
       index: out.length + 1,
       title,
@@ -657,7 +688,9 @@ function validateDailyHalachot(
       canonicalRef: primaryCit.canonicalRef,
       originalHebrew: primaryCit.heText ? primaryCit.heText.slice(0, 600) : undefined,
       explanation,
-      practicalImplications: cleanSafeText(rec['practicalImplications'], 420),
+      practicalImplications,
+      practicalImplicationsBasis: practicalImplications ? practicalBasis : undefined,
+      practicalImplicationsSourceIds: practicalImplications ? practicalSourceIds : undefined,
       comprehensionQuestion: cleanSafeText(rec['comprehensionQuestion'], 280),
       sourceIds,
     });
@@ -852,10 +885,10 @@ export function validateAndBuildTorahAnswer(params: {
       isQuoteSupportedBySource(quotedText, matched);
     const finalQuoteType: TorahQuoteType = quoteSupported ? 'direct' : 'paraphrase';
 
-    const rawKind = typeof rawCit.rulingKind === 'string' ? rawCit.rulingKind : '';
-    const rulingKind: TorahRulingKind = ALLOWED_RULING_KINDS.has(rawKind as TorahRulingKind)
-      ? (rawKind as TorahRulingKind)
-      : matched.rulingKind;
+    // The model may describe the passage, but it cannot override the retrieved source's
+    // curated ruling classification. This prevents commentary/minhag/segulah from being
+    // promoted to din by an unverified metadata label.
+    const rulingKind: TorahRulingKind = matched.rulingKind;
 
     verifiedCitations.push({
       sourceId: matched.sourceId,
@@ -961,10 +994,37 @@ export function validateAndBuildTorahAnswer(params: {
   const sephardic = cleanSafeText(rawOpinions['sephardic'], 600);
   const ashkenazi = cleanSafeText(rawOpinions['ashkenazi'], 600);
   const opinionNotes = cleanSafeText(rawOpinions['notes'], 400);
+  // A verified citation is not automatically evidence for either tradition.
+  // Only explicitly tradition-tagged sources may substantiate a tradition bucket;
+  // general sources (e.g. Shulchan Arukh) remain shared context, not Sephardic-only.
   const explicitSephIds = filterVerifiedSourceIds(rawOpinions['sephardicSourceIds'], verifiedIds);
   const explicitAshkIds = filterVerifiedSourceIds(rawOpinions['ashkenaziSourceIds'], verifiedIds);
-  const sephardicSourceIds = explicitSephIds;
-  const ashkenaziSourceIds = explicitAshkIds;
+  const supportsTraditionBucket = (
+    id: string,
+    side: 'sephardic' | 'ashkenazi',
+  ): boolean => {
+    const citation = citById.get(id);
+    if (!citation) return false;
+    if (citation.tradition === side) return true;
+    // A combined Shulchan Arukh + Rema passage is shared source material.
+    // It may support a legacy Mechaber/Rema summary only after the passage
+    // is explicitly segmented; it must not turn a general SA passage into
+    // a tradition-exclusive source on its own.
+    const composition = classifyAndSegmentSourcePassage({
+      canonicalRef: citation.canonicalRef,
+      author: citation.author,
+      book: citation.book,
+      heText: citation.heText,
+      enText: citation.enText,
+    }).composition;
+    return composition === 'mixed_mechaber_rema';
+  };
+  const sephardicSourceIds = explicitSephIds.filter((id) =>
+    supportsTraditionBucket(id, 'sephardic'),
+  );
+  const ashkenaziSourceIds = explicitAshkIds.filter((id) =>
+    supportsTraditionBucket(id, 'ashkenazi'),
+  );
   const sephMeta = resolveLegacyTraditionStatus('sephardic', sephardic, sephardicSourceIds, citById);
   const ashkMeta = resolveLegacyTraditionStatus('ashkenazi', ashkenazi, ashkenaziSourceIds, citById);
   const recordOpinionMismatch = (label: string) => {
@@ -1030,13 +1090,39 @@ export function validateAndBuildTorahAnswer(params: {
     !Array.isArray(meta['rulingBreakdown'])
       ? (meta['rulingBreakdown'] as Record<string, unknown>)
       : {};
+  // Every category needs its own explicit verified source IDs. A different
+  // cited source elsewhere in the answer cannot be used to substantiate this claim.
+  const validateRulingBreakdownEntry = (
+    key: 'din' | 'minhag' | 'segulah' | 'practice' | 'disputed' | 'historical',
+    expectedKind?: TorahRulingKind,
+  ): { text?: string; sourceIds?: string[] } => {
+    const sourceIds = filterVerifiedSourceIds(rawRulings[`${key}SourceIds`], verifiedIds);
+    const supported = sourceIds.filter((id) => {
+      const citation = citById.get(id);
+      return Boolean(citation && (!expectedKind || citation.rulingKind === expectedKind));
+    });
+    const text = supported.length > 0 ? cleanSafeText(rawRulings[key], 420) : undefined;
+    return text ? { text, sourceIds: supported } : {};
+  };
+  const dinEntry = validateRulingBreakdownEntry('din', 'din');
+  const minhagEntry = validateRulingBreakdownEntry('minhag', 'minhag');
+  const segulahEntry = validateRulingBreakdownEntry('segulah', 'segulah');
+  const practiceEntry = validateRulingBreakdownEntry('practice', 'practice');
+  const disputedEntry = validateRulingBreakdownEntry('disputed', 'disputed');
+  const historicalEntry = validateRulingBreakdownEntry('historical');
   const rulingBreakdown: TorahRulingBreakdown = {
-    din: cleanSafeText(rawRulings['din'], 420),
-    minhag: cleanSafeText(rawRulings['minhag'], 420),
-    segulah: cleanSafeText(rawRulings['segulah'], 420),
-    practice: cleanSafeText(rawRulings['practice'], 420),
-    disputed: cleanSafeText(rawRulings['disputed'], 420),
-    historical: cleanSafeText(rawRulings['historical'], 420),
+    din: dinEntry.text,
+    dinSourceIds: dinEntry.sourceIds,
+    minhag: minhagEntry.text,
+    minhagSourceIds: minhagEntry.sourceIds,
+    segulah: segulahEntry.text,
+    segulahSourceIds: segulahEntry.sourceIds,
+    practice: practiceEntry.text,
+    practiceSourceIds: practiceEntry.sourceIds,
+    disputed: disputedEntry.text,
+    disputedSourceIds: disputedEntry.sourceIds,
+    historical: historicalEntry.text,
+    historicalSourceIds: historicalEntry.sourceIds,
   };
 
   const rawConflicts = Array.isArray(meta['conflicts']) ? (meta['conflicts'] as unknown[]) : [];
@@ -1064,10 +1150,19 @@ export function validateAndBuildTorahAnswer(params: {
     !Array.isArray(meta['layerSummary'])
       ? (meta['layerSummary'] as Record<string, unknown>)
       : {};
+  const originalSourceIds = filterVerifiedSourceIds(rawLayers['originalSourceIds'], verifiedIds);
+  const interpretationSourceIds = filterVerifiedSourceIds(rawLayers['interpretationSourceIds'], verifiedIds);
+  const aiExplanationSourceIds = filterVerifiedSourceIds(rawLayers['aiExplanationSourceIds'], verifiedIds);
+  const originalLayerText = originalSourceIds.length > 0 ? cleanSafeText(rawLayers['original'], 420) : undefined;
+  const interpretationLayerText = interpretationSourceIds.length > 0 ? cleanSafeText(rawLayers['interpretation'], 420) : undefined;
+  const aiExplanationLayerText = aiExplanationSourceIds.length > 0 ? cleanSafeText(rawLayers['aiExplanation'], 420) : undefined;
   const layerSummaryCandidate: TorahLayerSummary = {
-    original: cleanSafeText(rawLayers['original'], 420),
-    interpretation: cleanSafeText(rawLayers['interpretation'], 420),
-    aiExplanation: cleanSafeText(rawLayers['aiExplanation'], 420),
+    original: originalLayerText,
+    originalSourceIds: originalLayerText ? originalSourceIds : undefined,
+    interpretation: interpretationLayerText,
+    interpretationSourceIds: interpretationLayerText ? interpretationSourceIds : undefined,
+    aiExplanation: aiExplanationLayerText,
+    aiExplanationSourceIds: aiExplanationLayerText ? aiExplanationSourceIds : undefined,
   };
   const layerSummary =
     layerSummaryCandidate.original ||

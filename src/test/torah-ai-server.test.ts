@@ -83,7 +83,7 @@ describe('torahCitationValidator', () => {
         },
         rulingBreakdown: {
           din: 'კრიათ შემა სავალდებულოა (დინი).',
-          minhag: 'გავრცელებული წესი.',
+          dinSourceIds: ['S1'],
         },
         followUps: ['როდის მთავრდება დრო?'],
       }),
@@ -254,8 +254,8 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     const encoder = new TextEncoder();
     const responseBody = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"OK"}}]}\\n\\n'));
-        controller.enqueue(encoder.encode('data: [DONE]\\n\\n'));
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"OK"}}]}\n\n'));
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
         controller.close();
       },
     });

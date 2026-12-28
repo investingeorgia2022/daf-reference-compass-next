@@ -275,7 +275,7 @@ describe('Stage 3 — prompts, validation, security & catalogs', () => {
     expect(validated.dailyHalachot![0]!.originalHebrew).toContain('כירה שהסיקוה');
     expect(validated.dailyHalachot![0]!.canonicalRef).toBe('Shulchan Arukh, Orach Chayim 253:1');
     expect(validated.dailyHalachot![1]!.title).toBe('Gloss on Returning Food');
-    expect(validated.dailyHalachot![1]!.rulingKind).toBe('disputed');
+    expect(validated.dailyHalachot![1]!.rulingKind).toBe('din');
 
     const empty = validateAndBuildTorahAnswer({
       rawOutput: 'No sources available.',

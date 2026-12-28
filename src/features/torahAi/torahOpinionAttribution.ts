@@ -343,6 +343,7 @@ export type TorahWorkFamily =
   | 'mishnah_berurah'
   | 'eliyah_rabbah'
   | 'kaf_hachayim'
+  | 'magen_avraham'
   | 'other';
 
 const WORK_FAMILY_PATTERNS: ReadonlyArray<{ family: Exclude<TorahWorkFamily, 'other'>; re: RegExp }> = [
@@ -357,6 +358,10 @@ const WORK_FAMILY_PATTERNS: ReadonlyArray<{ family: Exclude<TorahWorkFamily, 'ot
   {
     family: 'kaf_hachayim',
     re: /\bkaf\s+hachay?im\b|\bkaf\s+ha-?chay?im\b|כף\s+החיים|כה["״']?ח\b/i,
+  },
+  {
+    family: 'magen_avraham',
+    re: /\bmagen\s+avraham\b|מגן\s+אברהם/i,
   },
   {
     family: 'shulchan_arukh',

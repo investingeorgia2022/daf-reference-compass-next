@@ -232,6 +232,7 @@ describe('Stage 5 — Prompts & Citation Validator Extensions', () => {
       rulingBreakdown: {
         din: 'Evening Shema begins at nightfall.',
         historical: 'During Temple times priests ate terumah at dusk.',
+        historicalSourceIds: ['S1'],
       },
       deepStudyLayers: [
         {

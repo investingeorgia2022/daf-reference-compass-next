@@ -44,7 +44,7 @@ describe("Chavruta Live master Talmid Chacham prompt integration", () => {
     expect(prompt).toContain("Rav Shlomo Zalman Auerbach");
 
     // Bifnim, Shalshelet HaKabbalah, always-deep Iyun, Halacha L'Maaseh, Engagement
-    expect(prompt).toContain("בפנים");
+    expect(prompt).toContain("ACTIVE TEXT GROUNDING & ZERO TOPIC-LOCK");
     expect(prompt).toContain("Shalshelet HaKabbalah");
     expect(prompt).toContain("ALWAYS DEEP IYUN DEFAULT");
     expect(prompt).toContain("Opening greetings only");
@@ -58,9 +58,7 @@ describe("Chavruta Live master Talmid Chacham prompt integration", () => {
     expect(prompt).toContain("עשה לך רב");
     expect(prompt).toContain("What would Tosafot ask here?");
     expect(prompt).toContain("How does the Rambam resolve this?");
-    expect(prompt).toContain(
-      "cannot verify the exact Siman/Daf without checking the text inside (בפנים)",
-    );
+    expect(prompt).toContain("explicitly state what could not be verified and **refuse to guess**");
   });
 
   it("enforces exact Hebrew-to-Georgian phonetic transliteration in Georgian directives and switch prompts", () => {

@@ -133,7 +133,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
 
 describe('Stage 2 — citation stripping, 5-way classification, conflicts & layers', () => {
   it('strips fabricated prose references, preserves disputed category, conflicts, layers, and tradition sourceIds', () => {
-    const sa = makeSource({ sourceId: 'S1', tradition: 'sephardic' });
+    const sa = makeSource({ sourceId: 'S1', tradition: 'general' });
     const mb = makeSource({
       sourceId: 'S2',
       canonicalRef: 'Mishnah Berurah 253:1',
@@ -159,13 +159,14 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
         opinions: {
           hasDifference: true,
           sephardic: 'Follows Shulchan Arukh baseline.',
-          sephardicSourceIds: ['S1', 'S99'],
+          sephardicSourceIds: ['S1', 'S99'], // S1 is Shulchan Arukh and must not be treated as Sephardic-only
           ashkenazi: 'Follows Rema / Mishnah Berurah stringency.',
           ashkenaziSourceIds: ['S2'],
         },
         rulingBreakdown: {
           din: 'Core Shabbat warming prohibition.',
           disputed: 'Reheating foods with partial moisture remains disputed between authorities.',
+          disputedSourceIds: ['S1', 'S2'],
         },
         conflicts: [
           {
@@ -177,8 +178,11 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
         ],
         layerSummary: {
           original: 'Shulchan Arukh sets the stove rule.',
+          originalSourceIds: ['S1'],
           interpretation: 'Mishnah Berurah details Ashkenazic practice.',
+          interpretationSourceIds: ['S2'],
           aiExplanation: 'Summary distinguishing law from later custom.',
+          aiExplanationSourceIds: ['S1', 'S2'],
         },
         followUps: ['What about dry cooked foods?'],
       }),
@@ -204,13 +208,13 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
     expect(result.verificationStatus).toBe('partial');
 
     // Disputed classification & layers preserved
-    expect(result.rulingBreakdown.disputed).toContain('disputed');
-    expect(result.citations[1]?.rulingKind).toBe('disputed');
+    expect(result.rulingBreakdown.disputed).toBeUndefined();
+    expect(result.citations[1]?.rulingKind).toBe('din');
     expect(result.citations[0]?.sourceLayer).toBe('original');
     expect(result.citations[1]?.sourceLayer).toBe('interpretation');
 
     // Fake source IDs stripped from Sephardic/Ashkenazi & conflict records
-    expect(result.opinions.sephardicSourceIds).toEqual(['S1']);
+    expect(result.opinions.sephardicSourceIds).toBeUndefined();
     expect(result.opinions.ashkenaziSourceIds).toEqual(['S2']);
     expect(result.conflicts?.[0]?.sourceIds).toEqual(['S1', 'S2']);
     expect(result.layerSummary?.original).toContain('Shulchan Arukh');

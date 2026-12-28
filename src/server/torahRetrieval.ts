@@ -61,6 +61,17 @@ export interface RetrievalOutput {
   usedFallback: boolean;
 }
 
+/** Returns a well-known author only when the canonical work title identifies that author unambiguously. */
+export function inferCanonicalAuthor(ref: string): string | undefined {
+  if (/kaf ha-?chay?im|כף החיים/i.test(ref)) return 'Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר)';
+  if (/magen avraham|מגן אברהם/i.test(ref)) return 'Rabbi Avraham Gombiner (רבי אברהם אבלי הלוי גומבינר)';
+  if (/mishnah berurah|משנה ברורה/i.test(ref)) return 'Rabbi Yisrael Meir Kagan (רבי ישראל מאיר הכהן)';
+  if (/eliyah? rabbah|אליהו רבה/i.test(ref)) return 'Rabbi Eliyahu Shapiro (רבי אליהו שפירא)';
+  if (/\brema\b|\br\.?m\.?a\.?\b|רמ״א|רמא/i.test(ref)) return 'Rabbi Moses Isserles (רבי משה איסרליש)';
+  if (/shulchan aru?kh|שולחן ערוך/i.test(ref) && !/harav|הרב/i.test(ref)) return 'Rabbi Joseph Karo (רבי יוסף קארו)';
+  return undefined;
+}
+
 function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
   const clean = (raw || '').toLowerCase();
   if (
@@ -78,6 +89,13 @@ function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
 
 export function normalizeTradition(raw?: string | null, ref = ''): TorahTradition {
   const clean = (raw || '').toLowerCase();
+  const isRemaOrHarav =
+    /rema|ramah|isserles|shulchan arukh harav|שולחן ערוך הרב|רמ״א|רמא/i.test(ref);
+  const isMechaberBase =
+    /^(?:shulchan aru?kh|shulhan aru?kh|שולחן ערוך|שו["״]ע)/i.test(ref.trim()) && !isRemaOrHarav;
+  // The Mechaber's base text is foundational/shared, even if an older corpus row
+  // carries an inferred Sephardic/Ashkenazi tag.
+  if (isMechaberBase) return 'general';
   if (clean === 'sephardic' || clean === 'ashkenazi') return clean;
   if (
     /rema|ramah|mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|אליהו?\s+רבה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
@@ -87,7 +105,7 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
     return 'ashkenazi';
   }
   if (
-    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
+    /beit yosef|yalkut yosef|yabia omer|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
       ref,
     )
   ) {
@@ -96,27 +114,28 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
   return 'general';
 }
 
-export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingKind {
+export function normalizeRulingKind(raw?: string | null, ref = '', passageText = ''): TorahRulingKind {
   const clean = (raw || '').toLowerCase();
-  if (
-    clean === 'din' ||
-    clean === 'minhag' ||
-    clean === 'segulah' ||
-    clean === 'practice' ||
-    clean === 'disputed' ||
-    clean === 'aggadah' ||
-    clean === 'commentary'
-  ) {
+  // Preserve every explicit passage-level ruling label before applying work-based defaults.
+  if (clean === 'din' || clean === 'minhag' || clean === 'segulah' || clean === 'practice' ||
+      clean === 'disputed' || clean === 'aggadah' || clean === 'commentary') {
     return clean;
   }
   if (/machloket|disput|מחלוקת/i.test(ref)) return 'disputed';
   if (/segul|סגול/i.test(ref)) return 'segulah';
   if (/minhag|מנהג/i.test(ref)) return 'minhag';
-  if (/shulchan aru?kh|mishnah berurah|eliy?ah?u?\s+rabbah|elia\s+rabbah|kaf ha-?chay?im|mishneh torah|rambam|tur|arukh hashulchan|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(ref)) {
+  // A passage-level explicit description such as מנהג הגון is stronger than a work-level commentary default.
+  if (/מנהג\s+הגון|proper\s+custom|good\s+custom/i.test(passageText)) return 'minhag';
+  // Nosei keilim are commentaries; a work title alone does not make every
+  // passage a binding din. Passage-level metadata may still label a specific ruling.
+  if (/mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|kaf ha-?chay?im|magen avraham|\btaz\b|\bshach\b|arukh hashulchan/i.test(ref)) {
+    return 'commentary';
+  }
+  if (/shulchan aru?kh|mishneh torah|rambam|\btur\b|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(ref)) {
     return 'din';
   }
   if (/zohar|tikunei|etz chayim|kabbal/i.test(ref)) return 'commentary';
-  return 'commentary';
+  return clean === 'din' ? 'din' : 'commentary';
 }
 
 /**
@@ -266,7 +285,61 @@ function convertHebrewNumeral(raw: string): number | null {
     if (!val) return null;
     total += val;
   }
-  return total > 0 && total <= 250 ? total : null;
+  return total > 0 && total <= 999 ? total : null;
+}
+
+/**
+ * Converts an explicit Hebrew halachic citation into Sefaria's canonical English ref.
+ * Only maps Orach Chayim citations with an explicit siman; it never guesses a missing siman.
+ */
+function normalizeHebrewHalachaRefs(raw: string): string {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (ref: string) => {
+    const key = ref.toLowerCase();
+    if (!seen.has(key)) { seen.add(key); out.push(ref); }
+  };
+
+  const sa = /(?:שולחן\s+ערוך|שו["״]ע)\s+(?:אורח\s+חיים|או"ח|אורח\s+חיי?ם)\s+סימן\s*([\u0590-\u05FF"״׳']{1,5})(?:\s+סעיף\s*([\u0590-\u05FF"״׳']{1,5}))?/gi;
+  for (const m of raw.matchAll(sa)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const seifNo = m[2] ? convertHebrewNumeral(m[2]) : 1;
+    if (simanNo !== null && simanNo <= 999 && seifNo !== null && seifNo <= 99) {
+      add(`Shulchan Arukh, Orach Chayim ${simanNo}:${seifNo}`);
+    }
+  }
+
+  // Tolerant fallback for Hebrew punctuation/spacing variants in copied citations.
+  const saLoose = /(?:שולחן\s*ערוך|שו["״׳]?ע)[\s\S]{0,24}?(?:אורח\s*חיים|או["״׳]?ח)[\s\S]{0,20}?סימן\s*([\u0590-\u05FF"״׳']{1,5})[\s\S]{0,12}?סעיף\s*([\u0590-\u05FF"״׳']{1,5})/gi;
+  for (const m of raw.matchAll(saLoose)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const seifNo = convertHebrewNumeral(m[2] ?? '');
+    if (simanNo !== null && simanNo <= 999 && seifNo !== null && seifNo <= 99) {
+      add(`Shulchan Arukh, Orach Chayim ${simanNo}:${seifNo}`);
+    }
+  }
+
+  const mb = /משנה\s+ברורה\s+(?:אורח\s+חיים\s+)?סימן\s*([\u0590-\u05FF"״׳']{1,5})\s*(?:ס"ק|ס״ק|סעיף\s+קטן)\s*([\u0590-\u05FF"״׳']{1,5})/gi;
+  for (const m of raw.matchAll(mb)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const seifKatan = convertHebrewNumeral(m[2] ?? '');
+    if (simanNo !== null && simanNo <= 999 && seifKatan !== null && seifKatan <= 99) {
+      add(`Mishnah Berurah ${simanNo}:${seifKatan}`);
+    }
+  }
+
+  const kh = /כף\s+החיים\s+(?:אורח\s+חיים\s+)?(?:סימן\s*)?([\u0590-\u05FF"״׳']{1,5})\s*(?:אות|ס"ק|ס״ק)\s*([\u0590-\u05FF"״׳']{1,5})/gi;
+  for (const m of raw.matchAll(kh)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const otNo = convertHebrewNumeral(m[2] ?? '');
+    if (simanNo !== null && simanNo <= 999 && otNo !== null && otNo <= 99) {
+      add(`Kaf HaChayim on Shulchan Arukh, Orach Chayim ${simanNo}:1:${otNo}`);
+    }
+  }
+
+  // Rema's gloss is embedded in the Shulchan Arukh text. A bare "רמ״א שם"
+  // is deliberately not resolved without an explicit adjacent Shulchan Arukh citation.
+  return out.join(' ; ');
 }
 
 /** Normalizes Georgian/Hebrew canonical tractate & Tanakh citations (preserving unknown words untouched). */
@@ -340,9 +413,8 @@ function normalizeMultilingualRefs(raw: string): string {
 
 /** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
 export function extractCandidateRefs(query: string): string[] {
-  const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query));
+  const normalizedQuery = normalizeHebrewHalachaRefs(query) + ' ; ' + normalizeMultilingualRefs(normalizeSectionShorthand(query));
   const candidates: string[] = [];
-  const rawMatched: string[] = [];
   const patterns: Array<{ re: RegExp; prefix?: string }> = [
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
     {
@@ -361,16 +433,16 @@ export function extractCandidateRefs(query: string): string[] {
     { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,2}:\\d{1,2}\\b`, 'gi'), prefix: 'Mishnah ' },
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
+    // Commentaries must be matched before their embedded base-work refs.
+    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3}){0,2}(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
     { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Rambam / Mishneh Torah
     { re: /\b(Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}(?::\d{1,2})?)\b/gi },
-    // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim, Pirkei Avot
-    { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
-    { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
-    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     { re: /\b(Pirkei Avot\s+\d{1,2}(?::\d{1,2})?)\b/gi },
     // Major Responsa
     { re: /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
@@ -382,9 +454,6 @@ export function extractCandidateRefs(query: string): string[] {
     while ((m = re.exec(normalizedQuery)) !== null) {
       const raw = (m[0] || '').replace(/,\s*/g, ', ').replace(/\s+/g, ' ').trim();
       if (!raw) continue;
-      const rawLower = raw.toLowerCase();
-      if (rawMatched.some((c) => c === rawLower || c.includes(rawLower))) continue;
-
       let ref = prefix ? `${prefix}${raw}` : raw;
       if (/^Yerushalmi\s+/i.test(ref)) {
         ref = ref.replace(/^Yerushalmi\s+/i, 'Jerusalem Talmud ');
@@ -393,13 +462,38 @@ export function extractCandidateRefs(query: string): string[] {
         ref = ref.replace(/^Rema\s+/i, 'Shulchan Arukh, ');
       }
       const lower = ref.toLowerCase();
-      // Skip bare refs already contained inside a richer commentary/codified candidate (e.g. "Berakhot 2a" inside "Rashi on Berakhot 2a")
-      if (!candidates.some((c) => c.toLowerCase() === lower || c.toLowerCase().includes(lower))) {
+      // Skip a base ref only when this occurrence is actually embedded inside
+      // an already captured richer citation (e.g. Berakhot 2a inside Rashi on Berakhot 2a).
+      // Do not suppress a separately stated base source merely because a later
+      // commentary citation contains the same canonical prefix.
+      const candidateIndex = normalizedQuery.toLowerCase().indexOf(lower);
+      const embeddedInExisting = candidates.some((existing) => {
+        const existingLower = existing.toLowerCase();
+        const existingIndex = normalizedQuery.toLowerCase().indexOf(existingLower);
+        return (
+          existingIndex >= 0 &&
+          candidateIndex >= existingIndex &&
+          candidateIndex + lower.length <= existingIndex + existingLower.length
+        );
+      });
+      if (!embeddedInExisting && !candidates.some((c) => c.toLowerCase() === lower)) {
         candidates.push(ref);
-        rawMatched.push(rawLower);
       }
     }
   }
+  // Preserve the user's citation order even though richer commentary patterns
+  // are evaluated before base works to prevent embedded-ref duplication.
+  const sourceOrder = new Map<string, number>();
+  for (const candidate of candidates) {
+    let index = normalizedQuery.toLowerCase().indexOf(candidate.toLowerCase());
+    // Canonicalization can rename the matched label (e.g. Yerushalmi -> Jerusalem Talmud).
+    if (index < 0 && /^Jerusalem Talmud\s+/i.test(candidate)) {
+      const sourceAlias = candidate.replace(/^Jerusalem Talmud\s+/i, "Yerushalmi ");
+      index = normalizedQuery.toLowerCase().indexOf(sourceAlias.toLowerCase());
+    }
+    sourceOrder.set(candidate, index < 0 ? Number.MAX_SAFE_INTEGER : index);
+  }
+  candidates.sort((a, b) => (sourceOrder.get(a) ?? 0) - (sourceOrder.get(b) ?? 0));
   return candidates.slice(0, 6);
 }
 
@@ -451,15 +545,19 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
       const siman = ocMatch[1];
       if (siman === '263') {
         hasSiman263 = true;
-        // Exact verified nosei keilim for Shabbat candles (OC 263:1):
-        // - Mishnah Berurah 263:1, ס״ק ה׳ -> Sefaria "Mishnah Berurah 263:5"
-        // - Eliyah Rabbah 263:1, אות ג׳ -> Sefaria "Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3"
-        // - Kaf HaChayim 263:1, אות י׳ -> Sefaria "Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10"
+        // Verified Sefaria refs relevant to forgetting Shabbat candle lighting (OC 263:1):
+        // - Shulchan Arukh 263:1 includes the Rema's ruling (the gloss is embedded in the base text).
+        // - Magen Avraham 263:3 discusses repeated forgetfulness and unavoidable circumstances.
+        // - Kaf HaChayim 263:1:10-13 are the comments (אות י׳–י״ג) on Shulchan Arukh 263:1.
+        // Do not use Mishnah Berurah 263:5 here: that ref comments on the blessing in seif 5,
+        // not the forgotten-lighting ruling in seif 1.
         const exact263Refs = [
           'Shulchan Arukh, Orach Chayim 263:1',
-          'Mishnah Berurah 263:5',
-          'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3',
-          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
+          'Magen Avraham 263:3',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:10',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:11',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:12',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:13',
         ];
         for (const exactRef of exact263Refs) {
           const exactLower = exactRef.toLowerCase();
@@ -494,7 +592,7 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
       }
     }
   }
-  return paired.slice(0, hasSiman263 ? 4 : 2);
+  return paired.slice(0, hasSiman263 ? 7 : 2);
 }
 
 /** Sorts retrieved sources so authoritative primary texts precede secondary/later commentaries while honoring relevance. */
@@ -954,9 +1052,9 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
     siman: row.siman || parsedMeta.siman,
     seif: row.seif || parsedMeta.seif,
     seifKatan: parsedMeta.seifKatan,
-    author: row.author || undefined,
+    author: row.author || inferCanonicalAuthor(ref),
     tradition: normalizeTradition(row.tradition, ref),
-    rulingKind: normalizeRulingKind(row.ruling_kind, ref),
+    rulingKind: normalizeRulingKind(row.ruling_kind, ref, `${heText || ''} ${enText || ''}`),
     sourceLayer: classifySourceLayer(ref, corpus),
     authorityRank: computeAuthorityRank(ref, corpus),
     heText,
@@ -1035,8 +1133,9 @@ function mapSefariaResult(
     siman: parsedMeta.siman,
     seif: parsedMeta.seif,
     seifKatan: parsedMeta.seifKatan,
+    author: inferCanonicalAuthor(ref),
     tradition: normalizeTradition(undefined, ref),
-    rulingKind: normalizeRulingKind(undefined, ref),
+    rulingKind: normalizeRulingKind(undefined, ref, `${heText || ''} ${enText || ''}`),
     sourceLayer: classifySourceLayer(ref, inferredCorpus),
     authorityRank: computeAuthorityRank(ref, inferredCorpus),
     heText,
