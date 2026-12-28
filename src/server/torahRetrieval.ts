@@ -87,7 +87,7 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
     return 'ashkenazi';
   }
   if (
-    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
+    /beit yosef|yalkut yosef|yabia omer|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
       ref,
     )
   ) {
