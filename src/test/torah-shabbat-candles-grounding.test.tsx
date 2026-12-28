@@ -702,7 +702,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('TRANSMITTED OPINIONS & COMMUNITY SCOPE');
     expect(prompt).toContain('FORGOTTEN-CANDLE STATUS');
     expect(prompt).toContain('not as the universal baseline din of Shabbat lighting');
-    expect(prompt).toContain('Kaf HaChayim\\'s stated exceptions for circumstances beyond control or poverty');
+    expect(prompt).toContain('Kaf HaChayim\'s stated exceptions for circumstances beyond control or poverty');
     expect(prompt).toContain('SOURCE-LINKED BREAKDOWN');
     expect(prompt).toContain('dinSourceIds');
     expect(prompt).toContain('minhagSourceIds');
