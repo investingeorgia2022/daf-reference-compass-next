@@ -17,7 +17,7 @@ import {
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import { buildTorahRabbiSystemPrompt } from '@/server/torahAiStream';
-import { retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
+import { normalizeRulingKind, normalizeTradition, retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
 
 const SA_263_1: RetrievedTorahSource = {
   sourceId: 'S1',
@@ -27,7 +27,7 @@ const SA_263_1: RetrievedTorahSource = {
   book: 'Shulchan Arukh, Orach Chayim',
   siman: '263',
   seif: '1',
-  tradition: 'sephardic',
+  tradition: 'general',
   rulingKind: 'din',
   sourceLayer: 'original',
   authorityRank: 60,
@@ -95,13 +95,13 @@ const KAF_HACHAYIM_263_10: RetrievedTorahSource = {
   seif: '10',
   seifKatan: 'אות י׳',
   tradition: 'sephardic',
-  rulingKind: 'din',
+  rulingKind: 'commentary',
   sourceLayer: 'interpretation',
   authorityRank: 70,
   heText:
-    'יא) וה״ה אם מתחלה היה דרכה להדליק ג׳ נרות בכל פעם אם שכחה צריך להוסיף נר אחד ותדליק כל פעם ד׳ וכן עד״ז.',
+    'י) שם בהגה. האשה ששכחה פעם אחת וכו\' ואם שכחה כמה פעמים צריכה להוסיף בכל פעם כי הדבר משום הכירא שתהיה זהירא מכאן ולהבא בכבוד שבת. ב"ח. ומה"ט נ"ל דאם נאנסה ולא הדליקה כגון שהיתה בבית האסורים וכיוצא דא"צ להוסיף. מ"א סק"ג. א"ר או' ח' תו"ש או' ג' ונראה דה"ה אם לא הדליקה מחמת עוני שלא היה לה כסף לקנות דא"צ להוסיף:',
   enText:
-    'Kaf HaChayim OC 263:10 discusses added-candle obligations and exceptions in unavoidable circumstances (ones).',
+    'If she forgot several times, she must add a candle each time as a reminder. If she was prevented by circumstances beyond her control, such as imprisonment, she need not add one; the same applies if poverty prevented her from buying candles.',
   sourceUrl:
     'https://www.sefaria.org/Kaf_HaChayim_on_Shulchan_Arukh%2C_Orach_Chayim_263%3A10',
   retrievalOrigin: 'sefaria',
@@ -115,6 +115,15 @@ function wrapMeta(prose: string, meta: Record<string, unknown>): string {
 }
 
 describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
+  it('keeps source tradition and ruling labels distinct from work titles alone', () => {
+    expect(normalizeTradition(undefined, 'Shulchan Arukh, Orach Chayim 263:1')).toBe('general');
+    expect(normalizeTradition(undefined, 'Rema on Shulchan Arukh, Orach Chayim 263:1')).toBe('ashkenazi');
+    expect(normalizeTradition(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('sephardic');
+    expect(normalizeRulingKind(undefined, 'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3')).toBe('commentary');
+    expect(normalizeRulingKind('din', 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('commentary');
+    expect(normalizeRulingKind(undefined, 'Shulchan Arukh, Orach Chayim 263:1')).toBe('din');
+  });
+
   it('parses canonical work families, Hebrew numerals, and subsection markers accurately', () => {
     expect(detectCanonicalWorkFamily('Shulchan Arukh, Orach Chayim 263:1')).toBe('shulchan_arukh');
     expect(detectCanonicalWorkFamily('Mishnah Berurah 263:5')).toBe('mishnah_berurah');
