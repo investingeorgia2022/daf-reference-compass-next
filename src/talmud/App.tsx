@@ -4963,6 +4963,7 @@ export function App() {
   return (
     <div
       data-talmud-app="true"
+      data-study-design="hybrid-beit-midras"
       style={
         {
           '--sacred-folio-h-mobile': isDafMobileFullscreen
