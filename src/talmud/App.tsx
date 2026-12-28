@@ -1362,6 +1362,8 @@ export function App() {
     isOpen: boolean;
     initialTab: 'voice' | 'ai' | 'gemini' | 'shas';
   }>({ isOpen: false, initialTab: 'voice' });
+  const [hybridSelectedPassage, setHybridSelectedPassage] = useState('');
+
   const [isOfflineLibraryModalOpen, setIsOfflineLibraryModalOpen] = useState<boolean>(false);
   useEffect(() => {
     const open = () => setIsOfflineLibraryModalOpen(true);
@@ -5982,6 +5984,23 @@ export function App() {
               ? { top: `${activeRealm === 'sefaria-ka' ? 0 : mobileSplitTopOffset}px` }
               : undefined
           }
+          onMouseUp={(event) => {
+            if (
+              activeRealm !== 'talmud' ||
+              isAiChavrutaOpen ||
+              isDafMobileFullscreen ||
+              isMobileChavrutaSplitActive
+            ) return;
+            const target = event.target as HTMLElement;
+            if (target.closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
+            const selection = window.getSelection();
+            const selected = selection?.toString().replace(/\\s+/g, ' ').trim() || '';
+            if (!selected || selected.length < 3 || selected.length > 1400) return;
+            const anchor = selection?.anchorNode;
+            const anchorElement = anchor instanceof Element ? anchor : anchor?.parentElement;
+            if (!anchorElement?.closest('[data-global-realm-pane="true"]')) return;
+            setHybridSelectedPassage(selected);
+          }}
           className={
             isMobileChavrutaSplitActive
               ? `fixed inset-x-0 bottom-0 z-[80] flex flex-col w-full min-w-0 overflow-hidden ${
@@ -6313,6 +6332,40 @@ export function App() {
           />
         )}
         </div>
+        {activeRealm === 'talmud' &&
+          hybridSelectedPassage &&
+          !isAiChavrutaOpen &&
+          !isDafMobileFullscreen &&
+          !isMobileChavrutaSplitActive && (
+            <div className="beit-selection-toolbar" role="region" aria-label="მონიშნული ტექსტის მოქმედებები">
+              <div className="beit-selection-toolbar-copy">
+                <strong>მონიშნული მონაკვეთი</strong>
+                <span>{hybridSelectedPassage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' })}
+                aria-label="მონიშნული მონაკვეთის განხილვა AI Rabbi-სთან"
+              >
+                <span aria-hidden="true">✧</span> AI Rabbi-ს კითხვა
+              </button>
+              <button
+                type="button"
+                onClick={() => dispatchOpenDafSefariaDrawer({
+                  ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+                  titleKa: `${currentTractate.nameKa} ${selectedDafId}`,
+                  titleHe: `${currentTractate.nameHe} ${selectedDafId}`,
+                  sourceKindLabelKa: 'მონიშნული მონაკვეთის წყაროები',
+                  contextSnippetHe: hybridSelectedPassage,
+                  commentaryFilter: 'Commentary',
+                  origin: 'daf',
+                })}
+              >
+                <span aria-hidden="true">📚</span> მეფორშიმები
+              </button>
+              <button type="button" className="beit-selection-dismiss" onClick={() => setHybridSelectedPassage('')} aria-label="დახურვა">×</button>
+            </div>
+          )}
         {activeRealm === 'talmud' &&
           !isAiChavrutaOpen &&
           !isDafMobileFullscreen &&
@@ -9914,6 +9967,7 @@ export function App() {
       <VoiceAndAiNavModal
         isOpen={voiceAiModalState.isOpen}
         initialTab={voiceAiModalState.initialTab}
+        initialQuestion={hybridSelectedPassage}
         onClose={() => setVoiceAiModalState((prev) => ({ ...prev, isOpen: false }))}
         onNavigateToDaf={handleNavigateFromVoiceOrAi}
         onNavigateFromShas={handleNavigateFromShasSearch}
