@@ -1470,7 +1470,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                 const chapterValue = Number(s.chapter);
                 const chapter = Number.isFinite(chapterValue) && chapterValue > 0 ? chapterValue : undefined;
                 const tractateId = typeof s.tractateId === 'string' && s.tractateId.trim() ? s.tractateId : undefined;
-                const dafId = typeof s.dafId === 'string' && /^\\d+[ab]$/i.test(s.dafId.trim()) ? s.dafId.trim() : undefined;
+                const dafId = typeof s.dafId === 'string' && /^\d+[ab]$/i.test(s.dafId.trim()) ? s.dafId.trim() : undefined;
                 const isTalmud = realmId === 'talmud' || (!realmId && Boolean(tractateId && dafId));
                 const navigable = isTalmud
                   ? Boolean(tractateId && dafId)
