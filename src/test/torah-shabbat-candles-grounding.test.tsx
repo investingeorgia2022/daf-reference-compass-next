@@ -513,6 +513,9 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
       retrievedSources: ALL_SEVEN_SOURCES,
     });
     expect(prompt).toContain('STRICT WORK & SUB-SECTION ATTRIBUTION');
+    expect(prompt).toContain('SOURCE-GENRE VS RULING-STATUS');
+    expect(prompt).toContain('Never upgrade a commentary');
+    expect(prompt).toContain('If the passage does not establish the status clearly');
     expect(prompt).toContain('NEVER attribute Eliyah Rabbah');
     expect(prompt).toContain('ס״ק ה׳');
     expect(prompt).toContain('אות ג׳');
