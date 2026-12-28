@@ -526,18 +526,19 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
       const siman = ocMatch[1];
       if (siman === '263') {
         hasSiman263 = true;
-        // Exact verified sources for Shabbat candle customs and forgotten-lighting cases (OC 263:1):
-        // - Mishnah Berurah 263:1, ס״ק ה׳ -> Sefaria "Mishnah Berurah 263:5"
-        // - Eliyah Rabbah 263:1, אות ג׳ -> Sefaria "Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3"
-        // - Kaf HaChayim 263:1, אות י׳–י״ג -> Sefaria notes 263:10–13 (forgetting, amount of increase, and help for a poor woman)
+        // Verified Sefaria refs relevant to forgetting Shabbat candle lighting (OC 263:1):
+        // - Shulchan Arukh 263:1 includes the Rema's ruling (the gloss is embedded in the base text).
+        // - Magen Avraham 263:3 discusses repeated forgetfulness and unavoidable circumstances.
+        // - Kaf HaChayim 263:1:10-13 are the comments (אות י׳–י״ג) on Shulchan Arukh 263:1.
+        // Do not use Mishnah Berurah 263:5 here: that ref comments on the blessing in seif 5,
+        // not the forgotten-lighting ruling in seif 1.
         const exact263Refs = [
           'Shulchan Arukh, Orach Chayim 263:1',
-          'Mishnah Berurah 263:5',
-          'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3',
-          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
-          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:11',
-          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:12',
-          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:13',
+          'Magen Avraham 263:3',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:10',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:11',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:12',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:13',
         ];
         for (const exactRef of exact263Refs) {
           const exactLower = exactRef.toLowerCase();
