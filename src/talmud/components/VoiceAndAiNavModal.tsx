@@ -849,7 +849,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
   const [geminiLoading, setGeminiLoading] = useState(false);
   const [geminiResponse, setGeminiResponse] = useState<GeminiAskResponse>({
     question: '',
-    answerKa: '',
+    answerKa: 'ჯერ კითხვა არ გამოგიგზავნიათ. პასუხი და წყაროების მითითებები გამოჩნდება კითხვის გაგზავნის შემდეგ.',
     sources: [],
   });
 
@@ -2293,7 +2293,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
               >
                 <div className="flex items-center justify-between gap-2 border-b border-[#8C6239]/30 pb-2">
                   <div className="text-xs font-black text-amber-600 dark:text-amber-300">
-                    🤖 Gemini AI-ს პასუხი კითხვაზე: „{geminiResponse.question}“
+                    🤖 {geminiResponse.question ? `Gemini AI-ს პასუხი კითხვაზე: „${geminiResponse.question}“` : 'AI Rabbi · პასუხის ფანჯარა'}
                   </div>
                   {geminiLoading && (
                     <span className="text-[11px] font-bold flex items-center gap-1 text-amber-400">
