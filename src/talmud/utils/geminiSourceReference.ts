@@ -63,12 +63,12 @@ export function normalizeGeminiSourceReference(
       nonEmptyString(source.quoteHe) ||
       nonEmptyString(source.quotedSnippetHe) ||
       '',
-    realmId,
-    bookId,
-    chapter,
-    tractateId,
-    dafId,
-    section: nonEmptyString(source.section),
+    ...(realmId ? { realmId } : {}),
+    ...(bookId ? { bookId } : {}),
+    ...(chapter ? { chapter } : {}),
+    ...(tractateId ? { tractateId } : {}),
+    ...(dafId ? { dafId } : {}),
+    ...(nonEmptyString(source.section) ? { section: nonEmptyString(source.section) } : {}),
     quotedSnippetHe:
       nonEmptyString(source.quoteHe) || nonEmptyString(source.quotedSnippetHe) || '',
     explanationKa: nonEmptyString(source.explanationKa) || '',
