@@ -253,4 +253,15 @@ describe('TorahAiWorkspace RTL, Georgian i18n, and SSE flow', () => {
     expect(getByTestId('torah-layer-summary').textContent).toContain('AI-ის ახსნა');
     expect(getByTestId('torah-clarification-question').textContent).toContain('რომელი სიმანი გაინტერესებთ?');
   });
+
+  it('preserves the Georgian Torah AI reference layout: compact top navigation, source rail, and fixed composer controls', () => {
+    const { getByTestId } = render(<TorahAiWorkspace initialLang="ka" />);
+
+    expect(getByTestId('torah-ai-workspace').getAttribute('dir')).toBe('ltr');
+    expect(getByTestId('torah-top-collapsible-panel')).toBeTruthy();
+    expect(getByTestId('torah-sources-rail')).toBeTruthy();
+    expect(getByTestId('torah-question-input')).toBeTruthy();
+    expect(getByTestId('torah-voice-btn')).toBeTruthy();
+    expect(getByTestId('torah-send-btn')).toBeTruthy();
+  });
 });
