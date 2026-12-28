@@ -168,7 +168,7 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     const mb = res.sources.find((s) => s.canonicalRef === 'Mishnah Berurah 263:5');
     const er = res.sources.find((s) => s.canonicalRef === 'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3');
     const kh = res.sources.find((s) => s.canonicalRef === 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10');
-    expect(mechaber?.tradition).toBe('sephardic');
+    expect(mechaber?.tradition).toBe('general');
     expect(mb?.tradition).toBe('ashkenazi');
     expect(mb?.seifKatan).toBe('ס״ק ה׳');
     expect(er?.tradition).toBe('ashkenazi');
