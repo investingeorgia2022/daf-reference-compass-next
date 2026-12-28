@@ -42,7 +42,7 @@ const VERIFIED_SAMPLE: RetrievedTorahSource = {
   heRef: 'שולחן ערוך אורח חיים כה א',
   corpus: 'halacha',
   book: 'Shulchan Arukh, Orach Chayim',
-  tradition: 'sephardic',
+  tradition: 'general',
   rulingKind: 'din',
   sourceLayer: 'original',
   authorityRank: 60,
