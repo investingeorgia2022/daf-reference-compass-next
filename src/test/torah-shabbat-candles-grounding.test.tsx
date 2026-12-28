@@ -101,7 +101,7 @@ const KAF_HACHAYIM_263_10: RetrievedTorahSource = {
   sourceLayer: 'interpretation',
   authorityRank: 70,
   heText:
-    'י) שם בהגה. האשה ששכחה פעם אחת וכו\' ואם שכחה כמה פעמים צריכה להוסיף בכל פעם כי הדבר משום הכירא שתהיה זהירא מכאן ולהבא בכבוד שבת. ב"ח. ומה"ט נ"ל דאם נאנסה ולא הדליקה כגון שהיתה בבית האסורים וכיוצא דא"צ להוסיף. מ"א סק"ג. א"ר או\' ח\' תו"ש או\' ג\' ונראה דה"ה אם לא הדליקה מחמת עוני שלא היה לה כסף לקנות דא"צ להוסיף:',
+    `י) שם בהגה. האשה ששכחה פעם אחת וכו' ואם שכחה כמה פעמים צריכה להוסיף בכל פעם כי הדבר משום הכירא שתהיה זהירא מכאן ולהבא בכבוד שבת. ב"ח. ומה"ט נ"ל דאם נאנסה ולא הדליקה כגון שהיתה בבית האסורים וכיוצא דא"צ להוסיף. מ"א סק"ג. א"ר או' ח' תו"ש או' ג' ונראה דה"ה אם לא הדליקה מחמת עוני שלא היה לה כסף לקנות דא"צ להוסיף:`,
   enText:
     'If she forgot several times, she must add a candle each time as a reminder. If she was prevented by circumstances beyond her control, such as imprisonment, she need not add one; the same applies if poverty prevented her from buying candles.',
   sourceUrl:
