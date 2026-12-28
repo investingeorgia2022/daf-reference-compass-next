@@ -84,6 +84,7 @@ const SEFARIA_LOOKUP_TIMEOUT_MS = 5_000;
 const SEFARIA_CACHE_TTL_MS = 5 * 60 * 1000;
 const SEFARIA_CACHE_MAX_ENTRIES = 80;
 const SEFARIA_TEXTS_BASE = "https://www.sefaria.org/api/texts/";
+const SEFARIA_TEXTS_V3_BASE = "https://www.sefaria.org/api/v3/texts/";
 const SEFARIA_SEARCH_URL = "https://www.sefaria.org/api/search-wrapper";
 
 type ToolDeclarationShape = {
@@ -312,9 +313,66 @@ export async function lookupSefariaSourceServer(
   const timeout = setTimeout(() => controller.abort(), SEFARIA_LOOKUP_TIMEOUT_MS);
 
   const fetchTextByRef = async (refStr: string): Promise<SefariaLookupResult | null> => {
-    const normalizedPath = encodeURIComponent(refStr.replace(/\s+/g, "_"));
-    const targetUrl = `${SEFARIA_TEXTS_BASE}${normalizedPath}?context=0&pad=0`;
-    const res = await fetchImpl(targetUrl, {
+    const normalizedPath = encodeURIComponent(refStr.replace(/\\s+/g, "_"));
+    const targetUrlV3 = `${SEFARIA_TEXTS_V3_BASE}${normalizedPath}?version=hebrew&version=english&return_format=text_only`;
+    const v3Res = await fetchImpl(targetUrlV3, {
+      method: "GET",
+      headers: { Accept: "application/json", "User-Agent": "aistudio-build" },
+      signal: controller.signal,
+    });
+
+    if (v3Res.ok) {
+      const v3Data = (await v3Res.json()) as Record<string, unknown>;
+      if (v3Data && typeof v3Data === "object" && !v3Data["error"]) {
+        const versions = Array.isArray(v3Data["versions"]) ? v3Data["versions"] : [];
+        let textHe = "";
+        let textEn = "";
+        let heVersionTitle: string | undefined;
+        let versionTitle: string | undefined;
+
+        for (const rawVersion of versions) {
+          if (!rawVersion || typeof rawVersion !== "object") continue;
+          const version = rawVersion as Record<string, unknown>;
+          const languageValue = String(version["actualLanguage"] ?? version["language"] ?? "").toLowerCase();
+          const flattened = flattenSefariaTextField(version["text"], maxChars);
+          if (!flattened) continue;
+          const title = typeof version["versionTitle"] === "string" ? version["versionTitle"].trim() : "";
+          if (!textHe && (languageValue === "he" || languageValue === "hebrew")) {
+            textHe = flattened;
+            if (title) heVersionTitle = title;
+          } else if (!textEn && (languageValue === "en" || languageValue === "english")) {
+            textEn = flattened;
+            if (title) versionTitle = title;
+          }
+        }
+
+        if (textHe || textEn) {
+          const resolvedRef = typeof v3Data["ref"] === "string" && v3Data["ref"].trim()
+            ? v3Data["ref"].trim()
+            : refStr;
+          const language: SefariaLookupResult["language"] =
+            textHe && textEn ? "bilingual" : textHe ? "he" : "en";
+          return {
+            found: true,
+            ref: resolvedRef,
+            url: buildSefariaUrl(resolvedRef),
+            ...(typeof v3Data["heRef"] === "string" ? { heRef: v3Data["heRef"] } : {}),
+            ...(textHe ? { textHe } : {}),
+            ...(textEn ? { textEn } : {}),
+            ...(versionTitle ? { versionTitle } : {}),
+            ...(heVersionTitle ? { heVersionTitle } : {}),
+            language,
+            retrievedAt,
+            verificationStatus: "verified",
+            decision: "verified_match",
+          };
+        }
+      }
+    }
+
+    // Compatibility fallback: retain V1 retrieval only when V3 did not return usable text.
+    const targetUrlV1 = `${SEFARIA_TEXTS_BASE}${normalizedPath}?context=0&pad=0`;
+    const res = await fetchImpl(targetUrlV1, {
       method: "GET",
       headers: { Accept: "application/json", "User-Agent": "aistudio-build" },
       signal: controller.signal,
@@ -329,7 +387,7 @@ export async function lookupSefariaSourceServer(
     const versionTitle = typeof data["versionTitle"] === "string" ? data["versionTitle"].trim() : undefined;
     const heVersionTitle = typeof data["heVersionTitle"] === "string" ? data["heVersionTitle"].trim() : undefined;
     const language: SefariaLookupResult["language"] =
-      textHe && textEn ? "bilingual" : textHe ? "he" : textEn ? "en" : "unknown";
+      textHe && textEn ? "bilingual" : textHe ? "he" : "en";
     return {
       found: true,
       ref: resolvedRef,
