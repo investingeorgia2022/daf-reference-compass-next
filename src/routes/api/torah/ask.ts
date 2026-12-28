@@ -10,6 +10,7 @@ import {
   type TorahTopicScope,
 } from '@/features/torahAi/torahAiTypes';
 import { ensureChavrutaRuntimeEnv } from '@/server/chavrutaRoomStore';
+import { readTorahEnv } from '@/server/torahAiAuth';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
 import {
   checkTorahGlobalRateLimit,
@@ -125,6 +126,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
   runtimeEnv?: unknown;
   signal?: AbortSignal | undefined;
   deps?: TranslationFallbackDeps | undefined;
+  translationFallbackEnabled?: boolean | undefined;
 }): Promise<RetrievalOutput> {
   const retrieveFn = params.deps?.retrieve ?? retrieveVerifiedTorahSources;
   const translateFn = params.deps?.translate ?? translateTorahSearchQuery;
@@ -138,6 +140,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
   });
 
   if (
+    params.translationFallbackEnabled === false ||
     initial.sources.length > 0 ||
     params.signal?.aborted ||
     params.provider.provider === 'none' ||
@@ -429,6 +432,8 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           scope,
           maxSources: 8,
           provider,
+          translationFallbackEnabled:
+            readTorahEnv('TORAH_TRANSLATION_FALLBACK_ENABLED', runtimeEnv).toLowerCase() === 'true',
           geminiApiKey: embeddingKey,
           runtimeEnv,
           signal: streamAbort.signal,
