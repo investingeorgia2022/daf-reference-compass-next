@@ -299,7 +299,7 @@ function normalizeHebrewHalachaRefs(raw: string): string {
     if (!seen.has(key)) { seen.add(key); out.push(ref); }
   };
 
-  const sa = /(?:שולחן\\s+ערוך|שו["״]ע)\\s+(?:אורח\\s+חיים|או"ח|אורח\\s+חיי?ם)\\s+סימן\\s*([\\u0590-\\u05FF"״׳']{1,5})(?:\\s+סעיף\\s*([\\u0590-\\u05FF"״׳']{1,5}))?/gi;
+  const sa = /(?:שולחן\s+ערוך|שו["״]ע)\s+(?:אורח\s+חיים|או"ח|אורח\s+חיי?ם)\s+סימן\s*([\u0590-\u05FF"״׳']{1,5})(?:\s+סעיף\s*([\u0590-\u05FF"״׳']{1,5}))?/gi;
   for (const m of raw.matchAll(sa)) {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
     const seifNo = m[2] ? convertHebrewNumeral(m[2]) : 1;
@@ -308,7 +308,7 @@ function normalizeHebrewHalachaRefs(raw: string): string {
     }
   }
 
-  const mb = /משנה\\s+ברורה\\s+(?:אורח\\s+חיים\\s+)?סימן\\s*([\\u0590-\\u05FF"״׳']{1,5})\\s*(?:ס"ק|ס״ק|סעיף\\s+קטן)\\s*([\\u0590-\\u05FF"״׳']{1,5})/gi;
+  const mb = /משנה\s+ברורה\s+(?:אורח\s+חיים\s+)?סימן\s*([\u0590-\u05FF"״׳']{1,5})\s*(?:ס"ק|ס״ק|סעיף\s+קטן)\s*([\u0590-\u05FF"״׳']{1,5})/gi;
   for (const m of raw.matchAll(mb)) {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
     const seifKatan = convertHebrewNumeral(m[2] ?? '');
@@ -317,7 +317,7 @@ function normalizeHebrewHalachaRefs(raw: string): string {
     }
   }
 
-  const kh = /כף\\s+החיים\\s+(?:אורח\\s+חיים\\s+)?(?:סימן\\s*)?([\\u0590-\\u05FF"״׳']{1,5})\\s*(?:אות|ס"ק|ס״ק)\\s*([\\u0590-\\u05FF"״׳']{1,5})/gi;
+  const kh = /כף\s+החיים\s+(?:אורח\s+חיים\s+)?(?:סימן\s*)?([\u0590-\u05FF"״׳']{1,5})\s*(?:אות|ס"ק|ס״ק)\s*([\u0590-\u05FF"״׳']{1,5})/gi;
   for (const m of raw.matchAll(kh)) {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
     const otNo = convertHebrewNumeral(m[2] ?? '');
