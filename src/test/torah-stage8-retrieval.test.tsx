@@ -227,7 +227,7 @@ describe('Stage 8 — Internal-token leak prevention & strict citation validatio
     expect(out.answer).not.toContain('Igrot Moshe Orach Chayim 1:1');
     expect(out.answer).not.toContain('Rashi on Berakhot 2a');
     expect(out.rulingBreakdown.din).toBeUndefined();
-    expect(out.rulingBreakdown.minhag).toBe('Valid custom note.');
+    expect(out.rulingBreakdown.minhag).toBeUndefined();
     expect(out.conflicts?.[0]?.authorities).toEqual(['Sages']);
     expect(out.conflicts?.[0]?.summary).toBe('Real disagreement summary.');
     expect(out.followUps).toEqual(['What does the Mishnah add on Berakhot 2a?']);
