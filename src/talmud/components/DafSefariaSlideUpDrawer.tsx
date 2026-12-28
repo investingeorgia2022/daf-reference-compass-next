@@ -256,6 +256,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   onClose,
   onOpenFullSefaria,
   onJumpToVilnaDaf,
+  onAnalyzeCommentary,
 }) => {
   const prefersReducedMotion = useReducedMotion();
   const [navStack, setNavStack] = useState<DafSefariaDrawerRequest[]>([]);
