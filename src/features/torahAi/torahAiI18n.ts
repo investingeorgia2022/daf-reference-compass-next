@@ -125,6 +125,7 @@ export interface TorahAiStrings {
   dailyLoadLesson: string;
   dailyNextLesson: string;
   dailyPracticalLabel: string;
+  dailyInferenceLabel: string;
   dailyComprehensionLabel: string;
   dailyAskFollowUp: string;
   dailySaveProgress: string;
@@ -394,7 +395,8 @@ const KA_STRINGS: TorahAiStrings = {
   dailyTopicLabel: 'გაკვეთილის თემა',
   dailyLoadLesson: 'გაკვეთილის დაწყება',
   dailyNextLesson: 'შემდეგი გაკვეთილი',
-  dailyPracticalLabel: 'პრაქტიკული მნიშვნელობა',
+  dailyPracticalLabel: 'წყაროში პირდაპირ მითითებული პრაქტიკული წესი',
+  dailyInferenceLabel: 'სასწავლო დასკვნა (არა პირდაპირი פסיקה)',
   dailyComprehensionLabel: 'შემოწმების კითხვა',
   dailyAskFollowUp: 'კითხვის დასმა ამ ჰალახაზე',
   dailySaveProgress: 'პროგრესის შენახვა',
@@ -697,7 +699,8 @@ const HE_STRINGS: TorahAiStrings = {
   dailyTopicLabel: 'נושא השיעור',
   dailyLoadLesson: 'התחל שיעור',
   dailyNextLesson: 'שיעור הבא',
-  dailyPracticalLabel: 'משמעות מעשית',
+  dailyPracticalLabel: 'הנחיה מעשית המפורשת במקור',
+  dailyInferenceLabel: 'מסקנה לימודית (לא פסיקה מפורשת)',
   dailyComprehensionLabel: 'שאלת הבנה',
   dailyAskFollowUp: 'שאל שאלת המשך על הלכה זו',
   dailySaveProgress: 'שמור התקדמות',
@@ -1000,7 +1003,8 @@ const EN_STRINGS: TorahAiStrings = {
   dailyTopicLabel: 'Lesson topic',
   dailyLoadLesson: 'Load lesson',
   dailyNextLesson: 'Next lesson',
-  dailyPracticalLabel: 'Practical implications',
+  dailyPracticalLabel: 'Practical direction stated in the source',
+  dailyInferenceLabel: 'Learning inference (not an explicit ruling)',
   dailyComprehensionLabel: 'Comprehension check',
   dailyAskFollowUp: 'Ask about this Halacha',
   dailySaveProgress: 'Save progress',
