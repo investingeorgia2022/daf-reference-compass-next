@@ -517,6 +517,10 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
           canonicalRef: KAF_HACHAYIM_263_10.canonicalRef,
           quoteType: 'paraphrase',
           rulingKind: 'din',
+        }, {
+          sourceId: 'S2',
+          canonicalRef: MB_263_5.canonicalRef,
+          quoteType: 'paraphrase',
         }],
         rulingBreakdown: {
           din: 'The model incorrectly labels this commentary as binding din.',
