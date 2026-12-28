@@ -108,7 +108,8 @@ export function sourceHash(row) {
     row.siman ?? '', row.seif ?? '', row.corpus ?? '', row.author ?? '', row.source_url ?? '',
     row.he_text, row.en_text ?? '', row.ka_text ?? '',
     row.tradition, row.ruling_kind, row.source_meta?.provider ?? '', row.source_meta?.source_url ?? '', row.source_meta?.sefaria_version_title ?? '',
-    row.source_meta?.sefaria_license ?? '', row.source_meta?.original_license ?? '',\n    row.source_meta?.version_source ?? '', row.source_meta?.language ?? '', row.source_meta?.retrieved_at ?? '',
+    row.source_meta?.sefaria_license ?? '', row.source_meta?.original_license ?? '',
+    row.source_meta?.version_source ?? '', row.source_meta?.language ?? '', row.source_meta?.retrieved_at ?? '',
   ].join('\u001f')).digest('hex');
 }
 
