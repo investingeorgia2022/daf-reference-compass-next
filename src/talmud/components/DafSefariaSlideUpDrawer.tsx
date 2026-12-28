@@ -1039,7 +1039,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                               {item.hebrewText && <div className="space-y-1"><div className={`text-[9px] font-semibold uppercase tracking-wide ${mutedText}`}>Sefaria-ს ორიგინალი · ებრაული</div><p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{item.hebrewText}</p></div>}
                               {item.englishText && <div className="border-t border-black/10 dark:border-white/10 pt-2 space-y-1"><div className={`text-[9px] font-semibold ${mutedText}`}>Sefaria-ს ინგლისური ტექსტი</div><p lang="en" className="text-xs leading-relaxed">{item.englishText}</p></div>}
                               <div className="border-t border-amber-500/15 pt-2 space-y-1.5">
-                                <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული ავტომატური თარგმანი · დამხმარე ტექსტი, არა წყაროს ციტატა</div>
+                                <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული თარგმანი · ავტომატური დამხმარე ტექსტი, არა წყაროს ციტატა</div>
                                 {translations[item.ref] ? (
                                   <p lang="ka" className="text-xs leading-relaxed">{translations[item.ref]}</p>
                                 ) : translatingRefs[item.ref] ? (
