@@ -26,9 +26,9 @@ describe('legacy AI Rabbi retrieved source cards', () => {
         realmId: 'talmud',
         tractateId: 'Berakhot',
         dafId: '2a',
-        labelKa: 'Berakhot 2a',
-        labelHe: '',
-        quoteHe: 'מאימתי קורין את שמע',
+        titleKa: 'Berakhot 2a',
+        titleHe: '',
+        quotedSnippetHe: 'מאימתי קורין את שמע',
         explanationKa: '',
       },
     ]);
@@ -46,8 +46,8 @@ describe('legacy AI Rabbi retrieved source cards', () => {
     ]);
 
     expect(cards[0]).toMatchObject({
-      labelKa: 'Shulchan Arukh, Orach Chayim 263:1',
-      quoteHe: 'נוסח מקור',
+      titleKa: 'Shulchan Arukh, Orach Chayim 263:1',
+      quotedSnippetHe: 'נוסח מקור',
     });
     expect(cards[0]).not.toHaveProperty('tractateId');
     expect(cards[0]).not.toHaveProperty('dafId');
