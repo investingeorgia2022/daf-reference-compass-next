@@ -104,7 +104,7 @@ export function validProvenance(row) {
 }
 export function sourceHash(row) {
   return createHash('sha256').update([
-    row.canonical_ref, row.book ?? '', row.corpus ?? '', row.author ?? '', row.source_url ?? '',
+    row.canonical_ref, row.he_ref ?? '', row.book ?? '', row.chapter ?? '', row.daf ?? '',\n    row.siman ?? '', row.seif ?? '', row.corpus ?? '', row.author ?? '', row.source_url ?? '',
     row.he_text, row.en_text ?? '', row.ka_text ?? '',
     row.tradition, row.ruling_kind, row.source_meta?.provider ?? '', row.source_meta?.source_url ?? '', row.source_meta?.sefaria_version_title ?? '',
     row.source_meta?.sefaria_license ?? '',
@@ -190,7 +190,7 @@ async function main() {
       throw new Error('Promotion requires --promote-batch <id> --confirm-golden-queries.');
     }
     const filter = encodeURIComponent(batch);
-    const rows = await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false&select=id,canonical_ref,book,corpus,author,tradition,ruling_kind,he_text,en_text,ka_text,embedding,embedding_model,embedding_dim,source_url,source_meta,content_sha256');
+    const rows = await supabase('torah_source_chunks?batch_id=eq.' + filter + '&verified=eq.false&select=id,canonical_ref,he_ref,book,chapter,daf,siman,seif,corpus,author,tradition,ruling_kind,he_text,en_text,ka_text,embedding,embedding_model,embedding_dim,source_url,source_meta,content_sha256');
     if (!rows.length) throw new Error('No unverified rows for batch ' + batch);
     for (const row of rows) {
       if (!validPromotionRow(row)) {
