@@ -22,6 +22,7 @@ import { SACRED_REALMS, getBooksForRealm, SacredRealmId } from '../data/tanakhAn
 import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { VoiceSearchMicButton } from './VoiceSearchMicButton';
 import { getBackendUrl } from '../utils/georgianTranslator';
+import { normalizeGeminiSourceReference } from '../utils/geminiSourceReference';
 import { ShasSearchWorkspace } from './ShasSearchWorkspace';
 import type { ShasJumpOptions, ShasSearchResultItem } from '../types/shasSearch';
 
@@ -1463,33 +1464,9 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
         const data = await res.json();
         if (data && (data.answerKa || data.sources)) {
           const apiSources: GeminiCitedSource[] = Array.isArray(data.sources)
-            ? data.sources.map((s: any, idx: number) => {
-                const rawRealm = typeof s.realmId === 'string' ? s.realmId.replace(/_/g, '-') : '';
-                const realmId = rawRealm ? (rawRealm as SacredRealmId) : undefined;
-                const bookId = typeof s.bookId === 'string' && s.bookId.trim() ? s.bookId : undefined;
-                const chapterValue = Number(s.chapter);
-                const chapter = Number.isFinite(chapterValue) && chapterValue > 0 ? chapterValue : undefined;
-                const tractateId = typeof s.tractateId === 'string' && s.tractateId.trim() ? s.tractateId : undefined;
-                const dafId = typeof s.dafId === 'string' && /^\d+[ab]$/i.test(s.dafId.trim()) ? s.dafId.trim() : undefined;
-                const isTalmud = realmId === 'talmud' || (!realmId && Boolean(tractateId && dafId));
-                const navigable = isTalmud
-                  ? Boolean(tractateId && dafId)
-                  : Boolean(realmId && bookId && chapter);
-                return {
-                  id: `api-gem-src-${idx}-${Date.now()}`,
-                  titleKa: s.labelKa || s.titleKa || [tractateId, dafId, bookId, chapter].filter(Boolean).join(' ') || 'წყაროს მითითება',
-                  titleHe: s.labelHe || s.titleHe || s.quoteHe || s.quotedSnippetHe || '',
-                  realmId,
-                  bookId,
-                  chapter,
-                  tractateId,
-                  dafId,
-                  section: typeof s.section === 'string' && s.section.trim() ? s.section : undefined,
-                  quotedSnippetHe: s.quoteHe || s.quotedSnippetHe || '',
-                  explanationKa: s.explanationKa || '',
-                  navigable,
-                };
-              })
+            ? data.sources.map((source: Record<string, unknown>, idx: number) =>
+                normalizeGeminiSourceReference(source, idx)
+              )
             : [];
           setGeminiResponse({
             question: q,
