@@ -1,6 +1,8 @@
 name: Torah AI quota regression checks
 
 on:
+  push:
+    branches: [fix/reduce-gemini-translation-calls]
   pull_request:
     branches: [main]
     paths:
