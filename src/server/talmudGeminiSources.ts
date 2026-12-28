@@ -5,9 +5,9 @@ export interface LegacyTalmudSourceCard {
   realmId?: 'talmud' | undefined;
   tractateId?: string | undefined;
   dafId?: string | undefined;
-  labelKa: string;
-  labelHe: string;
-  quoteHe: string;
+  titleKa: string;
+  titleHe: string;
+  quotedSnippetHe: string;
   explanationKa: string;
 }
 
@@ -37,9 +37,9 @@ export function buildLegacyTalmudSourceCards(
               dafId: localTalmud.dafId,
             }
           : {}),
-        labelKa: source.canonicalRef,
-        labelHe: source.heRef || '',
-        quoteHe: source.heText || '',
+        titleKa: source.canonicalRef,
+        titleHe: source.heRef || '',
+        quotedSnippetHe: source.heText || '',
         explanationKa: '',
       };
     });
