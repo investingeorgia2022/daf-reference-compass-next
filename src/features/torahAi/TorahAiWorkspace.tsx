@@ -2321,6 +2321,50 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                           </div>
                         )}
 
+                        {/* Evidence-bound breakdown: original source, later interpretation, and AI synthesis */}
+                        {msg.layerSummary && (
+                          <section data-testid="torah-layer-summary" className="mt-5 border-t border-border/70 pt-4">
+                            <h3 className="text-xs font-semibold text-muted-foreground">{s.layerBreakdownTitle}</h3>
+                            <div className="mt-2.5 grid gap-3">
+                              {[
+                                { key: 'original', label: s.sourceLayerOriginal, text: msg.layerSummary.original, sourceIds: msg.layerSummary.originalSourceIds ?? [] },
+                                { key: 'interpretation', label: s.sourceLayerInterpretation, text: msg.layerSummary.interpretation, sourceIds: msg.layerSummary.interpretationSourceIds ?? [] },
+                                { key: 'aiExplanation', label: s.sourceLayerAiExplanation, text: msg.layerSummary.aiExplanation, sourceIds: msg.layerSummary.aiExplanationSourceIds ?? [] },
+                              ].filter((layer) => Boolean(layer.text)).map((layer) => {
+                                const linkedSources = msg.citations.filter((citation) =>
+                                  layer.sourceIds.some((id) => id.toUpperCase() === citation.sourceId.toUpperCase()),
+                                );
+                                return (
+                                  <div key={layer.key} className="rounded-lg border border-border/70 bg-background/60 p-3 text-xs leading-relaxed">
+                                    <p className="font-semibold text-foreground">{layer.label}</p>
+                                    <p className="mt-1 text-muted-foreground">{layer.text}</p>
+                                    {linkedSources.length > 0 && (
+                                      <p className="mt-2 text-[11px] text-muted-foreground">
+                                        <span className="font-medium text-foreground/80">{s.supportingSources}: </span>
+                                        {linkedSources.map((source, index) => (
+                                          <React.Fragment key={source.sourceId}>
+                                            {index > 0 && ' · '}
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setActiveCitationMsgId(msg.id);
+                                                setSourcesDrawerOpen(true);
+                                              }}
+                                              className="text-[var(--study-accent)] hover:underline cursor-pointer"
+                                            >
+                                              [{source.index}] {source.canonicalRef}
+                                            </button>
+                                          </React.Fragment>
+                                        ))}
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </section>
+                        )}
+
                         {/* Deep multi-layer study progression (Tanakh → Responsa) */}
                         {msg.deepStudyLayers && msg.deepStudyLayers.length > 0 && (
                           <div
