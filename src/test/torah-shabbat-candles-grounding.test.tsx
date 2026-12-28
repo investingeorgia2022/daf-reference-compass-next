@@ -108,7 +108,84 @@ const KAF_HACHAYIM_263_10: RetrievedTorahSource = {
   score: 0.89,
 };
 
-const ALL_FOUR_SOURCES = [SA_263_1, MB_263_5, ELIYAH_RABBAH_263_3, KAF_HACHAYIM_263_10];
+const KAF_HACHAYIM_263_11: RetrievedTorahSource = {
+  sourceId: 'S5',
+  corpus: 'halacha',
+  canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:11',
+  heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י״א',
+  book: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim',
+  siman: '263',
+  seif: '11',
+  seifKatan: 'אות י״א',
+  tradition: 'sephardic',
+  rulingKind: 'commentary',
+  sourceLayer: 'interpretation',
+  authorityRank: 70,
+  heText:
+    'יא) וה"ה אם מתחלה היה דרכה להדליק ג׳ נרות בכל פעם אם שכחה צריך להוסיף נר אחד ותדליק כל פעם ד׳ וכן עד"ז לעולם. מחה"ש. וכן אם דרכה להדליק ב׳ נרות ופ"א הדליקה רק א׳ צריך להוסיף. וכן אם מדלקת הרבה ושכחה פ"א וחסר א׳ תדליק יותר שתהא זהירא. א"א או׳ ג׳ ודבר פשוט הוא שצריך להוסיף שמן ותדליק הנוסף אבל לא בשמן שהיתה מדלקת בו ב׳ נרות תדליק בו ג׳ דאדרבא בזה מגרעות נתן דנכבין מהרה וממעטת יותר בכבוד שבת:',
+  enText:
+    'If she usually lit three candles and forgot, she adds one and thereafter lights four; likewise, if she usually lit two but once lit only one, or if one was missing from a larger number. The added candle needs additional oil; do not divide the same oil among more candles so that they burn out sooner.',
+  sourceUrl:
+    'https://www.sefaria.org/Kaf_HaChayim_on_Shulchan_Arukh%2C_Orach_Chayim_263%3A11',
+  retrievalOrigin: 'sefaria',
+  score: 0.88,
+};
+
+const KAF_HACHAYIM_263_12: RetrievedTorahSource = {
+  sourceId: 'S6',
+  corpus: 'halacha',
+  canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:12',
+  heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י״ב',
+  book: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim',
+  siman: '263',
+  seif: '12',
+  seifKatan: 'אות י״ב',
+  tradition: 'sephardic',
+  rulingKind: 'commentary',
+  sourceLayer: 'interpretation',
+  authorityRank: 70,
+  heText:
+    'יב) שם בהגה. מדלקת כל ימיה וכו׳ להוסיף על כל נר של מצוה יותר ממה שהיתה רגילה. מט״מ ומהרי״ל. שמעינן מהא תלת. א׳ דאף שרגילה בג׳ תדליק יותר. ב׳ אפי׳ נר מצוה אחר שאינה של שבת. ג׳ משמע דרק הוספה בעינן כגון שתדליק נר גדול יותר או ליתן מעט שמן יותר אבל א״צ להדליק עוד נר לתוספת דלא כהבנת רמ״א ולבוש ונראה להקל בזה לאשה עניה. א״ר או׳ ט׳ מחה״ש. א״א שם:',
+  enText:
+    'Kaf HaChayim explains that the increase may be fulfilled by making a mitzvah candle larger or adding a little more oil, without necessarily lighting another candle; he notes this as a leniency for a poor woman.',
+  sourceUrl:
+    'https://www.sefaria.org/Kaf_HaChayim_on_Shulchan_Arukh%2C_Orach_Chayim_263%3A12',
+  retrievalOrigin: 'sefaria',
+  score: 0.87,
+};
+
+const KAF_HACHAYIM_263_13: RetrievedTorahSource = {
+  sourceId: 'S7',
+  corpus: 'halacha',
+  canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:13',
+  heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י״ג',
+  book: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim',
+  siman: '263',
+  seif: '13',
+  seifKatan: 'אות י״ג',
+  tradition: 'sephardic',
+  rulingKind: 'commentary',
+  sourceLayer: 'interpretation',
+  authorityRank: 70,
+  heText:
+    'יג) שם בהגה. ג׳ נרות. ויותר טוב שתספיק לעניה אחת כ"כ שמן כדי שתדליק. מהר״ש שער אריה בהגהו׳ כ״י. ברכ״י בשיו״ב או׳ א׳ והביאו השע״ת או׳ ג׳ וכתב אבל המנהג להוסיף נר כדברי מהרי״ל עכ״ל אמנם לפי מ״ש באו׳ הקודם דמהרי״ל לא כתב בהדיא להוסיף נר דיותר טוב להספיק לענים אם אפשר:',
+  enText:
+    'Kaf HaChayim cites the view that it is better, where possible, to provide a poor woman enough oil to light. He also records the prevailing custom of adding a candle according to Mahari״l, while noting that Mahari״l did not explicitly state that another candle must be added.',
+  sourceUrl:
+    'https://www.sefaria.org/Kaf_HaChayim_on_Shulchan_Arukh%2C_Orach_Chayim_263%3A13',
+  retrievalOrigin: 'sefaria',
+  score: 0.86,
+};
+
+const ALL_SEVEN_SOURCES = [
+  SA_263_1,
+  MB_263_5,
+  ELIYAH_RABBAH_263_3,
+  KAF_HACHAYIM_263_10,
+  KAF_HACHAYIM_263_11,
+  KAF_HACHAYIM_263_12,
+  KAF_HACHAYIM_263_13,
+];
 
 function wrapMeta(prose: string, meta: Record<string, unknown>): string {
   return `${prose}\n${TORAH_META_DELIMITER}\n${JSON.stringify(meta)}\n${TORAH_META_END_DELIMITER}`;
@@ -148,7 +225,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(extractSubSectionNumber('Mishnah Berurah 263:1')?.number).toBe(1);
   });
 
-  it('retrieves all four exact Shabbat candle sources with proper tradition and seifKatan tags', async () => {
+  it('retrieves all seven exact Shabbat candle sources with proper tradition and seifKatan tags', async () => {
     const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
       if (args.ref === SA_263_1.canonicalRef) {
         return { found: true, ref: SA_263_1.canonicalRef, heRef: SA_263_1.heRef, textHe: SA_263_1.heText, textEn: SA_263_1.enText };
@@ -161,6 +238,15 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
       }
       if (args.ref === KAF_HACHAYIM_263_10.canonicalRef) {
         return { found: true, ref: KAF_HACHAYIM_263_10.canonicalRef, heRef: KAF_HACHAYIM_263_10.heRef, textHe: KAF_HACHAYIM_263_10.heText, textEn: KAF_HACHAYIM_263_10.enText };
+      }
+      if (args.ref === KAF_HACHAYIM_263_11.canonicalRef) {
+        return { found: true, ref: KAF_HACHAYIM_263_11.canonicalRef, heRef: KAF_HACHAYIM_263_11.heRef, textHe: KAF_HACHAYIM_263_11.heText, textEn: KAF_HACHAYIM_263_11.enText };
+      }
+      if (args.ref === KAF_HACHAYIM_263_12.canonicalRef) {
+        return { found: true, ref: KAF_HACHAYIM_263_12.canonicalRef, heRef: KAF_HACHAYIM_263_12.heRef, textHe: KAF_HACHAYIM_263_12.heText, textEn: KAF_HACHAYIM_263_12.enText };
+      }
+      if (args.ref === KAF_HACHAYIM_263_13.canonicalRef) {
+        return { found: true, ref: KAF_HACHAYIM_263_13.canonicalRef, heRef: KAF_HACHAYIM_263_13.heRef, textHe: KAF_HACHAYIM_263_13.heText, textEn: KAF_HACHAYIM_263_13.enText };
       }
       return { found: false };
     });
@@ -180,10 +266,17 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(refs).toContain('Mishnah Berurah 263:5');
     expect(refs).toContain('Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3');
     expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10');
+    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:11');
+    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:12');
+    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:13');
 
     expect(out.sources.find((s) => s.canonicalRef === MB_263_5.canonicalRef)?.seifKatan).toBe('ס״ק ה׳');
     expect(out.sources.find((s) => s.canonicalRef === ELIYAH_RABBAH_263_3.canonicalRef)?.seifKatan).toBe('אות ג׳');
     expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_10.canonicalRef)?.seifKatan).toBe('אות י׳');
+    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_11.canonicalRef)?.seifKatan).toBe('אות י״א');
+    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_12.canonicalRef)?.seifKatan).toBe('אות י״ב');
+    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_13.canonicalRef)?.seifKatan).toBe('אות י״ג');
+    expect(out.sources.filter((s) => s.canonicalRef.includes('Kaf HaChayim') && s.siman === '263')).toHaveLength(4);
     expect(out.sources.find((s) => s.canonicalRef === ELIYAH_RABBAH_263_3.canonicalRef)?.tradition).toBe('ashkenazi');
     expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_10.canonicalRef)?.tradition).toBe('sephardic');
   });
@@ -234,12 +327,12 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
           },
         },
       ),
-      retrievedSources: ALL_FOUR_SOURCES,
+      retrievedSources: ALL_SEVEN_SOURCES,
       lang: 'ka',
       provider: 'gemini',
       model: 'gemini-flash-latest',
       pgvectorCount: 0,
-      sefariaCount: 4,
+      sefariaCount: 7,
     });
 
     expect(result.verificationStatus).not.toBe('verified');
@@ -301,12 +394,12 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
           ],
         },
       ),
-      retrievedSources: ALL_FOUR_SOURCES,
+      retrievedSources: ALL_SEVEN_SOURCES,
       lang: 'ka',
       provider: 'gemini',
       model: 'gemini-flash-latest',
       pgvectorCount: 0,
-      sefariaCount: 4,
+      sefariaCount: 7,
     });
 
     expect(validated.verificationStatus).not.toBe('verified');
@@ -351,12 +444,12 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
           ],
         },
       ),
-      retrievedSources: ALL_FOUR_SOURCES,
+      retrievedSources: ALL_SEVEN_SOURCES,
       lang: 'ka',
       provider: 'gemini',
       model: 'gemini-flash-latest',
       pgvectorCount: 0,
-      sefariaCount: 4,
+      sefariaCount: 7,
     });
 
     expect(validated.verificationStatus).toBe('verified');
@@ -396,12 +489,15 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     const prompt = buildTorahRabbiSystemPrompt({
       lang: 'ka',
       scope: 'halacha',
-      retrievedSources: ALL_FOUR_SOURCES,
+      retrievedSources: ALL_SEVEN_SOURCES,
     });
     expect(prompt).toContain('STRICT WORK & SUB-SECTION ATTRIBUTION');
     expect(prompt).toContain('NEVER attribute Eliyah Rabbah');
     expect(prompt).toContain('ס״ק ה׳');
     expect(prompt).toContain('אות ג׳');
     expect(prompt).toContain('אות י׳');
+    expect(prompt).toContain('Kaf HaChayim OC 263:11-13');
+    expect(prompt).toContain('poor woman');
+    expect(prompt).toContain('same oil among more candles');
   });
 });
