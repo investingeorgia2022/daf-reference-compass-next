@@ -527,5 +527,9 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('Never identify Kaf HaChayim as Rabbi Chaim Palagi');
     expect(prompt).toContain('poor woman');
     expect(prompt).toContain('dividing the same oil');
+    expect(prompt).toContain('AUTHOR VS QUOTED AUTHORITY');
+    expect(prompt).toContain('TRANSMITTED OPINIONS & COMMUNITY SCOPE');
+    expect(prompt).toContain('Do not turn a transmitted view into the retrieved author');
+    expect(prompt).toContain('Do not infer a Sephardic/Ashkenazic community-wide practice from one individual authority');
   });
 });
