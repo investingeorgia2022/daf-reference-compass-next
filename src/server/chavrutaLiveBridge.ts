@@ -313,7 +313,7 @@ export async function lookupSefariaSourceServer(
   const timeout = setTimeout(() => controller.abort(), SEFARIA_LOOKUP_TIMEOUT_MS);
 
   const fetchTextByRef = async (refStr: string): Promise<SefariaLookupResult | null> => {
-    const normalizedPath = encodeURIComponent(refStr.replace(/\\s+/g, "_"));
+    const normalizedPath = encodeURIComponent(refStr.replace(/\s+/g, "_"));
     const targetUrlV3 = `${SEFARIA_TEXTS_V3_BASE}${normalizedPath}?version=hebrew&version=english&return_format=text_only`;
     const v3Res = await fetchImpl(targetUrlV3, {
       method: "GET",
