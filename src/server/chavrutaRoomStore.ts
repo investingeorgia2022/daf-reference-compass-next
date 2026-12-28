@@ -245,6 +245,15 @@ export function readCloudflareRequestEnv(request?: Request | null): Record<strin
     if (isDurableObjectNamespaceLike(src['CHAVRUTA_ROOMS'])) {
       merged['CHAVRUTA_ROOMS'] = src['CHAVRUTA_ROOMS'];
     }
+    // Preserve non-string Cloudflare rate-limit bindings; dropping these here
+    // silently downgraded production Torah limits to per-isolate memory.
+    if (isDurableObjectNamespaceLike(src['TORAH_RATE_LIMITER_DO'])) {
+      merged['TORAH_RATE_LIMITER_DO'] = src['TORAH_RATE_LIMITER_DO'];
+    }
+    const rateLimiter = src['TORAH_RATE_LIMITER'] as { limit?: unknown } | undefined;
+    if (rateLimiter && typeof rateLimiter.limit === 'function') {
+      merged['TORAH_RATE_LIMITER'] = rateLimiter;
+    }
   };
 
   const g = globalThis as Record<string, unknown>;

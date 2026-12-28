@@ -61,6 +61,96 @@ export interface RetrievalOutput {
   usedFallback: boolean;
 }
 
+/** Split numbered user questions into independent retrieval queries, retaining shared context. */
+function normalizeNumberedResearchLine(line: string): string {
+  return line
+    .trim()
+    .replace(/^(?:[-*]\s*)?/, '')
+    .replace(/^\*\*/, '')
+    .replace(/\*\*$/, '')
+    .replace(/\\([.)])/g, '$1')
+    .trim();
+}
+
+export function extractTorahResearchQuestions(query: string, maxQuestions = 5): string[] {
+  const lines = query.split(/\r?\n/);
+  const numbered: string[] = [];
+  for (const line of lines) {
+    const normalizedLine = normalizeNumberedResearchLine(line);
+    const match = normalizedLine.match(/^(\d{1,2})[.)]\s+(.+?)\s*$/);
+    if (match) {
+      const question = match[2].replace(/^\*\*|\*\*$/g, '').trim();
+      if (question.length >= 8) numbered.push(question.slice(0, 700));
+    }
+  }
+  if (numbered.length < 2) return [query.trim().slice(0, 500)];
+
+  // Preserve explicit source citations even when they appear after a long numbered list.
+  // Each independent retrieval pass must receive the same exact-reference requirements.
+  const explicitRefs = extractCandidateRefs(query);
+  const exactRefsContext = explicitRefs.length
+    ? 'Exact requested source references: ' + explicitRefs.join('; ')
+    : '';
+  const requiresTraditionComparison =
+    /sephard|sefard|ספרד|סეფარდ|სეფარდ/i.test(query) &&
+    /ashkenaz|אשכנז|აშკენაზ/i.test(query);
+  const traditionContext = requiresTraditionComparison
+    ? 'Compare Sephardic and Ashkenazic traditions; retrieve relevant contemporary authorities.'
+    : '';
+  const sharedContext = lines
+    .filter((line) => !/^(\d{1,2})[.)]\s+/.test(normalizeNumberedResearchLine(line)))
+    .join(' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+
+  return numbered.slice(0, Math.max(1, Math.min(maxQuestions, 5))).map((part) =>
+    [exactRefsContext, traditionContext, sharedContext, part].filter(Boolean).join(' — ').slice(0, 500),
+  );
+}
+
+/** Merge question-level evidence without duplicate canonical refs or colliding source IDs. */
+export function mergeTorahRetrievalOutputs(outputs: RetrievalOutput[], maxSources = 10): RetrievalOutput {
+  const seen = new Set<string>();
+  const sources: RetrievedTorahSource[] = [];
+  // Round-robin selection prevents early subquestions from consuming the whole evidence budget.
+  const maxDepth = Math.max(0, ...outputs.map((output) => output.sources.length));
+  for (let depth = 0; depth < maxDepth && sources.length < maxSources; depth += 1) {
+    for (const output of outputs) {
+      const source = output.sources[depth];
+      if (!source || sources.length >= maxSources) continue;
+      const key = source.canonicalRef.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      sources.push({ ...source, sourceId: 'S' + (sources.length + 1) });
+    }
+  }
+  return {
+    sources,
+    pgvectorCount: sources.filter((source) => source.retrievalOrigin === 'pgvector').length,
+    sefariaCount: sources.filter((source) => source.retrievalOrigin === 'sefaria').length,
+    usedFallback: outputs.length > 0 && outputs.every((output) => output.usedFallback),
+  };
+}
+
+/** Build a prompt-side evidence matrix that preserves which subquestion found each source. */
+export function buildTorahEvidenceMatrix(
+  questions: string[],
+  outputs: RetrievalOutput[],
+  merged: RetrievalOutput,
+): string[] {
+  const idsByRef = new Map(merged.sources.map((source) => [source.canonicalRef.trim().toLowerCase(), source.sourceId]));
+  return questions.map((question, index) => {
+    const output = outputs[index];
+    const refs = (output?.sources ?? [])
+      .map((source) => idsByRef.get(source.canonicalRef.trim().toLowerCase()))
+      .filter((id): id is string => Boolean(id));
+    const uniqueRefs = [...new Set(refs)];
+    return 'Evidence matrix — subquestion ' + (index + 1) + ': ' + question +
+      '\nRetrieved source IDs: ' + (uniqueRefs.length ? uniqueRefs.join(', ') : 'NONE') + '. ' +
+      (uniqueRefs.length
+        ? 'Answer this subquestion only from these sources or explicitly state that evidence is incomplete.'
+        : 'No source was retrieved for this subquestion; do not infer or fabricate an answer.');
+  });
+}
+
 function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
   const clean = (raw || '').toLowerCase();
   if (
@@ -80,14 +170,14 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
   const clean = (raw || '').toLowerCase();
   if (clean === 'sephardic' || clean === 'ashkenazi') return clean;
   if (
-    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf hachaim|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
+    /beit yosef|yalkut yosef|yabia omer|kaf hachaim|ben ish chai|ovadia|sephard|ספרד|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
       ref,
     )
   ) {
     return 'sephardic';
   }
   if (
-    /rema|ramah|mishnah berurah|biur halacha|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
+    /(?:^|[^a-z])(?:rema|ramah)(?:$|[^a-z])|mishnah berurah|biur halacha|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
       ref,
     )
   ) {
@@ -159,7 +249,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
     return 80;
   }
   if (
-    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf HaChaim|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|ערוך השולחן|מגן אברהם|כף החיים|חזון איש/i.test(
+    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf HaChaim|Ben Ish Chai|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|ערוך השולחן|מגן אברהם|כף החיים|בן איש חי|חזון איש/i.test(
       clean,
     )
   ) {
@@ -168,7 +258,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
   if (/\b(Shulchan Aru?kh|Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Rema)\b|שולחן ערוך|רמ״א/i.test(clean)) {
     return 60;
   }
-  if (/\b(Zohar|Tikunei|Etz Chayim|Ben Ish Chai)\b|זוהר|קבלה/i.test(clean) || corpus === 'kabbalah') {
+  if (/\b(Zohar|Tikunei|Etz Chayim)\b|זוהר|קבלה/i.test(clean) || corpus === 'kabbalah') {
     return 90;
   }
   if (corpus === 'torah') return 15;
@@ -266,7 +356,7 @@ function convertHebrewNumeral(raw: string): number | null {
     if (!val) return null;
     total += val;
   }
-  return total > 0 && total <= 250 ? total : null;
+  return total > 0 && total <= 1500 ? total : null;
 }
 
 /** Normalizes Georgian/Hebrew canonical tractate & Tanakh citations (preserving unknown words untouched). */
@@ -338,11 +428,87 @@ function normalizeMultilingualRefs(raw: string): string {
   return out;
 }
 
+/**
+ * Parses explicit Hebrew halachic citations before broad topic retrieval.
+ * Examples:
+ *   שולחן ערוך, אורח חיים סימן רס״ג סעיף י׳ -> Shulchan Arukh, Orach Chayim 263:10
+ *   משנה ברורה סימן רס״ג סעיפים קטנים מ״ג–מ״ד -> Mishnah Berurah 263:43 + 263:44
+ *
+ * Hebrew numerals are converted with the same gematria parser used by the
+ * multilingual Tanakh/Mishnah citation normalizer. A range is expanded into
+ * separate exact subsection lookups; it is never widened to the whole siman.
+ */
+function extractHebrewHalachicRefs(query: string): string[] {
+  const text = query
+    .normalize('NFKC')
+    .replace(/[\u0591-\u05C7]/g, '')
+    .replace(/[־]/g, ' ')
+    .replace(/\s+/g, ' ');
+  const refs: string[] = [];
+  const seen = new Set<string>();
+  const add = (ref: string) => {
+    const key = ref.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      refs.push(ref);
+    }
+  };
+
+  const saPattern =
+    /(?:שולחן\s+ערוך|שלחן\s+ערוך|שו[״״"]?ע)\s*,?\s*(?:אורח\s+חיים|או[״״"]?ח)\s+(?:סימן\s*)?([א-ת״׳'""]{1,6})\s+(?:סעיף|סעי[׳״']?|סע[׳״']?)\s*([א-ת״׳'""]{1,6})/g;
+  for (const match of text.matchAll(saPattern)) {
+    const siman = convertHebrewNumeral(match[1] ?? '');
+    const seif = convertHebrewNumeral(match[2] ?? '');
+    if (siman !== null && seif !== null && siman <= 1500 && seif <= 500) {
+      add(`Shulchan Arukh, Orach Chayim ${siman}:${seif}`);
+    }
+  }
+
+  const mbPattern =
+    /(?:משנה\s+ברורה|משנ[״״"]?ב)\s+(?:סימן\s*)?([א-ת״׳'""]{1,6})\s+(?:סעיפים?\s+קטנים?|סע[״״"]?ק|ס[״״"]?ק|סק)\s*([א-ת״׳'""]{1,6})(?:\s*(?:-|–|—|עד|ועד)\s*([א-ת״׳'""]{1,6}))?/g;
+  for (const match of text.matchAll(mbPattern)) {
+    const siman = convertHebrewNumeral(match[1] ?? '');
+    const first = convertHebrewNumeral(match[2] ?? '');
+    const last = match[3] ? convertHebrewNumeral(match[3]) : first;
+    if (siman === null || first === null || last === null || siman > 1500 || first > 500 || last > 500) {
+      continue;
+    }
+    const low = Math.min(first, last);
+    const high = Math.max(first, last);
+    // Guard against malformed or accidentally enormous ranges.
+    if (high - low > 20) continue;
+    for (let seifKatan = low; seifKatan <= high; seifKatan += 1) {
+      add(`Mishnah Berurah ${siman}:${seifKatan}`);
+    }
+  }
+
+  return refs;
+}
+
+/** Returns explicitly requested citations that were not retrieved at their exact canonical reference. */
+export function findMissingExplicitTorahRefs(
+  query: string,
+  sources: Array<Pick<RetrievedTorahSource, 'canonicalRef'>>,
+): string[] {
+  const normalize = (value: string) => value.toLowerCase().replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
+  const retrieved = new Set(sources.map((source) => normalize(source.canonicalRef)));
+  const requiredRefs = [
+    ...new Set([...extractCandidateRefs(query), ...buildFocusedHalachicRefs(query)]),
+  ];
+  return requiredRefs.filter((ref) => !retrieved.has(normalize(ref)));
+}
+
 /** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
 export function extractCandidateRefs(query: string): string[] {
-  const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query));
-  const candidates: string[] = [];
-  const rawMatched: string[] = [];
+  const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query))
+    // Sefaria indexes Rambam's Hilchot Shabbat under the canonical title "Mishneh Torah, Sabbath".
+    // Normalize common author/work aliases before generic tractate patterns can misclassify
+    // "Rambam Shabbat 5:1" as the Mishnah's Shabbat 5:1.
+    .replace(/\b(?:Rambam|Maimonides)\s+(?:Hilchot\s+)?(?:Shabbat|Sabbath)\b/gi, 'Mishneh Torah, Sabbath')
+    .replace(/\bMishneh Torah,\s+Shabbat\b/gi, 'Mishneh Torah, Sabbath');
+  // Parse the original Hebrew before normalizeMultilingualRefs rewrites משנה to Mishnah.
+  const candidates: string[] = extractHebrewHalachicRefs(query);
+  const rawMatched: string[] = candidates.map((ref) => ref.toLowerCase());
   const patterns: Array<{ re: RegExp; prefix?: string }> = [
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
     {
@@ -364,6 +530,8 @@ export function extractCandidateRefs(query: string): string[] {
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
     { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    // Parse named responsa before generic bare siman refs so the work title is not lost.
+    { re: /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Rambam / Mishneh Torah
     { re: /\b(Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}(?::\d{1,2})?)\b/gi },
@@ -431,6 +599,23 @@ export function splitConceptQuery(mapped: string): { refs: string[]; keywords: s
   return { refs, keywords };
 }
 
+/**
+ * Adds exact, topic-specific halachic anchors for Shabbat-candle acceptance questions.
+ * A generic concept mapping to OC 263:1 is not adequate evidence for the acceptance
+ * discussion in OC 263:10 and Mishnah Berurah 263:43-44.
+ */
+export function buildFocusedHalachicRefs(query: string): string[] {
+  const isShabbatCandleQuestion =
+    /(?:שבת|shabbat|sabbath|შაბათ)/i.test(query) &&
+    /(?:נרות|הדלקת|candle|lighting|სანთ)/i.test(query);
+  if (!isShabbatCandleQuestion) return [];
+  return [
+    'Shulchan Arukh, Orach Chayim 263:10',
+    'Mishnah Berurah 263:43',
+    'Mishnah Berurah 263:44',
+  ];
+}
+
 /** Builds paired Sephardic/Ashkenazi complementary refs when a halachic Shulchan Arukh siman is referenced. */
 export function buildPairedTraditionRefs(existingRefs: string[], query: string, scope: TorahTopicScope): string[] {
   const isHalachic =
@@ -442,12 +627,19 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
 
   const paired: string[] = [];
   const lowerSet = new Set(existingRefs.map((r) => r.toLowerCase()));
+  const requiresTraditionComparison =
+    /sephard|sefard|ספרד|სეფარდ/i.test(query) &&
+    /ashkenaz|אשכנז|აშკენაზ/i.test(query);
 
   for (const ref of existingRefs) {
-    const ocMatch = ref.match(/Orach Chayim\s+(\d{1,4})/i);
-    if (ocMatch) {
+    // Only pair canonical Shulchan Arukh/Orach Chayim sections, not responsa titles.
+    const ocMatch = ref.match(/^(?:Shulchan Aru?kh,?\s*)?Orach Chayim\s+(\d{1,4})(?::(\d{1,3}))?$/i);
+    // A whole-siman request may be paired with the whole Mishnah Berurah siman.
+    // An exact SA se'if is paired only for an explicit tradition comparison, and
+    // then only with the corresponding MB se'if—not the entire parent siman.
+    if (ocMatch && (!ocMatch[2] || requiresTraditionComparison)) {
       const siman = ocMatch[1];
-      const mbRef = `Mishnah Berurah ${siman}`;
+      const mbRef = `Mishnah Berurah ${siman}${ocMatch[2] ? `:${ocMatch[2]}` : ''}`;
       const saRef = `Shulchan Arukh, Orach Chayim ${siman}:1`;
       if (!lowerSet.has(mbRef.toLowerCase()) && !existingRefs.some((r) => /mishnah berurah/i.test(r))) {
         paired.push(mbRef);
@@ -481,6 +673,66 @@ export function sortSourcesByAuthority(sources: RetrievedTorahSource[]): Retriev
     if (effectiveA !== effectiveB) return effectiveA - effectiveB;
     return rankA - rankB;
   });
+}
+
+/**
+ * Adds focused Sefaria search phrases for contemporary Sephardic authorities when
+ * a user explicitly asks for a Sephardic comparison. These are search requests,
+ * never presumed citations: only returned passages with retrieved text become evidence.
+ */
+export function buildContemporaryHalachicSearchQueries(query: string): string[] {
+  const asksSephardic =
+    /sephard|sefard|ספרד|סეფარდ|სეფარდ|ספרדים/i.test(query);
+  if (!asksSephardic) return [];
+
+  const isShabbatCandleTopic =
+    /שבת|שבתית|shabbat|sabbath|შაბათ|נרות|הדלקת|candle|lighting|სანთ/i.test(query);
+  if (isShabbatCandleTopic) {
+    return [
+      // Search both the foundational Rav Ovadia Yosef responsa and the practical
+      // Yalkut Yosef rulings. These are search phrases, not assumed canonical refs:
+      // only Sefaria passages returned with actual text may be cited as evidence.
+      'Yalkut Yosef Kitzur Shulchan Arukh Orach Chayim 263:52 woman candle lighting Shabbat acceptance',
+      'Yalkut Yosef Orach Chayim 263:33 condition before candle lighting Shabbat',
+      'Yabia Omer Orach Chayim 2:16 candle lighting Shabbat acceptance',
+      'Yechaveh Daat woman Shabbat candle lighting acceptance',
+      'Chazon Ovadia Yalkut Yosef Shabbat candles lighting',
+      // Hebrew-native searches improve recall for Sefaria records indexed under Hebrew titles.
+      'ילקוט יוסף שבת הדלקת נרות קבלת שבת תנאי אורח חיים רסג',
+      'יביע אומר חלק ב אורח חיים סימן טז הדלקת נרות שבת קבלת שבת',
+    ];
+  }
+
+  return [
+    'Yabia Omer Yechaveh Daat Sephardic halacha',
+    'Chazon Ovadia Yalkut Yosef Sephardic halacha',
+  ];
+}
+
+/**
+ * Creates a deterministic research checklist for multi-part Torah/halachic questions.
+ * This is a reasoning plan, not evidence: every conclusion must still be grounded in
+ * the exact passages returned by retrieval and checked by the citation validator.
+ */
+export function buildTorahResearchPlan(query: string): string[] {
+  const q = query.toLowerCase();
+  const plan = [
+    'Decompose the user question into distinct factual and halachic subquestions; do not omit any numbered part.',
+    'Identify the governing primary sources and analyze only exact passages present in the retrieved evidence.',
+    'Trace relevant interpretations through Rishonim and Acharonim when such sources were actually retrieved.',
+  ];
+  if (/סეფარდ|ספרד|אשכנז|אשכנזי|sephard|ashkenaz|מנהג|מינהג|minhag|tradition|custom|სეფარდ|აშკენაზ|ჩვეულებ|ტრადიცი/i.test(q)) {
+    plan.push('Compare Sephardic, Ashkenazic, and shared practice separately; do not infer a community-wide custom from one authority.');
+    plan.push('Seek relevant contemporary responsa and halachic works for each tradition; cite them only when their exact retrieved text is available, otherwise state that the modern-source check remains unverified.');
+  }
+  if (/תנאי|תנאי|condition|stipulat|accept|קבלת שבת|הדלקת נרות|שבת|shabbat|candle|lighting|work|מלאכה|מלאכות|შაბათ|სანთ|პირობ|სამუშაო/i.test(q)) {
+    plan.push('Examine timing, conditions, exceptions, and practical consequences separately; distinguish the legal rule from custom and recommended practice.');
+  }
+  if (/מחלוקת|disput|controvers|difference|განსხვავებ|დავა/i.test(q)) {
+    plan.push('Map each dispute by named authority and exact source; do not flatten conflicting views into a single ruling.');
+  }
+  plan.push('State what the retrieved evidence establishes, what remains unresolved or missing, and avoid a practical ruling beyond the sources.');
+  return plan;
 }
 
 /** Returns true when text contains Georgian (Mkhedruli/Asomtavruli) characters. */
@@ -850,7 +1102,7 @@ async function defaultEmbedQuery(
   if (Date.now() < embeddingUnavailableUntilMs) return null;
   try {
     const res = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent',
       {
         method: 'POST',
         headers: {
@@ -858,7 +1110,7 @@ async function defaultEmbedQuery(
           'x-goog-api-key': key,
         },
         body: JSON.stringify({
-          model: 'models/text-embedding-004',
+          model: 'models/gemini-embedding-001',
           content: { parts: [{ text: query.slice(0, 1500) }] },
           outputDimensionality: 768,
         }),
@@ -1104,7 +1356,18 @@ export async function retrieveVerifiedTorahSources(params: {
     candidateRefs.length === 0 && !validOverride ? matchGeorgianConceptQuery(query) : null;
   const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
 
-  const baseRefs = candidateRefs.length > 0 ? candidateRefs : conceptSplit?.refs ?? [];
+  const focusedHalachicRefs = buildFocusedHalachicRefs(query);
+  // Prefer precise topic anchors over a broad concept-mapped parent section (e.g. OC 263:1).
+  // The exact passages are still fetched live and are never treated as evidence if unavailable.
+  const baseRefs = [
+    ...new Set([
+      ...candidateRefs,
+      ...focusedHalachicRefs,
+      ...(candidateRefs.length === 0 && focusedHalachicRefs.length === 0
+        ? conceptSplit?.refs ?? []
+        : []),
+    ]),
+  ];
   const pairedRefs = buildPairedTraditionRefs(
     [...baseRefs, ...combined.map((s) => s.canonicalRef)],
     query,
@@ -1117,32 +1380,52 @@ export async function retrieveVerifiedTorahSources(params: {
     }
   }
 
+  const normalizeExactRef = (value: string) => {
+    let normalized = value.toLowerCase().replace(/_/g, ' ').replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
+    normalized = normalized.replace(/^orach chayim\s+/, 'shulchan arukh orach chayim ');
+    return normalized;
+  };
+  const isExactOrParentRefMatch = (requested: string, returned: string) => {
+    const expected = normalizeExactRef(requested);
+    const actual = normalizeExactRef(returned);
+    return actual === expected || (!expected.includes(':') && actual.startsWith(expected + ':'));
+  };
+
   const runDirectRefWithRetry = async (ref: string): Promise<SefariaLookupResult> => {
     const first = await withTimeout(
       sefariaFn({ ref, maxChars: 2400 }),
       SEFARIA_TIMEOUT_MS,
       { found: false, reason: 'sefaria_lookup_timeout' },
     );
-    if (
-      !first.found &&
+    const result = !first.found &&
       (first.reason === 'sefaria_lookup_timeout' || first.reason === 'sefaria_lookup_error')
-    ) {
-      return withTimeout(
-        sefariaFn({ ref, maxChars: 2400 }),
-        SEFARIA_TIMEOUT_MS,
-        { found: false, reason: 'sefaria_lookup_timeout' },
-      );
+      ? await withTimeout(
+          sefariaFn({ ref, maxChars: 2400 }),
+          SEFARIA_TIMEOUT_MS,
+          { found: false, reason: 'sefaria_lookup_timeout' },
+        )
+      : first;
+
+    // Some search fallbacks/redirects may return a different Sefaria ref with
+    // real text. A direct citation is valid only if the returned canonical ref
+    // is the exact requested passage (after harmless punctuation normalization).
+    if (result.found && !isExactOrParentRefMatch(ref, result.ref || ref)) {
+      return { found: false, reason: 'direct_ref_mismatch' };
     }
-    return first;
+    return result;
   };
 
-  const needSefaria = combined.length < Math.min(4, limit) || allDirectRefs.length > 0;
+  // Contemporary authority checks are mandatory when the user asks for a Sephardic comparison,
+  // even if pgvector already returned enough general sources to satisfy the normal fallback threshold.
+  const contemporaryQueries = buildContemporaryHalachicSearchQueries(query);
+  const needSefaria =
+    combined.length < Math.min(4, limit) || allDirectRefs.length > 0 || contemporaryQueries.length > 0;
   let sefariaCount = 0;
   const corpusHint: Exclude<TorahCorpusKind, 'all'> =
     params.scope === 'all' ? 'sefaria' : params.scope;
 
   if (needSefaria) {
-    const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult; isDirectRef: boolean }>> = [];
+    const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult; isDirectRef: boolean; searchPhrase?: string }>> = [];
     let effectiveSearchPhrase = '';
 
     for (const ref of allDirectRefs) {
@@ -1152,7 +1435,28 @@ export async function retrieveVerifiedTorahSources(params: {
       );
     }
 
-    if (lookups.length === 0 || combined.length === 0) {
+    // Search contemporary Sephardic authorities independently from exact primary refs.
+    // Sefaria results are accepted only when the lookup returns actual Hebrew/English text.
+    for (const supplementalQuery of contemporaryQueries) {
+      lookups.push(
+        withTimeout(
+          sefariaFn({ query: supplementalQuery, maxChars: 2400 }).then((res) => ({
+            ref: supplementalQuery,
+            res,
+            isDirectRef: false,
+            searchPhrase: supplementalQuery,
+          })),
+          SEFARIA_TIMEOUT_MS,
+          { ref: supplementalQuery, res: { found: false }, isDirectRef: false, searchPhrase: supplementalQuery },
+        ),
+      );
+    }
+
+    // When the user supplied an exact canonical citation, do not feed that same
+    // citation to broad text search: Sefaria may return an unrelated top hit.
+    // Exact refs are handled only by direct lookups above; topic search remains
+    // available for questions without explicit canonical refs.
+    if (candidateRefs.length === 0 && (lookups.length === 0 || combined.length < Math.min(4, limit))) {
       const searchPhrase =
         validOverride ||
         (conceptSplit ? conceptSplit.keywords : buildSefariaSearchQuery(query, params.scope));
@@ -1164,6 +1468,7 @@ export async function retrieveVerifiedTorahSources(params: {
               ref: searchPhrase,
               res,
               isDirectRef: false,
+              searchPhrase,
             })),
             SEFARIA_TIMEOUT_MS,
             { ref: searchPhrase, res: { found: false }, isDirectRef: false },
@@ -1175,11 +1480,11 @@ export async function retrieveVerifiedTorahSources(params: {
     const settled = await Promise.all(lookups);
     const secondaryCandidates: string[] = [];
 
-    for (const { ref, res, isDirectRef } of settled) {
+    for (const { ref, res, isDirectRef, searchPhrase } of settled) {
       if (res.found) {
         const mapped = mapSefariaResult(res, ref, combined.length, corpusHint, {
           scope: params.scope,
-          searchPhrase: effectiveSearchPhrase,
+          searchPhrase: searchPhrase || effectiveSearchPhrase,
           isDirectRef,
         });
         if (mapped && !seenRefs.has(mapped.canonicalRef.toLowerCase())) {
@@ -1229,8 +1534,44 @@ export async function retrieveVerifiedTorahSources(params: {
     }
   }
 
-  // Sort by authoritative primary-source hierarchy, then re-index sourceIds sequentially (S1, S2, ...)
-  const ranked = sortSourcesByAuthority(combined).slice(0, limit).map((src, i) => ({
+  // Preserve evidence for exact citations explicitly requested by the user before
+  // filling the remaining budget with ranked topical results. This prevents a full
+  // pgvector result set from crowding out the very passage the user asked us to examine.
+  const rankedAll = sortSourcesByAuthority(combined);
+  const normalizeRefForSelection = (value: string) =>
+    value.toLowerCase().replace(/[’'״׳".,]/g, '').replace(/\s+/g, ' ').trim();
+  const explicitlyRequestedSources = candidateRefs
+    .map((ref) => rankedAll.find((source) =>
+      normalizeRefForSelection(source.canonicalRef) === normalizeRefForSelection(ref),
+    ))
+    .filter((source): source is RetrievedTorahSource => Boolean(source));
+  const selectedSources: RetrievedTorahSource[] = [];
+  const addSelected = (source: RetrievedTorahSource | undefined) => {
+    if (
+      source &&
+      selectedSources.length < limit &&
+      !selectedSources.some((item) => item.canonicalRef.toLowerCase() === source.canonicalRef.toLowerCase())
+    ) selectedSources.push(source);
+  };
+  explicitlyRequestedSources.forEach(addSelected);
+
+  // For an explicit Sephardic comparison, also retain one actually retrieved
+  // contemporary Sephardic authority when the budget permits.
+  if (contemporaryQueries.length > 0) {
+    const contemporarySephardicSource = rankedAll.find((source) =>
+      /yalkut yosef|yabia omer|yechaveh daat|chazon ovadia|kaf hachaim|ילקוט יוסף|יביע אומר|יחוה דעת|חזון עובדיה|כף החיים/i.test(
+        source.canonicalRef,
+      ),
+    );
+    addSelected(contemporarySephardicSource);
+  }
+  for (const source of rankedAll) {
+    if (selectedSources.length >= limit) break;
+    addSelected(source);
+  }
+  const finalSelectedSources = sortSourcesByAuthority(selectedSources);
+  // Re-index sourceIds sequentially (S1, S2, ...) after final evidence selection.
+  const ranked = finalSelectedSources.map((src, i) => ({
     ...src,
     sourceId: `S${i + 1}`,
   }));

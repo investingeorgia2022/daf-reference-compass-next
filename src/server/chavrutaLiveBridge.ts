@@ -287,7 +287,10 @@ export async function lookupSefariaSourceServer(
   const timeout = setTimeout(() => controller.abort(), SEFARIA_LOOKUP_TIMEOUT_MS);
 
   const fetchTextByRef = async (refStr: string): Promise<SefariaLookupResult | null> => {
-    const normalizedPath = encodeURIComponent(refStr.replace(/\s+/g, "_"));
+    // Sefaria URL refs use dot-separated section levels (e.g. 263.10),
+    // even though human citations commonly use colons (263:10).
+    const sefariaRefPath = refStr.trim().replace(/\s+(?=\d+[ab]?(?::\d+)*(?:-\d+[ab]?(?::\d+)*)?$)/, ".").replace(/\s+/g, "_").replace(/:(?=\d)/g, ".");
+    const normalizedPath = encodeURIComponent(sefariaRefPath);
     const targetUrl = `${SEFARIA_TEXTS_BASE}${normalizedPath}?context=0&pad=0`;
     const res = await fetchImpl(targetUrl, {
       method: "GET",
@@ -316,9 +319,16 @@ export async function lookupSefariaSourceServer(
         setSefariaCache(cacheKey, direct);
         return direct;
       }
+      // An exact-reference lookup must fail closed. Searching the failed ref as
+      // free text can return an unrelated top hit, which must never become evidence.
+      if (!queryInput) {
+        const miss: SefariaLookupResult = { found: false, reason: "source_not_found" };
+        setSefariaCache(cacheKey, miss);
+        return miss;
+      }
     }
 
-    const searchPhrase = queryInput || refInput;
+    const searchPhrase = queryInput;
     if (!searchPhrase) {
       return { found: false, reason: "source_not_found" };
     }

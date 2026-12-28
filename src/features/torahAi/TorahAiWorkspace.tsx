@@ -11,6 +11,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  MessageSquare,
   Plus,
   Send,
   Settings,
@@ -866,13 +867,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[radial-gradient(ellipse_at_top,_rgba(198,158,75,0.11),_transparent_52%),linear-gradient(180deg,#090B10_0%,#07090D_100%)] text-[#F6EFE0] [--background:#07090D] [--card:#0F131B] [--muted:#171B24] [--border:rgba(198,158,75,0.22)] [--input:rgba(198,158,75,0.28)] [--foreground:#F6EFE0] [--muted-foreground:#B7B0A1] [--primary:#C69E4B] [--primary-foreground:#0B0D12] [--study-accent:#DFC27C] [--ring:rgba(223,194,124,0.45)]"
     >
       {/* Sculpted single-row obsidian-gold study toolbar matching app chrome */}
-      <div className="shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#C69E4B]/24 bg-[#0D1017]/95 px-3 py-2 backdrop-blur-xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] sm:px-5">
+      <div className="sticky top-0 shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[#C69E4B]/18 bg-[#0B0E14]/96 px-3 py-1.5 backdrop-blur-2xl sm:px-5">
         <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
             data-testid="torah-history-toggle"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C69E4B]/28 bg-[#151923] px-3 text-xs font-medium text-[#E4CFA3] hover:border-[#DFC27C]/60 hover:bg-[#1D2230] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 text-xs font-medium text-[#C9C1B0] hover:border-[#C69E4B]/20 hover:bg-[#C69E4B]/[0.07] hover:text-[#FFF6DC] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <History className="w-3.5 h-3.5 shrink-0 text-[#C69E4B]" />
             <span className="hidden sm:inline">{s.history}</span>
@@ -1034,20 +1035,27 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       </div>
 
       {/* Main 3-zone sculpted layout with independent column scrolling */}
-      <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 items-stretch overflow-hidden">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1880px] flex-1 items-stretch gap-0 overflow-hidden">
         {/* Start-edge Sidebar: Session History & Saved References */}
-        {sidebarOpen && (
+        <>
           <aside
             data-testid="torah-history-sidebar"
-            className="fixed inset-y-0 start-0 z-40 flex w-72 flex-col border-e border-[#C69E4B]/22 bg-[#0C0F16] p-4 pt-20 shadow-2xl lg:static lg:z-0 lg:w-72 lg:pt-4 lg:shadow-none shrink-0"
+            className={`${sidebarOpen ? "fixed inset-y-0 end-0 z-40 flex w-[min(20rem,88vw)] shadow-2xl" : "hidden lg:flex"} order-last w-52 xl:w-60 flex-col border-s border-[#C69E4B]/30 bg-[linear-gradient(180deg,#0D1420_0%,#080C13_100%)] p-4 pt-20 lg:static lg:z-0 lg:pt-4 lg:shadow-[-12px_0_36px_rgba(0,0,0,0.28)] shrink-0` }
           >
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+            <div className="mb-3 flex items-center justify-between border-b border-[#C69E4B]/25 px-1 pb-3">
+              <div className="flex items-center gap-2 text-[#E7C77E]">
+                <MessageSquare className="h-4 w-4" />
+                <span className="text-sm font-semibold">{lang === 'he' ? 'השאלות שלי' : lang === 'en' ? 'My Questions' : 'ჩემი კითხვები'}</span>
+              </div>
+              <History className="h-4 w-4 text-[#C69E4B]" aria-hidden="true" />
+            </div>
+            <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
+              <div className="inline-flex min-w-0 flex-wrap rounded-xl border border-[#C69E4B]/20 bg-[#090D14]/80 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
                 <button
                   type="button"
                   onClick={() => setSidebarTab('history')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'history' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'history' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.history}
@@ -1056,7 +1064,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   type="button"
                   onClick={() => setSidebarTab('saved')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'saved' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'saved' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.savedRefs}
@@ -1066,7 +1074,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   data-testid="torah-bookmarks-tab"
                   onClick={() => setSidebarTab('bookmarks')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'bookmarks' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'bookmarks' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.bookmarkedQuestionsTab}
@@ -1076,7 +1084,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   data-testid="torah-progress-tab"
                   onClick={() => setSidebarTab('progress')}
                   className={`min-h-[34px] px-2 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    sidebarTab === 'progress' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                    sidebarTab === 'progress' ? 'bg-gradient-to-b from-[#DFC27C] to-[#B78B35] text-[#101116] shadow-[0_2px_12px_rgba(198,158,75,0.22)]' : 'text-[#A9A394] hover:text-[#F6EFE0]'
                   }`}
                 >
                   {s.progressTab}
@@ -1114,8 +1122,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   sessions.map((item) => (
                     <div
                       key={item.id}
-                      className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 transition-colors ${
-                        activeSessionId === item.id ? 'bg-muted' : 'hover:bg-muted/60'
+                      className={`group flex items-center justify-between gap-2 rounded-xl border border-transparent px-2.5 py-2.5 transition-all hover:border-[#C69E4B]/18 ${
+                        activeSessionId === item.id ? 'border-[#C69E4B]/35 bg-[#C69E4B]/10 shadow-[inset_2px_0_0_#C69E4B]' : 'hover:bg-[#FFFFFF]/[0.035]'
                       }`}
                     >
                       <button
@@ -1123,7 +1131,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         onClick={() => void handleLoadSession(item.id)}
                         className="min-w-0 flex-1 text-start cursor-pointer"
                       >
-                        <p className="truncate text-xs font-medium text-foreground">{item.title}</p>
+                        <p className="truncate text-xs font-semibold text-[#F2E9D5]">{item.title}</p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
                           {s.scopes[item.topicScope]} · {formatShortDate(item.updatedAt, lang)}
                         </p>
@@ -1212,10 +1220,10 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               )}
             </div>
           </aside>
-        )}
+        </>
 
         {/* Center Main Column (Chat | Knowledge Library | Learning Profile) */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="order-first flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {activeView === 'library' ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <TorahKnowledgeNav
@@ -1364,8 +1372,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </div>
 
           {/* Scrollable editorial conversation thread */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-            <div className="mx-auto w-full max-w-2xl">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-7 sm:px-8 xl:px-10">
+            <div className="mx-auto w-full max-w-6xl">
               {!isOnline && (
                 <div
                   role="status"
@@ -1491,51 +1499,82 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     </div>
                   )}
 
-                  <p className="text-xs font-medium tracking-wider text-muted-foreground">
-                    {s.modeLabels[mode]} · {s.scopes[scope]}
-                  </p>
-                  <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-semibold tracking-tight text-foreground text-balance">
-                    {mode === 'teacher'
-                      ? s.teacherTitle
-                      : mode === 'daily_halachot'
-                        ? s.dailyTitle
-                        : mode === 'deep_study'
-                          ? s.deepStudyTitle
-                          : mode === 'compare_opinions'
-                            ? s.compareTitle
-                            : mode === 'structured_study'
-                              ? s.structuredTitle
-                              : s.title}
-                  </h1>
-                  <p className="mt-3 max-w-xl text-sm sm:text-[15px] leading-relaxed text-muted-foreground">
-                    {mode === 'teacher'
-                      ? s.teacherSubtitle
-                      : mode === 'daily_halachot'
-                        ? s.dailySubtitle
-                        : mode === 'deep_study'
-                          ? s.deepStudySubtitle
-                          : mode === 'compare_opinions'
-                            ? s.compareSubtitle
-                            : mode === 'structured_study'
-                              ? s.structuredSubtitle
-                              : s.subtitle}
-                  </p>
+                  <div className="relative mb-5 flex min-h-[19rem] flex-col items-center justify-center gap-3 overflow-hidden rounded-[1.5rem] border border-[#C69E4B]/25 bg-[radial-gradient(ellipse_at_18%_55%,rgba(198,158,75,0.2),transparent_38%),radial-gradient(ellipse_at_50%_0%,rgba(31,45,65,0.52),transparent_68%),linear-gradient(115deg,#0B1019,#090D15_58%,#0A0E16)] px-5 py-7 text-center shadow-[0_20px_60px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(223,194,124,0.08)] sm:min-h-[21rem] sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:px-8">
+                    <div className="relative h-44 w-full max-w-[25rem] shrink-0 overflow-hidden rounded-2xl border border-[#C69E4B]/45 bg-[#100E0B] shadow-[0_18px_48px_rgba(0,0,0,0.5)] sm:h-[18.5rem] sm:w-[42%] sm:max-w-none lg:w-[40%]">
+                      <img
+                        src="https://commons.wikimedia.org/wiki/Special:FilePath/Closeup_of_Torah_Scroll.jpg?width=1200"
+                        alt={lang === 'he' ? 'ספר תורה פתוח עם כתב עברי על קלף' : lang === 'en' ? 'Open Sefer Torah with handwritten Hebrew on parchment' : 'გაშლილი სეფერ თორა, ხელნაწერი ებრაული ტექსტით პერგამენტზე'}
+                        loading="eager"
+                        className="absolute inset-0 h-full w-full object-cover object-center"
+                      />
+                      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#08090D]/85 via-[#08090D]/10 to-[#08090D]/15" />
+                      <div className="absolute inset-x-0 bottom-0 p-3 text-start">
+                        <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-[#F0D99D]">
+                          {lang === 'he' ? 'ספר התורה' : lang === 'en' ? 'SEFER TORAH' : 'სეფერ თორა'}
+                        </p>
+                        <p className="mt-1 font-serif text-sm text-[#FFF5DC]">
+                          {lang === 'he' ? 'תורת חיים' : lang === 'en' ? 'The living text' : 'ცოცხალი ტექსტი'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="relative z-10 max-w-2xl flex-1 text-center sm:text-start">
+                      <p className="mb-2 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#DFC27C]">
+                        <span className="h-px w-6 bg-[#C69E4B]/70" />
+                        {lang === 'he' ? 'תורה AI · לימוד מבוסס מקורות' : lang === 'en' ? 'Torah AI · Source-grounded learning' : 'თორა AI · წყაროებზე დაფუძნებული სწავლა'}
+                        <span className="h-px w-6 bg-[#C69E4B]/70" />
+                      </p>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#C9B98F]">
+                        {s.modeLabels[mode]} · {s.scopes[scope]}
+                      </p>
+                      <div className="mx-auto mt-4 flex w-full max-w-[19rem] items-center justify-center gap-3 text-[#DFC27C] sm:mx-0"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C69E4B]/70"/><span aria-hidden="true" className="text-xl leading-none drop-shadow-[0_0_12px_rgba(223,194,124,0.35)]">✡</span><span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C69E4B]/70"/></div>
+                      <h1 className="mt-3 text-center text-[1.55rem] sm:text-start sm:text-[1.85rem] lg:text-[2.15rem] font-serif font-semibold tracking-tight text-[#E7C77E] text-balance leading-[1.35] drop-shadow-[0_2px_18px_rgba(198,158,75,0.13)]">
+                        {mode === 'teacher'
+                          ? s.teacherTitle
+                          : mode === 'daily_halachot'
+                            ? s.dailyTitle
+                            : mode === 'deep_study'
+                              ? s.deepStudyTitle
+                              : mode === 'compare_opinions'
+                                ? s.compareTitle
+                                : mode === 'structured_study'
+                                  ? s.structuredTitle
+                                  : s.title}
+                      </h1>
+                      <p className="mt-3 mx-auto max-w-2xl text-center text-sm leading-[1.9] text-[#D2CCBF] sm:mx-0 sm:text-start sm:text-[15px]">
+                        {mode === 'teacher'
+                          ? s.teacherSubtitle
+                          : mode === 'daily_halachot'
+                            ? s.dailySubtitle
+                            : mode === 'deep_study'
+                              ? s.deepStudySubtitle
+                              : mode === 'compare_opinions'
+                                ? s.compareSubtitle
+                                : mode === 'structured_study'
+                                  ? s.structuredSubtitle
+                                  : s.subtitle}
+                      </p>
+                    </div>
+                  </div>
 
                   {!accessToken && (
-                    <p className="mt-3 text-xs text-muted-foreground">{s.guestNotice}</p>
+                    <p className="mt-3 text-center text-xs text-muted-foreground">{s.guestNotice}</p>
                   )}
 
                   {mode !== 'daily_halachot' && mode !== 'structured_study' && (
-                    <div className="mt-7 grid gap-2.5">
+                    <div className="mt-6 grid gap-2.5 sm:grid-cols-1">
                       {(mode === 'teacher' ? TEACHER_STARTER_PROMPTS[lang] : s.starterQuestions).map(
                         (q) => (
                           <button
                             key={q}
                             type="button"
                             onClick={() => void handleSubmitQuestion(q)}
-                            className="group block w-full rounded-xl border border-[#C69E4B]/22 bg-[#0F131B]/85 px-4 py-3 text-start text-sm text-[#F6EFE0]/92 hover:border-[#DFC27C]/60 hover:bg-[#161B26] hover:text-[#FFF6DC] transition-all cursor-pointer leading-relaxed shadow-[inset_0_1px_0_rgba(228,207,163,0.06)]"
+                            className="group flex min-h-[49px] w-full items-center gap-3 rounded-xl border border-white/[0.09] bg-[linear-gradient(145deg,rgba(19,25,36,0.92),rgba(11,15,22,0.94))] px-3 py-2.5 text-start text-[13px] leading-[1.55] text-[#EAE3D5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-all hover:border-[#DFC27C]/45 hover:bg-[#171E2A] hover:text-[#FFF6DC] cursor-pointer"
                           >
-                            {q}
+                            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#C69E4B]/25 bg-[#C69E4B]/10 text-[#DFC27C]">
+                              <BookOpen className="h-4 w-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">{q}</span>
+                            <span aria-hidden="true" className="mt-1 text-[#C69E4B]/70 transition-transform group-hover:translate-x-0.5">↗</span>
                           </button>
                         ),
                       )}
@@ -1783,25 +1822,53 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                           />
                         )}
 
-                        {/* Explicit disagreement / conflict disclosure naming authorities */}
+                        {/* Evidence-backed differences: avoid labeling every difference a direct contradiction. */}
                         {hasConflicts && (
                           <div
                             data-testid="torah-conflicts-section"
                             className="mt-5 border-t border-border/70 pt-4"
                           >
                             <h3 className="text-xs font-semibold text-muted-foreground">
-                              {s.conflictsTitle}
+                              {lang === 'ka'
+                                ? 'წყაროებში წარმოდგენილი განსხვავებული პოზიციები'
+                                : lang === 'he'
+                                  ? 'עמדות שונות המופיעות במקורות'
+                                  : 'Distinct positions represented in the sources'}
                             </h3>
                             <div className="mt-2.5 divide-y divide-border/60 text-xs leading-relaxed">
                               {msg.conflicts!.map((conflict, idx) => (
-                                <div key={`${conflict.topic}-${idx}`} className="py-2 first:pt-0 last:pb-0">
+                                <div key={`${conflict.topic}-${idx}`} className="py-3 first:pt-0 last:pb-0">
                                   <p className="font-semibold text-foreground">{conflict.topic}</p>
-                                  {conflict.authorities.length > 0 && (
-                                    <p className="mt-0.5 text-[11.5px] text-[var(--study-accent)]">
-                                      {s.conflictAuthorities}: {conflict.authorities.join(' · ')}
-                                    </p>
+                                  <p className="mt-1 text-muted-foreground"><span className="font-medium">{lang === 'ka' ? 'AI-ის შეჯამება: ' : lang === 'he' ? 'סיכום AI: ' : 'AI summary: '}</span>{conflict.summary}</p>
+                                  {conflict.positions && conflict.positions.length > 0 && (
+                                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                                      {conflict.positions.map((position) => (
+                                        <div
+                                          key={position.sourceId}
+                                          className="rounded-lg border border-border/70 bg-background/50 p-3"
+                                        >
+                                          <p className="font-semibold text-[var(--study-accent)]">
+                                            {position.authority}
+                                          </p>
+                                          <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{lang === 'ka' ? 'პოზიციის განმარტება (AI)' : lang === 'he' ? 'הסבר העמדה (AI)' : 'Position summary (AI)'}</p>
+                                          <p className="mt-0.5 text-foreground/90">{position.position}</p>
+                                          <blockquote className="mt-2 border-s-2 border-[var(--study-accent)]/60 ps-2 text-muted-foreground">
+                                            {position.passageExcerpt}
+                                          </blockquote>
+                                          <p className="mt-2 text-[10px] text-muted-foreground">
+                                            {lang === 'ka' ? 'წყაროს ID' : lang === 'he' ? 'מזהה מקור' : 'Source ID'}: {position.sourceId}
+                                          </p>
+                                        </div>
+                                      ))}
+                                    </div>
                                   )}
-                                  <p className="mt-0.5 text-muted-foreground">{conflict.summary}</p>
+                                  <p className="mt-2 text-[10.5px] text-muted-foreground">
+                                    {lang === 'ka'
+                                      ? 'შენიშვნა: განსხვავებული პოზიციები თავისთავად არ ამტკიცებს პირდაპირ წინააღმდეგობას; საჭიროა საკითხის, პირობებისა და კონტექსტის შედარება.'
+                                      : lang === 'he'
+                                        ? 'הערה: עמדות שונות אינן מוכיחות כשלעצמן סתירה ישירה; יש להשוות את הנושא, התנאים וההקשר.'
+                                        : 'Note: distinct positions do not by themselves prove a direct contradiction; the subject, conditions, and context must be compared.'}
+                                  </p>
                                 </div>
                               ))}
                             </div>
@@ -2083,79 +2150,99 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </div>
 
           {/* Bottom Composer (cleanly docked at bottom, obsidian-gold capsule styling) */}
-          <div className="shrink-0 border-t border-[#C69E4B]/22 bg-[#0B0E14]/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl sm:px-6">
+          <div className="shrink-0 border-t border-[#C69E4B]/25 bg-[linear-gradient(180deg,rgba(12,15,22,0.98),rgba(7,9,13,1))] px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur-2xl sm:px-7 sm:pt-5">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSubmitQuestion();
               }}
-              className="mx-auto max-w-2xl"
+              className="mx-auto w-full max-w-6xl"
             >
-              {retrievalStatus && (
-                <p className="mb-1.5 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
-              )}
-              <div className="flex items-end gap-2 rounded-2xl border border-[#C69E4B]/32 bg-[#121620] p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(228,207,163,0.06)] focus-within:border-[#DFC27C]/70 focus-within:ring-2 focus-within:ring-[#C69E4B]/25">
-                <textarea
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void handleSubmitQuestion();
-                    }
-                  }}
-                  rows={1}
-                  placeholder={mode === 'teacher' ? s.teacherInputPlaceholder : s.inputPlaceholder}
-                  data-testid="torah-question-input"
-                  className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent px-2.5 py-2.5 text-[16px] sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-                />
-
-                <button
-                  type="button"
-                  onClick={handleToggleVoice}
-                  aria-label={voice.isListening ? s.voiceStop : s.voiceStart}
-                  title={
-                    voice.sttSupported
-                      ? voice.isListening
-                        ? s.voiceStop
-                        : s.voiceDependencyNote
-                      : s.voiceUnsupported
-                  }
-                  data-testid="torah-voice-btn"
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
-                    voice.isListening
-                      ? 'bg-destructive text-destructive-foreground'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
-                >
-                  {voice.isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                </button>
-
-                {isStreaming ? (
-                  <button
-                    type="button"
-                    onClick={handleStopStream}
-                    aria-label={s.stop}
-                    data-testid="torah-stop-btn"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-muted text-foreground cursor-pointer shrink-0"
-                  >
-                    <Square className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!input.trim()}
-                    aria-label={s.send}
-                    data-testid="torah-send-btn"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 cursor-pointer shrink-0"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                )}
+              <div className="mb-2 flex items-center justify-between gap-3 px-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span aria-hidden="true" className="h-px w-5 shrink-0 bg-[#C69E4B]/65" />
+                  <p className="truncate text-[10px] font-semibold uppercase tracking-[0.2em] text-[#DFC27C]">
+                    {lang === 'he' ? 'שאל את הרב' : lang === 'en' ? 'ASK THE TORAH RABBI' : 'ჰკითხე თორას რაბინს'}
+                  </p>
+                </div>
+                <span className="hidden text-[10px] text-[#89877F] sm:inline">
+                  {lang === 'he' ? 'Enter לשליחה · Shift+Enter לשורה חדשה' : lang === 'en' ? 'Enter to send · Shift+Enter for a new line' : 'Enter — გაგზავნა · Shift+Enter — ახალი ხაზი'}
+                </span>
               </div>
-              <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
-                {voice.isListening ? s.voiceListening : s.disclaimer}
-              </p>
+              {retrievalStatus && (
+                <p className="mb-2 rounded-lg border border-[#C69E4B]/20 bg-[#C69E4B]/[0.06] px-3 py-2 text-[11.5px] text-[#DFC27C]">{retrievalStatus}</p>
+              )}
+              <div className="rounded-[1.55rem] border border-[#C69E4B]/55 bg-[linear-gradient(145deg,#171D28_0%,#10151E_55%,#0C1119_100%)] p-2 shadow-[0_18px_50px_rgba(0,0,0,0.46),inset_0_1px_0_rgba(240,217,157,0.12)] transition-all focus-within:border-[#E4CFA3] focus-within:shadow-[0_0_0_3px_rgba(198,158,75,0.13),0_18px_50px_rgba(0,0,0,0.46)]">
+                <div className="flex items-end gap-2 sm:gap-3">
+                  <div className="flex min-h-[66px] min-w-0 flex-1 items-center">
+                    <textarea
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleSubmitQuestion();
+                        }
+                      }}
+                      rows={2}
+                      placeholder={mode === 'teacher' ? s.teacherInputPlaceholder : s.inputPlaceholder}
+                      data-testid="torah-question-input"
+                      className="max-h-40 min-h-[58px] w-full flex-1 resize-y bg-transparent px-3 py-3 text-[16px] sm:text-[15px] leading-[1.8] text-[#F6EFE0] placeholder:text-[#A09A8C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="mb-1 flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleVoice}
+                      aria-label={voice.isListening ? s.voiceStop : s.voiceStart}
+                      title={
+                        voice.sttSupported
+                          ? voice.isListening
+                            ? s.voiceStop
+                            : s.voiceDependencyNote
+                          : s.voiceUnsupported
+                      }
+                      data-testid="torah-voice-btn"
+                      className={`inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border transition-all cursor-pointer shrink-0 ${
+                        voice.isListening
+                          ? 'border-red-400/50 bg-red-500/15 text-red-300'
+                          : 'border-[#C69E4B]/25 bg-[#080C12]/60 text-[#D8C69C] hover:border-[#DFC27C]/65 hover:bg-[#C69E4B]/10 hover:text-[#FFF3D0]'
+                      }`}
+                    >
+                      {voice.isListening ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
+                    </button>
+                    {isStreaming ? (
+                      <button
+                        type="button"
+                        onClick={handleStopStream}
+                        aria-label={s.stop}
+                        data-testid="torah-stop-btn"
+                        className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border border-[#C69E4B]/35 bg-[#171D28] text-[#E4CFA3] hover:bg-[#242B37] cursor-pointer shrink-0"
+                      >
+                        <Square className="w-[17px] h-[17px]" />
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        disabled={!input.trim()}
+                        aria-label={s.send}
+                        data-testid="torah-send-btn"
+                        className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border border-[#F0D99D]/70 bg-gradient-to-b from-[#E6CC8D] via-[#C69E4B] to-[#9D742E] text-[#11131A] shadow-[0_5px_16px_rgba(198,158,75,0.25)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer shrink-0"
+                      >
+                        <Send className="w-[18px] h-[18px]" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/[0.06] px-3 pt-2">
+                  <p className="min-w-0 truncate text-[10.5px] text-[#A7A294]">
+                    {voice.isListening ? s.voiceListening : s.disclaimer}
+                  </p>
+                  <span className="hidden shrink-0 text-[10px] tracking-wide text-[#8D8064] sm:inline">
+                    {lang === 'he' ? 'מקורות לפני מסקנות' : lang === 'en' ? 'SOURCES BEFORE CONCLUSIONS' : 'წყაროები დასკვნამდე'}
+                  </span>
+                </div>
+              </div>
             </form>
           </div>
           </>
@@ -2166,8 +2253,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         <aside
           data-testid="torah-sources-rail"
           className={`${
-            sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden lg:flex'
-          } w-80 xl:w-96 flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
+            sourcesDrawerOpen ? 'fixed inset-y-0 end-0 z-40 flex shadow-2xl' : 'hidden'
+          } w-56 xl:w-[17rem] flex-col border-s border-[#C69E4B]/22 bg-[#0C0F16]/95 p-5 pt-20 lg:static lg:z-0 lg:pt-5 lg:shadow-none shrink-0 overflow-y-auto`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#C69E4B]/20 pb-3">
             <h2 className="text-sm font-semibold text-[#E4CFA3] tabular-nums">

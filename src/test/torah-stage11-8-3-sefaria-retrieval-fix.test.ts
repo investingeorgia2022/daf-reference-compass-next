@@ -11,6 +11,7 @@ import {
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import type { SefariaLookupResult } from '@/server/chavrutaLiveBridge';
+import { lookupSefariaSourceServer } from '@/server/chavrutaLiveBridge';
 
 const MISHNAH_SHABBAT_2_1: SefariaLookupResult = {
   found: true,
@@ -29,6 +30,33 @@ const GENESIS_1_1: SefariaLookupResult = {
 };
 
 describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
+  it('converts human colon refs to Sefaria dot-separated URL paths', async () => {
+    let requestedUrl = '';
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      requestedUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          ref: 'Shulchan Arukh, Orach Chayim 263:10',
+          heRef: 'שולחן ערוך, אורח חיים רס״ג:י׳',
+          he: 'לבעל הלכות גדולות כיון שהדליק נר של שבת חל עליו שבת ונאסר במלאכה.',
+          text: 'According to Behag, once the Shabbat lamp is lit, Shabbat takes effect.',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    const result = await lookupSefariaSourceServer(
+      { ref: 'Shulchan Arukh, Orach Chayim 263:10', maxChars: 2400 },
+      fetchImpl,
+    );
+
+    expect(requestedUrl).toContain('Shulchan_Arukh%2C_Orach_Chayim.263.10');
+    expect(result.found).toBe(true);
+    expect(result.ref).toBe('Shulchan Arukh, Orach Chayim 263:10');
+    expect(result.textHe).toContain('לבעל הלכות גדולות');
+    expect(result.textEn).toContain('Behag');
+  });
+
   it('parses Georgian, Hebrew, and bare English Shabbat 2:1 refs without hijacking to Orach Chayim 253', () => {
     const variants = [
       'შაბათი 2:1',
@@ -56,6 +84,40 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     expect(extractCandidateRefs('שבת שלום לכולם')).toEqual([]);
     // Georgian topic phrase without numbers must stay unparsed so concept mapping handles it
     expect(extractCandidateRefs('რა არის შაბათის სანთლების ანთების მთავარი წესი?')).toEqual([]);
+  });
+
+  it('retrieves Rambam Shabbat 5:1 as Mishneh Torah, Sabbath 5:1 rather than Mishnah Shabbat', async () => {
+    const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
+      if (args.ref === 'Mishneh Torah, Sabbath 5:1') {
+        return {
+          found: true,
+          ref: 'Mishneh Torah, Sabbath 5:1',
+          heRef: 'משנה תורה, הלכות שבת ה׳:א׳',
+          textHe: 'הדלקת נר בשבת אינה רשות אלא חובה.',
+          textEn: 'Kindling a Sabbath lamp is an obligation.',
+        };
+      }
+      return { found: false, reason: 'no_matching_sefaria_source' };
+    });
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Rambam Shabbat 5:1',
+      scope: 'halacha',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup,
+      },
+    });
+    expect(sefariaLookup).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: 'Mishneh Torah, Sabbath 5:1' }),
+    );
+    expect(sefariaLookup).not.toHaveBeenCalledWith(
+      expect.objectContaining({ ref: 'Mishnah Shabbat 5:1' }),
+    );
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0]?.canonicalRef).toBe('Mishneh Torah, Sabbath 5:1');
+    expect(result.sources[0]?.sourceLayer).toBe('original');
+    expect(result.sources[0]?.authorityRank).toBe(40);
   });
 
   it('retrieves Mishnah Shabbat 2:1 cleanly for Georgian, Hebrew, and English queries', async () => {
@@ -103,22 +165,31 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
       if (args.ref) {
         capturedRefs.push(args.ref);
-        if (args.ref === 'Shulchan Arukh, Orach Chayim 263:1') {
+        if (args.ref === 'Shulchan Arukh, Orach Chayim 263:10') {
           return {
             found: true,
-            ref: 'Shulchan Arukh, Orach Chayim 263:1',
-            heRef: 'שולחן ערוך אורח חיים רס״ג א׳',
-            textHe: 'יהא זהיר לעשות נר יפה.',
-            textEn: 'One should be careful to make a fine Shabbat lamp.',
+            ref: 'Shulchan Arukh, Orach Chayim 263:10',
+            heRef: 'שולחן ערוך אורח חיים רס״ג י׳',
+            textHe: 'לבה״ג כיון שהדליק נר של שבת חל עליו שבת ונאסר במלאכה.',
+            textEn: 'According to Behag, once the Shabbat lamp is lit, Shabbat takes effect and labor is prohibited.',
           };
         }
-        if (args.ref === 'Mishnah Berurah 263') {
+        if (args.ref === 'Mishnah Berurah 263:43') {
           return {
             found: true,
-            ref: 'Mishnah Berurah 263',
-            heRef: 'משנה ברורה רס״ג',
-            textHe: 'משנה ברורה על הלכות הדלקת נר שבת.',
-            textEn: 'Mishnah Berurah on the laws of lighting Shabbat candles.',
+            ref: 'Mishnah Berurah 263:43',
+            heRef: 'משנה ברורה רס״ג ס״ק מ״ג',
+            textHe: 'מקבלת שבת בהדלקה.',
+            textEn: 'She accepts Shabbat through candle lighting.',
+          };
+        }
+        if (args.ref === 'Mishnah Berurah 263:44') {
+          return {
+            found: true,
+            ref: 'Mishnah Berurah 263:44',
+            heRef: 'משנה ברורה רס״ג ס״ק מ״ד',
+            textHe: 'תנאי קודם ההדלקה.',
+            textEn: 'A condition is made before lighting.',
           };
         }
       }
@@ -139,14 +210,16 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
       },
     });
 
-    expect(capturedRefs).toContain('Shulchan Arukh, Orach Chayim 263:1');
-    expect(capturedRefs).toContain('Mishnah Berurah 263');
+    expect(capturedRefs).toContain('Shulchan Arukh, Orach Chayim 263:10');
+    expect(capturedRefs).toContain('Mishnah Berurah 263:43');
+    expect(capturedRefs).toContain('Mishnah Berurah 263:44');
+    expect(capturedRefs).not.toContain('Shulchan Arukh, Orach Chayim 263:1');
     expect(capturedQueries).toEqual(['Shabbat candles']);
     expect(capturedQueries[0]).not.toContain('Orach Chayim 263');
 
-    const mechaber = res.sources.find((s) => s.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:1');
-    const mb = res.sources.find((s) => s.canonicalRef === 'Mishnah Berurah 263');
-    expect(mechaber?.tradition).toBe('sephardic');
+    const mechaber = res.sources.find((s) => s.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:10');
+    const mb = res.sources.find((s) => s.canonicalRef === 'Mishnah Berurah 263:43');
+    expect(mechaber?.tradition).toBe('general');
     expect(mb?.tradition).toBe('ashkenazi');
   });
 
@@ -298,6 +371,13 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
               sourceId: 'S1',
               canonicalRef: 'Mishnah Shabbat 2:1',
               quote: 'במה מדליקין ובמה אין מדליקין.',
+            },
+          ],
+          claimEvidence: [
+            {
+              claim: 'The Mishnah asks which materials may be used to light the Shabbat lamp.',
+              sourceId: 'S1',
+              passageExcerpt: 'במה מדליקין ובמה אין מדליקין.',
             },
           ],
         }) +

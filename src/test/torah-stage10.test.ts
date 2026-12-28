@@ -65,13 +65,13 @@ describe('Stage 10 — Embedding compatibility & safe fallback', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps text-embedding-004 and vector(768) aligned while DB row count is unverified', () => {
+  it('uses the live-supported gemini-embedding-001 model with the vector(768) schema', () => {
     const retrievalSrc = readFileSync(resolve('src/server/torahRetrieval.ts'), 'utf8');
     const migrationSrc = readFileSync(
       resolve('supabase/migrations/20261223120000_create_torah_ai_rabbi.sql'),
       'utf8',
     );
-    expect(retrievalSrc).toContain('models/text-embedding-004:embedContent');
+    expect(retrievalSrc).toContain('models/gemini-embedding-001:embedContent');
     expect(retrievalSrc).toContain('outputDimensionality: 768');
     expect(retrievalSrc).toContain('values.length === 768');
     expect(migrationSrc).toContain('embedding vector(768)');
@@ -184,7 +184,8 @@ describe('Stage 10 — Gemini to OpenAI runtime failover', () => {
     expect(isRetryableProviderFailure(new TorahProviderError('empty', 502, 'empty_response'))).toBe(true);
 
     expect(isRetryableProviderFailure(new TorahProviderError('bad req', 400, 'invalid_input'))).toBe(false);
-    expect(isRetryableProviderFailure(new TorahProviderError('unauth', 401, 'invalid_key'))).toBe(false);
+    expect(isRetryableProviderFailure(new TorahProviderError('unauth', 401, 'invalid_key'))).toBe(true);
+    expect(isRetryableProviderFailure(new TorahProviderError('forbidden', 403, 'invalid_key'))).toBe(true);
     expect(isRetryableProviderFailure(new TorahProviderError('forb', 403, 'byok_invalid_key'))).toBe(false);
     expect(isRetryableProviderFailure(new TorahProviderError('byok limit', 429, 'byok_quota_exceeded'))).toBe(false);
   });
@@ -292,7 +293,7 @@ describe('Stage 10 — Gemini to OpenAI runtime failover', () => {
     await expect(
       (async () => {
         for await (const _ of streamTorahAiResponse({
-          provider: makeGeminiProvider(),
+          provider: makeGeminiProvider({ source: 'byok' }),
           fallbackProvider: makeOpenAiProvider(),
           systemPrompt: 'sys',
           history: [],

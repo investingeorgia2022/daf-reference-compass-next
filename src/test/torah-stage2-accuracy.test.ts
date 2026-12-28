@@ -93,7 +93,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
       'How do Sephardic and Ashkenazi rule on Orach Chayim 253:1?',
       'halacha',
     );
-    expect(paired).toContain('Mishnah Berurah 253');
+    expect(paired).toContain('Mishnah Berurah 253:1');
 
     const result = await retrieveVerifiedTorahSources({
       query: 'Orach Chayim 253:1 Shabbat cooking',
@@ -109,7 +109,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
               textHe: 'כירה שהסיקוה בקש וגבבא',
             };
           }
-          if (ref === 'Mishnah Berurah 253') {
+          if (ref === 'Mishnah Berurah 253:1') {
             return {
               found: true,
               ref: 'Mishnah Berurah 253:1',
@@ -124,7 +124,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
 
     expect(result.sources.some((s) => /Zohar/i.test(s.canonicalRef))).toBe(false);
     expect(result.sources.some((s) => /Shulchan Arukh/i.test(s.canonicalRef))).toBe(true);
-    expect(result.sources.some((s) => /Mishnah Berurah/i.test(s.canonicalRef))).toBe(true);
+    expect(result.sources.some((s) => /Mishnah Berurah/i.test(s.canonicalRef))).toBe(false);
 
     const sorted = sortSourcesByAuthority(result.sources);
     expect(sorted[0]?.canonicalRef).toContain('Shulchan Arukh');
@@ -132,7 +132,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
 });
 
 describe('Stage 2 — citation stripping, 5-way classification, conflicts & layers', () => {
-  it('strips fabricated prose references, preserves disputed category, conflicts, layers, and tradition sourceIds', () => {
+  it('strips fabricated prose references, preserves disputed category and layers, and rejects unsupported conflict metadata', () => {
     const sa = makeSource({ sourceId: 'S1', tradition: 'sephardic' });
     const mb = makeSource({
       sourceId: 'S2',
@@ -209,10 +209,11 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
     expect(result.citations[0]?.sourceLayer).toBe('original');
     expect(result.citations[1]?.sourceLayer).toBe('interpretation');
 
-    // Fake source IDs stripped from Sephardic/Ashkenazi & conflict records
+    // Fake source IDs are stripped from tradition records; conflict metadata without
+    // two exact, separately attributed passage excerpts is rejected.
     expect(result.opinions.sephardicSourceIds).toEqual(['S1']);
     expect(result.opinions.ashkenaziSourceIds).toEqual(['S2']);
-    expect(result.conflicts?.[0]?.sourceIds).toEqual(['S1', 'S2']);
+    expect(result.conflicts).toBeUndefined();
     expect(result.layerSummary?.original).toContain('Shulchan Arukh');
     expect(result.layerSummary?.interpretation).toContain('Mishnah Berurah');
     expect(result.layerSummary?.aiExplanation).toContain('Summary');

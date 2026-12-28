@@ -16,6 +16,11 @@ const PUBLIC_PDF_WORKERS = new Set([
   "/pdf.worker.polyfilled.mjs",
 ]);
 
+// Nitro emits Vercel static assets under .vercel/output/static, while the
+// Cloudflare Worker adapter serves .output/public. Keep Workbox pointed at
+// the actual adapter output so injectManifest precaches the built client files.
+const PWA_OUTPUT_DIR = process.env.VERCEL === "1" ? ".vercel/output/static" : ".output/public";
+
 function pdfWorkerDevServePlugin() {
   return {
     name: "pdf-worker-dev-serve",
@@ -81,12 +86,12 @@ export default defineConfig({
         strategies: "injectManifest",
         srcDir: "src",
         filename: "sw.ts",
-        outDir: ".output/public",
+        outDir: PWA_OUTPUT_DIR,
         registerType: "autoUpdate",
         injectRegister: false,
         manifest: false,
         injectManifest: {
-          globDirectory: ".output/public",
+          globDirectory: PWA_OUTPUT_DIR,
           globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,webmanifest}"],
           globIgnores: [
             "**/assets/aistudio/**",

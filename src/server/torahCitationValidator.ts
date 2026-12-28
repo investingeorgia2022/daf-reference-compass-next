@@ -20,6 +20,7 @@ import type {
   TorahRulingBreakdown,
   TorahRulingKind,
   TorahStructuredAnswer,
+  TorahClaimEvidence,
   TorahStructuredLesson,
   TorahStructuredLessonCommentary,
   TorahStructuredLessonTerm,
@@ -162,16 +163,11 @@ export function isQuoteSupportedBySource(
 
   if (haystacks.some((h) => h.includes(cleanQuote))) return true;
 
-  const quoteTokens = cleanQuote.split(' ').filter((w) => w.length >= 2);
-  if (quoteTokens.length < 3) return false;
-  return haystacks.some((h) => {
-    const hTokens = new Set(h.split(' '));
-    let matched = 0;
-    for (const tok of quoteTokens) {
-      if (hTokens.has(tok)) matched += 1;
-    }
-    return matched / quoteTokens.length >= 0.85;
-  });
+  // Direct quotations must preserve the source's word order and contiguous wording.
+  // Token-overlap matching can falsely accept reordered or stitched-together phrases.
+  // When punctuation/formatting differs, normalized substring matching above is sufficient;
+  // otherwise the citation is safely downgraded to a paraphrase.
+  return false;
 }
 
 export function parseRefMetadata(canonicalRef: string): {
@@ -327,9 +323,9 @@ function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]):
     // Allow matching canonical ref with or without Shulchan Arukh prefix when siman+seif matches
     const bareSection = normalizedRef.replace(/^shulchan aruk?h\s+/, '');
     if (bareSection.length >= 6 && hay.includes(bareSection)) return true;
-    // Allow Mishnah Berurah siman reference when parent siman matches retrieved Mishnah Berurah
-    const mbMatch = normalizedRef.match(/^mishnah berurah\s+(\d+)/);
-    if (mbMatch && hay.includes(`mishnah berurah ${mbMatch[1]}`)) return true;
+    // A parent-siman match is not sufficient for a specific Mishnah Berurah
+    // subsection. For example, MB 263:1 cannot substantiate MB 263:43.
+    // Specific references must be grounded in the exact retrieved subsection.
   }
   return false;
 }
@@ -909,14 +905,44 @@ export function validateAndBuildTorahAnswer(params: {
     const topic = cleanSafeText(rec['topic'], 180);
     const summary = cleanSafeText(rec['summary'], 420);
     if (!topic || !summary) continue;
-    const authorities = Array.isArray(rec['authorities'])
-      ? (rec['authorities'] as unknown[])
-          .filter((a): a is string => typeof a === 'string' && a.trim().length > 1 && !containsLeakedInternalToken(a))
-          .map((a) => a.trim().slice(0, 80))
-          .slice(0, 6)
-      : [];
-    const sourceIds = filterVerifiedSourceIds(rec['sourceIds'], verifiedIds);
-    conflicts.push({ topic, authorities, summary, sourceIds });
+    const rawPositions = Array.isArray(rec['positions']) ? rec['positions'] : [];
+    const positions: NonNullable<TorahOpinionConflict['positions']> = [];
+    for (const rawPosition of rawPositions) {
+      if (!rawPosition || typeof rawPosition !== 'object' || Array.isArray(rawPosition)) continue;
+      const positionRecord = rawPosition as Record<string, unknown>;
+      const authority = cleanSafeText(positionRecord['authority'], 100);
+      const sourceId = typeof positionRecord['sourceId'] === 'string'
+        ? positionRecord['sourceId'].trim().toUpperCase()
+        : '';
+      const position = cleanSafeText(positionRecord['position'], 360);
+      const passageExcerpt = cleanShortText(positionRecord['passageExcerpt'], 500);
+      const source = sourceById.get(sourceId);
+      const citationVerified = verifiedCitations.some((citation) => citation.sourceId === sourceId);
+      // Match the excerpt inside ONE retrieved language field. Joining Hebrew,
+      // English, and Georgian first could accidentally validate a quote stitched
+      // across translation boundaries.
+      const sourceTexts = source ? [source.heText, source.enText, source.kaText].filter(
+        (text): text is string => typeof text === 'string' && text.length > 0,
+      ) : [];
+      const excerptNormalized = passageExcerpt ? normalizeForQuoteMatch(passageExcerpt) : '';
+      const excerptMatchesSinglePassage = excerptNormalized.length >= 12 &&
+        sourceTexts.some((text) => normalizeForQuoteMatch(text).includes(excerptNormalized));
+      const authorityMatchesSource = Boolean(source && authority && [source.book, source.canonicalRef, source.author]
+        .some((identity) => typeof identity === 'string' && identity.toLocaleLowerCase().includes(authority.toLocaleLowerCase())));
+      if (!authority || !source || !citationVerified || !position || position.length < 20 || !passageExcerpt ||
+          !excerptMatchesSinglePassage || !authorityMatchesSource) continue;
+      if (positions.some((entry) => entry.sourceId === sourceId || entry.authority.toLocaleLowerCase() === authority.toLocaleLowerCase())) continue;
+      positions.push({ authority, sourceId, position, passageExcerpt });
+      if (positions.length >= 2) break;
+    }
+    const distinctPositions = new Set(positions.map((position) => normalizeForQuoteMatch(position.position)));
+    const sourceIds = [...new Set(positions.map((position) => position.sourceId))];
+    const authorities = [...new Set(positions.map((position) => position.authority))];
+    // A disagreement is retained only when BOTH sides have their own verified citation,
+    // an authority matching that work, and an exact passage excerpt from the retrieved text.
+    // Merely retrieving Sephardic and Ashkenazic sources is not evidence of contradiction.
+    if (positions.length !== 2 || distinctPositions.size !== 2 || sourceIds.length !== 2 || authorities.length !== 2) continue;
+    conflicts.push({ topic, authorities, summary, sourceIds, positions });
     if (conflicts.length >= 4) break;
   }
 
@@ -945,6 +971,27 @@ export function validateAndBuildTorahAnswer(params: {
         .slice(0, 4)
     : [];
 
+  const rawClaimEvidence = Array.isArray(meta['claimEvidence']) ? meta['claimEvidence'] as unknown[] : [];
+  const claimEvidence: TorahClaimEvidence[] = [];
+  let rejectedClaimEvidence = 0;
+  for (const item of rawClaimEvidence) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) { rejectedClaimEvidence += 1; continue; }
+    const rec = item as Record<string, unknown>;
+    const claim = cleanSafeText(rec['claim'], 600);
+    const sourceId = typeof rec['sourceId'] === 'string' ? rec['sourceId'].trim().toUpperCase() : '';
+    const passageExcerpt = cleanShortText(rec['passageExcerpt'], 600);
+    const source = sourceById.get(sourceId);
+    const sourceText = source ? [source.heText, source.enText, source.kaText].filter(Boolean).join(' ') : '';
+    const normalizedExcerpt = passageExcerpt ? normalizeForQuoteMatch(passageExcerpt) : '';
+    const normalizedSource = normalizeForQuoteMatch(sourceText);
+    if (!claim || !passageExcerpt || !source || !verifiedCitations.some((c) => c.sourceId === sourceId) || normalizedExcerpt.length < 12 || !normalizedSource.includes(normalizedExcerpt)) {
+      rejectedClaimEvidence += 1;
+      continue;
+    }
+    claimEvidence.push({ claim, sourceId, passageExcerpt });
+    if (claimEvidence.length >= 20) break;
+  }
+
   let verificationStatus: TorahVerificationStatus;
   let uncertaintyNote = cleanShortText(meta['uncertaintyNote'], 500);
   let clarificationQuestion = sanitizeLeakedInternalTokens(
@@ -965,6 +1012,8 @@ export function validateAndBuildTorahAnswer(params: {
     clarificationQuestion = clarificationQuestion || DEFAULT_CLARIFICATION[params.lang];
   } else if (
     droppedUnverifiedRefs.length > 0 ||
+    claimEvidence.length === 0 ||
+    rejectedClaimEvidence > 0 ||
     meta['confidence'] === 'low' ||
     meta['confidence'] === 'medium'
   ) {
@@ -1019,6 +1068,7 @@ export function validateAndBuildTorahAnswer(params: {
     uncertaintyNote,
     clarificationQuestion,
     citations: verifiedCitations,
+    claimEvidence,
     opinions,
     rulingBreakdown,
     conflicts: conflicts.length > 0 ? conflicts : undefined,

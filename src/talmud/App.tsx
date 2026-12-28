@@ -101,7 +101,6 @@ import {
 import { SearchableSelect, SelectOption } from './components/SearchableSelect';
 import { VoiceSearchMicButton } from './components/VoiceSearchMicButton';
 import { WindowsWindowControls } from './components/WindowsWindowControls';
-import { ClassicTalmudDaf } from './components/ClassicTalmudDaf';
 import { WordSentencePopover } from './components/WordSentencePopover';
 import { SmartStudyPanels } from './components/SmartStudyPanels';
 import { VoiceAndAiNavModal } from './components/VoiceAndAiNavModal';
@@ -137,8 +136,8 @@ import {
   dispatchOpenDafSefariaDrawer,
   type DafSefariaDrawerRequest,
 } from './components/DafSefariaSlideUpDrawer';
-import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
-import { TorahAiWorkspace } from '../features/torahAi/TorahAiWorkspace';
+
+
 import {
   CHAVRUTA_MOBILE_SPLIT_DEFAULT_RATIO,
   CHAVRUTA_MOBILE_SPLIT_MAX_RATIO,
@@ -168,7 +167,12 @@ import {
   LifelikeGlassOrbKacunaAvatar,
 } from './components/GalacticGlobeAndAiGreeter';
 import { SpinningCrystalCrownMagenDavidEmblem, AnimatedMiniGlobeIcon, AnimatedGlobeIconWrapper, AxialRotatingSphereCanvas } from './components/CrystalGlobeHelpers';
-import { PopularTractatesD3Chart } from './components/PopularTractatesD3Chart';
+// Keep D3 out of the initial reader bundle; load it only when the discovery chart is visible.
+const PopularTractatesD3Chart = React.lazy(() =>
+  import('./components/PopularTractatesD3Chart').then((module) => ({
+    default: module.PopularTractatesD3Chart,
+  }))
+);
 import {
   getTopSearchedTractates30Days,
   recordTractateSearch,
@@ -203,6 +207,25 @@ import {
   translateWithTorahTalmudSpecServer,
   transliterateHebrewToGeorgian,
 } from './utils/georgianTranslator';
+
+// Split the substantial daf-reading interface from the application shell.
+const ClassicTalmudDaf = React.lazy(() =>
+  import('./components/ClassicTalmudDaf').then((module) => ({
+    default: module.ClassicTalmudDaf,
+  }))
+);
+
+// Defer large specialist workspaces until the user opens them.
+const ChavrutaPanel = React.lazy(() =>
+  import('../features/chavruta/ChavrutaPanel').then((module) => ({
+    default: module.ChavrutaPanel,
+  }))
+);
+const TorahAiWorkspace = React.lazy(() =>
+  import('../features/torahAi/TorahAiWorkspace').then((module) => ({
+    default: module.TorahAiWorkspace,
+  }))
+);
 
 export interface FloatingViewportClampInput {
   anchorRect: {
@@ -5792,7 +5815,14 @@ export function App() {
           }}
           className="fixed inset-x-0 bottom-0 z-[85] w-full overflow-hidden bg-[#07090D] transition-[top,padding-top] duration-500 ease-in-out"
         >
-          <TorahAiWorkspace
+          <React.Suspense
+          fallback={
+            <div className="flex min-h-[240px] w-full items-center justify-center text-sm opacity-70">
+              იტვირთება AI რაბინის სამუშაო სივრცე...
+            </div>
+          }
+          >
+            <TorahAiWorkspace
             initialLang={uiLang}
             onClose={() => setWorkspaceTab('daf')}
             onOpenAiSettings={() => setIsSettingsModalOpen(true)}
@@ -5804,6 +5834,7 @@ export function App() {
               setWorkspaceTab('daf');
             }}
           />
+          </React.Suspense>
         </div>
       )}
 
@@ -6034,6 +6065,13 @@ export function App() {
             onExternalToggleFullViewport={handleToggleDafFullscreen}
           />
         ) : (
+          <React.Suspense
+          fallback={
+            <div className="flex min-h-[320px] w-full items-center justify-center text-sm opacity-70">
+              იტვირთება თალმუდის გვერდი...
+            </div>
+          }
+        >
           <ClassicTalmudDaf
             dafData={dafData}
             tractateNameHe={currentTractate.nameHe}
@@ -6142,6 +6180,7 @@ export function App() {
               ) : null
             }
           />
+        </React.Suspense>
         )}
         </div>
 
@@ -6354,7 +6393,14 @@ export function App() {
                       }`
               }
             >
-              <ChavrutaPanel
+              <React.Suspense
+              fallback={
+                <div className="flex min-h-[240px] w-full items-center justify-center text-sm opacity-70">
+                  იტვირთება ხავრუთას სივრცე...
+                </div>
+              }
+              >
+                <ChavrutaPanel
                 open={isAiChavrutaOpen}
                 isWide={isAiChavrutaWide}
                 compactMobileSplit={isMobileChavrutaSplitActive}
@@ -6409,6 +6455,7 @@ export function App() {
                   return target.localTalmud ? true : 'pending';
                 }}
               />
+              </React.Suspense>
             </div>
           </>
         )}
@@ -7115,21 +7162,23 @@ export function App() {
 
                     {/* TOP 5 SEARCHED TRACTATES D3 BUBBLE VISUALIZATION (SCROLLS NATURALLY — NEVER STICKY) */}
                     {globalBottomSearchQuery.trim().length === 0 && activeRealm !== 'torah' && (
-                      <PopularTractatesD3Chart
-                        stats={topTractates30Days}
-                        theme={theme}
-                        isDark={isDark}
-                        onSelectTractate={(tractateId) => {
-                          recordTractateSearch(tractateId);
-                          setTopTractates30Days(getTopSearchedTractates30Days(5));
-                          setActiveRealm('talmud');
-                          setSelectedTractateId(tractateId);
-                          setSelectedDafId('2a');
-                          setGlobalBottomSearchQuery('');
-                          setBottomSearchMatchIndex(0);
-                          setIsGlobalBottomSheetOpen(false);
-                        }}
-                      />
+                      <React.Suspense fallback={null}>
+                        <PopularTractatesD3Chart
+                          stats={topTractates30Days}
+                          theme={theme}
+                          isDark={isDark}
+                          onSelectTractate={(tractateId) => {
+                            recordTractateSearch(tractateId);
+                            setTopTractates30Days(getTopSearchedTractates30Days(5));
+                            setActiveRealm('talmud');
+                            setSelectedTractateId(tractateId);
+                            setSelectedDafId('2a');
+                            setGlobalBottomSearchQuery('');
+                            setBottomSearchMatchIndex(0);
+                            setIsGlobalBottomSheetOpen(false);
+                          }}
+                        />
+                      </React.Suspense>
                     )}
 
                     {/* SACRED REALMS SELECTOR (CLEAR LABELS + UNIFIED CRYSTAL NAVY/GOLD PALETTE) */}

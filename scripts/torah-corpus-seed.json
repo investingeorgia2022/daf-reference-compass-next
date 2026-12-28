@@ -1,0 +1,5 @@
+[
+  {"canonical_ref":"Genesis 1:1","he_ref":"בראשית א׳:א׳","book":"Genesis","chapter":"1","corpus":"torah","tradition":"general","ruling_kind":"commentary","index_title":"Genesis"},
+  {"canonical_ref":"Shulchan Arukh, Orach Chayim 263:1","he_ref":"שולחן ערוך אורח חיים רס״ג:א׳","book":"Shulchan Arukh, Orach Chayim","chapter":"263","siman":"263","seif":"1","author":"Rabbi Yosef Karo","corpus":"halacha","tradition":"general","ruling_kind":"din","index_title":"Shulchan Arukh, Orach Chayim"},
+  {"canonical_ref":"Mishnah Berurah 263:1","he_ref":"משנה ברורה סימן רס״ג","book":"Mishnah Berurah","chapter":"263","siman":"263","seif":"1","author":"Rabbi Yisrael Meir Kagan","corpus":"acharonim","tradition":"ashkenazi","ruling_kind":"commentary","index_title":"Mishnah Berurah"}
+]

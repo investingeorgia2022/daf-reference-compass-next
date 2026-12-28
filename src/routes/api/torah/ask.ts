@@ -8,6 +8,7 @@ import {
   type TorahHistoryTurn,
   type TorahSseEvent,
   type TorahTopicScope,
+  type TorahStructuredAnswer,
 } from '@/features/torahAi/torahAiTypes';
 import { ensureChavrutaRuntimeEnv } from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
@@ -21,18 +22,23 @@ import {
   buildTorahRabbiSystemPrompt,
   resolveTorahProvider,
   streamTorahAiResponse,
+  reviewTorahAnswerWithGemini,
   TorahProviderError,
   translateTorahSearchQuery,
   type ResolvedTorahProvider,
 } from '@/server/torahAiStream';
 import {
   containsLeakedInternalToken,
-  safeStreamProseLength,
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import {
+  buildTorahEvidenceMatrix,
+  buildTorahResearchPlan,
   extractCandidateRefs,
+  extractTorahResearchQuestions,
+  findMissingExplicitTorahRefs,
   hasGeorgianScript,
+  mergeTorahRetrievalOutputs,
   retrieveVerifiedTorahSources,
   type RetrievalOutput,
 } from '@/server/torahRetrieval';
@@ -48,6 +54,85 @@ import {
   recordPlatformUsageEvent,
 } from '@/server/torahPlatformConfig';
 import type { TorahPlanTier } from '@/features/torahAi/torahPlatformTypes';
+
+/** A reviewer pass counts only when it returns a machine-checkable, unanimous claim audit. */
+export function hasCompleteIndependentClaimAudit(rawOutput: string): boolean {
+  const start = rawOutput.indexOf('[[TORAH_META_JSON]]');
+  if (start < 0) return false;
+  const bodyStart = start + '[[TORAH_META_JSON]]'.length;
+  const end = rawOutput.indexOf('[[/TORAH_META_JSON]]', bodyStart);
+  if (end < 0) return false;
+  try {
+    const metaText = rawOutput.slice(bodyStart, end).replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+    const meta = JSON.parse(metaText) as Record<string, unknown>;
+    const audit = meta['claimAudit'];
+    if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return false;
+    const claims = (audit as Record<string, unknown>)['claims'];
+    const evidence = meta['claimEvidence'];
+    if (!Array.isArray(claims) || claims.length === 0 || claims.length > 40 || !Array.isArray(evidence) || evidence.length !== claims.length) return false;
+    const matchedEvidence = new Set<number>();
+    return claims.every((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const claim = item as Record<string, unknown>;
+      if (
+        claim['status'] !== 'supported' ||
+        typeof claim['claim'] !== 'string' || claim['claim'].trim().length < 8 ||
+        typeof claim['sourceId'] !== 'string' || !/^S\d+$/i.test(claim['sourceId']) ||
+        typeof claim['passageExcerpt'] !== 'string' || claim['passageExcerpt'].trim().length < 12
+      ) return false;
+      const evidenceIndex = evidence.findIndex((item, index) => {
+        if (matchedEvidence.has(index) || !item || typeof item !== 'object' || Array.isArray(item)) return false;
+        const rec = item as Record<string, unknown>;
+        return typeof rec['claim'] === 'string' &&
+          typeof rec['sourceId'] === 'string' &&
+          typeof rec['passageExcerpt'] === 'string' &&
+          rec['claim'].trim() === claim['claim'].trim() &&
+          rec['sourceId'].trim() === claim['sourceId'].trim() &&
+          rec['passageExcerpt'].trim() === claim['passageExcerpt'].trim();
+      });
+      if (evidenceIndex < 0) return false;
+      matchedEvidence.add(evidenceIndex);
+      return true;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * An independent audit is accepted only when every evidence excerpt is an exact,
+ * contiguous substring of the retrieved source text identified by that sourceId.
+ * This proves provenance, not semantic entailment; the reviewer remains responsible
+ * for the separate entailment judgment.
+ */
+export function hasSourceGroundedIndependentClaimAudit(
+  rawOutput: string,
+  sources: Array<{ sourceId: string; heText?: string | undefined; enText?: string | undefined; kaText?: string | undefined }>,
+): boolean {
+  if (!hasCompleteIndependentClaimAudit(rawOutput)) return false;
+  const start = rawOutput.indexOf('[[TORAH_META_JSON]]');
+  const bodyStart = start + '[[TORAH_META_JSON]]'.length;
+  const end = rawOutput.indexOf('[[/TORAH_META_JSON]]', bodyStart);
+  try {
+    const metaText = rawOutput.slice(bodyStart, end)
+      .replace(/^\s*```(?:json)?/i, '')
+      .replace(/```\s*$/, '')
+      .trim();
+    const meta = JSON.parse(metaText) as Record<string, unknown>;
+    const audit = meta['claimAudit'] as { claims: Array<Record<string, unknown>> };
+    const byId = new Map(sources.map((source) => [source.sourceId.toUpperCase(), source]));
+    return audit.claims.every((claim) => {
+      const sourceId = String(claim['sourceId']).trim().toUpperCase();
+      const excerpt = String(claim['passageExcerpt']).trim();
+      const source = byId.get(sourceId);
+      if (!source || excerpt.length < 12) return false;
+      return [source.heText, source.enText, source.kaText]
+        .some((text) => typeof text === 'string' && text.includes(excerpt));
+    });
+  } catch {
+    return false;
+  }
+}
 
 const MAX_QUESTION_LEN = 4000;
 const GUEST_RATE_LIMIT_PER_MIN = 12;
@@ -207,7 +292,96 @@ export function filterStreamDeltaText(chunk: string): string {
   return containsLeakedInternalToken(rebuilt) ? '' : rebuilt;
 }
 
-export async function handleTorahAskPost(request: Request): Promise<Response> {
+
+/**
+ * Hard gate for explicit tradition comparisons. A retrieved passage only counts
+ * when the answer actually cites it; merely finding a Sephardic/Ashkenazic work
+ * in the retrieval pool is not enough to substantiate the comparison.
+ */
+export function findMissingRequestedTraditionEvidence(
+  question: string,
+  sources: Array<{ sourceId: string; canonicalRef: string }>,
+  citedSourceIds: string[],
+): string[] {
+  const asksSephardic = /sephard|sefard|ספרד|סეფარდ|სეფარდ/i.test(question);
+  const asksAshkenazi = /ashkenaz|אשכנז|აშკენაზ/i.test(question);
+  if (!asksSephardic || !asksAshkenazi) return [];
+
+  const cited = new Set(citedSourceIds.map((id) => id.toUpperCase()));
+  const citedRefs = sources
+    .filter((source) => cited.has(source.sourceId.toUpperCase()))
+    .map((source) => source.canonicalRef.toLowerCase());
+
+  const sephardicAuthorities = [
+    { label: 'Yalkut Yosef', pattern: /yalkut\s*yosef|ילקוט\s*יוסף|იალკუტ\s*იოსეფი/i },
+    { label: 'Yabia Omer', pattern: /yabia\s*omer|יביע\s*אומר|იაბია\s*ომერი/i },
+    { label: 'Yechaveh Daat', pattern: /yechaveh\s*daat|יחוה\s*דעת/i },
+    { label: 'Chazon Ovadia', pattern: /chazon\s*ovadia|חזון\s*עובדיה/i },
+    { label: 'Kaf HaChaim', pattern: /kaf\s*ha.?chaim|כף\s*החיים/i },
+  ];
+  const ashkenaziAuthorities = [
+    { label: 'Rema', pattern: /\brema\b|רמ״?א|רמא/i },
+    { label: 'Mishnah Berurah', pattern: /mishnah\s*berurah|משנה\s*ברורה/i },
+    { label: 'Aruch HaShulchan', pattern: /aruch\s*hashulchan|ערוך\s*השולחן/i },
+    { label: 'Igrot Moshe', pattern: /igrot\s*moshe|אגרות\s*משה/i },
+  ];
+  const requestedSephardic = sephardicAuthorities.filter((authority) => authority.pattern.test(question));
+  const requestedAshkenazi = ashkenaziAuthorities.filter((authority) => authority.pattern.test(question));
+  const contemporarySephardicAuthorities = sephardicAuthorities.filter(
+    (authority) => authority.label !== 'Kaf HaChaim',
+  );
+  const sephardicFound = requestedSephardic.length
+    ? requestedSephardic.filter((authority) => citedRefs.some((ref) => authority.pattern.test(ref))).map((authority) => authority.label)
+    : citedRefs.some((ref) => contemporarySephardicAuthorities.some((authority) => authority.pattern.test(ref)))
+      ? ['contemporary Sephardic authority']
+      : [];
+  const ashkenaziFound = requestedAshkenazi.length
+    ? requestedAshkenazi.filter((authority) => citedRefs.some((ref) => authority.pattern.test(ref))).map((authority) => authority.label)
+    : citedRefs.some((ref) => ashkenaziAuthorities.some((authority) => authority.pattern.test(ref)))
+      ? ['Ashkenazic authority']
+      : [];
+  const missing = [
+    ...requestedSephardic.filter((authority) => !sephardicFound.includes(authority.label)).map((authority) => authority.label),
+    ...requestedAshkenazi.filter((authority) => !ashkenaziFound.includes(authority.label)).map((authority) => authority.label),
+  ];
+  if (!requestedSephardic.length && !sephardicFound.length) missing.push('a cited contemporary Sephardic authority');
+  if (!requestedAshkenazi.length && !ashkenaziFound.length) missing.push('a cited Ashkenazic authority');
+  return [...new Set(missing)];
+}
+
+/** A retrieved citation is not proof that every halachic claim was independently checked. */
+export function applyIndependentReviewGate(
+  answer: TorahStructuredAnswer,
+  independentReviewCompleted: boolean,
+  lang: 'ka' | 'he' | 'en',
+): TorahStructuredAnswer {
+  if (independentReviewCompleted || answer.verificationStatus !== 'verified') return answer;
+  const note = lang === 'he'
+    ? 'המקורות וההפניות נבדקו מול המאגר, אך לא הושלמה ביקורת הלכתית עצמאית של הטענות. לכן התשובה מסומנת כאימות חלקי.'
+    : lang === 'en'
+      ? 'The source references were matched to retrieved passages, but an independent review of the halachic claims was not completed. This answer is therefore marked as partially verified.'
+      : 'წყაროებისა და მითითებების შესაბამისობა მოძიებულ ტექსტებთან შემოწმდა, თუმცა ჰალახური მტკიცებების დამოუკიდებელი გადახედვა არ დასრულებულა. ამიტომ პასუხი ნაწილობრივ გადამოწმებულად ინიშნება.';
+  return {
+    ...answer,
+    verificationStatus: 'partial',
+    confidenceLabel: 'medium',
+    uncertaintyNote: note,
+  };
+}
+
+export interface TorahAskPostDeps {
+  /** Test seam for deterministic retrieval integration tests; production uses the verified retrieval pipeline. */
+  retrieve?: typeof runTorahRetrievalWithTranslationFallback;
+  /** Test seam for deterministic provider integration tests; production uses the configured AI provider stream. */
+  stream?: typeof streamTorahAiResponse;
+}
+
+export async function handleTorahAskPost(
+  request: Request,
+  deps: TorahAskPostDeps = {},
+): Promise<Response> {
+  const retrieveSources = deps.retrieve ?? runTorahRetrievalWithTranslationFallback;
+  const streamResponse = deps.stream ?? streamTorahAiResponse;
   const runtimeEnv = await ensureChavrutaRuntimeEnv(request);
 
   if (!isAllowedRequestOrigin(request, runtimeEnv)) {
@@ -287,7 +461,17 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
 
   const requestId = createTorahRequestTraceId();
   const requestStartMs = Date.now();
+  const authorizationHeader = (request.headers.get('authorization') || '').trim();
   const authedUser = await tryVerifyTorahBearerUser(request, runtimeEnv);
+  // Guests may omit Authorization, but a supplied invalid/expired credential must
+  // never be downgraded to guest access or consume the guest quota.
+  if (authorizationHeader && !authedUser) {
+    return jsonResponse(
+      { error: 'unauthorized', message: 'Session expired or invalid. Please sign in again.' },
+      401,
+      { 'x-request-id': requestId },
+    );
+  }
   const subjectKey = authedUser ? `user:${authedUser.userId}` : `guest:${getClientIp(request)}`;
   const rateKey = authedUser ? `torah:user:${authedUser.userId}` : `torah:ip:${getClientIp(request)}`;
   const rateLimit = await checkTorahGlobalRateLimit(
@@ -347,9 +531,25 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   }
 
   const platformSettings = await loadPlatformSettings(runtimeEnv);
+  // In automatic mode, use the strongest configured OpenAI reasoning model as
+  // the Torah research author. Gemini remains the independent reviewer/fallback.
+  // Explicit user provider choices are still respected.
   const resolvedPref =
-    providerPref === 'auto' ? platformSettings.defaultProvider : providerPref;
-  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel);
+    providerPref === 'auto'
+      ? platformSettings.openaiEnabled
+        ? 'openai'
+        : platformSettings.geminiEnabled
+          ? 'gemini'
+          : platformSettings.defaultProvider
+      : providerPref;
+  const configuredOpenAiModel =
+    platformSettings.openaiModel === 'gpt-4o-mini' || platformSettings.openaiModel === 'gpt-4o'
+      ? 'gpt-6.3-astra'
+      : platformSettings.openaiModel;
+  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, configuredOpenAiModel);
+  if (providerPref === 'auto' && provider.provider === 'gemini' && provider.source === 'system') {
+    provider = { ...provider, model: 'gemini-4-argon' };
+  }
   // Honor admin provider disable flags when credentials are present
   if (
     (provider.provider === 'gemini' && !platformSettings.geminiEnabled) ||
@@ -362,7 +562,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       ((fallback === 'gemini' && platformSettings.geminiEnabled) ||
         (fallback === 'openai' && platformSettings.openaiEnabled));
     provider = canFallback
-      ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel)
+      ? resolveTorahProvider(request, fallback, runtimeEnv, configuredOpenAiModel)
       : { provider: 'none', apiKey: '', source: 'none', model: '' };
   }
   if (provider.provider === 'none') {
@@ -380,7 +580,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   }
 
   let runtimeFallbackProvider: ResolvedTorahProvider | undefined;
-  const fallbackName = platformSettings.fallbackProvider;
+  const fallbackName =
+    platformSettings.fallbackProvider === provider.provider
+      ? provider.provider === 'openai' ? 'gemini' : 'openai'
+      : platformSettings.fallbackProvider;
   if (
     providerPref === 'auto' &&
     provider.source !== 'byok' &&
@@ -395,7 +598,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       candidate.provider !== provider.provider &&
       candidate.apiKey
     ) {
-      runtimeFallbackProvider = candidate;
+      runtimeFallbackProvider =
+        candidate.provider === 'gemini' && candidate.source === 'system'
+          ? { ...candidate, model: 'gemini-4-argon' }
+          : candidate;
     }
   }
 
@@ -424,15 +630,21 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       try {
         // 1. Retrieval-first pass (Supabase pgvector + live Sefaria fallback + Georgian translation fallback)
         const retrievalQuery = buildRetrievalQuery(question, mode, history);
-        const retrieval = await runTorahRetrievalWithTranslationFallback({
-          query: retrievalQuery,
-          scope,
-          maxSources: 8,
-          provider,
-          geminiApiKey: embeddingKey,
-          runtimeEnv,
-          signal: streamAbort.signal,
-        });
+        const researchQueries = extractTorahResearchQuestions(retrievalQuery, 5);
+        const retrievalPasses = await Promise.all(
+          researchQueries.map((researchQuery) =>
+            retrieveSources({
+              query: researchQuery,
+              scope,
+              maxSources: 6,
+              provider,
+              geminiApiKey: embeddingKey,
+              runtimeEnv,
+              signal: streamAbort.signal,
+            }),
+          ),
+        );
+        const retrieval = mergeTorahRetrievalOutputs(retrievalPasses, 18);
         if (streamAbort.signal.aborted) return;
 
         send({
@@ -449,6 +661,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           })),
         });
 
+        const researchPlan = [
+          ...buildTorahResearchPlan(question),
+          ...buildTorahEvidenceMatrix(researchQueries, retrievalPasses, retrieval),
+        ];
         const systemPrompt = buildTorahRabbiSystemPrompt({
           lang,
           scope,
@@ -456,15 +672,17 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           studyLevel,
           revealAnswer,
           lessonTopic,
+          researchPlan,
           retrievedSources: retrieval.sources,
         });
 
         let activeProvider = provider.provider;
         let selectedModel = provider.model;
         let fullRawOutput = '';
-        let emittedProseLen = 0;
 
-        for await (const chunk of streamTorahAiResponse({
+        // Buffer model output until deterministic citation/source validation finishes.
+        // Never stream unvalidated model prose to the learner.
+        for await (const chunk of streamResponse({
           provider,
           fallbackProvider: runtimeFallbackProvider,
           systemPrompt,
@@ -481,50 +699,79 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         })) {
           if (streamAbort.signal.aborted) return;
           fullRawOutput += chunk;
-          const safeLen = safeStreamProseLength(fullRawOutput);
-          if (safeLen > emittedProseLen) {
-            const safeSlice = fullRawOutput.slice(0, safeLen);
-            // Hold back the trailing partial sentence/line until a delimiter arrives so
-            // multi-chunk internal tokens (e.g. "RETRIEVED_SOURCES=NONE") never leak live.
-            const flushIdx = Math.max(
-              safeSlice.lastIndexOf('\n'),
-              safeSlice.lastIndexOf('. '),
-              safeSlice.lastIndexOf('! '),
-              safeSlice.lastIndexOf('? '),
-            );
-            const flushEnd = flushIdx >= emittedProseLen ? flushIdx + 1 : emittedProseLen;
-            if (flushEnd > emittedProseLen) {
-              const candidate = safeSlice.slice(emittedProseLen, flushEnd);
-              emittedProseLen = flushEnd;
-              const cleaned = filterStreamDeltaText(candidate);
-              if (cleaned) {
-                send({ type: 'delta', text: cleaned });
-              }
-            }
-          }
         }
-        // Flush any remaining safe trailing prose that contains no internal tokens
-        const finalSafeLen = safeStreamProseLength(fullRawOutput);
-        if (finalSafeLen > emittedProseLen) {
-          const tail = filterStreamDeltaText(fullRawOutput.slice(emittedProseLen, finalSafeLen));
-          if (tail) {
-            send({ type: 'delta', text: tail });
+        if (streamAbort.signal.aborted) return;
+
+        let independentReviewCompleted = false;
+        // A separate Gemini Pro pass audits GPT's complete draft against the
+        // exact retrieved passages. If the reviewer is unavailable, keep the
+        // GPT draft and let the deterministic validator fail closed as usual.
+        if (activeProvider === 'openai' && platformSettings.geminiEnabled && fullRawOutput) {
+          const reviewedOutput = await reviewTorahAnswerWithGemini({
+            request,
+            runtimeEnv,
+            question,
+            draft: fullRawOutput,
+            retrievedSources: retrieval.sources,
+            signal: streamAbort.signal,
+          });
+          if (reviewedOutput && !streamAbort.signal.aborted) {
+            fullRawOutput = reviewedOutput;
+            independentReviewCompleted = hasSourceGroundedIndependentClaimAudit(reviewedOutput, retrieval.sources);
           }
         }
         if (streamAbort.signal.aborted) return;
 
-        const validated = validateAndBuildTorahAnswer({
-          rawOutput: fullRawOutput,
-          retrievedSources: retrieval.sources,
+        const validated = applyIndependentReviewGate(
+          validateAndBuildTorahAnswer({
+            rawOutput: fullRawOutput,
+            retrievedSources: retrieval.sources,
+            lang,
+            mode,
+            studyLevel,
+            revealAnswer,
+            provider: activeProvider,
+            model: selectedModel,
+            pgvectorCount: retrieval.pgvectorCount,
+            sefariaCount: retrieval.sefariaCount,
+          }),
+          independentReviewCompleted,
           lang,
-          mode,
-          studyLevel,
-          revealAnswer,
-          provider: activeProvider,
-          model: selectedModel,
-          pgvectorCount: retrieval.pgvectorCount,
-          sefariaCount: retrieval.sefariaCount,
-        });
+        );
+
+        // Explicitly requested source coverage is a hard gate: never issue a substantive
+        // ruling when even one named citation was not retrieved at its exact reference.
+        const missingExplicitRefs = findMissingExplicitTorahRefs(question, retrieval.sources);
+        const missingTraditionEvidence = findMissingRequestedTraditionEvidence(
+          question,
+          retrieval.sources,
+          validated.citations.map((citation) => citation.sourceId),
+        );
+        const missingEvidence = [...missingExplicitRefs, ...missingTraditionEvidence];
+        if (missingEvidence.length > 0) {
+          const missingList = missingEvidence.join(', ');
+          const coverageNote =
+            lang === 'he'
+              ? `לא ניתן לתת מסקנה הלכתית מלאה: המקורות המבוקשים הבאים לא אותרו במדויק: ${missingList}. יש להשלים את המקורות לפני קביעת ההלכה.`
+              : lang === 'en'
+                ? `A complete halachic conclusion cannot be given: these explicitly requested sources were not retrieved at their exact references: ${missingList}. Retrieve and verify them before reaching a ruling.`
+                : `სრული ჰალახური დასკვნა ვერ გაიცემა: ზუსტად ვერ მოიძებნა მოთხოვნილი წყარო(ები): ${missingList}. დასკვნამდე აუცილებელია ამ მონაკვეთების მოძიება და გადამოწმება.`;
+          validated.answer = coverageNote;
+          validated.verificationStatus = 'insufficient';
+          validated.confidenceLabel = 'low';
+          validated.uncertaintyNote = coverageNote;
+          validated.clarificationQuestion =
+            lang === 'he'
+              ? 'האם תרצה להמשיך לאחר איתור המקורות החסרים?'
+              : lang === 'en'
+                ? 'Would you like to continue once the missing sources are retrieved?'
+                : 'გსურთ გაგრძელება მას შემდეგ, რაც დაკარგული წყაროები მოიძებნება?';
+        }
+
+        // Emit only the validator-approved answer, never the raw provider stream.
+        if (validated.answer) {
+          send({ type: 'delta', text: validated.answer });
+        }
 
         // 4. Optional authenticated persistence under PostgreSQL RLS
         let savedSessionId: string | undefined = requestedSessionId;

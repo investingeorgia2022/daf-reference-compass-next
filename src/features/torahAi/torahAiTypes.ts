@@ -250,6 +250,13 @@ export interface TorahOpinionConflict {
   authorities: string[];
   summary: string;
   sourceIds: string[];
+  /** Two separately attributed positions, each anchored to an exact retrieved passage. */
+  positions?: Array<{
+    authority: string;
+    sourceId: string;
+    position: string;
+    passageExcerpt: string;
+  }> | undefined;
 }
 
 export interface TorahLayerSummary {
@@ -263,7 +270,16 @@ export interface TorahHistoryTurn {
   content: string;
 }
 
+export interface TorahClaimEvidence {
+  claim: string;
+  sourceId: string;
+  passageExcerpt: string;
+}
+
 export interface TorahStructuredAnswer {
+  /** Claim-level anchors; excerpts are exact substrings of retrieved source text. */
+  claimEvidence?: TorahClaimEvidence[] | undefined;
+
   answer: string;
   mode?: TorahStudyMode | undefined;
   studyLevel?: TorahStudyLevel | undefined;
