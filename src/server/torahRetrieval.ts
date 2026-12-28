@@ -310,7 +310,7 @@ function normalizeHebrewHalachaRefs(raw: string): string {
   }
 
   // Tolerant fallback for Hebrew punctuation/spacing variants in copied citations.
-  const saLoose = /(?:שולחן\\s*ערוך|שו["״׳]?ע)[\\s\\S]{0,24}?(?:אורח\\s*חיים|או["״׳]?ח)[\\s\\S]{0,20}?סימן\\s*([\\u0590-\\u05FF"״׳']{1,5})[\\s\\S]{0,12}?סעיף\\s*([\\u0590-\\u05FF"״׳']{1,5})/gi;
+  const saLoose = /(?:שולחן\s*ערוך|שו["״׳]?ע)[\s\S]{0,24}?(?:אורח\s*חיים|או["״׳]?ח)[\s\S]{0,20}?סימן\s*([\u0590-\u05FF"״׳']{1,5})[\s\S]{0,12}?סעיף\s*([\u0590-\u05FF"״׳']{1,5})/gi;
   for (const m of raw.matchAll(saLoose)) {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
     const seifNo = convertHebrewNumeral(m[2] ?? '');
