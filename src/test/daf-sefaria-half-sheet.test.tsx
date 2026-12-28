@@ -127,6 +127,21 @@ describe('Sefaria half-sheet snap helpers', () => {
 });
 
 describe('Sefaria commentary source text disclosure', () => {
+  it('labels the Georgian reader rendering as an auxiliary translation, not Sefaria original text', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    expect(
+      await screen.findByText(/ავტომატური დამხმარე თარგმანი — არა Sefaria-ს ორიგინალი/)
+    ).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     document.body.innerHTML = '';
     document.documentElement.removeAttribute('data-chavruta-active');
