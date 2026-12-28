@@ -113,17 +113,26 @@ describe("Chavruta deep verification & gemini-4-live upgrade", () => {
     const rejected = await lookupSefariaSourceServer({ ref: "https://evil.example/api" });
     expect(rejected).toEqual({ found: false, reason: "missing_ref_or_query" });
 
-    const mockFetch = vi.fn().mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          ref: "Ezekiel 24:2",
-          heRef: "יחזקאל כ״ד:ב׳",
-          he: "<b>בֶּן־אָדָם</b> כְּתָב־לְךָ אֶת־שֵׁם הַיּוֹם",
-          text: "Son of man, write down the name of this day",
+    const mockFetch = vi
+      .fn()
+      // V3 response without usable text exercises the deliberate V1 compatibility fallback.
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ref: "Ezekiel 24:2", versions: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ref: "Ezekiel 24:2",
+            heRef: "יחזקאל כ״ד:ב׳",
+            he: "<b>בֶּן־אָדָם</b> כְּתָב־לְךָ אֶת־שֵׁם הַיּוֹם",
+            text: "Son of man, write down the name of this day",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
 
     const res = await lookupSefariaSourceServer(
       { ref: "Ezekiel 24:2" },
