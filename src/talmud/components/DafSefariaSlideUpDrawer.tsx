@@ -893,6 +893,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                           </button>
                         </div>
                       </div>
+                      <p className="text-[10px] leading-relaxed opacity-65">
+                        ავტომატური დამხმარე თარგმანი — არა Sefaria-ს ორიგინალი; შეადარეთ ებრაულ წყაროს.
+                      </p>
 
                       {activeSegTranslation ? (
                         <p
