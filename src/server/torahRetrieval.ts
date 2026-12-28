@@ -466,8 +466,21 @@ export function extractCandidateRefs(query: string): string[] {
         ref = ref.replace(/^Rema\s+/i, 'Shulchan Arukh, ');
       }
       const lower = ref.toLowerCase();
-      // Skip bare refs already contained inside a richer commentary/codified candidate (e.g. "Berakhot 2a" inside "Rashi on Berakhot 2a")
-      if (!candidates.some((c) => c.toLowerCase() === lower || c.toLowerCase().includes(lower))) {
+      // Skip a base ref only when this occurrence is actually embedded inside
+      // an already captured richer citation (e.g. Berakhot 2a inside Rashi on Berakhot 2a).
+      // Do not suppress a separately stated base source merely because a later
+      // commentary citation contains the same canonical prefix.
+      const candidateIndex = normalizedQuery.toLowerCase().indexOf(lower);
+      const embeddedInExisting = candidates.some((existing) => {
+        const existingLower = existing.toLowerCase();
+        const existingIndex = normalizedQuery.toLowerCase().indexOf(existingLower);
+        return (
+          existingIndex >= 0 &&
+          candidateIndex >= existingIndex &&
+          candidateIndex + lower.length <= existingIndex + existingLower.length
+        );
+      });
+      if (!embeddedInExisting && !candidates.some((c) => c.toLowerCase() === lower)) {
         candidates.push(ref);
         rawMatched.push(rawLower);
       }
