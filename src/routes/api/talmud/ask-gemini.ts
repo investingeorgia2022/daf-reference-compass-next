@@ -9,7 +9,11 @@ import {
   type AiCtx,
 } from '@/server/talmudAi';
 import { isAllowedRequestOrigin, readUserGemini } from '@/server/geminiRouter';
-import { readTorahEnv } from '@/server/torahAiAuth';
+import {
+  checkTorahGlobalRateLimit,
+  getClientIp,
+  readTorahEnv,
+} from '@/server/torahAiAuth';
 import { retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
 import { buildLegacyTalmudSourceCards } from '@/server/talmudGeminiSources';
 
@@ -38,6 +42,19 @@ export const Route = createFileRoute('/api/talmud/ask-gemini')({
           return Response.json(
             { error: 'missing_question', message: 'Please enter a question.' },
             { status: 400 },
+          );
+        }
+
+        const rateLimit = await checkTorahGlobalRateLimit(
+          `legacy-talmud:ip:${getClientIp(request)}`,
+          12,
+          60_000,
+          runtimeEnv,
+        );
+        if (!rateLimit.allowed) {
+          return Response.json(
+            { error: 'rate_limited', message: 'Too many requests. Please wait before asking again.' },
+            { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSec) } },
           );
         }
 
