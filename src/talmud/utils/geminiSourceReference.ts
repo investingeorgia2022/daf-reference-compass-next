@@ -1,4 +1,4 @@
-import type { SacredRealmId } from '../data/tanakhAndHalakhaData';
+import { SACRED_REALMS, type SacredRealmId } from '../data/tanakhAndHalakhaData';
 
 export interface NormalizedGeminiSourceReference {
   id: string;
@@ -28,7 +28,10 @@ export function normalizeGeminiSourceReference(
   index: number
 ): NormalizedGeminiSourceReference {
   const rawRealm = nonEmptyString(source.realmId)?.replace(/_/g, '-');
-  const realmId = rawRealm as SacredRealmId | undefined;
+  const realmId =
+    rawRealm === 'talmud' || SACRED_REALMS.some((realm) => realm.id === rawRealm)
+      ? (rawRealm as SacredRealmId)
+      : undefined;
   const bookId = nonEmptyString(source.bookId);
   const chapterValue = Number(source.chapter);
   const chapter =
