@@ -2,6 +2,7 @@ import React from 'react';
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { TorahSourceCard } from '@/features/torahAi/TorahSourceCard';
+import { TorahOpinionCards } from '@/features/torahAi/TorahOpinionCards';
 import { getTorahAiStrings } from '@/features/torahAi/torahAiI18n';
 import {
   detectCanonicalWorkFamily,
@@ -551,6 +552,21 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(entries[1]?.sourceAuthor).toContain('Rabbi Yaakov Chaim Sofer');
     expect(entries[1]?.reportedAuthority).toBeUndefined();
     expect(entries[1]?.reportedAuthorityVerified).toBe(false);
+
+    const strings = getTorahAiStrings('ka');
+    const { getByTestId, getByText, queryByText, unmount } = render(
+      <TorahOpinionCards
+        opinions={validated.opinions}
+        citations={validated.citations}
+        strings={strings}
+        onInspectSources={vi.fn()}
+      />,
+    );
+    expect(getByTestId('torah-opinion-source-author').textContent).toContain('Rabbi Yaakov Chaim Sofer');
+    expect(getByTestId('torah-opinion-reported-authority').textContent).toContain('ב"ח');
+    expect(getByTestId('torah-opinion-reported-authority-unverified')).toBeTruthy();
+    expect(queryByText('Rabbi Chaim Palagi')).toBeNull();
+    unmount();
   });
 
   it('includes anti-misattribution rule in the Torah AI Rabbi system prompt', () => {
