@@ -554,7 +554,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(entries[1]?.reportedAuthorityVerified).toBe(false);
 
     const strings = getTorahAiStrings('ka');
-    const { getByTestId, getByText, queryByText, unmount } = render(
+    const { getByTestId, getAllByTestId, queryByText, unmount } = render(
       <TorahOpinionCards
         opinions={validated.opinions}
         citations={validated.citations}
@@ -562,7 +562,8 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
         onInspectSources={vi.fn()}
       />,
     );
-    expect(getByTestId('torah-opinion-source-author').textContent).toContain('Rabbi Yaakov Chaim Sofer');
+    expect(getAllByTestId('torah-opinion-source-author')).toHaveLength(2);
+    expect(getAllByTestId('torah-opinion-source-author')[0]?.textContent).toContain('Rabbi Yaakov Chaim Sofer');
     expect(getByTestId('torah-opinion-reported-authority').textContent).toContain('ב"ח');
     expect(getByTestId('torah-opinion-reported-authority-unverified')).toBeTruthy();
     expect(queryByText('Rabbi Chaim Palagi')).toBeNull();
