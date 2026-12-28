@@ -508,6 +508,68 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     }
   });
 
+  it('does not let model metadata promote a commentary or minhag into din', () => {
+    const commentaryAnswer = validateAndBuildTorahAnswer({
+      rawOutput: wrapMeta('Kaf HaChayim discusses the custom [S4].', {
+        confidence: 'high',
+        citations: [{
+          sourceId: 'S4',
+          canonicalRef: KAF_HACHAYIM_263_10.canonicalRef,
+          quoteType: 'paraphrase',
+          rulingKind: 'din',
+        }],
+        rulingBreakdown: {
+          din: 'The model incorrectly labels this commentary as binding din.',
+          minhag: 'The model adds an unsupported custom label.',
+        },
+        dailyHalachot: [{
+          title: 'Additional candle',
+          explanation: 'Model metadata incorrectly calls this a binding din.',
+          rulingKind: 'din',
+          sourceIds: ['S4'],
+        }],
+      }),
+      retrievedSources: ALL_SEVEN_SOURCES,
+      lang: 'ka',
+      provider: 'gemini',
+      model: 'gemini-flash-latest',
+      pgvectorCount: 0,
+      sefariaCount: 7,
+      mode: 'daily_halachot',
+    });
+
+    expect(commentaryAnswer.citations[0]?.rulingKind).toBe('commentary');
+    expect(commentaryAnswer.rulingBreakdown.din).toBeUndefined();
+    expect(commentaryAnswer.rulingBreakdown.minhag).toBeUndefined();
+    expect(commentaryAnswer.dailyHalachot?.[0]?.rulingKind).toBe('commentary');
+
+    const minhagAnswer = validateAndBuildTorahAnswer({
+      rawOutput: wrapMeta('The passage describes a proper custom [S2].', {
+        confidence: 'high',
+        citations: [{
+          sourceId: 'S2',
+          canonicalRef: MB_263_5.canonicalRef,
+          quoteType: 'paraphrase',
+          rulingKind: 'din',
+        }],
+        rulingBreakdown: {
+          din: 'The model incorrectly promotes this custom to din.',
+          minhag: 'The source describes a proper custom.',
+        },
+      }),
+      retrievedSources: ALL_SEVEN_SOURCES,
+      lang: 'ka',
+      provider: 'gemini',
+      model: 'gemini-flash-latest',
+      pgvectorCount: 0,
+      sefariaCount: 7,
+    });
+
+    expect(minhagAnswer.citations[0]?.rulingKind).toBe('minhag');
+    expect(minhagAnswer.rulingBreakdown.din).toBeUndefined();
+    expect(minhagAnswer.rulingBreakdown.minhag).toBe('The source describes a proper custom.');
+  });
+
   it('keeps the retrieved work author separate and only accepts a reported authority named in the passage', () => {
     const validated = validateAndBuildTorahAnswer({
       rawOutput: wrapMeta('Kaf HaChayim reports earlier views [S4].', {
