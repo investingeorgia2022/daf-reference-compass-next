@@ -113,6 +113,17 @@ export function sourceHash(row) {
   ].join('\u001f')).digest('hex');
 }
 
+function validSourceMetadata(row) {
+  const meta = row?.source_meta;
+  const originalLicense = normalizeLicense(meta?.original_license);
+  const normalizedLicense = normalizeLicense(meta?.sefaria_license);
+  const retrievedAt = typeof meta?.retrieved_at === 'string' ? Date.parse(meta.retrieved_at) : Number.NaN;
+  return meta?.language === 'he' &&
+    Boolean(originalLicense && normalizedLicense && originalLicense === normalizedLicense) &&
+    Number.isFinite(retrievedAt) &&
+    typeof meta?.sefaria_version_title === 'string' && meta.sefaria_version_title.trim().length > 0;
+}
+
 export function validPromotionRow(row) {
   const corpora = ['torah', 'talmud', 'halacha', 'rishonim', 'acharonim', 'kabbalah', 'sefaria'];
   const traditions = ['sephardic', 'ashkenazi', 'general'];
@@ -120,7 +131,7 @@ export function validPromotionRow(row) {
   return Boolean(
     row?.canonical_ref?.trim() && row?.book?.trim() && row?.he_text?.trim() &&
     corpora.includes(row.corpus) && traditions.includes(row.tradition) &&
-    rulingKinds.includes(row.ruling_kind) && validProvenance(row) &&
+    rulingKinds.includes(row.ruling_kind) && validProvenance(row) && validSourceMetadata(row) &&
     /^[a-f0-9]{64}$/i.test(row.content_sha256 ?? '') &&
     sourceHash(row) === row.content_sha256 &&
     validEmbedding(row.embedding) && row.embedding_dim === DIM &&
