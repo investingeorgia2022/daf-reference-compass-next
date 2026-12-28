@@ -58,9 +58,7 @@ describe("Chavruta Live master Talmid Chacham prompt integration", () => {
     expect(prompt).toContain("עשה לך רב");
     expect(prompt).toContain("What would Tosafot ask here?");
     expect(prompt).toContain("How does the Rambam resolve this?");
-    expect(prompt).toContain(
-      "cannot verify the exact Siman/Daf without checking the text inside (בפנים)",
-    );
+    expect(prompt).toContain("explicitly state what could not be verified and **refuse to guess**");
   });
 
   it("enforces exact Hebrew-to-Georgian phonetic transliteration in Georgian directives and switch prompts", () => {
