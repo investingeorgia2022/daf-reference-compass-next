@@ -1994,3 +1994,432 @@ html[data-color-palette="classic-sapphire"] [data-mini-globe-orb="true"] svg,
 [data-galactic-home="true"] [data-mini-globe-orb="true"] svg {
   color: #e0f2fe !important;
 }
+
+
+/* Hybrid Beit Midrash — balanced reader design system.
+   Keeps the existing obsidian/gold identity while reducing ornamental noise
+   and giving the Vilna page a calm, book-like reading environment. */
+[data-talmud-app="true"][data-study-design="hybrid-beit-midras"] {
+  --beit-obsidian: #080b10;
+  --beit-panel: #111720;
+  --beit-panel-raised: #171f2a;
+  --beit-gold: #b99550;
+  --beit-gold-soft: #d8c18d;
+  --beit-parchment: #f0e9d9;
+  --beit-ink: #29251e;
+  --beit-muted: #a8afba;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(185, 149, 80, 0.075), transparent 42%),
+    var(--beit-obsidian);
+}
+
+/* Header: quieter glass, thinner gold rule, more breathing room. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] > [data-crystal-bar] {
+  border-radius: 0 0 18px 18px !important;
+  border-bottom-width: 1px !important;
+  backdrop-filter: blur(22px) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(125%) !important;
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.38),
+    inset 0 -1px 0 rgba(216, 193, 141, 0.28) !important;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] {
+  gap: 5px !important;
+  padding-inline: 5px !important;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button {
+  min-height: 34px;
+  letter-spacing: 0.005em;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease !important;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button[aria-pressed="true"],
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button[aria-current="page"] {
+  box-shadow: inset 0 -2px 0 var(--beit-gold-soft) !important;
+}
+
+/* The folio gets a restrained parchment surround, not a competing frame. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] #talmud-daf-folio-anchor {
+  scroll-padding-block: 18px;
+  scrollbar-gutter: stable;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] #talmud-daf-folio-anchor > :is(img, canvas, iframe) {
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+/* Dock: visually lighter and less tall; preserve every existing control. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-modern-dock] > div:not([data-dock-search-slot="true"]):not([data-talmud-nav-shell="true"]):not([data-global-bottom-sheet-stage="true"]) {
+  border-radius: 16px 16px 0 0 !important;
+  box-shadow:
+    0 -8px 26px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(216, 193, 141, 0.18) !important;
+  backdrop-filter: blur(18px) saturate(118%);
+  -webkit-backdrop-filter: blur(18px) saturate(118%);
+}
+
+.dark [data-talmud-app][data-study-design="hybrid-beit-midras"] [data-modern-dock] > div:not([data-dock-search-slot="true"]):not([data-talmud-nav-shell="true"]):not([data-global-bottom-sheet-stage="true"]) {
+  background: linear-gradient(180deg, rgba(24, 29, 38, 0.94), rgba(12, 15, 21, 0.98)) !important;
+  border-color: rgba(185, 149, 80, 0.32) !important;
+}
+
+/* Focus remains visible and elegant for keyboard and assistive navigation. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--beit-gold-soft);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(185, 149, 80, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] > [data-crystal-bar] {
+    border-radius: 0 0 14px 14px !important;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button {
+    min-height: 32px;
+  }
+}
+
+
+/* Hybrid Beit Midrash — contextual breadcrumb above the sacred folio. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context {
+  position: relative;
+  z-index: 20;
+  padding-top: 9px;
+  padding-bottom: 7px;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 13px;
+  border: 1px solid rgba(185, 149, 80, 0.22);
+  border-radius: 13px;
+  background:
+    linear-gradient(105deg, rgba(216, 193, 141, 0.075), transparent 42%),
+    rgba(17, 23, 32, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-eyebrow {
+  color: var(--beit-gold-soft);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: rgba(239, 234, 222, 0.76);
+  font-size: 11px;
+  line-height: 1.35;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-breadcrumb strong {
+  color: #f0dfb8;
+  font-weight: 750;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-separator {
+  color: rgba(185, 149, 80, 0.55);
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(185, 149, 80, 0.38);
+  border-radius: 999px;
+  background: rgba(185, 149, 80, 0.09);
+  color: #e4d2aa;
+  font-size: 11px;
+  font-weight: 750;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger:hover {
+  border-color: rgba(216, 193, 141, 0.72);
+  background: rgba(185, 149, 80, 0.17);
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger:focus-visible {
+  outline: 2px solid var(--beit-gold-soft);
+  outline-offset: 3px;
+}
+@media (max-width: 520px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context {
+    padding: 6px 8px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+    min-height: 42px;
+    padding: 7px 9px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-eyebrow {
+    font-size: 7px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-breadcrumb {
+    gap: 4px;
+    font-size: 10px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-index-trigger {
+    min-height: 31px;
+    padding-inline: 9px;
+    font-size: 10px;
+  }
+}
+
+
+/* Reader launchers: expose existing study tools without duplicating their state. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-ai-trigger {
+  border-color: rgba(216, 193, 141, 0.62);
+  background: linear-gradient(135deg, rgba(185, 149, 80, 0.2), rgba(185, 149, 80, 0.07));
+  color: #f0dfb8;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions button:active {
+  transform: translateY(1px);
+}
+@media (max-width: 640px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+    align-items: flex-start;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions {
+    gap: 5px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions button {
+    min-height: 29px;
+    padding-inline: 8px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions button span:last-child {
+    font-size: 9px;
+  }
+}
+@media (max-width: 420px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+    flex-direction: column;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+
+/* Hybrid Beit Midrash: three-zone reader on wide desktop screens.
+   The central Vilna reader remains the original component; side rails only
+   expose existing navigation and study actions. */
+@media (min-width: 1440px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] [data-hybrid-reader-layout="true"] {
+    display: grid;
+    grid-template-columns: minmax(168px, 190px) minmax(0, 1fr) minmax(190px, 220px);
+    align-items: start;
+    column-gap: 14px;
+    width: 100%;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] [data-global-realm-pane="true"] {
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-side-rail {
+    position: sticky;
+    top: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    max-height: calc(100dvh - 170px);
+    overflow-y: auto;
+    padding: 12px 10px;
+    border: 1px solid rgba(185, 149, 80, 0.24);
+    border-radius: 16px;
+    background: linear-gradient(180deg, rgba(22, 27, 35, 0.96), rgba(13, 17, 23, 0.94));
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.16), inset 0 1px rgba(255,255,255,0.035);
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-rail-heading {
+    padding: 2px 4px 8px;
+    color: #d8c18d;
+    font-size: 10px;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-side-rail button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 38px;
+    padding: 8px 9px;
+    border: 1px solid rgba(185, 149, 80, 0.2);
+    border-radius: 10px;
+    background: rgba(185, 149, 80, 0.065);
+    color: #e9dfca;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.35;
+    cursor: pointer;
+    transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-side-rail button:hover {
+    border-color: rgba(216, 193, 141, 0.62);
+    background: rgba(185, 149, 80, 0.15);
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-side-rail button:focus-visible {
+    outline: 2px solid #d8c18d;
+    outline-offset: 2px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-side-rail button[aria-pressed="true"] {
+    border-color: rgba(216, 193, 141, 0.58);
+    background: rgba(185, 149, 80, 0.18);
+    color: #f4dfad;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-rail-current {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 5px;
+    padding: 10px 8px;
+    border-top: 1px solid rgba(185, 149, 80, 0.2);
+    color: rgba(239, 234, 222, 0.62);
+    font-size: 9px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-rail-current strong {
+    color: #f0dfb8;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-rail-note {
+    margin: 4px 3px 0;
+    color: rgba(239, 234, 222, 0.5);
+    font-size: 9px;
+    line-height: 1.5;
+  }
+}
+
+
+/* Contextual selection actions for the Hybrid Beit Midrash reader. */
+.beit-selection-toolbar {
+  position: fixed;
+  z-index: 125;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: min(1120px, calc(100vw - 28px));
+  padding: 10px 12px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(198, 158, 75, 0.48);
+  border-radius: 15px;
+  background: rgba(12, 16, 22, 0.97);
+  color: #f3ead8;
+  box-shadow: 0 18px 48px rgba(0,0,0,.42);
+  backdrop-filter: blur(16px);
+}
+.beit-selection-toolbar-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.beit-selection-toolbar-copy strong {
+  color: #d8c18d;
+  font-size: 10px;
+  letter-spacing: .04em;
+}
+.beit-selection-toolbar-copy span {
+  overflow: hidden;
+  color: rgba(243,234,216,.84);
+  font-size: 11px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.beit-selection-toolbar button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 8px 11px;
+  border: 1px solid rgba(198,158,75,.38);
+  border-radius: 10px;
+  background: rgba(198,158,75,.13);
+  color: #f3dfb2;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.beit-selection-study-modes {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.beit-selection-study-modes button {
+  white-space: nowrap;
+  padding-inline: 9px;
+  background: rgba(223,194,124,.08);
+  border-color: rgba(223,194,124,.28);
+}
+.beit-selection-study-modes button:hover {
+  background: rgba(198,158,75,.25);
+  border-color: rgba(223,194,124,.65);
+}
+.beit-selection-toolbar button:focus-visible {
+  outline: 2px solid #dfc27c;
+  outline-offset: 2px;
+}
+.beit-selection-toolbar .beit-selection-dismiss {
+  min-width: 30px;
+  padding: 5px;
+  background: transparent;
+  font-size: 19px;
+}
+@media (max-width: 640px) {
+  .beit-selection-toolbar {
+    flex-wrap: wrap;
+    gap: 7px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .beit-selection-toolbar-copy { flex-basis: 100%; }
+  .beit-selection-study-modes { flex: 1 1 100%; order: 3; }
+  .beit-selection-toolbar button { flex: 1 1 auto; }
+  .beit-selection-toolbar .beit-selection-dismiss { flex: 0 0 30px; }
+}

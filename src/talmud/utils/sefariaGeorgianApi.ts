@@ -571,7 +571,7 @@ export async function fetchSefariaLinks(
     const enRaw = Array.isArray(item.text) ? item.text.join(' ') : item.text;
     const hebrewText = cleanSefariaText(heRaw);
     const englishText = cleanSefariaText(enRaw);
-    if (!hebrewText && !englishText) continue;
+    // Keep link metadata even when Sefaria omits with_text content; the UI can report that accurately.
 
     const category = String(item.category || 'Commentary');
     const commentatorEn = String(
@@ -638,6 +638,24 @@ export async function searchSefariaLibrary(
   };
 }
 
+/** Build a content-aware cache key so changed Sefaria text cannot reuse an old translation. */
+export function buildSefariaTranslationCacheKey(
+  refKey: string,
+  engine: string,
+  hebrewText: string,
+  englishText = ''
+): string {
+  const normalized = [hebrewText, englishText]
+    .map((value) => (value || '').replace(/\s+/g, ' ').trim())
+    .join('\u241f');
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `sef-v3:${engine}:${refKey}:${normalized.length}:${(hash >>> 0).toString(36)}`;
+}
+
 /** Translate a Sefaria segment or commentary into Georgian using dual Hebrew+English context + local cache. */
 export async function translateSefariaSegmentKa(
   refKey: string,
@@ -645,12 +663,12 @@ export async function translateSefariaSegmentKa(
   englishText?: string
 ): Promise<string> {
   const engine = getTranslationEngine();
-  const normalizedKey = engine === 'google' ? `sef-v2:gt:${refKey}` : `sef-v2:${refKey}`;
+  const cleanHe = (hebrewText || '').trim();
+  const cleanEn = (englishText || '').trim();
+  const normalizedKey = buildSefariaTranslationCacheKey(refKey, engine, cleanHe, cleanEn);
   const cached = getCachedGeorgianTranslation(normalizedKey);
   if (cached) return cached;
 
-  const cleanHe = (hebrewText || '').trim();
-  const cleanEn = (englishText || '').trim();
   const sourceText = cleanEn || cleanHe;
   if (!sourceText) return '';
 

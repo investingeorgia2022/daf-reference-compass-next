@@ -10,6 +10,20 @@ import {
 
 export const TRANSLATION_ENGINE_STORAGE_KEY = 'talmud_translation_engine_v1';
 
+/** Stable fingerprint over complete source/context strings for translation cache identity. */
+export function buildTranslationContentFingerprint(...parts: string[]): string {
+  const normalized = parts.map((part) => (part || '').replace(/\s+/g, ' ').trim());
+  const payload = normalized.map((part) => `${part.length}:${part}`).join('\u241e');
+  let hashA = 2166136261;
+  let hashB = 2246822519;
+  for (let i = 0; i < payload.length; i += 1) {
+    const code = payload.charCodeAt(i);
+    hashA = Math.imul(hashA ^ code, 16777619);
+    hashB = Math.imul(hashB ^ code, 3266489917);
+  }
+  return `${payload.length}-${(hashA >>> 0).toString(36)}-${(hashB >>> 0).toString(36)}`;
+}
+
 export function getTranslationEngine(): TranslationEngine {
   try {
     if (typeof window === 'undefined') return 'ai';
@@ -1112,7 +1126,7 @@ export async function translateToGeorgianLive(
       context?.hebrewOriginal || (/[\u0590-\u05FF]/.test(raw) ? raw : '');
     const enPayload =
       context?.englishHint || (sourceLang === 'en' || /[A-Za-z]{4,}/.test(raw) ? raw : '');
-    const aiCacheKey = `ka:gemini-v3:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${context?.headingHe || ''}:${(hePayload || enPayload).slice(0, 400)}`;
+    const aiCacheKey = `ka:gemini-v5:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${context?.headingHe || ''}:${buildTranslationContentFingerprint(hePayload, enPayload)}`;
     if (!context?.forceRefresh && translationCache.has(aiCacheKey)) {
       return translationCache.get(aiCacheKey)!;
     }

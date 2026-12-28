@@ -1,8 +1,9 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   DafSefariaSlideUpDrawer,
+  filterSefariaCommentaryByAuthor,
   SEFARIA_SHEET_DEFAULT_RATIO,
   cycleSefariaSheetSnap,
   resolveSefariaSheetSnap,
@@ -25,7 +26,36 @@ vi.mock('../talmud/utils/sefariaGeorgianApi', () => ({
       },
     ],
   })),
-  fetchSefariaLinks: vi.fn(async () => []),
+  fetchSefariaLinks: vi.fn(async () => [
+    {
+      id: 'Rashi-Berakhot-2a-1',
+      ref: 'Rashi on Berakhot 2a:1',
+      anchorRef: 'Berakhot 2a:1',
+      sourceRef: 'Rashi on Berakhot 2a:1',
+      category: 'Commentary',
+      categoryKa: 'კომენტარი',
+      commentatorEn: 'Rashi',
+      commentatorHe: 'רש״י',
+      commentatorKa: 'რაში',
+      heRef: 'רש״י על ברכות ב׳ א׳',
+      hebrewText: 'מאימתי קורין את שמע',
+      englishText: 'From when does one recite the Shema?',
+    },
+    {
+      id: 'Tosafot-Berakhot-2a-1',
+      ref: 'Tosafot on Berakhot 2a:1',
+      anchorRef: 'Berakhot 2a:1',
+      sourceRef: 'Tosafot on Berakhot 2a:1',
+      category: 'Commentary',
+      categoryKa: 'კომენტარი',
+      commentatorEn: 'Tosafot',
+      commentatorHe: 'תוספות',
+      commentatorKa: 'თוסაფოთი',
+      heRef: 'תוספות על ברכות ב׳ א׳',
+      hebrewText: '',
+      englishText: '',
+    },
+  ]),
   translateSefariaSegmentKa: vi.fn(async () => 'როდიდან კითხულობენ შმას საღამოს'),
 }));
 
@@ -42,6 +72,34 @@ vi.mock('../talmud/utils/sefariaTtsEngine', () => ({
     startSession: vi.fn(async () => {}),
   },
 }));
+
+describe('Sefaria commentator source filtering', () => {
+  const linkedSources = [
+    { commentatorEn: 'Rashi' },
+    { commentatorEn: 'Rashi on Berakhot' },
+    { commentatorEn: 'Tosafot' },
+    { commentatorEn: 'Tosafot Yeshanim' },
+    { commentatorEn: 'Rashbam' },
+  ];
+
+  it('returns only Rashi-linked sources without matching similarly named commentators', () => {
+    expect(filterSefariaCommentaryByAuthor(linkedSources, 'Rashi')).toEqual([
+      linkedSources[0],
+      linkedSources[1],
+    ]);
+  });
+
+  it('returns only Tosafot-linked sources', () => {
+    expect(filterSefariaCommentaryByAuthor(linkedSources, 'Tosafot')).toEqual([
+      linkedSources[2],
+      linkedSources[3],
+    ]);
+  });
+
+  it('keeps all linked sources when no commentator filter is requested', () => {
+    expect(filterSefariaCommentaryByAuthor(linkedSources)).toEqual(linkedSources);
+  });
+});
 
 describe('Sefaria half-sheet snap helpers', () => {
   it('snaps to closest fixed point (30%, 50%, 96%) and closes below threshold', () => {
@@ -65,6 +123,136 @@ describe('Sefaria half-sheet snap helpers', () => {
     expect(stepSefariaSheetSnap(0.5, 'down')).toBe(0.3);
     expect(stepSefariaSheetSnap(0.3, 'down')).toBe(0.3);
     expect(stepSefariaSheetSnap(0.96, 'up')).toBe(0.96);
+  });
+});
+
+describe('Sefaria commentary source text disclosure', () => {
+  it('labels the Georgian reader rendering as an auxiliary translation, not Sefaria original text', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    expect(
+      await screen.findByText(/ავტომატური დამხმარე თარგმანი — არა Sefaria-ს ორიგინალი/)
+    ).toBeInTheDocument();
+  });
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    document.documentElement.removeAttribute('data-chavruta-active');
+    document.documentElement.removeAttribute('data-chavruta-floating');
+  });
+
+  it('shows metadata-only links without pretending source text was retrieved', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+        onAnalyzeCommentary={vi.fn()}
+      />
+    );
+
+    await screen.findByText('מאימתי קורין את שמע בערבית');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Sefaria-მ წყაროს ბმული დააბრუნა, მაგრამ ტექსტი ამ მოთხოვნაში არ მოაწოდა.'
+    );
+    const analyzeButtons = await screen.findAllByRole('button', { name: 'AI ანალიზი' });
+    expect(analyzeButtons).toHaveLength(2);
+    expect(analyzeButtons[0]).toBeEnabled();
+    expect(analyzeButtons[1]).toBeDisabled();
+  });
+
+  it('compares the active Gemara segment with selected linked commentary and excludes metadata-only links', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    const compareButtons = await screen.findAllByRole('button', { name: 'შედარება +' });
+    expect(compareButtons).toHaveLength(2);
+    expect(compareButtons[0]).toBeEnabled();
+    expect(compareButtons[1]).toBeDisabled();
+    fireEvent.click(compareButtons[0]);
+
+    const comparison = await screen.findByTestId('sefaria-source-comparison');
+    expect(comparison).toHaveTextContent('Berakhot 2a:1');
+    expect(comparison).toHaveTextContent('מאימתי קורין את שמע בערבית');
+    expect(comparison).toHaveTextContent('Rashi on Berakhot 2a:1');
+    expect(comparison).toHaveTextContent('Sefaria-ს ორიგინალი · ებრაული');
+    expect(comparison).toHaveTextContent('ქართული თარგმანი · ავტომატური დამხმარე ტექსტი');
+    expect(comparison).toHaveTextContent('AI განმარტება · ცალკე ანალიზი');
+    expect(comparison).toHaveTextContent('מאימתי קורין את שמע');
+    expect(comparison).not.toHaveTextContent('Tosafot on Berakhot 2a:1');
+  });
+
+  it('translates a linked commentary into Georgian only after the learner requests it', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    await screen.findByText('מאימתי קורין את שמע בערבית');
+    const rashiLabel = await screen.findByText('რაში');
+    const rashiCard = rashiLabel.closest('article');
+    expect(rashiCard).not.toBeNull();
+    expect(within(rashiCard!).queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
+    const translateButtons = await within(rashiCard!).findAllByRole('button', { name: 'ქართულად თარგმნა' });
+    fireEvent.click(translateButtons[translateButtons.length - 1]);
+    const translations = await within(rashiCard!).findAllByText('როდიდან კითხულობენ შმას საღამოს');
+    expect(translations).toHaveLength(2);
+  });
+
+  it('shows the requested Georgian commentary translation inside the source comparison, separate from source text', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'შედარება +' }))[0]);
+    const comparison = await screen.findByTestId('sefaria-source-comparison');
+    fireEvent.click(await within(comparison).findByRole('button', { name: 'ამ კომენტარის ქართულად თარგმნა' }));
+    expect(await within(comparison).findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
+    expect(comparison).toHaveTextContent('ქართული თარგმანი');
+    expect(comparison).toHaveTextContent('Sefaria · Rashi on Berakhot 2a:1');
+  });
+
+  it('keeps the linked English source collapsed until explicitly requested', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    const toggle = await screen.findByRole('button', {
+      name: 'Sefaria-ს ინგლისური ტექსტის ჩვენება',
+    });
+    expect(screen.queryByText('From when does one recite the Shema?')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(await screen.findByText('From when does one recite the Shema?')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
@@ -102,7 +290,6 @@ describe('DafSefariaSlideUpDrawer Chavruta Live resizable half-sheet mode', () =
       String(Math.round(SEFARIA_SHEET_DEFAULT_RATIO * 100))
     );
 
-    // Keyboard stepping adjusts height between snap levels
     fireEvent.keyDown(handle, { key: 'ArrowUp' });
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '96');
 
@@ -112,7 +299,6 @@ describe('DafSefariaSlideUpDrawer Chavruta Live resizable half-sheet mode', () =
     fireEvent.keyDown(handle, { key: 'ArrowDown' });
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '30');
 
-    // Escape closes the drawer
     fireEvent.keyDown(handle, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -140,7 +326,6 @@ describe('DafSefariaSlideUpDrawer Chavruta Live resizable half-sheet mode', () =
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '50');
     expect(handle).not.toBeNull();
 
-    // Stepping down from lowest snap (30%) closes the drawer revealing the full-screen daf
     fireEvent.keyDown(handle!, { key: 'ArrowDown' });
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '30');
     fireEvent.keyDown(handle!, { key: 'ArrowDown' });

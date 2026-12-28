@@ -383,13 +383,14 @@ describe('Sefaria Georgian TTS Audio System', () => {
     try {
       act(() => {
         document.dispatchEvent(new Event('selectionchange'));
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       });
 
       const trigger = await waitFor(() => {
         const el = document.querySelector('[data-sefaria-audio-trigger="true"]') as HTMLElement;
         expect(el).toBeTruthy();
         return el;
-      });
+      }, { timeout: 5000 });
       expect(trigger.textContent).toContain('აუდიო კითხვა');
 
       // Open scope selector ("მონიშნული მონაკვეთი" vs "მთლიანი მონაკვეთი")

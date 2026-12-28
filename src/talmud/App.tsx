@@ -1362,6 +1362,46 @@ export function App() {
     isOpen: boolean;
     initialTab: 'voice' | 'ai' | 'gemini' | 'shas';
   }>({ isOpen: false, initialTab: 'voice' });
+  const [hybridSelectedPassage, setHybridSelectedPassage] = useState('');
+  const [hybridStudyPrompt, setHybridStudyPrompt] = useState('');
+
+  const openHybridStudyMode = (mode: 'translation' | 'peshat' | 'halacha') => {
+    const passage = hybridSelectedPassage.trim();
+    if (!passage) return;
+    const modeInstructions = {
+      translation: 'მოამზადე ზუსტი, სიტყვასიტყვითი თარგმანი ქართულად. ფრაზები დაყავი სიტყვებად, მიუთითე საკვანძო არამეული/ებრაული ტერმინების ძირითადი მნიშვნელობები და არ დაამატო განმარტება თარგმანის ნაწილში.',
+      peshat: 'განმარტე მხოლოდ פשט — მონაკვეთის პირდაპირი კონტექსტური მნიშვნელობა. გამოყავი წინადადების სტრუქტურა, მოსაუბრეები და მსჯელობის ლოგიკა; არ აურიო მოგვიანო კომენტარები ტექსტის პირდაპირ მნიშვნელობაში.',
+      halacha: 'შეაფასე მონაკვეთის შესაძლო ჰალახური მნიშვნელობა. განასხვავე გემარის მსჯელობა, რიშონიმების პოზიციები, აჰარონიმების განმარტებები და პრაქტიკული פסיקה. ნუ გამოიტან პრაქტიკულ დასკვნას, თუ შესაბამისი კოდიფიცირებული წყარო ვერ გადაამოწმე.',
+    }[mode];
+    const modeLabels = {
+      translation: 'სიტყვასიტყვითი თარგმანი',
+      peshat: 'פשט — პირდაპირი მნიშვნელობა',
+      halacha: 'הלכה — ჰალახური ანალიზი',
+    }[mode];
+    setHybridStudyPrompt(
+      `სასწავლო რეჟიმი: ${modeLabels}.\n\n${modeInstructions}\n\nსასწავლო კონტექსტი: ${currentTractate.nameKa} / ${currentTractate.nameHe}, დაფი ${selectedDafId}.\n\nმონიშნული ორიგინალი ტექსტი:\n${passage}\n\nწყაროების სიზუსტის მკაცრი წესი: მიუთითე ზუსტი ტრაქტატი/დაფი/ამუდი ან წიგნი/სიმანი/სექცია მხოლოდ მაშინ, როცა წყარო ნამდვილად გადაამოწმე. განასხვავე ციტატა, პარაფრაზი და საკუთარი განმარტება. არ გამოიგონო ტექსტი, გვერდი ან ავტორის პოზიცია. თუ პირველწყარო ვერ მოიპოვე, თქვი „ვერ გადავამოწმე“ და მოითხოვე შესაბამისი წყაროს გახსნა.`
+    );
+    setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' });
+  };
+
+  const openHybridCommentator = (commentator: 'Rashi' | 'Tosafot') => {
+    const passage = hybridSelectedPassage.trim();
+    if (!passage) return;
+    setHybridStudyPrompt('');
+    dispatchOpenDafSefariaDrawer({
+      ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+      titleKa: `${currentTractate.nameKa} ${selectedDafId}`,
+      titleHe: `${currentTractate.nameHe} ${selectedDafId}`,
+      sourceKindLabelKa: commentator === 'Rashi'
+        ? 'სეფარიის პირველწყარო — רש״י'
+        : 'სეფარიის პირველწყარო — תוספות',
+      contextSnippetHe: passage,
+      commentaryFilter: 'Commentary',
+      commentatorFilter: commentator,
+      origin: 'daf',
+    });
+  };
+
   const [isOfflineLibraryModalOpen, setIsOfflineLibraryModalOpen] = useState<boolean>(false);
   useEffect(() => {
     const open = () => setIsOfflineLibraryModalOpen(true);
@@ -4963,6 +5003,7 @@ export function App() {
   return (
     <div
       data-talmud-app="true"
+      data-study-design="hybrid-beit-midras"
       style={
         {
           '--sacred-folio-h-mobile': isDafMobileFullscreen
@@ -5866,6 +5907,86 @@ export function App() {
         </div>
       )}
 
+      {/* HYBRID BEIT MIDRASH — READER CONTEXT STRIP */}
+      {!isGlobeOpen &&
+        activeRealm === 'talmud' &&
+        workspaceTab !== 'torah-ai' &&
+        !isDafMobileFullscreen && (
+          <section
+            data-beit-reader-context="true"
+            aria-label="მიმდინარე სასწავლო კონტექსტი"
+            className="beit-reader-context mx-auto w-full max-w-[1920px] px-3 sm:px-5 lg:px-7"
+          >
+            <div className="beit-reader-context-inner">
+              <div className="beit-reader-context-copy">
+                <span className="beit-reader-eyebrow">THE DIGITAL BEIT MIDRASH</span>
+                <div className="beit-reader-breadcrumb" aria-live="polite">
+                  <span>תלמוד בבלי</span>
+                  <span className="beit-reader-separator" aria-hidden="true">/</span>
+                  <strong>{currentTractate.nameKa}</strong>
+                  <span className="beit-reader-separator" aria-hidden="true">/</span>
+                  <span dir="rtl">{currentTractate.nameHe}</span>
+                  <span className="beit-reader-separator" aria-hidden="true">/</span>
+                  <strong>{selectedDafId}</strong>
+                </div>
+              </div>
+              <div className="beit-reader-actions" data-beit-reader-actions="true">
+                <button
+                  type="button"
+                  className="beit-reader-index-trigger"
+                  onClick={() => setIsCascadingSelectorOpen(true)}
+                  aria-label="ტრაქტატისა და დაფის სარჩევის გახსნა"
+                >
+                  <span aria-hidden="true">☷</span>
+                  <span>სარჩევი</span>
+                </button>
+                <button
+                  type="button"
+                  className="beit-reader-index-trigger"
+                  onClick={() => {
+                    setShowBelowDaf(true);
+                    window.setTimeout(() => {
+                      document.getElementById('daf-section-study-center')?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start',
+                      });
+                    }, 80);
+                  }}
+                  aria-label="სასწავლო ცენტრის გახსნა"
+                >
+                  <span aria-hidden="true">▤</span>
+                  <span>სასწავლო ცენტრი</span>
+                </button>
+                <button
+                  type="button"
+                  className="beit-reader-index-trigger"
+                  onClick={() => dispatchOpenDafSefariaDrawer({
+                    ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+                    titleKa: `${currentTractate.nameKa} ${selectedDafId}`,
+                    titleHe: `${currentTractate.nameHe} ${selectedDafId}`,
+                    sourceKindLabelKa: 'מפרשים ומקורות',
+                    commentaryFilter: 'Commentary',
+                    origin: 'daf',
+                  })}
+                  aria-label="מפרשי הדף ומקורות לפתוח"
+                >
+                  <span aria-hidden="true">📚</span>
+                  <span>მეფორშიმები</span>
+                </button>
+                <button
+                  type="button"
+                  className="beit-reader-index-trigger beit-reader-ai-trigger"
+                  onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })}
+                  aria-label="AI Rabbi-ს გახსნა"
+                >
+                  <span aria-hidden="true">✧</span>
+                  <span>AI Rabbi</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
       {/* MAIN TZURAT HADAF 3D FOLIO CANVAS — TALMUD, TANAKH, HALAKHA SCHOOLS, BLESSINGS OR CALENDAR */}
       {!isGlobeOpen && (
       <main
@@ -5888,11 +6009,36 @@ export function App() {
         <div
           ref={aiSplitContainerRef}
           data-mobile-chavruta-split={isMobileChavrutaSplitActive ? 'true' : 'false'}
+          data-hybrid-reader-layout={
+            activeRealm === 'talmud' &&
+            !isAiChavrutaOpen &&
+            !isDafMobileFullscreen &&
+            !isMobileChavrutaSplitActive
+              ? 'true'
+              : 'false'
+          }
           style={
             isMobileChavrutaSplitActive
               ? { top: `${activeRealm === 'sefaria-ka' ? 0 : mobileSplitTopOffset}px` }
               : undefined
           }
+          onMouseUp={(event) => {
+            if (
+              activeRealm !== 'talmud' ||
+              isAiChavrutaOpen ||
+              isDafMobileFullscreen ||
+              isMobileChavrutaSplitActive
+            ) return;
+            const target = event.target as HTMLElement;
+            if (target.closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
+            const selection = window.getSelection();
+            const selected = selection?.toString().replace(/\s+/g, ' ').trim() || '';
+            if (!selected || selected.length < 3 || selected.length > 1400) return;
+            const anchor = selection?.anchorNode;
+            const anchorElement = anchor instanceof Element ? anchor : anchor?.parentElement;
+            if (!anchorElement?.closest('[data-global-realm-pane="true"]')) return;
+            setHybridSelectedPassage(selected);
+          }}
           className={
             isMobileChavrutaSplitActive
               ? `fixed inset-x-0 bottom-0 z-[80] flex flex-col w-full min-w-0 overflow-hidden ${
@@ -5905,6 +6051,27 @@ export function App() {
                 : 'w-full min-w-0'
           }
         >
+        {activeRealm === 'talmud' &&
+          !isAiChavrutaOpen &&
+          !isDafMobileFullscreen &&
+          !isMobileChavrutaSplitActive && (
+            <aside className="beit-reader-side-rail beit-reader-side-rail-left" aria-label="სასწავლო ნავიგაცია">
+              <div className="beit-reader-rail-heading">სასწავლო ნავიგაცია</div>
+              <button type="button" onClick={() => setIsCascadingSelectorOpen(true)}>
+                <span aria-hidden="true">☷</span><span>სარჩევი და დაფები</span>
+              </button>
+              <button type="button" aria-pressed={showAboveDaf} onClick={() => setShowAboveDaf((value) => !value)}>
+                <span aria-hidden="true">↑</span><span>{showAboveDaf ? 'ზედა პანელის დამალვა' : 'ზედა პანელის ჩვენება'}</span>
+              </button>
+              <button type="button" aria-pressed={showBelowDaf} onClick={() => setShowBelowDaf((value) => !value)}>
+                <span aria-hidden="true">▤</span><span>{showBelowDaf ? 'სასწავლო ცენტრის დამალვა' : 'სასწავლო ცენტრი'}</span>
+              </button>
+              <div className="beit-reader-rail-current">
+                <span>მიმდინარე დაფი</span>
+                <strong>{currentTractate.nameKa} · {selectedDafId}</strong>
+              </div>
+            </aside>
+          )}
         <div
           data-global-realm-pane="true"
           style={
@@ -6203,6 +6370,75 @@ export function App() {
           />
         )}
         </div>
+        {activeRealm === 'talmud' &&
+          hybridSelectedPassage &&
+          !isAiChavrutaOpen &&
+          !isDafMobileFullscreen &&
+          !isMobileChavrutaSplitActive && (
+            <div className="beit-selection-toolbar" role="region" aria-label="მონიშნული ტექსტის მოქმედებები">
+              <div className="beit-selection-toolbar-copy">
+                <strong>მონიშნული მონაკვეთი</strong>
+                <span>{hybridSelectedPassage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setHybridStudyPrompt('');
+                  setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' });
+                }}
+                aria-label="მონიშნული მონაკვეთის ზოგადი განხილვა AI Rabbi-სთან"
+              >
+                <span aria-hidden="true">✧</span> ზოგადი ანალიზი
+              </button>
+              <div className="beit-selection-study-modes" role="group" aria-label="სასწავლო რეჟიმები">
+                <button type="button" onClick={() => openHybridStudyMode('translation')}>თარგმანი</button>
+                <button type="button" onClick={() => openHybridStudyMode('peshat')}>פשט</button>
+                <button type="button" onClick={() => openHybridCommentator('Rashi')}>רש״י · წყარო</button>
+                <button type="button" onClick={() => openHybridCommentator('Tosafot')}>תוספות · წყარო</button>
+                <button type="button" onClick={() => openHybridStudyMode('halacha')}>הלכה</button>
+              </div>
+              <button
+                type="button"
+                onClick={() => dispatchOpenDafSefariaDrawer({
+                  ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+                  titleKa: `${currentTractate.nameKa} ${selectedDafId}`,
+                  titleHe: `${currentTractate.nameHe} ${selectedDafId}`,
+                  sourceKindLabelKa: 'მონიშნული მონაკვეთის წყაროები',
+                  contextSnippetHe: hybridSelectedPassage,
+                  commentaryFilter: 'Commentary',
+                  origin: 'daf',
+                })}
+              >
+                <span aria-hidden="true">📚</span> მეფორშიმები
+              </button>
+              <button type="button" className="beit-selection-dismiss" onClick={() => setHybridSelectedPassage('')} aria-label="დახურვა">×</button>
+            </div>
+          )}
+        {activeRealm === 'talmud' &&
+          !isAiChavrutaOpen &&
+          !isDafMobileFullscreen &&
+          !isMobileChavrutaSplitActive && (
+            <aside className="beit-reader-side-rail beit-reader-side-rail-right" aria-label="სიღრმისეული სწავლა">
+              <div className="beit-reader-rail-heading">სიღრმისეული სწავლა</div>
+              <button type="button" onClick={() => dispatchOpenDafSefariaDrawer({
+                ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+                titleKa: `${currentTractate.nameKa} ${selectedDafId}`,
+                titleHe: `${currentTractate.nameHe} ${selectedDafId}`,
+                sourceKindLabelKa: 'მეფორშიმები და წყაროები',
+                commentaryFilter: 'Commentary',
+                origin: 'daf',
+              })}>
+                <span aria-hidden="true">📚</span><span>მეფორშიმები</span>
+              </button>
+              <button type="button" onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })}>
+                <span aria-hidden="true">✧</span><span>AI Rabbi</span>
+              </button>
+              <button type="button" onClick={() => setIsAiChavrutaOpen(true)}>
+                <span aria-hidden="true">✦</span><span>Chavruta Live</span>
+              </button>
+              <p className="beit-reader-rail-note">წყაროები და სასწავლო დამხმარეები იხსნება არსებული მოდულებით.</p>
+            </aside>
+          )}
 
         {/* GLOBAL PERSISTENT CHAVRUTA AI RABBI HOST (ALL REALMS: SPLIT OR FLOATING) */}
         {isAiChavrutaOpen && (
@@ -9744,6 +9980,14 @@ export function App() {
         onJumpToVilnaDaf={(jump) => {
           handleNavigateFromVoiceOrAi(jump.tractateId, jump.dafId, 'daf-section-gemara', jump.citeHe);
         }}
+        onAnalyzeCommentary={(item) => {
+          const selectedPassage = hybridSelectedPassage.trim();
+          setHybridStudyPrompt(
+            `SOURCE-BOUND COMMENTARY ANALYSIS — use only the retrieved source text below as evidence for claims about this commentator. Do not reconstruct missing wording from model memory.\n\nDaf: ${currentTractate.nameKa} / ${currentTractate.nameHe} ${selectedDafId}.\nSelected Gemara passage (context only; it is NOT the commentary):\n${selectedPassage || "არ არის მოწოდებული"}\n\nCommentator attribution returned by Sefaria: ${item.commentatorEn} / ${item.commentatorHe}. Treat this as catalog metadata; do not infer an author identity, school, date, or position beyond the supplied record.\nExact Sefaria reference returned for this commentary: ${item.ref}.\n\nSOURCE TEXT — Hebrew returned by Sefaria (preserve verbatim if quoting):\n${item.hebrewText || "Sefaria-მ ებრაული ტექსტი არ დააბრუნა."}\n\nSOURCE TEXT — English returned by Sefaria (if present; preserve verbatim if quoting):\n${item.englishText || "Sefaria-მ ინგლისური ტექსტი არ დააბრუნა."}\n\nუპასუხე ქართულად ამ სტრუქტურით: (1) წყაროს იდენტიფიკაცია — კომენტატორი და ზუსტი Sefaria reference; (2) მოკლე ქართული თარგმანი, მკაფიოდ მიუთითე, რომ ეს შენი თარგმანია და არა Sefaria-ს ორიგინალი; (3) ტექსტის განმარტება და דיבור המתחיל მხოლოდ მაშინ, თუ იგი რეალურად ჩანს მოწოდებულ ტექსტში; (4) კომენტატორის კითხვა, მსჯელობა და პასუხი მხოლოდ მაშინ, თუ თითოეული ტექსტით დასტურდება; (5) კავშირი შერჩეულ გემარასთან, მონიშნე როგორც კონტექსტური შედარება და არა კომენტარის ნაწილი.\n\nმკაცრი წესები: არასოდეს აურიო გემარის ტექსტი კომენტატორის ტექსტში. არასოდეს წარმოადგინო ქართული თარგმანი ან განმარტება პირველწყაროს ციტატად. პირდაპირი ციტატა მოიყვანე მხოლოდ ზუსტად მოწოდებული ებრაული/ინგლისური ტექსტიდან და შეინარჩუნე ფორმულირება; პარაფრაზი მონიშნე როგორც პარაფრაზი. არ გამოიგონო ტექსტი, მראה מקום, ავტორის პოზიცია ან სხვა წყაროს ციტატა. სხვა წყაროს კონკრეტული მტკიცება მიაწერე მხოლოდ მისი ცალკე გადამოწმების შემდეგ. თუ ტექსტი აკლია, დაზიანებულია ან არასრულია, თქვი რა აკლია და შეზღუდე დასკვნა. თუ ებრაული და ინგლისური ვერსიები ერთმანეთს არ ემთხვევა, აღნიშნე შეუსაბამობა და არ შეათავსო ისინი ჩუმად.`
+          );
+          setDafSefariaDrawerRequest(null);
+          setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' });
+        }}
       />
 
       {/* SETTINGS MODAL (Font Size + Recently Viewed + 7 Languages + 4 Themes + Nikud) */}
@@ -9779,6 +10023,8 @@ export function App() {
       <VoiceAndAiNavModal
         isOpen={voiceAiModalState.isOpen}
         initialTab={voiceAiModalState.initialTab}
+        initialQuestion={hybridSelectedPassage}
+        initialPrompt={hybridStudyPrompt}
         onClose={() => setVoiceAiModalState((prev) => ({ ...prev, isOpen: false }))}
         onNavigateToDaf={handleNavigateFromVoiceOrAi}
         onNavigateFromShas={handleNavigateFromShasSearch}

@@ -59,6 +59,8 @@ export interface DafSefariaDrawerRequest {
   sourceKindLabelKa?: string;
   contextSnippetHe?: string;
   commentaryFilter?: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh';
+  /** Restrict linked source results to a named Sefaria commentator (e.g. Rashi or Tosafot). */
+  commentatorFilter?: 'Rashi' | 'Tosafot';
   vilnaJump?: DafSefariaVilnaJump;
   /** Source origin ('chavruta-live' | 'daf'); both open as a half-height resizable bottom sheet keeping the daf interactive. */
   origin?: 'chavruta-live' | 'daf';
@@ -69,6 +71,18 @@ export const SEFARIA_SHEET_DEFAULT_RATIO = 0.5;
 export const SEFARIA_SHEET_CLOSE_THRESHOLD = DEFAULT_SHEET_CLOSE_THRESHOLD;
 export const SEFARIA_SHEET_MIN_RATIO = DEFAULT_SHEET_MIN_RATIO;
 export const SEFARIA_SHEET_MAX_RATIO = DEFAULT_SHEET_MAX_RATIO;
+
+export function filterSefariaCommentaryByAuthor<T extends Pick<SefariaLinkItem, 'commentatorEn'>>(
+  items: T[],
+  commentator?: 'Rashi' | 'Tosafot'
+): T[] {
+  if (!commentator) return items;
+  const requested = commentator.toLowerCase();
+  return items.filter((item) => {
+    const actual = String(item.commentatorEn || '').toLowerCase();
+    return actual === requested || actual.startsWith(`${requested} `);
+  });
+}
 
 /**
  * Resolves the final snap ratio (or 'close') after a drag release or flick gesture.
@@ -224,6 +238,7 @@ interface DafSefariaSlideUpDrawerProps {
   onClose: () => void;
   onOpenFullSefaria: (ref: string) => void;
   onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;
+  onAnalyzeCommentary?: (item: SefariaLinkItem) => void;
 }
 
 const LINK_FILTER_TABS: Array<{ id: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'; label: string }> = [
@@ -241,6 +256,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   onClose,
   onOpenFullSefaria,
   onJumpToVilnaDaf,
+  onAnalyzeCommentary,
 }) => {
   const prefersReducedMotion = useReducedMotion();
   const [navStack, setNavStack] = useState<DafSefariaDrawerRequest[]>([]);
@@ -264,6 +280,8 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   const [linksLoading, setLinksLoading] = useState(false);
   const [linkFilter, setLinkFilter] = useState<'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedEnglishRefs, setExpandedEnglishRefs] = useState<Set<string>>(() => new Set());
+  const [comparisonRefs, setComparisonRefs] = useState<string[]>([]);
   const [audioSnap, setAudioSnap] = useState<SefariaTtsSnapshot>(() =>
     sefariaTtsEngine.getSnapshot()
   );
@@ -504,6 +522,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     }
     const controller = new AbortController();
     setLinksLoading(true);
+    setComparisonRefs([]);
     fetchSefariaLinks(activeSegment.ref, controller.signal)
       .then((items) => {
         if (controller.signal.aborted) return;
@@ -523,9 +542,18 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   }, [activeSegment?.ref, activeReq?.commentaryFilter]);
 
   const filteredLinks = useMemo(() => {
-    if (linkFilter === 'all') return links;
-    return links.filter((l) => l.category === linkFilter);
-  }, [links, linkFilter]);
+    const categoryMatches = linkFilter === 'all'
+      ? links
+      : links.filter((l) => l.category === linkFilter);
+    return filterSefariaCommentaryByAuthor(categoryMatches, activeReq?.commentatorFilter);
+  }, [links, linkFilter, activeReq?.commentatorFilter]);
+
+  const comparisonItems = useMemo(
+    () => comparisonRefs
+      .map((ref) => filteredLinks.find((item) => item.ref === ref))
+      .filter((item): item is SefariaLinkItem => Boolean(item && (item.hebrewText || item.englishText))),
+    [comparisonRefs, filteredLinks]
+  );
 
   const activeSegTranslation = activeSegment ? translations[activeSegment.ref] : '';
   const isPlayingCurrentSeg =
@@ -865,6 +893,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                           </button>
                         </div>
                       </div>
+                      <p className="text-[10px] leading-relaxed opacity-65">
+                        ავტომატური დამხმარე თარგმანი — არა Sefaria-ს ორიგინალი; შეადარეთ ებრაულ წყაროს.
+                      </p>
 
                       {activeSegTranslation ? (
                         <p
@@ -919,7 +950,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-xs font-bold">
-                        კომენტარები და წყაროები ({links.length})
+                        {activeReq.commentatorFilter
+                          ? `${activeReq.commentatorFilter === 'Rashi' ? 'רש״י — რაშის წყაროები' : 'תוספות — თოსაფოთის წყაროები'} (${filteredLinks.length})`
+                          : `კომენტარები და წყაროები (${links.length})`}
                       </h3>
                     </div>
 
@@ -949,6 +982,85 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                       })}
                     </div>
 
+                    {comparisonItems.length > 0 && (
+                      <section
+                        aria-label="წყაროების შედარება"
+                        data-testid="sefaria-source-comparison"
+                        className={`rounded-xl border p-3 space-y-3 ${cardBg}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-extrabold">წყაროების შედარება</h4>
+                            <p className={`text-[10px] ${mutedText}`}>ორიგინალი წყარო და დამხმარე თარგმანი ერთმანეთისგან მკაფიოდ არის გამიჯნული.</p>
+                            <div className={`mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[9px] ${mutedText}`}>
+                              <span>מקור · Sefaria-ს ტექსტი</span>
+                              <span>ქართული · ავტომატური თარგმანი</span>
+                              <span>AI განმარტება · ცალკე ანალიზი</span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setComparisonRefs([])}
+                            className="text-[10px] font-bold underline cursor-pointer"
+                          >
+                            გასუფთავება
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          <article className="min-w-0 rounded-lg border border-[#1E4E79]/25 bg-[#1E4E79]/5 p-3 space-y-2">
+                            <div className="text-[11px] font-bold text-[#1E4E79] dark:text-[#9BC7F4]">גמרא · Sefaria-ს ორიგინალი · {activeSegment.ref}</div>
+                            {activeSegment.hebrewText ? (
+                              <div className="space-y-1">
+                                <div className={`text-[9px] font-semibold uppercase tracking-wide ${mutedText}`}>ებრაული წყაროს ტექსტი</div>
+                                <p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{activeSegment.hebrewText}</p>
+                              </div>
+                            ) : (
+                              <p className={`text-xs ${mutedText}`}>გემარის ებრაული ტექსტი ამ ჩანაწერში არ არის.</p>
+                            )}
+                            {activeSegment.englishText && <div className="border-t border-black/10 dark:border-white/10 pt-2 space-y-1"><div className={`text-[9px] font-semibold ${mutedText}`}>Sefaria-ს ინგლისური ტექსტი</div><p lang="en" className="text-xs leading-relaxed">{activeSegment.englishText}</p></div>}
+                          </article>
+                          {comparisonItems.map((item) => (
+                            <article key={item.id} className="min-w-0 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-bold">{item.commentatorKa || item.commentatorEn}</div>
+                                  <div dir="rtl" lang="he" className={`text-[10px] ${mutedText}`}>{item.heRef || item.ref}</div>
+                                  <div className="text-[10px] opacity-60 break-all">Sefaria · {item.ref}</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  aria-label={`შედარებიდან ამოღება: ${item.commentatorEn || item.ref}`}
+                                  onClick={() => setComparisonRefs((prev) => prev.filter((ref) => ref !== item.ref))}
+                                  className="shrink-0 text-[10px] font-bold underline cursor-pointer"
+                                >
+                                  ამოღება
+                                </button>
+                              </div>
+                              {item.hebrewText && <div className="space-y-1"><div className={`text-[9px] font-semibold uppercase tracking-wide ${mutedText}`}>Sefaria-ს ორიგინალი · ებრაული</div><p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{item.hebrewText}</p></div>}
+                              {item.englishText && <div className="border-t border-black/10 dark:border-white/10 pt-2 space-y-1"><div className={`text-[9px] font-semibold ${mutedText}`}>Sefaria-ს ინგლისური ტექსტი</div><p lang="en" className="text-xs leading-relaxed">{item.englishText}</p></div>}
+                              <div className="border-t border-amber-500/15 pt-2 space-y-1.5">
+                                <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული თარგმანი · ავტომატური დამხმარე ტექსტი, არა წყაროს ციტატა</div>
+                                {translations[item.ref] ? (
+                                  <p lang="ka" className="text-xs leading-relaxed">{translations[item.ref]}</p>
+                                ) : translatingRefs[item.ref] ? (
+                                  <div role="status" className="text-[10px] opacity-70 inline-flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> ითარგმნება…</div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => void translateRefText(item.ref, item.hebrewText, item.englishText)}
+                                    className="text-[10px] font-bold underline text-amber-800 dark:text-amber-200 cursor-pointer"
+                                  >
+                                    {translationErrorRef === item.ref ? 'თარგმანის ხელახლა ცდა' : 'ამ კომენტარის ქართულად თარგმნა'}
+                                  </button>
+                                )}
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                        <p className={`text-[10px] leading-relaxed ${mutedText}`}>წყაროს ციტატად ითვლება მხოლოდ Sefaria-ს მიერ დაბრუნებული ორიგინალი ებრაული/ინგლისური ტექსტი. ქართული ავტომატური თარგმანი დამხმარეა. AI განმარტება, თუ ცალკე მოითხოვეთ, ინტერპრეტაციაა და არა პირველწყარო.</p>
+                      </section>
+                    )}
+
                     {linksLoading ? (
                       <div className="py-5 flex items-center justify-center gap-2 text-xs opacity-75">
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -956,7 +1068,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                       </div>
                     ) : filteredLinks.length === 0 ? (
                       <p className={`text-xs py-3 text-center ${mutedText}`}>
-                        ამ მონაკვეთისთვის კავშირები ვერ მოიძებნა.
+                        {activeReq.commentatorFilter
+                          ? `ამ მონაკვეთზე ${activeReq.commentatorFilter}‑ის დაკავშირებული ტექსტი სეფარიაში ვერ მოიძებნა. სხვა კომენტატორის ტექსტს ამ რეჟიმში არ ვაჩვენებთ.`
+                          : 'ამ მონაკვეთისთვის კავშირები ვერ მოიძებნა.'}
                       </p>
                     ) : (
                       <div className="space-y-2 pb-4">
@@ -1001,6 +1115,37 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                   </button>
                                   <button
                                     type="button"
+                                    disabled={!item.hebrewText && !item.englishText}
+                                    aria-pressed={comparisonRefs.includes(item.ref)}
+                                    onClick={() => setComparisonRefs((prev) => {
+                                      if (prev.includes(item.ref)) return prev.filter((ref) => ref !== item.ref);
+                                      if (prev.length >= 3) return prev;
+                                      return [...prev, item.ref];
+                                    })}
+                                    title={!item.hebrewText && !item.englishText
+                                      ? 'ტექსტის გარეშე წყაროს შედარება შეუძლებელია'
+                                      : comparisonRefs.length >= 3 && !comparisonRefs.includes(item.ref)
+                                        ? 'ერთდროულად მაქსიმუმ 3 კომენტარის შედარებაა შესაძლებელი'
+                                        : undefined}
+                                    className={`px-2 py-1 rounded-md border text-[10.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${comparisonRefs.includes(item.ref) ? 'border-amber-500 bg-amber-500/20 text-amber-900 dark:text-amber-100' : 'border-amber-500/30 hover:bg-amber-500/10'}`}
+                                  >
+                                    {comparisonRefs.includes(item.ref) ? 'შედარებაშია' : 'შედარება +'}
+                                  </button>
+                                  {onAnalyzeCommentary && (
+                                    <button
+                                      type="button"
+                                      disabled={!item.hebrewText && !item.englishText}
+                                      title={!item.hebrewText && !item.englishText
+                                        ? 'Sefaria-მ ამ ბმულზე წყაროს ტექსტი არ დააბრუნა'
+                                        : undefined}
+                                      onClick={() => onAnalyzeCommentary(item)}
+                                      className="px-2 py-1 rounded-md border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-[10.5px] font-bold cursor-pointer hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      AI ანალიზი
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
                                     onClick={() => {
                                       onClose();
                                       onOpenFullSefaria(item.ref);
@@ -1010,6 +1155,15 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                     სეფარია
                                   </button>
                                 </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[10px] rounded-md px-2 py-0.5 border border-amber-500/25 bg-amber-500/8 text-amber-800 dark:text-amber-200">
+                                  {item.categoryKa || item.category || 'წყარო'}
+                                </span>
+                                <span className="text-[10px] opacity-60">
+                                  Sefaria · {item.ref}
+                                </span>
                               </div>
 
                               {item.hebrewText && (
@@ -1022,11 +1176,65 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                 </p>
                               )}
 
+                              {itemKa && (
+                                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5 space-y-1">
+                                  <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული თარგმანი</div>
+                                  <p lang="ka" className="text-xs leading-relaxed">{itemKa}</p>
+                                </div>
+                              )}
+                              {(item.hebrewText || item.englishText) && !itemKa && (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isTranslatingItem}
+                                    onClick={() => void translateRefText(item.ref, item.hebrewText, item.englishText)}
+                                    className="min-h-[28px] px-2.5 rounded-md border border-amber-500/30 text-[10.5px] font-bold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isTranslatingItem ? <Loader2 className="w-3 h-3 animate-spin" /> : <Languages className="w-3 h-3" />}
+                                    <span>{isTranslatingItem ? 'ითარგმნება…' : translationErrorRef === item.ref ? 'ხელახლა თარგმნა' : 'ქართულად თარგმნა'}</span>
+                                  </button>
+                                  {translationErrorRef === item.ref && <span role="status" className="text-[10px] text-rose-600 dark:text-rose-400">თარგმანი ვერ შესრულდა.</span>}
+                                </div>
+                              )}
+
+                              {!item.hebrewText && !item.englishText && (
+                                <p role="status" className="text-[11px] leading-relaxed rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 text-amber-800 dark:text-amber-200">
+                                  Sefaria-მ წყაროს ბმული დააბრუნა, მაგრამ ტექსტი ამ მოთხოვნაში არ მოაწოდა. გახსენით წყარო Sefaria-ში სრული ტექსტის სანახავად.
+                                </p>
+                              )}
+
+                              {item.englishText && (
+                                <div className="border-t border-black/8 dark:border-white/10 pt-2">
+                                  <button
+                                    type="button"
+                                    aria-expanded={expandedEnglishRefs.has(item.ref)}
+                                    onClick={() =>
+                                      setExpandedEnglishRefs((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(item.ref)) next.delete(item.ref);
+                                        else next.add(item.ref);
+                                        return next;
+                                      })
+                                    }
+                                    className="text-[11px] font-semibold text-[#1E4E79] dark:text-[#9BC7F4] hover:underline cursor-pointer"
+                                  >
+                                    {expandedEnglishRefs.has(item.ref)
+                                      ? 'ინგლისური ტექსტის დამალვა'
+                                      : 'Sefaria-ს ინგლისური ტექსტის ჩვენება'}
+                                  </button>
+                                  {expandedEnglishRefs.has(item.ref) && (
+                                    <p lang="en" className="text-xs leading-relaxed pt-2 opacity-85 select-text">
+                                      {item.englishText}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+
                               {itemKa ? (
                                 <p lang="ka" className="text-xs leading-relaxed pt-1 border-t border-black/8 dark:border-white/10">
                                   {itemKa}
                                 </p>
-                              ) : (
+                              ) : item.hebrewText || item.englishText ? (
                                 <button
                                   type="button"
                                   disabled={isTranslatingItem}
@@ -1046,7 +1254,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                   )}
                                   <span>ქართულად თარგმნა</span>
                                 </button>
-                              )}
+                              ) : null}
                             </article>
                           );
                         })}
