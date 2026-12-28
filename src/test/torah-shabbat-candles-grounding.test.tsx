@@ -494,6 +494,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
       );
       // Exact section / seifKatan must be displayed
       const sectionText = getByTestId(`torah-source-section-${cit.sourceId}`).textContent || '';
+      if (cit.author) expect(sectionText).toContain(cit.author);
       if (cit.seifKatan) {
         expect(sectionText).toContain(cit.seifKatan);
       } else {
