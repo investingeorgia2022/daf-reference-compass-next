@@ -88,6 +88,7 @@ describe('Stage 3 — UI components & interactive flows', () => {
     expect(screen.getByTestId('torah-daily-topic-select')).toBeInTheDocument();
 
     // Switch language to Hebrew -> RTL enabled
+    fireEvent.click(screen.getByTestId('torah-lang-dropdown'));
     fireEvent.click(screen.getByTestId('torah-lang-he'));
     expect(root).toHaveAttribute('dir', 'rtl');
 

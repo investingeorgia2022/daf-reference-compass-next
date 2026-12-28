@@ -271,9 +271,9 @@ describe('Talmud bottom navigation panel: 3-sphere collapse & groove controls', 
     await new Promise((r) => setTimeout(r, 80));
 
     // Verify Next page sphere works while collapsed (stays collapsed and updates current daf)
-    const beforeLabel = groove.querySelectorAll('button')[1].textContent;
+    const beforeLabel = groove.querySelectorAll('button')[2].textContent;
     fireEvent.click(nextBtn);
-    const afterLabel = groove.querySelectorAll('button')[1].textContent;
+    const afterLabel = groove.querySelectorAll('button')[2].textContent;
     expect(afterLabel).not.toBe(beforeLabel);
     expect(dock).toHaveAttribute('data-collapsed', 'true');
 

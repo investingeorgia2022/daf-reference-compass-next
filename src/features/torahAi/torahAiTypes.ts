@@ -77,6 +77,8 @@ export interface RetrievedTorahSource {
   daf?: string | undefined;
   siman?: string | undefined;
   seif?: string | undefined;
+  /** Exact commentary subsection marker (e.g. "ס״ק ה׳", "אות ג׳", "אות י׳"). */
+  seifKatan?: string | undefined;
   author?: string | undefined;
   tradition: TorahTradition;
   rulingKind: TorahRulingKind;
@@ -104,6 +106,8 @@ export interface VerifiedTorahCitation {
   daf?: string | undefined;
   siman?: string | undefined;
   seif?: string | undefined;
+  /** Exact commentary subsection marker (e.g. "ס״ק ה׳", "אות ג׳", "אות י׳"). */
+  seifKatan?: string | undefined;
   author?: string | undefined;
   corpus: Exclude<TorahCorpusKind, 'all'>;
   tradition: TorahTradition;

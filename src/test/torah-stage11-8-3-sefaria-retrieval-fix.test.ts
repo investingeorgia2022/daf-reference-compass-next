@@ -112,13 +112,31 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
             textEn: 'One should be careful to make a fine Shabbat lamp.',
           };
         }
-        if (args.ref === 'Mishnah Berurah 263') {
+        if (args.ref === 'Mishnah Berurah 263:5') {
           return {
             found: true,
-            ref: 'Mishnah Berurah 263',
-            heRef: 'משנה ברורה רס״ג',
-            textHe: 'משנה ברורה על הלכות הדלקת נר שבת.',
-            textEn: 'Mishnah Berurah on the laws of lighting Shabbat candles.',
+            ref: 'Mishnah Berurah 263:5',
+            heRef: 'משנה ברורה רס״ג ה׳',
+            textHe: 'ויש שמכוונין לעשות נר של שעוה משני נרות קלועים ביחד ... ומנהג הגון הוא.',
+            textEn: 'Some make a wax candle from two braided candles together, and it is a proper custom.',
+          };
+        }
+        if (args.ref === 'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3') {
+          return {
+            found: true,
+            ref: 'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3',
+            heRef: 'אליהו רבה על שולחן ערוך אורח חיים רס״ג ג׳',
+            textHe: '[ג] להוסיף וכו\'. ויש נוהגים להדליק שבעה נרות ויש אומרים עשרה.',
+            textEn: 'Some have the custom to light seven candles, and some say ten.',
+          };
+        }
+        if (args.ref === 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10') {
+          return {
+            found: true,
+            ref: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
+            heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י׳',
+            textHe: 'ואם שכחה מאונס אינה צריכה להוסיף.',
+            textEn: 'If she forgot due to unavoidable circumstances (ones), she need not add a candle.',
           };
         }
       }
@@ -140,14 +158,23 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     });
 
     expect(capturedRefs).toContain('Shulchan Arukh, Orach Chayim 263:1');
-    expect(capturedRefs).toContain('Mishnah Berurah 263');
+    expect(capturedRefs).toContain('Mishnah Berurah 263:5');
+    expect(capturedRefs).toContain('Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3');
+    expect(capturedRefs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10');
     expect(capturedQueries).toEqual(['Shabbat candles']);
     expect(capturedQueries[0]).not.toContain('Orach Chayim 263');
 
     const mechaber = res.sources.find((s) => s.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:1');
-    const mb = res.sources.find((s) => s.canonicalRef === 'Mishnah Berurah 263');
+    const mb = res.sources.find((s) => s.canonicalRef === 'Mishnah Berurah 263:5');
+    const er = res.sources.find((s) => s.canonicalRef === 'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3');
+    const kh = res.sources.find((s) => s.canonicalRef === 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10');
     expect(mechaber?.tradition).toBe('sephardic');
     expect(mb?.tradition).toBe('ashkenazi');
+    expect(mb?.seifKatan).toBe('ס״ק ה׳');
+    expect(er?.tradition).toBe('ashkenazi');
+    expect(er?.seifKatan).toBe('אות ג׳');
+    expect(kh?.tradition).toBe('sephardic');
+    expect(kh?.seifKatan).toBe('אות י׳');
   });
 
   it('retrieves Genesis 1:1 across English, Hebrew, and Georgian variants', async () => {

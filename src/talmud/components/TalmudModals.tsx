@@ -400,7 +400,8 @@ interface TalmudModalsProps {
   renderInlineInteractiveWords: (
     sentence: TalmudSentence,
     isRashiScript?: boolean,
-    boldFirstWord?: boolean
+    boldFirstWord?: boolean,
+    isDarkSurface?: boolean
   ) => React.ReactNode;
   addNoteModalOpen: boolean;
   onCloseAddNoteModal: () => void;
@@ -779,11 +780,11 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="crystal-window-trough flex flex-wrap items-center gap-1.5 rounded-2xl px-1.5 py-1">
                   <button
                     type="button"
                     onClick={() => setFullscreenFontScale((s) => Math.max(85, s - 15))}
-                    className="p-1.5 rounded-lg bg-[#6B4226]/20 hover:bg-[#6B4226]/35 border border-[#8B5A2B]/40 cursor-pointer"
+                    className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
                     title="შრიფტის დაპატარავება"
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
@@ -794,57 +795,59 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullscreenFontScale((s) => Math.min(180, s + 15))}
-                    className="p-1.5 rounded-lg bg-[#6B4226]/20 hover:bg-[#6B4226]/35 border border-[#8B5A2B]/40 cursor-pointer"
+                    className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
                     title="შრიფტის გადიდება"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
+                    data-tone={isDoubleClickFullHeight ? 'amber' : undefined}
                     onClick={() => setIsDoubleClickFullHeight((v) => !v)}
-                    className="p-1.5 rounded-lg bg-[#6B4226]/20 hover:bg-[#6B4226]/35 border border-[#8B5A2B]/40 cursor-pointer"
+                    className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
                     title="მთელ სიმაღლეზე გაშლა / სინქრონული ზომა"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
+                    data-tone="amber"
                     onClick={handleRunProfessionalSectionTranslation}
                     disabled={profTranslatingSection}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#5C3A21] hover:bg-[#6B4226] text-[#FBF7F0] border border-[#C49A6C]/50 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="crystal-action-orb h-7 px-3 text-xs font-bold gap-1! whitespace-nowrap cursor-pointer disabled:opacity-55 disabled:cursor-wait"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#EED9B9]" />
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
                     <span className="hidden sm:inline">
                       {profTranslatingSection ? 'ითარგმნება...' : 'პროფ. თარგმანი'}
                     </span>
                   </button>
                   <button
                     type="button"
+                    data-tone={isSectionSpeaking ? 'emerald' : undefined}
                     onClick={() => onSpeakSection(fullscreenSection.sentences)}
-                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                      isSectionSpeaking
-                        ? 'bg-red-600 text-white border-red-400 animate-pulse'
-                        : 'bg-[#6B4226]/25 hover:bg-[#6B4226]/40 border-[#8B5A2B]/40'
+                    className={`crystal-action-orb h-7 px-3 text-xs font-bold gap-1! whitespace-nowrap cursor-pointer ${
+                      isSectionSpeaking ? 'animate-pulse' : ''
                     }`}
                   >
                     {isSectionSpeaking ? (
                       <>
-                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <Square className="w-3.5 h-3.5 fill-current shrink-0" />
                         <span className="hidden sm:inline">გაჩერება</span>
                       </>
                     ) : (
                       <>
-                        <Volume2 className="w-3.5 h-3.5" />
+                        <Volume2 className="w-3.5 h-3.5 shrink-0" />
                         <span className="hidden sm:inline">წაკითხვა</span>
                       </>
                     )}
                   </button>
                   <button
                     type="button"
+                    data-tone="sky"
                     onClick={onCloseFullscreenSection}
-                    className="px-3 py-1.5 rounded-lg bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FBF7F0] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="crystal-action-orb h-7 px-3 text-xs font-bold gap-1! whitespace-nowrap cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3.5 h-3.5 shrink-0" />
                     <span>დახურვა</span>
                   </button>
                 </div>
@@ -881,7 +884,8 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                       {renderInlineInteractiveWords(
                         sent,
                         fullscreenSection.isRashiScript,
-                        idx === 0
+                        idx === 0,
+                        isDark
                       )}
                     </div>
 
@@ -913,14 +917,30 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                             : 'border-[#B89F7D] text-[#2B1B10]'
                         }`}
                       >
-                        <span className="font-bold text-[#8B5A2B] mr-1.5">ქართული თარგმანი:</span>
+                        <span
+                          className={`font-bold mr-1.5 ${
+                            isDark ? 'text-[#F5B951]' : 'text-[#8B5A2B]'
+                          }`}
+                        >
+                          ქართული თარგმანი:
+                        </span>
                         {sent.translationKa}
                       </div>
                     )}
 
                     {sent.explanationKa && sent.explanationKa !== sent.translationKa && (
-                      <div className="text-xs opacity-90 leading-relaxed">
-                        <span className="font-bold text-[#6B4226] mr-1.5">განმარტება:</span>
+                      <div
+                        className={`text-xs opacity-90 leading-relaxed ${
+                          isDark ? 'text-[#EED9B9]' : 'text-[#2B1B10]'
+                        }`}
+                      >
+                        <span
+                          className={`font-bold mr-1.5 ${
+                            isDark ? 'text-[#DFC27C]' : 'text-[#6B4226]'
+                          }`}
+                        >
+                          განმარტება:
+                        </span>
                         {sent.explanationKa}
                       </div>
                     )}

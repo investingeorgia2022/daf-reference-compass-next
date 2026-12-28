@@ -137,6 +137,7 @@ import {
   dispatchOpenDafSefariaDrawer,
   type DafSefariaDrawerRequest,
 } from './components/DafSefariaSlideUpDrawer';
+import { SheetResizeHandle, useResizableSheet } from './components/useResizableSheet';
 import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
 import { TorahAiWorkspace } from '../features/torahAi/TorahAiWorkspace';
 import {
@@ -890,6 +891,16 @@ export function App() {
   workspaceTabRef.current = workspaceTab;
   const [isGlobalBottomSheetOpen, setIsGlobalBottomSheetOpen] = useState<boolean>(false);
   const [sheetDragOffsetY, setSheetDragOffsetY] = useState<number>(0);
+  const globalSheetResize = useResizableSheet({
+    snapPoints: [0.35, 0.62, 0.94],
+    defaultRatio: 0.62,
+    closeThreshold: 0.18,
+    minRatio: 0.2,
+    maxRatio: 0.96,
+    onClose: () => setIsGlobalBottomSheetOpen(false),
+    resetKey: isGlobalBottomSheetOpen ? 'open' : 'closed',
+    enabled: isGlobalBottomSheetOpen,
+  });
   const sheetScrollBodyRef = useRef<HTMLDivElement | null>(null);
   const sheetSwipeRef = useRef<{
     startY: number;
@@ -3040,11 +3051,13 @@ export function App() {
   const openFullSefariaFromDaf = useCallback(
     (targetRef: string, customReturnLabelKa?: string) => {
       const cleanRef = (targetRef || '').trim();
-      if (!cleanRef) return;
       const returnRealm: SacredRealmId =
         activeRealmRef.current === 'sefaria-ka' ? 'talmud' : activeRealmRef.current;
       const returnLabelKa =
-        customReturnLabelKa || `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`;
+        customReturnLabelKa ||
+        (returnRealm === 'talmud'
+          ? `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`
+          : SACRED_REALMS.find((r) => r.id === returnRealm)?.titleKa || 'დაფი');
       if (activeRealmRef.current === 'talmud') {
         flushCurrentDafSnapshot();
       }
@@ -3056,17 +3069,40 @@ export function App() {
         dafId: selectedDafIdRef.current,
       });
       setDafSefariaDrawerRequest(null);
-      setSefariaFullDeepLink({
-        ref: cleanRef,
-        seq: Date.now(),
-        returnRealm,
-        returnLabelKa,
-      });
+      setSefariaFullDeepLink(
+        cleanRef
+          ? {
+              ref: cleanRef,
+              seq: Date.now(),
+              returnRealm,
+              returnLabelKa,
+            }
+          : null
+      );
       setIsGlobeOpen(false);
       setActiveRealm('sefaria-ka');
     },
     [currentTractate.nameKa, selectedDafId, flushCurrentDafSnapshot]
   );
+
+  const handleOpenFullSefariaButton = useCallback(() => {
+    const isMobileViewport =
+      typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 768;
+    const syncRef =
+      activeRealmRef.current === 'talmud'
+        ? buildTalmudSefariaRef(selectedTractateIdRef.current, selectedDafIdRef.current)
+        : '';
+    if (isMobileViewport && activeRealmRef.current === 'talmud' && syncRef) {
+      setIsGlobeOpen(false);
+      setDafSefariaDrawerRequest({
+        ref: syncRef,
+        origin: 'daf',
+        sourceKindLabelKa: 'სეფარია დაფზე',
+      });
+      return;
+    }
+    openFullSefariaFromDaf(syncRef);
+  }, [openFullSefariaFromDaf]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -3078,9 +3114,7 @@ export function App() {
     };
     const onOpenFull = (e: Event) => {
       const detail = (e as CustomEvent<{ ref?: string; returnLabelKa?: string }>).detail;
-      if (detail?.ref) {
-        openFullSefariaFromDaf(detail.ref, detail.returnLabelKa);
-      }
+      openFullSefariaFromDaf(detail?.ref || '', detail?.returnLabelKa);
     };
     window.addEventListener(DAF_SEFARIA_DRAWER_EVENT, onOpenDrawer);
     window.addEventListener(DAF_SEFARIA_FULL_EVENT, onOpenFull);
@@ -4895,6 +4929,7 @@ export function App() {
     !isDesktopSplitViewport && isAiChavrutaOpen && !isAiChavrutaFloating && !isGlobeOpen;
   const isTopHeaderHidden =
     activeRealm === 'sefaria-ka' ||
+    workspaceTab === 'torah-ai' ||
     (!isMobileChavrutaSplitActive &&
       (barsHidden ||
         isDafMobileFullscreen ||
@@ -5066,28 +5101,44 @@ export function App() {
             ).map((tab) => {
               if (tab.id === 'chavruta') {
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    data-testid="chavruta-ai-header-toggle"
-                    aria-pressed={isAiChavrutaOpen}
-                    onClick={() => {
-                      setIsAiChavrutaOpen((prev) => {
-                        const next = !prev;
-                        if (!next) setIsAiChavrutaFloating(false);
-                        return next;
-                      });
-                    }}
-                    className={`h-[30px] sm:h-[34px] px-2 sm:px-3 rounded-full border text-[10.5px] sm:text-xs font-extrabold inline-flex items-center gap-1 transition-all duration-300 cursor-pointer whitespace-nowrap shrink-0 ${
-                      isAiChavrutaOpen
-                        ? 'bg-gradient-to-b from-amber-400 to-amber-500 border-amber-200 text-stone-950 shadow-[0_0_14px_rgba(245,198,92,0.45)]'
-                        : 'border-[#D4A44A]/45 bg-[#1C1E25]/88 hover:bg-[#2A2D37] text-[#F2D89D]'
-                    }`}
-                    title={tab.title}
-                  >
-                    <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                    <span>{tab.labelKa}</span>
-                  </button>
+                  <React.Fragment key={tab.id}>
+                    <button
+                      type="button"
+                      data-testid="chavruta-ai-header-toggle"
+                      aria-pressed={isAiChavrutaOpen}
+                      onClick={() => {
+                        setIsAiChavrutaOpen((prev) => {
+                          const next = !prev;
+                          if (!next) setIsAiChavrutaFloating(false);
+                          return next;
+                        });
+                      }}
+                      className={`h-[30px] sm:h-[34px] px-2 sm:px-3 rounded-full border text-[10.5px] sm:text-xs font-extrabold inline-flex items-center gap-1 transition-all duration-300 cursor-pointer whitespace-nowrap shrink-0 ${
+                        isAiChavrutaOpen
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-500 border-amber-200 text-stone-950 shadow-[0_0_14px_rgba(245,198,92,0.45)]'
+                          : 'border-[#D4A44A]/45 bg-[#1C1E25]/88 hover:bg-[#2A2D37] text-[#F2D89D]'
+                      }`}
+                      title={tab.title}
+                    >
+                      <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>{tab.labelKa}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="top-bar-sefaria-btn"
+                      aria-pressed={activeRealm === 'sefaria-ka'}
+                      onClick={handleOpenFullSefariaButton}
+                      className={`h-[30px] sm:h-[34px] px-2 sm:px-3 rounded-full border text-[10.5px] sm:text-xs font-extrabold inline-flex items-center gap-1 transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                        activeRealm === 'sefaria-ka'
+                          ? 'bg-gradient-to-b from-[#DFC27C] to-[#C69E4B] border-[#F2D89D] text-[#090C11]'
+                          : 'border-[#C69E4B]/55 bg-[#1A2130]/92 hover:bg-[#252E42] text-[#E5C47A]'
+                      }`}
+                      title="სრული სეფარია (ქართული)"
+                    >
+                      <Library className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>სეფარია</span>
+                    </button>
+                  </React.Fragment>
                 );
               }
               const active = workspaceTab === tab.id;
@@ -5535,6 +5586,7 @@ export function App() {
       {/* Subtle collapsed top-edge swipe/tap handle to reveal the hidden top header */}
       {isTopHeaderHidden &&
         activeRealm !== 'sefaria-ka' &&
+        workspaceTab !== 'torah-ai' &&
         !isDafMobileFullscreen &&
         !isDafSearchOpen &&
         !isGazeHudOpen &&
@@ -5787,14 +5839,21 @@ export function App() {
       {!isGlobeOpen && workspaceTab === 'torah-ai' && (
         <div
           style={{
-            top: isTopHeaderHidden ? 0 : `${mobileSplitTopOffset}px`,
-            paddingTop: isTopHeaderHidden ? 'env(safe-area-inset-top)' : undefined,
+            top: 0,
+            paddingTop: 'env(safe-area-inset-top)',
           }}
-          className="fixed inset-x-0 bottom-0 z-[85] w-full overflow-hidden bg-[#07090D] transition-[top,padding-top] duration-500 ease-in-out"
+          className="fixed inset-x-0 bottom-0 z-[85] w-full overflow-hidden bg-[#07090D]"
         >
           <TorahAiWorkspace
             initialLang={uiLang}
+            isDark={isDark}
+            onToggleTheme={cycleNextTheme}
             onClose={() => setWorkspaceTab('daf')}
+            onOpenDashboard={() => setWorkspaceTab('daf')}
+            onOpenChavruta={() => {
+              setWorkspaceTab('daf');
+              setIsAiChavrutaOpen(true);
+            }}
             onOpenAiSettings={() => setIsSettingsModalOpen(true)}
             onOpenLocalTalmud={(tractateId, dafId) => {
               const targetId = tractateId.toLowerCase().replace(/_/g, '-');
@@ -6383,7 +6442,10 @@ export function App() {
                           ? 'Talmud'
                           : 'all';
 
-                  if (target.localTalmud) {
+                  const shouldSwitchLocalDaf =
+                    target.kind === 'talmud' && Boolean(target.localTalmud);
+
+                  if (shouldSwitchLocalDaf && target.localTalmud) {
                     setActiveRealm('talmud');
                     handleNavigateFromVoiceOrAi(
                       target.localTalmud.tractateId,
@@ -6396,6 +6458,7 @@ export function App() {
                   dispatchOpenDafSefariaDrawer({
                     ref: target.embeddedSefariaRef,
                     commentaryFilter,
+                    origin: 'chavruta-live',
                     ...(target.localTalmud
                       ? {
                           vilnaJump: {
@@ -6406,7 +6469,7 @@ export function App() {
                         }
                       : {}),
                   });
-                  return target.localTalmud ? true : 'pending';
+                  return shouldSwitchLocalDaf ? true : 'pending';
                 }}
               />
             </div>
@@ -6578,13 +6641,20 @@ export function App() {
                         : 'visible'
                     }
                     exit="hidden"
-                    style={{ willChange: 'transform, opacity' }}
+                    style={{
+                      willChange: 'transform, opacity, height',
+                      height: globalSheetResize.heightCss,
+                      maxHeight: 'calc(100dvh - 88px)',
+                      minHeight: '22dvh',
+                      transition: globalSheetResize.transitionCss,
+                    }}
+                    data-global-bottom-sheet-height={String(Math.round(globalSheetResize.ratio * 100))}
                     className={`${
                       isDark ? 'dark ' : ''
-                    }crystal-window-shell pointer-events-auto w-full max-h-[min(74dvh,calc(100dvh-148px))] flex flex-col overflow-hidden rounded-[24px] transition-colors`}
+                    }crystal-window-shell pointer-events-auto w-full flex flex-col overflow-hidden rounded-[24px] transition-colors`}
                   >
-                  {/* FIXED CRYSTAL HEADER: SWIPE HANDLE + ACTIVE LOCATION + CLOSE + SEARCH INPUT */}
-                  <div className="crystal-window-header shrink-0 px-3 sm:px-4 pt-1.5 pb-2.5 flex flex-col gap-2">
+                  {/* FIXED CRYSTAL HEADER: SWIPE/RESIZE HANDLE + ACTIVE LOCATION + CLOSE + SEARCH INPUT */}
+                  <div className="crystal-window-header shrink-0 px-3 sm:px-4 pt-1 pb-2.5 flex flex-col gap-2">
                     <div
                       data-global-bottom-sheet-handle="true"
                       aria-label="ჩამოწიეთ დასახურად"
@@ -6613,15 +6683,22 @@ export function App() {
                         sheetSwipeRef.current = null;
                         setSheetDragOffsetY(0);
                       }}
-                      className="flex flex-col gap-1.5 cursor-grab active:cursor-grabbing select-none"
+                      className="flex flex-col gap-1 cursor-grab active:cursor-grabbing select-none"
                     >
-                      <div className="flex justify-center pt-0.5 pb-0.5" aria-hidden="true">
-                        <span
-                          className={`w-11 h-1.5 rounded-full transition-colors ${
-                            isDark ? 'bg-[#D4A44A]/40' : 'bg-[#1A1C22]/25'
-                          }`}
-                        />
-                      </div>
+                      <SheetResizeHandle
+                        {...globalSheetResize.handleProps}
+                        isDragging={globalSheetResize.isDragging}
+                        isDark={isDark}
+                        label="პანელის სიმაღლის შეცვლა"
+                        className="min-h-[30px] sm:min-h-[26px]"
+                        barClassName={
+                          globalSheetResize.isDragging
+                            ? 'bg-[#E5C47A]'
+                            : isDark
+                              ? 'bg-[#D4A44A]/50 hover:bg-[#E5C47A]/80'
+                              : 'bg-[#1A1C22]/28 hover:bg-[#1A1C22]/50'
+                        }
+                      />
 
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -8275,7 +8352,7 @@ export function App() {
                         e.currentTarget.scrollLeft += e.deltaY;
                       }
                     }}
-                    className="w-full flex items-center gap-2.5 min-[400px]:gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap touch-pan-x scroll-smooth rounded-full"
+                    className="w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap whitespace-nowrap touch-pan-x scroll-smooth rounded-full"
                   >
                     {/* LEFT PRIMARY CONTENT BUTTON: მიშნა (משנה) / მეფორშიმები (מפרשים) / სარჩევი */}
                     {activeRealm === 'talmud' ? (
@@ -8291,7 +8368,7 @@ export function App() {
                           boxShadow:
                             'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
                         }}
-                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
+                        className="w-[calc((100%-12px)/3)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-2.5 flex items-center justify-start gap-1 sm:gap-2 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
                         title="მიმდინარე ტრაქტატის მიშნები"
                         aria-label="მიშნა"
                       >
@@ -8335,7 +8412,7 @@ export function App() {
                           boxShadow:
                             'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
                         }}
-                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
+                        className="w-[calc((100%-12px)/3)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-2.5 flex items-center justify-start gap-1 sm:gap-2 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
                         title="სეფარიას მეფორშიმები მიმდინარე მუხლზე"
                         aria-label="მეფორშიმები"
                       >
@@ -8385,7 +8462,7 @@ export function App() {
                           boxShadow:
                             'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
                         }}
-                        className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
+                        className="w-[calc((100%-12px)/3)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-2.5 flex items-center justify-start gap-1 sm:gap-2 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
                         title="ინსტრუმენტებისა და წიგნების პანელი"
                         aria-label="პანელი"
                       >
@@ -8410,6 +8487,44 @@ export function App() {
                       </button>
                     )}
 
+                    {/* CENTER PRIMARY CONTENT BUTTON: ALWAYS-VISIBLE GEORGIAN SEFARIA */}
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
+                      data-testid="bottom-dock-sefaria-btn"
+                      tabIndex={isDockCollapsed && !isGlobalBottomSheetOpen ? -1 : 0}
+                      onClick={handleOpenFullSefariaButton}
+                      style={{
+                        background:
+                          'linear-gradient(180deg, rgba(46, 39, 26, 0.96) 0%, rgba(28, 25, 19, 0.98) 55%, rgba(16, 15, 12, 0.99) 100%)',
+                        boxShadow:
+                          'inset 0 1px 1.5px rgba(229,196,122, 0.34), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
+                      }}
+                      className="w-[calc((100%-12px)/3)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#E5C47A]/80 px-1.5 sm:px-2.5 flex items-center justify-start gap-1 sm:gap-2 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#E5C47A]"
+                      title="სრული სეფარია (ქართული)"
+                      aria-label="სეფარია"
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          background:
+                            'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.52) 0%, rgba(212,164,74,0.32) 34%, rgba(34,37,46,0.92) 76%, rgba(12,13,17,0.99) 100%)',
+                          boxShadow:
+                            '0 2px 6px rgba(0,0,0,0.55), inset 0 1px 2px rgba(228,207,163,0.6)',
+                        }}
+                        className="crystal-orb relative overflow-hidden w-[25px] h-[25px] sm:w-[29px] sm:h-[29px] rounded-full shrink-0 flex items-center justify-center border border-[#E5C47A]/65"
+                      >
+                        <AxialRotatingSphereCanvas accentColor="#E5C47A" idx={11} />
+                        <AnimatedGlobeIconWrapper duration={5.2}>
+                          <Library className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E5C47A] shrink-0" />
+                        </AnimatedGlobeIconWrapper>
+                      </span>
+                      <span className="flex-1 min-w-0 text-center text-[10.5px] sm:text-[13px] font-bold text-[#F6EFE0] leading-none truncate">
+                        სეფარია
+                      </span>
+                    </button>
+
                     {/* RIGHT PRIMARY CONTENT BUTTON: CURRENT TRACTATE + DAF / CHUMASH BOOK + CHAPTER / REALM */}
                     <button
                       type="button"
@@ -8429,7 +8544,7 @@ export function App() {
                         boxShadow:
                           'inset 0 1px 1.5px rgba(228,207,163, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.45)',
                       }}
-                      className="w-[calc(50%-5px)] min-[400px]:w-[calc(50%-7px)] sm:w-[calc(50%-10px)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-3 flex items-center justify-start gap-1.5 sm:gap-2.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
+                      className="w-[calc((100%-12px)/3)] shrink-0 h-[35px] sm:h-[40px] rounded-full border border-[#D4A44A]/85 px-1.5 sm:px-2.5 flex items-center justify-start gap-1 sm:gap-2 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#C69E4B]"
                       title={
                         activeRealm === 'torah'
                           ? 'ხუმაშის წიგნი, 54 ფარაშა, თავი და პარამეტრები'

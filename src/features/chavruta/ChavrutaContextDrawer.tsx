@@ -18,6 +18,7 @@ import {
   type ContextSourceType,
 } from './contextTextTypes';
 import { extractDocumentTextFromFile } from './documentTextExtractor';
+import { SheetResizeHandle, useResizableSheet } from '../../talmud/components/useResizableSheet';
 
 export interface ChavrutaContextDrawerProps {
   open: boolean;
@@ -194,6 +195,17 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
     };
   }, [open, onClose]);
 
+  const drawerSheet = useResizableSheet({
+    snapPoints: [0.45, 0.85, 0.98],
+    defaultRatio: 0.85,
+    closeThreshold: 0.22,
+    minRatio: 0.2,
+    maxRatio: 0.98,
+    onClose,
+    resetKey: open ? 'open' : 'closed',
+    enabled: open,
+  });
+
   if (!open || typeof document === 'undefined') return null;
 
   const activeCount = sources.filter((s) => s.enabled).length;
@@ -205,14 +217,31 @@ export const ChavrutaContextDrawer: React.FC<ChavrutaContextDrawerProps> = ({
       aria-modal="true"
       aria-label="დამატებითი ტექსტის ანალიზი"
       data-testid="chavruta-context-drawer"
-      className="fixed inset-0 z-[999] flex items-center justify-center bg-black/80 p-0 sm:p-4"
+      className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-5xl flex-col overflow-hidden border border-amber-200/25 bg-[#0b1120] text-[#f5f0e3] shadow-[0_24px_70px_rgba(0,0,0,0.85)] sm:h-auto sm:max-h-[88vh] sm:rounded-xl"
+        data-chavruta-context-sheet-height={String(Math.round(drawerSheet.ratio * 100))}
+        style={
+          {
+            '--sheet-h': drawerSheet.heightCss,
+            transition: drawerSheet.isDragging
+              ? 'none'
+              : 'height 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+          } as React.CSSProperties
+        }
+        className="flex h-[var(--sheet-h)] max-h-[98dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-amber-200/25 bg-[#0b1120] text-[#f5f0e3] shadow-[0_24px_70px_rgba(0,0,0,0.85)] sm:h-auto sm:max-h-[88vh] sm:rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200/15 bg-[#0b1120] px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 sm:py-3.5">
+        <SheetResizeHandle
+          {...drawerSheet.handleProps}
+          data-chavruta-context-drag-handle="true"
+          isDragging={drawerSheet.isDragging}
+          isDark={true}
+          label="კონტექსტის პანელის სიმაღლის შეცვლა"
+          className="sm:hidden min-h-[34px]"
+        />
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200/15 bg-[#0b1120] px-3 pb-3 pt-1 sm:px-5 sm:py-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"

@@ -1,0 +1,149 @@
+import React from 'react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  DafSefariaSlideUpDrawer,
+  SEFARIA_SHEET_DEFAULT_RATIO,
+  cycleSefariaSheetSnap,
+  resolveSefariaSheetSnap,
+  stepSefariaSheetSnap,
+} from '../talmud/components/DafSefariaSlideUpDrawer';
+
+vi.mock('../talmud/utils/sefariaGeorgianApi', () => ({
+  fetchSefariaText: vi.fn(async (ref: string) => ({
+    sectionRef: ref,
+    heRef: 'ברכות ב׳ א',
+    bookTitleKa: 'ბერახოთი',
+    segments: [
+      {
+        ref: `${ref}:1`,
+        heRef: 'ברכות ב׳ א:א',
+        segmentNumber: 1,
+        displayLabel: '1',
+        hebrewText: 'מאימתי קורין את שמע בערבית',
+        englishText: 'From when do we recite Shema in the evening',
+      },
+    ],
+  })),
+  fetchSefariaLinks: vi.fn(async () => []),
+  translateSefariaSegmentKa: vi.fn(async () => 'როდიდან კითხულობენ შმას საღამოს'),
+}));
+
+vi.mock('../talmud/utils/sefariaGeorgianStorage', () => ({
+  getCachedGeorgianTranslation: vi.fn(() => null),
+}));
+
+vi.mock('../talmud/utils/sefariaTtsEngine', () => ({
+  sefariaTtsEngine: {
+    getSnapshot: () => ({ status: 'idle', currentPassage: null }),
+    subscribe: () => () => {},
+    togglePlayPause: vi.fn(async () => {}),
+    setGeorgianTranslationResolver: vi.fn(),
+    startSession: vi.fn(async () => {}),
+  },
+}));
+
+describe('Sefaria half-sheet snap helpers', () => {
+  it('snaps to closest fixed point (30%, 50%, 96%) and closes below threshold', () => {
+    expect(resolveSefariaSheetSnap(0.12, 0)).toBe('close');
+    expect(resolveSefariaSheetSnap(0.28, 0)).toBe(0.3);
+    expect(resolveSefariaSheetSnap(0.49, 0)).toBe(0.5);
+    expect(resolveSefariaSheetSnap(0.76, 0)).toBe(0.96);
+  });
+
+  it('respects fast upward and downward flick velocity', () => {
+    expect(resolveSefariaSheetSnap(0.5, -1.0)).toBe(0.96);
+    expect(resolveSefariaSheetSnap(0.96, 1.0)).toBe(0.5);
+    expect(resolveSefariaSheetSnap(0.32, 1.0)).toBe('close');
+  });
+
+  it('cycles and steps cleanly between snap levels', () => {
+    expect(cycleSefariaSheetSnap(0.5)).toBe(0.96);
+    expect(cycleSefariaSheetSnap(0.96)).toBe(0.3);
+    expect(cycleSefariaSheetSnap(0.3)).toBe(0.5);
+    expect(stepSefariaSheetSnap(0.5, 'up')).toBe(0.96);
+    expect(stepSefariaSheetSnap(0.5, 'down')).toBe(0.3);
+    expect(stepSefariaSheetSnap(0.3, 'down')).toBe(0.3);
+    expect(stepSefariaSheetSnap(0.96, 'up')).toBe(0.96);
+  });
+});
+
+describe('DafSefariaSlideUpDrawer Chavruta Live resizable half-sheet mode', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    document.documentElement.removeAttribute('data-chavruta-active');
+    document.documentElement.removeAttribute('data-chavruta-floating');
+  });
+
+  it('opens at 50% height with non-blocking overlay and interactive drag handle when origin is chavruta-live', async () => {
+    const onClose = vi.fn();
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a', origin: 'chavruta-live' }}
+        isDark={true}
+        isChavrutaOpen={false}
+        onClose={onClose}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    const overlay = document.querySelector('[data-daf-sefaria-drawer-overlay="true"]');
+    const drawer = document.querySelector('[data-daf-sefaria-drawer="true"]');
+    const handle = screen.getByRole('slider', { name: 'სეფარიის ფანჯრის სიმაღლის შეცვლა' });
+
+    expect(overlay).toHaveAttribute('data-sefaria-sheet-mode', 'true');
+    expect(overlay?.className).toContain('pointer-events-none');
+    expect(overlay?.className).not.toContain('bg-black/45');
+
+    expect(drawer).toHaveAttribute('aria-modal', 'false');
+    expect(drawer).toHaveAttribute('data-sefaria-layout-mode', 'resizable-half-sheet');
+    expect(drawer).toHaveAttribute(
+      'data-sefaria-sheet-height',
+      String(Math.round(SEFARIA_SHEET_DEFAULT_RATIO * 100))
+    );
+
+    // Keyboard stepping adjusts height between snap levels
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '96');
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '50');
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '30');
+
+    // Escape closes the drawer
+    fireEvent.keyDown(handle, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('also opens at 50% resizable half-sheet mode with drag handle when opened directly from the daf', () => {
+    const onClose = vi.fn();
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={false}
+        isChavrutaOpen={false}
+        onClose={onClose}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    const overlay = document.querySelector('[data-daf-sefaria-drawer-overlay="true"]');
+    const drawer = document.querySelector('[data-daf-sefaria-drawer="true"]');
+    const handle = document.querySelector('[data-sefaria-drag-handle="true"]');
+
+    expect(overlay).toHaveAttribute('data-sefaria-sheet-mode', 'true');
+    expect(overlay?.className).toContain('pointer-events-none');
+    expect(overlay?.className).not.toContain('bg-black/45');
+    expect(drawer).toHaveAttribute('aria-modal', 'false');
+    expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '50');
+    expect(handle).not.toBeNull();
+
+    // Stepping down from lowest snap (30%) closes the drawer revealing the full-screen daf
+    fireEvent.keyDown(handle!, { key: 'ArrowDown' });
+    expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '30');
+    fireEvent.keyDown(handle!, { key: 'ArrowDown' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

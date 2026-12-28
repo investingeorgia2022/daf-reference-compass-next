@@ -3177,7 +3177,12 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
 
   // Interactive Hebrew Word Renderer — guarantees authentic printed Vilna justification & word-by-word interactivity
   const renderInlineInteractiveWords = useCallback(
-    (sentence: TalmudSentence, isRashiScript = false, boldFirstWord = false) => {
+    (
+      sentence: TalmudSentence,
+      isRashiScript = false,
+      boldFirstWord = false,
+      isDarkSurface = false
+    ) => {
       const isSentenceSelected = selectedTarget?.sentence.id === sentence.id;
       const isLogicHighlighted = effectiveHighlightedSentenceId === sentence.id;
       const isDeepLinkedTarget = deepLinkedSentenceId === sentence.id;
@@ -3219,19 +3224,33 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           }}
           className={`inline transition-colors duration-150 rounded ${
             isDeepLinkedTarget
-              ? 'bg-amber-300/85 dark:bg-amber-400/35 ring-2 ring-amber-500 shadow-[0_0_16px_rgba(181,137,50,0.45)] rounded-md px-1 transition-all duration-300'
+              ? isDarkSurface
+                ? 'bg-amber-500/30 text-[#FEF3C7] ring-2 ring-amber-400 shadow-[0_0_16px_rgba(245,185,81,0.35)] rounded-md px-1 transition-all duration-300'
+                : 'bg-amber-300/85 dark:bg-amber-400/35 ring-2 ring-amber-500 shadow-[0_0_16px_rgba(181,137,50,0.45)] rounded-md px-1 transition-all duration-300'
               : isReadingBookmarked
-                ? 'bg-emerald-200/75 ring-1 ring-emerald-700/60'
+                ? isDarkSurface
+                  ? 'bg-emerald-500/25 text-[#ECFDF5] ring-1 ring-emerald-400/55'
+                  : 'bg-emerald-200/75 ring-1 ring-emerald-700/60'
                 : isSentenceSelected
-                  ? 'bg-[#F5DFBB]/90 ring-1 ring-[#8B5A2B]/60'
+                  ? isDarkSurface
+                    ? 'bg-[#5E4124]/75 text-[#FAF5EB] ring-1 ring-[#D9B16A]/65'
+                    : 'bg-[#F5DFBB]/90 ring-1 ring-[#8B5A2B]/60'
                   : isLogicHighlighted
-                    ? 'bg-amber-200/65 ring-1 ring-amber-700/45'
+                    ? isDarkSurface
+                      ? 'bg-amber-500/25 text-[#FEF3C7] ring-1 ring-amber-400/55'
+                      : 'bg-amber-200/65 ring-1 ring-amber-700/45'
                     : isHoveredSource
-                      ? 'bg-[#EFE0BE]/85'
+                      ? isDarkSurface
+                        ? 'bg-[#4A321C]/80 text-[#FAF5EB] ring-1 ring-[#C49A6C]/35'
+                        : 'bg-[#EFE0BE]/85'
                       : isCrossLinked
-                        ? sentence.source === 'gemara'
-                          ? 'bg-[#DFC27C]/55 text-[#140E08]'
-                          : 'bg-[#E0F2FE]/70 text-[#0F1E29]'
+                        ? isDarkSurface
+                          ? sentence.source === 'gemara'
+                            ? 'bg-amber-500/25 text-[#FDE68A]'
+                            : 'bg-sky-500/20 text-[#E0F2FE]'
+                          : sentence.source === 'gemara'
+                            ? 'bg-[#DFC27C]/55 text-[#140E08]'
+                            : 'bg-[#E0F2FE]/70 text-[#0F1E29]'
                         : hasNote
                           ? 'bg-emerald-500/15'
                           : ''
@@ -3252,7 +3271,9 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
               className={`inline-flex items-center justify-center align-middle ml-1 px-1 py-0.5 rounded text-[9px] font-bold transition-all cursor-pointer select-none ${
                 isReadingBookmarked
                   ? 'bg-emerald-700 text-white'
-                  : 'bg-[#E8D8BE]/60 text-[#6B4226] opacity-55 hover:opacity-100'
+                  : isDarkSurface
+                    ? 'bg-[#46301D]/85 text-[#E8CFA6] opacity-75 hover:opacity-100'
+                    : 'bg-[#E8D8BE]/60 text-[#6B4226] opacity-55 hover:opacity-100'
               }`}
             >
               <Bookmark className="w-2.5 h-2.5" />
@@ -3312,13 +3333,17 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                 }
               }}
               style={{ fontFamily: "'Frank Ruhl Libre', 'David Libre', serif" }}
-              className={`inline font-black text-[#080706] ${
+              className={`inline font-black ${
+                isDarkSurface ? 'text-[#F6D596]' : 'text-[#080706]'
+              } ${
                 boldFirstWord ? 'text-[1.25em] ml-1 ' : 'text-[1.05em] '
               }tracking-tight transition-colors duration-150 ${
                 sentence.source === 'tosafot' ||
                 sentence.source === 'rashi' ||
                 sentence.source === 'meforshim'
-                  ? 'hover:bg-amber-400/45 rounded cursor-pointer'
+                  ? isDarkSurface
+                    ? 'hover:bg-amber-400/25 rounded cursor-pointer'
+                    : 'hover:bg-amber-400/45 rounded cursor-pointer'
                   : ''
               }`}
             >
@@ -3620,18 +3645,28 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                     className={`relative inline rounded-[3px] cursor-pointer select-text transition-all duration-150 ${
                       isLeadWord
                         ? !isRashiScript
-                          ? 'font-black text-[1.75em] sm:text-[2.05em] leading-none ml-1.5 text-[#080706] '
-                          : 'font-black text-[1.25em] ml-1 text-[#080706] '
+                          ? `font-black text-[1.75em] sm:text-[2.05em] leading-none ml-1.5 ${
+                              isDarkSurface ? 'text-[#F6D596] ' : 'text-[#080706] '
+                            }`
+                          : `font-black text-[1.25em] ml-1 ${
+                              isDarkSurface ? 'text-[#F6D596] ' : 'text-[#080706] '
+                            }`
                         : ''
                     }${
                       inlineDeepLink
                         ? isCitationTapped
-                          ? 'talmud-blue-marker text-[#0E3299] dark:text-[#DFC27C] font-black underline decoration-[#1545C8] decoration-2 z-20 pointer-events-auto bg-transparent '
-                          : 'talmud-blue-marker text-[#1545C8] dark:text-[#C69E4B] font-extrabold hover:text-[#0E3299] z-20 pointer-events-auto bg-transparent '
+                          ? isDarkSurface
+                            ? 'talmud-blue-marker text-[#DFC27C] font-black underline decoration-[#DFC27C] decoration-2 z-20 pointer-events-auto bg-transparent '
+                            : 'talmud-blue-marker text-[#0E3299] dark:text-[#DFC27C] font-black underline decoration-[#1545C8] decoration-2 z-20 pointer-events-auto bg-transparent '
+                          : isDarkSurface
+                            ? 'talmud-blue-marker text-[#C69E4B] font-extrabold hover:text-[#F6D596] z-20 pointer-events-auto bg-transparent '
+                            : 'talmud-blue-marker text-[#1545C8] dark:text-[#C69E4B] font-extrabold hover:text-[#0E3299] z-20 pointer-events-auto bg-transparent '
                         : ''
                     }${
                       isSharedCrossToken && !inlineDeepLink
-                        ? 'underline decoration-wavy decoration-[#B45309] bg-amber-200/55 font-extrabold '
+                        ? isDarkSurface
+                          ? 'underline decoration-wavy decoration-[#F5B951] bg-amber-500/25 text-[#FEF3C7] font-extrabold '
+                          : 'underline decoration-wavy decoration-[#B45309] bg-amber-200/55 font-extrabold '
                         : ''
                     }${
                       isWordSearchMatch
@@ -3643,7 +3678,9 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                           ? 'bg-[#E6B86A] text-[#1F1208] font-black ring-1 ring-[#7A4E2D] px-0.5'
                           : 'bg-[#4A2E1B] text-[#FAF5EB] font-bold ring-1 ring-[#C49A6C] px-0.5'
                         : !inlineDeepLink
-                          ? 'hover:bg-amber-700/15'
+                          ? isDarkSurface
+                            ? 'hover:bg-amber-400/20'
+                            : 'hover:bg-amber-700/15'
                           : ''
                     }`}
                   >
@@ -3743,7 +3780,11 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           {showInterlinearKa && sentence.translationKa && (
             <span
               dir="ltr"
-              className="block my-1 px-2.5 py-1 rounded-lg bg-[#EAE0C8] border-l-2 border-[#6B4226] text-[#1F160E] text-xs font-sans leading-snug text-left"
+              className={`block my-1 px-2.5 py-1 rounded-lg border-l-2 text-xs font-sans leading-snug text-left ${
+                isDarkSurface
+                  ? 'bg-[#352316] border-[#C49A6C] text-[#F5EBDC]'
+                  : 'bg-[#EAE0C8] border-[#6B4226] text-[#1F160E]'
+              }`}
             >
               {sanitizeGeorgianText(sentence.translationKa)}
             </span>
@@ -5265,7 +5306,13 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                             ? 'Talmud'
                             : 'all';
 
-                    if (target.localTalmud && onNavigateToTractateDaf) {
+                    // Only switch the local Vilna daf when the user/tool explicitly targeted local Talmud.
+                    // When Sefaria is requested (even for a Talmud citation), keep the local Vilna daf untouched
+                    // and open the embedded Sefaria split-view instead.
+                    const shouldSwitchLocalDaf =
+                      target.kind === 'talmud' && Boolean(target.localTalmud) && Boolean(onNavigateToTractateDaf);
+
+                    if (shouldSwitchLocalDaf && target.localTalmud && onNavigateToTractateDaf) {
                       onNavigateToTractateDaf(
                         target.localTalmud.tractateId,
                         target.localTalmud.dafId,
@@ -5279,6 +5326,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                     dispatchOpenDafSefariaDrawer({
                       ref: target.embeddedSefariaRef,
                       commentaryFilter,
+                      origin: 'chavruta-live',
                       ...(target.localTalmud
                         ? {
                             vilnaJump: {
@@ -5289,7 +5337,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
                           }
                         : {}),
                     });
-                    return target.localTalmud ? true : 'pending';
+                    return shouldSwitchLocalDaf ? true : 'pending';
                   }}
                 />
                 </div>

@@ -98,6 +98,7 @@ import {
   SefariaAudioPlayer,
   SefariaContextualAudioButton,
 } from './SefariaAudioPlayer';
+import { SheetResizeHandle, useResizableSheet } from './useResizableSheet';
 
 interface SefariaGeorgiaViewProps {
   isDark: boolean;
@@ -165,6 +166,16 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
   const [segmentLinks, setSegmentLinks] = useState<SefariaLinkItem[]>([]);
   const [linksLoading, setLinksLoading] = useState(false);
   const [linksError, setLinksError] = useState<string | null>(null);
+  const connectionsSheet = useResizableSheet({
+    snapPoints: [0.3, 0.5, 0.96],
+    defaultRatio: 0.5,
+    closeThreshold: 0.18,
+    minRatio: 0.18,
+    maxRatio: 0.96,
+    onClose: () => setSelectedSegment(null),
+    resetKey: selectedSegment ? 'open' : 'closed',
+    enabled: Boolean(selectedSegment),
+  });
 
   useEffect(() => {
     const activeRef =
@@ -3161,7 +3172,30 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                 onClick={() => setSelectedSegment(null)}
                 className="lg:hidden flex-1 w-full cursor-default"
               />
-              <div className="h-[76dvh] lg:h-full w-full rounded-t-2xl lg:rounded-none overflow-hidden shadow-2xl lg:shadow-none">
+              <div
+                data-sefaria-connections-sheet="true"
+                data-sefaria-connections-height={String(Math.round(connectionsSheet.ratio * 100))}
+                style={
+                  {
+                    '--sheet-h': connectionsSheet.heightCss,
+                    transition: connectionsSheet.isDragging
+                      ? 'none'
+                      : 'height 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  } as React.CSSProperties
+                }
+                className={`h-[var(--sheet-h)] max-h-[96dvh] lg:h-full lg:max-h-none w-full rounded-t-2xl lg:rounded-none overflow-hidden shadow-2xl lg:shadow-none flex flex-col ${
+                  themeDark ? 'bg-[#1D1B19]' : themeSepia ? 'bg-[#F7EFE0]' : 'bg-white'
+                }`}
+              >
+                <SheetResizeHandle
+                  {...connectionsSheet.handleProps}
+                  data-sefaria-connections-drag-handle="true"
+                  isDragging={connectionsSheet.isDragging}
+                  isDark={themeDark}
+                  label="კავშირების პანელის სიმაღლის შეცვლა"
+                  className="lg:hidden min-h-[34px]"
+                />
+                <div className="min-h-0 flex-1 overflow-hidden">
                 <SefariaConnectionsPanel
                   segment={selectedSegment}
                   bookTitleKa={readerPage.bookTitleKa}
@@ -3199,6 +3233,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
                   audioSnapshot={audioSnapshot}
                   audioSettings={audioSettings}
                 />
+                </div>
               </div>
             </div>
           )}

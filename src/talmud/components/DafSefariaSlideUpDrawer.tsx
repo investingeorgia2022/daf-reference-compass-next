@@ -31,6 +31,19 @@ import {
 } from '../utils/sefariaGeorgianCatalog';
 import { getCachedGeorgianTranslation } from '../utils/sefariaGeorgianStorage';
 import { sefariaTtsEngine, SefariaTtsSnapshot } from '../utils/sefariaTtsEngine';
+import {
+  DEFAULT_SHEET_CLOSE_THRESHOLD,
+  DEFAULT_SHEET_MAX_RATIO,
+  DEFAULT_SHEET_MIN_RATIO,
+  DEFAULT_SHEET_SNAP_POINTS,
+  SMOOTH_SHEET_DRAG_TRANSITION,
+  SMOOTH_SHEET_SETTLE_TRANSITION,
+  SheetResizeHandle,
+  cycleResizableSheetSnap,
+  resolveResizableSheetSnap,
+  stepResizableSheetSnap,
+  useResizableSheet,
+} from './useResizableSheet';
 
 export interface DafSefariaVilnaJump {
   tractateId: string;
@@ -47,6 +60,43 @@ export interface DafSefariaDrawerRequest {
   contextSnippetHe?: string;
   commentaryFilter?: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh';
   vilnaJump?: DafSefariaVilnaJump;
+  /** Source origin ('chavruta-live' | 'daf'); both open as a half-height resizable bottom sheet keeping the daf interactive. */
+  origin?: 'chavruta-live' | 'daf';
+}
+
+export const SEFARIA_SHEET_SNAP_POINTS = DEFAULT_SHEET_SNAP_POINTS;
+export const SEFARIA_SHEET_DEFAULT_RATIO = 0.5;
+export const SEFARIA_SHEET_CLOSE_THRESHOLD = DEFAULT_SHEET_CLOSE_THRESHOLD;
+export const SEFARIA_SHEET_MIN_RATIO = DEFAULT_SHEET_MIN_RATIO;
+export const SEFARIA_SHEET_MAX_RATIO = DEFAULT_SHEET_MAX_RATIO;
+
+/**
+ * Resolves the final snap ratio (or 'close') after a drag release or flick gesture.
+ */
+export function resolveSefariaSheetSnap(
+  currentRatio: number,
+  velocityYPerMs = 0
+): number | 'close' {
+  return resolveResizableSheetSnap(
+    currentRatio,
+    velocityYPerMs,
+    SEFARIA_SHEET_SNAP_POINTS,
+    SEFARIA_SHEET_CLOSE_THRESHOLD
+  );
+}
+
+/**
+ * Cycles sheet height on handle tap: 50% -> 96% -> 30% -> 50%.
+ */
+export function cycleSefariaSheetSnap(currentRatio: number): number {
+  return cycleResizableSheetSnap(currentRatio, SEFARIA_SHEET_SNAP_POINTS);
+}
+
+/**
+ * Steps sheet height up or down by one snap point for keyboard control.
+ */
+export function stepSefariaSheetSnap(currentRatio: number, direction: 'up' | 'down'): number {
+  return stepResizableSheetSnap(currentRatio, direction, SEFARIA_SHEET_SNAP_POINTS);
 }
 
 export const DAF_SEFARIA_DRAWER_EVENT = 'talmud-open-sefaria-drawer';
@@ -218,7 +268,22 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     sefariaTtsEngine.getSnapshot()
   );
 
-  // Reset internal stack when a brand-new external request arrives
+  // Resizable half-height bottom-sheet state (active for both daf & Chavruta Live origins)
+  const isResizableSheetMode = Boolean(request);
+  const sheetOpenKey = isResizableSheetMode ? 'open' : 'closed';
+  const resizableSheet = useResizableSheet({
+    snapPoints: SEFARIA_SHEET_SNAP_POINTS,
+    defaultRatio: SEFARIA_SHEET_DEFAULT_RATIO,
+    closeThreshold: SEFARIA_SHEET_CLOSE_THRESHOLD,
+    minRatio: SEFARIA_SHEET_MIN_RATIO,
+    maxRatio: SEFARIA_SHEET_MAX_RATIO,
+    onClose,
+    resetKey: sheetOpenKey,
+    enabled: isResizableSheetMode,
+  });
+
+  // Reset internal stack when a brand-new external request arrives.
+  // Height resets to 50% only on fresh open; preserves user-adjusted height when switching refs while open.
   useEffect(() => {
     setNavStack([]);
     setLinkFilter(request?.commentaryFilter || 'all');
@@ -541,6 +606,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
         <div
           data-daf-sefaria-drawer-overlay="true"
           data-sefaria-docked-beside-chavruta={isSideDocked ? 'true' : 'false'}
+          data-sefaria-sheet-mode={isResizableSheetMode ? 'true' : 'false'}
           style={
             isSideDocked && chavrutaDockLayout.widthPx
               ? {
@@ -553,51 +619,70 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
           }
           className={
             isSideDocked
-              ? 'fixed z-[340] flex flex-col pointer-events-none'
-              : 'fixed inset-0 z-[360] flex flex-col bg-black/45 backdrop-blur-[2px]'
+              ? 'fixed z-[340] flex flex-col justify-end pointer-events-none'
+              : 'fixed inset-0 z-[340] flex flex-col justify-end pointer-events-none'
           }
-          onClick={isSideDocked ? undefined : onClose}
+          onClick={undefined}
         >
           <motion.section
             role="dialog"
-            aria-modal={isSideDocked ? 'false' : 'true'}
+            aria-modal="false"
             aria-label={`სეფარია — ${displayTitleKa}`}
             data-daf-sefaria-drawer="true"
-            data-sefaria-layout-mode={isSideDocked ? 'side-by-side' : 'bottom-sheet'}
+            data-sefaria-layout-mode={isSideDocked ? 'side-by-side-resizable' : 'resizable-half-sheet'}
+            data-sefaria-sheet-height={String(Math.round(resizableSheet.ratio * 100))}
+            style={{
+              height: resizableSheet.heightCss,
+              maxHeight: `${Math.round(SEFARIA_SHEET_MAX_RATIO * 100)}dvh`,
+              minHeight: `${Math.round(SEFARIA_SHEET_MIN_RATIO * 100)}dvh`,
+              transition: prefersReducedMotion
+                ? 'none'
+                : resizableSheet.isDragging
+                  ? SMOOTH_SHEET_DRAG_TRANSITION
+                  : SMOOTH_SHEET_SETTLE_TRANSITION,
+              willChange: 'height, transform',
+            }}
             initial={
               prefersReducedMotion
                 ? { opacity: 0 }
-                : isSideDocked
-                  ? { x: -32, opacity: 0.85 }
-                  : { y: '100%', opacity: 0.9 }
+                : { y: '100%', opacity: 0.92 }
             }
             animate={
               prefersReducedMotion
                 ? { opacity: 1 }
-                : isSideDocked
-                  ? { x: 0, opacity: 1 }
-                  : { y: 0, opacity: 1 }
+                : { y: 0, opacity: 1 }
             }
             exit={
               prefersReducedMotion
                 ? { opacity: 0 }
-                : isSideDocked
-                  ? { x: -32, opacity: 0 }
-                  : { y: '100%', opacity: 0.9 }
+                : { y: '100%', opacity: 0.92 }
             }
             transition={
               prefersReducedMotion
                 ? { duration: 0.01 }
-                : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0.42, ease: [0.22, 1, 0.36, 1] }
             }
             onClick={(e) => e.stopPropagation()}
-            className={
-              isSideDocked
-                ? `pointer-events-auto w-full h-[100dvh] max-h-[100dvh] rounded-none border-r shadow-2xl flex flex-col overflow-hidden pt-[max(0.5rem,env(safe-area-inset-top))] ${surfaceBg}`
-                : `w-full max-w-3xl mx-auto h-[100dvh] max-h-[100dvh] rounded-none border-0 shadow-2xl flex flex-col overflow-hidden pt-[max(0.5rem,env(safe-area-inset-top))] ${surfaceBg}`
-            }
+            className={`pointer-events-auto w-full ${
+              isSideDocked ? 'border-r' : 'max-w-3xl mx-auto'
+            } rounded-t-3xl border-t border-x shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] ${surfaceBg}`}
           >
-            {/* Full-height top spacing (no bottom-sheet handle cap) */}
+            {/* Resizable pull-up / pull-down drag handle bar */}
+            <SheetResizeHandle
+              {...resizableSheet.handleProps}
+              data-sefaria-drag-handle="true"
+              isDragging={resizableSheet.isDragging}
+              isDark={isDark}
+              label="სეფარიის ფანჯრის სიმაღლის შეცვლა"
+              className="min-h-[40px]"
+              barClassName={
+                resizableSheet.isDragging
+                  ? 'bg-[#1E4E79] dark:bg-[#7CB8F8]'
+                  : isDark
+                    ? 'bg-white/30 hover:bg-white/50'
+                    : 'bg-black/22 hover:bg-black/40'
+              }
+            />
 
             {/* Header Bar */}
             <header className="flex items-start justify-between gap-2 px-4 pb-3 pt-1 border-b border-black/10 dark:border-white/10 shrink-0">

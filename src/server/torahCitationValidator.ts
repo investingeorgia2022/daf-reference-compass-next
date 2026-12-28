@@ -1,7 +1,10 @@
 import { validateNavigateSourceArgs } from '../features/chavruta/sourceNavigation';
 import {
   classifyAndSegmentSourcePassage,
+  detectCanonicalWorkFamily,
+  hasCrossWorkTextMismatch,
   resolveOpinionEntryAttribution,
+  validateWorkAndSubSectionAttribution,
   type TorahAttributionStatus,
   type TorahPassageComposition,
 } from '../features/torahAi/torahOpinionAttribution';
@@ -116,7 +119,7 @@ export function sanitizeLeakedInternalTokens(
 }
 
 const PROSE_CANONICAL_REF_PATTERN =
-  /\b(?:(?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}(?:[ab]|:\d{1,3})?|(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|(?:Shulchan Aru?kh|Tur|Beit Yosef|Aruch HaShulchan|Arukh HaShulchan),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?|(?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3})\b/gi;
+  /(?:(?<![A-Za-z])(?:(?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}(?:[ab]|:\d{1,3})?|(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|(?:Shulchan Aru?kh|Tur|Beit Yosef|Aruch HaShulchan|Arukh HaShulchan),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|סעיף\s+קטן|seif\s+katan)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|(?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3}))(?=$|[\s.,;:!?()[\]{}—–-])/gi;
 
 /** Validates external URLs strictly against HTTPS Sefaria URLs (prevents javascript:/data: injection). */
 export function sanitizeSefariaUrl(raw: string | undefined | null, fallbackRef: string): string {
@@ -174,18 +177,50 @@ export function isQuoteSupportedBySource(
   });
 }
 
+const INT_TO_HE_ONES = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'];
+const INT_TO_HE_TENS = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'];
+
+function formatHebrewNumeral(n: number): string | undefined {
+  if (!Number.isInteger(n) || n < 1 || n > 99) return undefined;
+  if (n === 15) return 'ט״ו';
+  if (n === 16) return 'ט״ז';
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  const raw = `${INT_TO_HE_TENS[tens] || ''}${INT_TO_HE_ONES[ones] || ''}`;
+  if (!raw) return undefined;
+  return raw.length === 1 ? `${raw}׳` : `${raw.slice(0, -1)}״${raw.slice(-1)}`;
+}
+
+function deriveSeifKatanLabel(canonicalRef: string, seif?: string): string | undefined {
+  const explicitSk = canonicalRef.match(/(?:ס["״']?ק|סעיף\s+קטן)\s*([\u0590-\u05FF]{1,3}["״׳']?)/);
+  if (explicitSk) return `ס״ק ${explicitSk[1]}`;
+  const explicitOt = canonicalRef.match(/אות\s*([\u0590-\u05FF]{1,3}["״׳']?)/);
+  if (explicitOt) return `אות ${explicitOt[1]}`;
+
+  if (!seif || !/^\d{1,2}$/.test(seif)) return undefined;
+  const num = Number(seif);
+  const heNum = formatHebrewNumeral(num);
+  if (!heNum) return undefined;
+
+  const family = detectCanonicalWorkFamily(canonicalRef);
+  if (family === 'mishnah_berurah') return `ס״ק ${heNum}`;
+  if (family === 'eliyah_rabbah' || family === 'kaf_hachayim') return `אות ${heNum}`;
+  return undefined;
+}
+
 export function parseRefMetadata(canonicalRef: string): {
   book: string;
   chapter?: string | undefined;
   daf?: string | undefined;
   siman?: string | undefined;
   seif?: string | undefined;
+  seifKatan?: string | undefined;
   localTalmud?: { tractateId: string; dafId: string } | undefined;
 } {
   const clean = canonicalRef.trim();
   const dafMatch = clean.match(/\b(\d{1,3}[ab])\b/i);
   const shulchanMatch = clean.match(
-    /(?:shulchan\s+aru?kh|orach\s+chayim|yoreh\s+deah|even\s+haezer|choshen\s+mishpat)[^0-9]*(\d{1,4})(?::(\d{1,3}))?/i,
+    /(?:shulchan\s+aru?kh|orach\s+chayim|yoreh\s+deah|even\s+haezer|choshen\s+mishpat|mishnah\s+berurah)[^0-9]*(\d{1,4})(?::(\d{1,3}))?/i,
   );
   const chapterVerseMatch = !shulchanMatch ? clean.match(/\b(\d{1,3}):(\d{1,3})\b/) : null;
   const chapterOnlyMatch =
@@ -205,11 +240,15 @@ export function parseRefMetadata(canonicalRef: string): {
     };
   }
 
+  const siman = shulchanMatch?.[1];
+  const seif = shulchanMatch?.[2];
+
   return {
     book,
     daf: dafMatch?.[1]?.toLowerCase(),
-    siman: shulchanMatch?.[1],
-    seif: shulchanMatch?.[2],
+    siman,
+    seif,
+    seifKatan: deriveSeifKatanLabel(clean, seif),
     chapter: chapterVerseMatch?.[1] ?? chapterOnlyMatch?.[1],
     localTalmud,
   };
@@ -316,20 +355,37 @@ function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSou
 }
 
 function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]): boolean {
-  const normalizedRef = normalizeForQuoteMatch(refText).replace(/\bshulchan arukh\b/g, 'shulchan arukh');
+  const normalizedRef = normalizeForQuoteMatch(refText);
+  const claimedFamily = detectCanonicalWorkFamily(refText);
+  const claimedSimanMatch = refText.match(/\b(\d{1,4})(?::\d{1,3})?\b/);
+  const claimedSiman = claimedSimanMatch?.[1];
+
   for (const src of retrieved) {
+    const srcFamily = detectCanonicalWorkFamily(`${src.canonicalRef} ${src.heRef || ''}`);
+
+    // For known halachic nosei keilim & Shulchan Arukh, strictly validate work family, siman, AND ס״ק/אות subsection.
+    if (claimedFamily !== 'other' && srcFamily !== 'other') {
+      if (claimedFamily !== srcFamily) continue;
+      if (claimedSiman && src.siman && claimedSiman !== src.siman) continue;
+      const check = validateWorkAndSubSectionAttribution({
+        claimedRef: refText,
+        sourceCanonicalRef: src.canonicalRef,
+        sourceHeRef: src.heRef,
+        sourceSeifKatan: src.seifKatan,
+        sourceSeif: src.seif,
+      });
+      if (!check.ok) continue;
+      return true;
+    }
+
     const hay = normalizeForQuoteMatch(
       [src.canonicalRef, src.heRef, src.book, src.daf, src.siman, src.seif ? `${src.siman}:${src.seif}` : '', src.enText, src.heText]
         .filter(Boolean)
         .join(' '),
     );
     if (hay.includes(normalizedRef)) return true;
-    // Allow matching canonical ref with or without Shulchan Arukh prefix when siman+seif matches
     const bareSection = normalizedRef.replace(/^shulchan aruk?h\s+/, '');
     if (bareSection.length >= 6 && hay.includes(bareSection)) return true;
-    // Allow Mishnah Berurah siman reference when parent siman matches retrieved Mishnah Berurah
-    const mbMatch = normalizedRef.match(/^mishnah berurah\s+(\d+)/);
-    if (mbMatch && hay.includes(`mishnah berurah ${mbMatch[1]}`)) return true;
   }
   return false;
 }
@@ -375,6 +431,7 @@ function validateOpinionEntries(
   verifiedIds: Set<string>,
   citById: Map<string, VerifiedTorahCitation>,
   traditionBucket: 'sephardic' | 'ashkenazi' | 'shared' | 'disputed',
+  onAttributionMismatch?: (label: string) => void,
 ): TorahOpinionEntry[] {
   if (!Array.isArray(raw)) return [];
   const out: TorahOpinionEntry[] = [];
@@ -389,14 +446,53 @@ function validateOpinionEntries(
     const authority =
       cleanSafeText(rec['authority'], 120) || primaryCit.author || primaryCit.book;
     const workTitle = cleanSafeText(rec['workTitle'], 140) || primaryCit.book;
+    const rawLocation = cleanShortText(rec['location'], 120);
     const location =
-      cleanShortText(rec['location'], 120) ||
+      rawLocation ||
       (primaryCit.siman
-        ? primaryCit.seif
-          ? `${primaryCit.siman}:${primaryCit.seif}`
-          : primaryCit.siman
+        ? primaryCit.seifKatan
+          ? `${primaryCit.siman}:1 · ${primaryCit.seifKatan}`
+          : primaryCit.seif
+            ? `${primaryCit.siman}:${primaryCit.seif}`
+            : primaryCit.siman
         : primaryCit.daf || primaryCit.chapter || primaryCit.canonicalRef);
     const basis: TorahPositionBasis = rec['basis'] === 'explicit' ? 'explicit' : 'inferred';
+    const workSubCheck = validateWorkAndSubSectionAttribution({
+      claimedRef: `${workTitle} ${rawLocation || ''}`.trim(),
+      claimedAuthority: authority,
+      sourceCanonicalRef: primaryCit.canonicalRef,
+      sourceHeRef: primaryCit.heRef,
+      sourceSeifKatan: primaryCit.seifKatan,
+      sourceSeif: primaryCit.seif,
+    });
+    const rawOrigText = cleanShortText(rec['originalText'], 480);
+    const crossWorkMismatch =
+      hasCrossWorkTextMismatch({
+        sourceCanonicalRef: primaryCit.canonicalRef,
+        quotedOrClaimedText: `${explanation} ${rawOrigText || ''}`,
+      });
+
+    if (!workSubCheck.ok || crossWorkMismatch) {
+      const reason = crossWorkMismatch
+        ? `misattributed:${primaryCit.canonicalRef}`
+        : `${workSubCheck.reason}:${workTitle} ${rawLocation || ''}`.trim();
+      onAttributionMismatch?.(reason);
+      out.push({
+        authority,
+        workTitle,
+        location,
+        originalText: undefined,
+        explanation,
+        basis,
+        attributionStatus: 'uncertain',
+        passageComposition: 'uncertain',
+        excerptAuthority: 'other',
+        sourceIds,
+      });
+      if (out.length >= 4) break;
+      continue;
+    }
+
     const attribution = resolveOpinionEntryAttribution({
       authority,
       traditionBucket,
@@ -694,6 +790,7 @@ export function validateAndBuildTorahAnswer(params: {
   const droppedUnverifiedRefs: string[] = [];
   const verifiedCitations: VerifiedTorahCitation[] = [];
   const seenIds = new Set<string>();
+  const rejectedIds = new Set<string>();
 
   const rawCitations = Array.isArray(meta['citations'])
     ? (meta['citations'] as RawMetaCitation[])
@@ -716,14 +813,43 @@ export function validateAndBuildTorahAnswer(params: {
       continue;
     }
 
+    if (rawRef) {
+      const attrCheck = validateWorkAndSubSectionAttribution({
+        claimedRef: rawRef,
+        sourceCanonicalRef: matched.canonicalRef,
+        sourceHeRef: matched.heRef,
+        sourceSeifKatan: matched.seifKatan,
+        sourceSeif: matched.seif,
+      });
+      if (!attrCheck.ok) {
+        rejectedIds.add(matched.sourceId.toUpperCase());
+        droppedUnverifiedRefs.push(`${rawRef} (${attrCheck.reason})`);
+        continue;
+      }
+    }
+
     if (seenIds.has(matched.sourceId)) continue;
     seenIds.add(matched.sourceId);
 
     const requestedQuoteType: TorahQuoteType =
       rawCit.quoteType === 'direct' ? 'direct' : 'paraphrase';
-    const quotedText = cleanShortText(rawCit.quotedText, 480);
+    const quotedText =
+      cleanShortText(rawCit.quotedText, 480) ??
+      cleanShortText((rawCit as Record<string, unknown>)['quote'], 480);
+    const quoteCrossMismatch = hasCrossWorkTextMismatch({
+      sourceCanonicalRef: matched.canonicalRef,
+      quotedOrClaimedText: quotedText,
+    });
+    if (quoteCrossMismatch) {
+      const mismatchTag = `misattributed:${matched.canonicalRef}`;
+      if (!droppedUnverifiedRefs.includes(mismatchTag)) {
+        droppedUnverifiedRefs.push(mismatchTag);
+      }
+    }
     const quoteSupported =
-      requestedQuoteType === 'direct' && isQuoteSupportedBySource(quotedText, matched);
+      !quoteCrossMismatch &&
+      requestedQuoteType === 'direct' &&
+      isQuoteSupportedBySource(quotedText, matched);
     const finalQuoteType: TorahQuoteType = quoteSupported ? 'direct' : 'paraphrase';
 
     const rawKind = typeof rawCit.rulingKind === 'string' ? rawCit.rulingKind : '';
@@ -741,6 +867,7 @@ export function validateAndBuildTorahAnswer(params: {
       daf: matched.daf,
       siman: matched.siman,
       seif: matched.seif,
+      seifKatan: matched.seifKatan,
       author: matched.author,
       corpus: matched.corpus,
       tradition: matched.tradition,
@@ -764,6 +891,7 @@ export function validateAndBuildTorahAnswer(params: {
   if (verifiedCitations.length === 0 && params.retrievedSources.length > 0) {
     const inlineIds = inferUsedSourceIdsFromProse(prose, params.retrievedSources);
     for (const id of inlineIds) {
+      if (rejectedIds.has(id.toUpperCase())) continue;
       const matched = sourceById.get(id);
       if (!matched || seenIds.has(matched.sourceId)) continue;
       seenIds.add(matched.sourceId);
@@ -777,6 +905,7 @@ export function validateAndBuildTorahAnswer(params: {
         daf: matched.daf,
         siman: matched.siman,
         seif: matched.seif,
+        seifKatan: matched.seifKatan,
         author: matched.author,
         corpus: matched.corpus,
         tradition: matched.tradition,
@@ -838,29 +967,38 @@ export function validateAndBuildTorahAnswer(params: {
   const ashkenaziSourceIds = explicitAshkIds;
   const sephMeta = resolveLegacyTraditionStatus('sephardic', sephardic, sephardicSourceIds, citById);
   const ashkMeta = resolveLegacyTraditionStatus('ashkenazi', ashkenazi, ashkenaziSourceIds, citById);
+  const recordOpinionMismatch = (label: string) => {
+    if (label && !droppedUnverifiedRefs.includes(label)) {
+      droppedUnverifiedRefs.push(label);
+    }
+  };
   const sephardicEntries = validateOpinionEntries(
     rawOpinions['sephardicEntries'],
     verifiedIds,
     citById,
     'sephardic',
+    recordOpinionMismatch,
   );
   const ashkenaziEntries = validateOpinionEntries(
     rawOpinions['ashkenaziEntries'],
     verifiedIds,
     citById,
     'ashkenazi',
+    recordOpinionMismatch,
   );
   const sharedEntries = validateOpinionEntries(
     rawOpinions['sharedEntries'],
     verifiedIds,
     citById,
     'shared',
+    recordOpinionMismatch,
   );
   const disputedEntries = validateOpinionEntries(
     rawOpinions['disputedEntries'],
     verifiedIds,
     citById,
     'disputed',
+    recordOpinionMismatch,
   );
   const opinions: TorahTraditionComparison = {
     hasDifference: Boolean(

@@ -17,6 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { SheetResizeHandle, useResizableSheet } from "./useResizableSheet";
 import type { ChavrutaFootnote, TalmudSentence } from "../types/talmud";
 import {
   findMatchingChavrutaPassageId,
@@ -912,17 +913,20 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
               e.stopPropagation();
               handleJumpFootnote(itemId, tok.value);
             }}
-            className={`px-1 py-0.2 rounded text-[0.72em] font-bold font-sans transition-colors cursor-pointer border ${
+            data-tone={isSelected ? "amber" : undefined}
+            className={
               isSelected
-                ? "bg-[#8B4D18] text-[#FFFDF8] border-[#8B4D18]"
-                : hasNote
-                  ? isDark
-                    ? "bg-[#2B1F16] text-[#F5B951] border-[#C49A6C]/45 hover:bg-[#3A291D]"
-                    : "bg-[#F5EEDB] text-[#8B4D18] border-[#8B5A2B]/35 hover:bg-[#EADBC0]"
-                  : isDark
-                    ? "bg-transparent text-[#CBB89D] border-[#C49A6C]/20"
-                    : "bg-transparent text-[#6A4F38] border-[#8B5A2B]/20"
-            }`}
+                ? "crystal-corner-orb px-1.5 py-0.5 text-[0.72em] font-bold font-sans cursor-pointer"
+                : `px-1.5 py-0.2 rounded-full text-[0.72em] font-bold font-sans transition-colors cursor-pointer border ${
+                    hasNote
+                      ? isDark
+                        ? "bg-gradient-to-b from-[#2E313B] to-[#171920] text-[#DFC27C] border-[#D4A44A]/50 shadow-[inset_0_1px_0_rgba(218,190,128,0.25)] hover:brightness-110"
+                        : "bg-gradient-to-b from-[#FAF7F0] to-[#E6DFD1] text-[#6E4B16] border-[#C4983E]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:brightness-95"
+                      : isDark
+                        ? "bg-transparent text-[#CBB89D] border-[#D4A44A]/25"
+                        : "bg-transparent text-[#6A4F38] border-[#C4983E]/30"
+                  }`
+            }
             title={`הערה [${tok.value}]`}
           >
             [{tok.value}]
@@ -978,13 +982,9 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 onClick={onClose}
                 aria-label="פירוש חברותא დახურვა"
                 title="ხავრუთას ტექსტის დახურვა"
-                className={`min-h-[30px] min-w-[30px] shrink-0 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
-                  isDark
-                    ? "bg-[#251B14] border-[#C49A6C]/35 text-[#F6EFE4] hover:bg-[#31231A]"
-                    : "bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#22170E] hover:bg-[#F5EEDB]"
-                }`}
+                className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -1002,17 +1002,11 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
 
         <div
           data-chavruta-top-action-bar="true"
-          className={`flex w-full min-w-0 max-w-full flex-wrap items-center gap-1 rounded-xl px-1.5 py-1 border ${
-            isDark
-              ? "bg-gradient-to-b from-[#0E0A07]/92 to-[#1D150F]/82 border-[#C69E4B]/30 shadow-[inset_0_2px_5px_rgba(0,0,0,0.68),0_1px_0_rgba(245,185,81,0.12)]"
-              : "bg-gradient-to-b from-[#EFE3CA]/90 to-[#F9F2E4]/95 border-[#8B5A2B]/28 shadow-[inset_0_1px_4px_rgba(88,54,24,0.16),0_1px_0_rgba(255,255,255,0.75)]"
-          }`}
+          className="crystal-window-trough flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 rounded-2xl px-1.5 py-1"
         >
           {/* Isolated Chavruta Text-Only Zoom Controls */}
           <div
-            className={`inline-flex h-7 items-center rounded-lg border overflow-hidden ${
-              isDark ? "bg-[#251B14] border-[#C49A6C]/30" : "bg-[#FFFDF8] border-[#8B5A2B]/30"
-            }`}
+            className="inline-flex items-center gap-1 shrink-0"
             title="ხავრუთას ტექსტის ზომის შეცვლა (მხოლოდ ამ ველში)"
           >
             <button
@@ -1022,9 +1016,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 setLocalTextScale((s) => Number(Math.max(0.75, s - 0.1).toFixed(2)))
               }
               aria-label="ტექსტის დაპატარავება"
-              className={`h-full px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
-                isDark ? "text-[#E8D8C3] hover:bg-[#31231A]" : "text-[#4A2E1B] hover:bg-[#F5EEDB]"
-              }`}
+              className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -1033,11 +1025,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
               data-testid="chavruta-zoom-reset"
               onClick={() => setLocalTextScale(1)}
               aria-label="ტექსტის საწყისი ზომა"
-              className={`h-full px-1.5 text-[10.5px] font-mono font-bold tabular-nums border-x cursor-pointer ${
-                isDark
-                  ? "border-[#C49A6C]/20 text-[#F5B951]"
-                  : "border-[#8B5A2B]/20 text-[#8B4D18]"
-              }`}
+              className="crystal-action-orb h-7 px-2.5 text-[10.5px] font-mono font-bold tabular-nums justify-center cursor-pointer"
             >
               {Math.round(localTextScale * 100)}%
             </button>
@@ -1048,9 +1036,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                 setLocalTextScale((s) => Number(Math.min(2.2, s + 0.1).toFixed(2)))
               }
               aria-label="ტექსტის გადიდება"
-              className={`h-full px-1.5 flex items-center justify-center cursor-pointer transition-colors ${
-                isDark ? "text-[#E8D8C3] hover:bg-[#31231A]" : "text-[#4A2E1B] hover:bg-[#F5EEDB]"
-              }`}
+              className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -1062,6 +1048,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
               <button
                 type="button"
                 data-testid="chavruta-audio-he-btn"
+                data-tone={isHeSessionActive ? "amber" : undefined}
                 onClick={() => {
                   if (isHeSessionActive) {
                     void sefariaTtsEngine.togglePlayPause();
@@ -1070,13 +1057,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                   }
                 }}
                 aria-label="ებრაული აუდიო კითხვა"
-                className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
-                  isHeSessionActive
-                    ? "bg-[#8B4D18] border-[#C49A6C] text-[#FAF5EB]"
-                    : isDark
-                      ? "bg-[#251B14] border-[#C49A6C]/35 text-[#F5B951] hover:bg-[#31231A]"
-                      : "bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#8B4D18] hover:bg-[#F5EEDB]"
-                }`}
+                className="crystal-action-orb h-7 px-2.5 text-[11px] font-bold gap-1! whitespace-nowrap cursor-pointer"
                 title="მიმდინარე მონაკვეთის ებრაულად წაკითხვა"
               >
                 {isHeSessionPlaying ? (
@@ -1091,6 +1072,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
               <button
                 type="button"
                 data-testid="chavruta-audio-ka-btn"
+                data-tone={isKaSessionActive ? "emerald" : undefined}
                 onClick={() => {
                   if (isKaSessionActive) {
                     void sefariaTtsEngine.togglePlayPause();
@@ -1099,13 +1081,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                   }
                 }}
                 aria-label="ქართული აუდიო კითხვა"
-                className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
-                  isKaSessionActive
-                    ? "bg-[#0F5A48] border-[#5EEAD4]/60 text-[#F0FDFA]"
-                    : isDark
-                      ? "bg-[#172824] border-[#5EEAD4]/35 text-[#5EEAD4] hover:bg-[#1E3530]"
-                      : "bg-[#F0FDF9] border-[#0F766E]/35 text-[#0F766E] hover:bg-[#CCFBF1]"
-                }`}
+                className="crystal-action-orb h-7 px-2.5 text-[11px] font-bold gap-1! whitespace-nowrap cursor-pointer"
                 title="მიმდინარე მონაკვეთის ქართული თარგმანის წაკითხვა"
               >
                 {isKaSessionPlaying ? (
@@ -1120,17 +1096,10 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
 
           <button
             type="button"
+            data-tone={showGeorgian ? "sky" : undefined}
             onClick={() => setShowGeorgian((v) => !v)}
             aria-pressed={showGeorgian}
-            className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
-              showGeorgian
-                ? isDark
-                  ? "bg-[#38271B] border-[#C49A6C]/50 text-[#F5B951]"
-                  : "bg-[#EADBC0] border-[#8B5A2B]/40 text-[#4A2E1B]"
-                : isDark
-                  ? "bg-[#251B14] border-[#C49A6C]/25 text-[#CBB89D]"
-                  : "bg-[#FFFDF8] border-[#8B5A2B]/25 text-[#6A4F38]"
-            }`}
+            className="crystal-action-orb h-7 px-2.5 text-[11px] font-bold gap-1! whitespace-nowrap cursor-pointer"
             title="ქართული განმარტების ჩვენება / დამალვა"
           >
             <Languages className="w-3 h-3 shrink-0" />
@@ -1141,11 +1110,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
             <button
               type="button"
               onClick={toggleAllPassages}
-              className={`h-7 px-2 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                isDark
-                  ? "bg-[#251B14] hover:bg-[#31231A] border-[#C49A6C]/30 text-[#F6EFE4]"
-                  : "bg-[#FFFDF8] hover:bg-[#F5EEDB] border-[#8B5A2B]/30 text-[#22170E]"
-              }`}
+              className="crystal-action-orb h-7 px-2.5 text-[11px] font-bold gap-1! whitespace-nowrap cursor-pointer"
             >
               {anyExpanded ? "ყველას დაკეცვა" : "ყველას გაშლა"}
             </button>
@@ -1298,15 +1263,12 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
 
                   <div
                     data-chavruta-action-bar="true"
-                    className={`w-full min-w-0 flex items-center justify-end gap-1 flex-wrap rounded-xl px-1 py-0.5 border ${
-                      isDark
-                        ? "bg-gradient-to-b from-[#0E0A07]/92 to-[#1D150F]/82 border-[#C69E4B]/30 shadow-[inset_0_2px_5px_rgba(0,0,0,0.68),0_1px_0_rgba(245,185,81,0.12)]"
-                        : "bg-gradient-to-b from-[#EFE3CA]/90 to-[#F9F2E4]/95 border-[#8B5A2B]/28 shadow-[inset_0_1px_4px_rgba(88,54,24,0.16),0_1px_0_rgba(255,255,255,0.75)]"
-                    }`}
+                    className="crystal-window-trough w-full min-w-0 flex items-center justify-end gap-1 flex-wrap rounded-2xl px-1.5 py-1"
                   >
                     <button
                       type="button"
                       data-testid={`chavruta-passage-audio-he-${item.id}`}
+                      data-tone={activeHeAudio ? "amber" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         setActivePassageStateId(item.id);
@@ -1324,13 +1286,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                           : "ამ მონაკვეთის ებრაულად წაკითხვა"
                       }
                       title="ამ მონაკვეთის ებრაული აუდიო"
-                      className={`h-6 px-2 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                        activeHeAudio
-                          ? "bg-[#8B4D18] text-[#FAF5EB] border-[#C49A6C] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]"
-                          : isDark
-                            ? "bg-[#221710]/90 border-[#C69E4B]/32 text-[#F5C77E] hover:bg-[#332318]"
-                            : "bg-[#FFFBF2] border-[#8B5A2B]/28 text-[#7A3F10] hover:bg-[#EFE2C8]"
-                      }`}
+                      className="crystal-action-orb h-6 px-2 text-[10px] font-bold gap-1! whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {activeHeAudio && isThisAudioPlaying ? (
                         <Pause className="w-2.5 h-2.5 shrink-0" />
@@ -1343,6 +1299,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                     <button
                       type="button"
                       data-testid={`chavruta-passage-audio-ka-${item.id}`}
+                      data-tone={activeKaAudio ? "emerald" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         setActivePassageStateId(item.id);
@@ -1361,13 +1318,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                           : "ამ მონაკვეთის ქართულად წაკითხვა"
                       }
                       title="ამ მონაკვეთის ქართული აუდიო"
-                      className={`h-6 px-2 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                        activeKaAudio
-                          ? "bg-[#0F5A48] text-[#F0FDFA] border-[#5EEAD4]/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-                          : isDark
-                            ? "bg-[#142521]/90 border-[#5EEAD4]/32 text-[#7CEAD8] hover:bg-[#1C332E]"
-                            : "bg-[#F0FDF9] border-[#0F766E]/28 text-[#0F6B64] hover:bg-[#D2F7EC]"
-                      }`}
+                      className="crystal-action-orb h-6 px-2 text-[10px] font-bold gap-1! whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {activeKaAudio && isThisAudioPlaying ? (
                         <Pause className="w-2.5 h-2.5 shrink-0" />
@@ -1381,19 +1332,14 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                       <button
                         type="button"
                         data-testid={`chavruta-sync-daf-${item.id}`}
+                        data-tone={isActiveAnchor ? "amber" : undefined}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleFocusPassageOnDaf(item.id);
                         }}
                         aria-label="დაფზე მონიშვნა"
                         title="შესაბამისი ადგილის მონიშვნა ვილნის დაფზე"
-                        className={`h-6 w-6 rounded-lg border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                          isActiveAnchor
-                            ? "bg-[#8B4D18] text-[#FAF5EB] border-[#C49A6C]"
-                            : isDark
-                              ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#E8D8C3] hover:bg-[#332318]"
-                              : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE2C8]"
-                        }`}
+                        className="crystal-corner-orb h-6 w-6 shrink-0 cursor-pointer"
                       >
                         <Crosshair className="w-3 h-3" />
                       </button>
@@ -1402,6 +1348,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                     {hasFootnotes && (
                       <button
                         type="button"
+                        data-tone={footnotesOpen ? "sky" : undefined}
                         onClick={(e) => {
                           e.stopPropagation();
                           setExpandedFootnotes((prev) => ({
@@ -1409,15 +1356,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                             [item.id]: !prev[item.id],
                           }));
                         }}
-                        className={`h-6 px-2 rounded-lg border text-[10px] font-bold inline-flex items-center cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                          footnotesOpen
-                            ? isDark
-                              ? "bg-[#38271B] border-[#C69E4B]/55 text-[#F5B951]"
-                              : "bg-[#E7D5B4] border-[#8B5A2B]/42 text-[#4A2E1B]"
-                            : isDark
-                              ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#D6C2A5] hover:bg-[#332318]"
-                              : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#5E432C] hover:bg-[#EFE2C8]"
-                        }`}
+                        className="crystal-action-orb h-6 px-2 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                         title="שוליים והערות"
                       >
                         הערות ({footnotes.length})
@@ -1433,11 +1372,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                         }}
                         aria-label="მთელ ეკრანზე გახსნა"
                         title="მთელ ეკრანზე გახსნა"
-                        className={`h-6 w-6 rounded-lg border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                          isDark
-                            ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#E8D8C3] hover:bg-[#332318]"
-                            : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE2C8]"
-                        }`}
+                        className="crystal-corner-orb h-6 w-6 shrink-0 cursor-pointer"
                       >
                         <Maximize2 className="w-3 h-3" />
                       </button>
@@ -1450,11 +1385,7 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                         handleTogglePassage(item.id);
                       }}
                       aria-label={isExpanded ? "ჩაკეცვა" : "გაშლა"}
-                      className={`h-6 w-6 rounded-lg border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                        isDark
-                          ? "bg-[#221710]/90 border-[#C69E4B]/28 text-[#E8D8C3] hover:bg-[#332318]"
-                          : "bg-[#FFFBF2] border-[#8B5A2B]/25 text-[#4A2E1B] hover:bg-[#EFE2C8]"
-                      }`}
+                      className="crystal-corner-orb h-6 w-6 shrink-0 cursor-pointer"
                     >
                       {isExpanded ? (
                         <ChevronUp className="w-3 h-3" />
@@ -1650,7 +1581,8 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                             }));
                           }}
                           aria-expanded={footnotesOpen}
-                          className={`text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${accentText} hover:underline`}
+                          data-tone={footnotesOpen ? "sky" : undefined}
+                          className="crystal-action-orb h-7 px-2.5 text-[11px] font-bold gap-1.5! cursor-pointer"
                         >
                           <BookOpen className="w-3.5 h-3.5 shrink-0" />
                           <span dir="rtl" lang="he" style={HEBREW_SERIF_STYLE}>
@@ -1755,13 +1687,8 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                                 startChavrutaAudio(idx, "paragraph", "ka");
                               }
                             }}
-                            className={`px-2 py-0.5 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                              activeKaAudio
-                                ? "bg-[#0F5A48] border-[#5EEAD4]/60 text-[#F0FDFA]"
-                                : isDark
-                                  ? "bg-[#172824] border-[#5EEAD4]/30 text-[#5EEAD4] hover:bg-[#1E3530]"
-                                  : "bg-[#F0FDF9] border-[#0F766E]/30 text-[#0F766E] hover:bg-[#CCFBF1]"
-                            }`}
+                            data-tone={activeKaAudio ? "emerald" : undefined}
+                            className="crystal-action-orb h-6 px-2.5 text-[10.5px] font-bold gap-1! cursor-pointer"
                             title="ქართული თარგმანის აუდიო წაკითხვა"
                           >
                             {activeKaAudio && isThisAudioPlaying ? (
@@ -1807,11 +1734,8 @@ export const PerushChavrutaPanel: React.FC<PerushChavrutaPanelProps> = ({
                                 e.stopPropagation();
                                 void translatePassageKa(item, true);
                               }}
-                              className={`px-2 py-1 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                                isDark
-                                  ? "bg-[#1D130D] border-[#C49A6C]/35 text-[#F5B951]"
-                                  : "bg-[#FBF7F0] border-[#8B5A2B]/35 text-[#8B4D18]"
-                              }`}
+                              data-tone="amber"
+                              className="crystal-action-orb h-7 px-2.5 text-[11px] font-bold gap-1! cursor-pointer"
                             >
                               <RefreshCw className="w-3 h-3" />
                               <span>თარგმნა</span>
@@ -1884,15 +1808,10 @@ export const PerushChavrutaWindowHeader: React.FC<PerushChavrutaWindowHeaderProp
           type="button"
           data-testid="chavruta-split-view-toggle"
           aria-pressed={isSplitView}
+          data-tone={isSplitView ? "amber" : undefined}
           onClick={onToggleSplitView}
           title="გვერდიგვერდ — ვილნის დაფთან ერთად სპლიტ-ხედში ჩვენება"
-          className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-            isSplitView
-              ? "bg-[#8B4D18] text-[#FAF5EB] border-[#C49A6C]"
-              : isDark
-                ? "bg-[#251B14] border-[#C49A6C]/30 hover:bg-[#342419] text-[#F5B951]"
-                : "bg-[#FFFDF8] border-[#8B5A2B]/30 hover:bg-[#E7D8BD] text-[#4A2E1B]"
-          }`}
+          className="crystal-action-orb h-8 px-3 text-[11px] font-bold gap-1.5! whitespace-nowrap cursor-pointer"
         >
           <Columns3 className="w-3.5 h-3.5 shrink-0" />
           <span>გვერდიგვერდ</span>
@@ -1906,11 +1825,7 @@ export const PerushChavrutaWindowHeader: React.FC<PerushChavrutaWindowHeaderProp
           onClick={onToggleMinimize}
           aria-label="חברותא ჩაკეცვა"
           title="ფანჯრის ჩაკეცვა"
-          className={`min-h-[32px] min-w-[32px] rounded-lg border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-            isDark
-              ? "bg-[#251B14] border-[#C49A6C]/30 hover:bg-[#342419] text-[#FAF5EB]"
-              : "bg-[#FFFDF8] border-[#8B5A2B]/30 hover:bg-[#E7D8BD] text-[#22170E]"
-          }`}
+          className="crystal-corner-orb h-8 w-8 shrink-0 cursor-pointer"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
@@ -1922,11 +1837,7 @@ export const PerushChavrutaWindowHeader: React.FC<PerushChavrutaWindowHeaderProp
         onClick={onClose}
         aria-label="חברותא დახურვა"
         title="დახურვა"
-        className={`min-h-[32px] min-w-[32px] rounded-lg border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-          isDark
-            ? "bg-[#251B14] border-[#C49A6C]/30 hover:bg-[#342419] text-[#FAF5EB]"
-            : "bg-[#FFFDF8] border-[#8B5A2B]/30 hover:bg-[#E7D8BD] text-[#22170E]"
-        }`}
+        className="crystal-corner-orb h-8 w-8 shrink-0 cursor-pointer"
       >
         <X className="w-4 h-4" />
       </button>
@@ -1961,6 +1872,17 @@ export const PerushChavrutaDrawer: React.FC<PerushChavrutaDrawerProps> = ({
   onHighlightSentence,
   onOpenFullscreen,
 }) => {
+  const drawerSheet = useResizableSheet({
+    snapPoints: [0.3, 0.55, 0.96],
+    defaultRatio: 0.55,
+    closeThreshold: 0.18,
+    minRatio: 0.18,
+    maxRatio: 0.96,
+    onClose,
+    resetKey: open && !isMinimized && !isSplitView ? "open" : "closed",
+    enabled: open && !isMinimized && !isSplitView,
+  });
+
   useEffect(() => {
     if (!open || isMinimized || isSplitView || typeof window === "undefined") return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2001,11 +1923,7 @@ export const PerushChavrutaDrawer: React.FC<PerushChavrutaDrawerProps> = ({
             onClick={onToggleMinimize}
             aria-label="חברותא გაშლა"
             title="გაშლა"
-            className={`p-1 rounded-md border cursor-pointer transition-colors ${
-              isDark
-                ? "bg-[#251B14] border-[#C49A6C]/30 hover:bg-[#342419] text-[#F5B951]"
-                : "bg-[#F5EEDB] border-[#8B5A2B]/30 hover:bg-[#E7D8BD] text-[#4A2E1B]"
-            }`}
+            className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
           >
             <ChevronUp className="w-3.5 h-3.5" />
           </button>
@@ -2016,11 +1934,7 @@ export const PerushChavrutaDrawer: React.FC<PerushChavrutaDrawerProps> = ({
           onClick={onClose}
           aria-label="חברותא დახურვა"
           title="დახურვა"
-          className={`p-1 rounded-md border cursor-pointer transition-colors ${
-            isDark
-              ? "bg-[#251B14] border-[#C49A6C]/30 hover:bg-[#342419] text-[#FAF5EB]"
-              : "bg-[#F5EEDB] border-[#8B5A2B]/30 hover:bg-[#E7D8BD] text-[#22170E]"
-          }`}
+          className="crystal-corner-orb h-7 w-7 shrink-0 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -2037,7 +1951,7 @@ export const PerushChavrutaDrawer: React.FC<PerushChavrutaDrawerProps> = ({
   return createPortal(
     <div
       data-perush-chavruta-drawer="true"
-      className="fixed inset-x-0 top-0 bottom-[76px] z-[260] flex justify-end pointer-events-auto"
+      className="fixed inset-x-0 top-0 bottom-[76px] z-[260] flex items-end lg:items-stretch lg:justify-end pointer-events-auto"
     >
       {/* Subtle Backdrop (sits below z-[290] bottom dock so bottom dock stays clickable) */}
       <button
@@ -2047,17 +1961,34 @@ export const PerushChavrutaDrawer: React.FC<PerushChavrutaDrawerProps> = ({
         className="fixed inset-x-0 top-0 bottom-[76px] bg-black/40 backdrop-blur-[1.5px] cursor-pointer"
       />
 
-      {/* Right-side Slide-over Editorial Drawer */}
+      {/* Mobile bottom resizable sheet / Desktop right-side editorial drawer */}
       <aside
         role="dialog"
         aria-modal="true"
         aria-label="פירוש חברותא"
-        className={`relative z-10 w-full max-w-[540px] h-full flex flex-col border-l shadow-2xl ${
+        data-perush-sheet-height={String(Math.round(drawerSheet.ratio * 100))}
+        style={
+          {
+            "--sheet-h": drawerSheet.heightCss,
+            transition: drawerSheet.isDragging
+              ? "none"
+              : "height 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+          } as React.CSSProperties
+        }
+        className={`relative z-10 w-full lg:max-w-[540px] h-[var(--sheet-h)] max-h-full lg:h-full rounded-t-2xl lg:rounded-none flex flex-col border-t lg:border-t-0 lg:border-l shadow-2xl overflow-hidden ${
           isDark
             ? "bg-[#17100B] border-[#C49A6C]/30 text-[#F6EFE4]"
             : "bg-[#FBF7F0] border-[#8B5A2B]/30 text-[#22170E]"
         }`}
       >
+        <SheetResizeHandle
+          {...drawerSheet.handleProps}
+          data-perush-drag-handle="true"
+          isDragging={drawerSheet.isDragging}
+          isDark={isDark}
+          label="ხავრუთის ფანჯრის სიმაღლის შეცვლა"
+          className="lg:hidden min-h-[34px]"
+        />
         <PerushChavrutaWindowHeader
           tractateNameHe={tractateNameHe}
           tractateNameKa={tractateNameKa}

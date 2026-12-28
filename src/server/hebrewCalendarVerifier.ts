@@ -1,8 +1,22 @@
+export const CALENDAR_START_YEAR = 2020;
+export const CALENDAR_END_YEAR = 2080;
+
+export const CALENDAR_KNOWN_LIMITATIONS: readonly string[] = [
+  'UTC-only computation (does not apply local sunset / shkia boundary)',
+  'No geographic location or Israel vs. diaspora second-day distinction',
+  'Built-in halachic fast-day notes cover only 5 public fasts (10 Tevet, 17 Tammuz, 9 Av, 3 Tishri, 13 Adar)',
+  'Fixed Gregorian check window is limited to years 2020-2080',
+];
+
 export interface HebrewDateWeekdayAnalysis {
   found: boolean;
   month: string;
   day: number;
   yearsChecked: number;
+  yearRange: string;
+  timeZoneUsed: 'UTC';
+  outOfRange: boolean;
+  limitations: string[];
   possibleWeekdays: string[];
   impossibleWeekdays: string[];
   canFallOnShabbat: boolean;
@@ -100,7 +114,7 @@ const FAST_DAY_RULES: Array<{
 
 let cachedFormatter: Intl.DateTimeFormat | null = null;
 let cachedWeekdayTable: Map<string, Set<string>> | null = null;
-const YEARS_CHECKED = 60;
+const YEARS_CHECKED = CALENDAR_END_YEAR - CALENDAR_START_YEAR;
 
 function getHebrewFormatter(): Intl.DateTimeFormat {
   if (!cachedFormatter) {
@@ -119,7 +133,7 @@ function getWeekdayTable(): Map<string, Set<string>> {
   if (cachedWeekdayTable) return cachedWeekdayTable;
   const fmt = getHebrewFormatter();
   const table = new Map<string, Set<string>>();
-  const cursor = new Date("2020-01-01T12:00:00Z");
+  const cursor = new Date(`${CALENDAR_START_YEAR}-01-01T12:00:00Z`);
   const totalDays = 365 * YEARS_CHECKED + 15;
   for (let i = 0; i < totalDays; i += 1) {
     const parts = fmt.formatToParts(cursor);
@@ -162,22 +176,40 @@ export function normalizeHebrewMonthName(raw: unknown): string {
 export function verifyHebrewDateWeekdays(
   rawMonth: unknown,
   rawDay: unknown,
+  rawYear?: unknown,
 ): HebrewDateWeekdayAnalysis {
   const month = normalizeHebrewMonthName(rawMonth);
   const day = typeof rawDay === "number" ? Math.round(rawDay) : Number.parseInt(String(rawDay ?? ""), 10);
+  const parsedYear =
+    rawYear === undefined || rawYear === null || rawYear === ""
+      ? null
+      : typeof rawYear === "number"
+        ? Math.round(rawYear)
+        : Number.parseInt(String(rawYear), 10);
+  const outOfRange =
+    parsedYear !== null &&
+    Number.isFinite(parsedYear) &&
+    (parsedYear < CALENDAR_START_YEAR || parsedYear > CALENDAR_END_YEAR);
   const todayHebrewDate = getTodayHebrewDateLabel();
+  const baseMeta = {
+    yearsChecked: YEARS_CHECKED,
+    yearRange: `${CALENDAR_START_YEAR}-${CALENDAR_END_YEAR}`,
+    timeZoneUsed: "UTC" as const,
+    outOfRange,
+    limitations: [...CALENDAR_KNOWN_LIMITATIONS],
+    todayHebrewDate,
+  };
 
-  if (!month || !Number.isFinite(day) || day < 1 || day > 30) {
+  if (!month || !Number.isFinite(day) || day < 1 || day > 30 || outOfRange) {
     return {
       found: false,
       month: String(rawMonth ?? ""),
       day: Number.isFinite(day) ? day : 0,
-      yearsChecked: YEARS_CHECKED,
       possibleWeekdays: [],
       impossibleWeekdays: [],
       canFallOnShabbat: false,
       canFallOnFriday: false,
-      todayHebrewDate,
+      ...baseMeta,
     };
   }
 
@@ -202,12 +234,11 @@ export function verifyHebrewDateWeekdays(
     found: possibleWeekdays.length > 0,
     month,
     day,
-    yearsChecked: YEARS_CHECKED,
     possibleWeekdays,
     impossibleWeekdays,
     canFallOnShabbat: weekdaysSet.has("Saturday"),
     canFallOnFriday: weekdaysSet.has("Friday"),
-    todayHebrewDate,
+    ...baseMeta,
     ...(rule
       ? {
           halachicNote: rule.halachicNote,
@@ -269,7 +300,8 @@ export function buildCalendarFactBlockForQuery(text: string): {
       `- Can fall on Shabbat (Saturday)? ${check.canFallOnShabbat ? "YES" : "NO — NEVER under the fixed Hebrew calendar."}`,
       `- Can fall on Friday? ${check.canFallOnFriday ? "YES" : "NO"}`,
       `- Verified Halachic Fact: ${rule.halachicNote}`,
-      `INSTRUCTION: Present this verified calendar reality FIRST and clearly (never say it postpones to Sunday when it cannot or does not!). Verify exact Hebrew wording via Sefaria before quoting verbatim.`,
+      `- Known Calendar Limitations (DISCLOSE HONESTLY): ${check.limitations.join(" ")}`,
+      `INSTRUCTION: Present this verified calendar reality FIRST and clearly (never say it postpones to Sunday when it cannot or does not!). Explicitly note the UTC / ${check.yearRange} / sunset-and-location / Israel-vs-diaspora limitations whenever relevant to the user's question. Verify exact Hebrew wording via Sefaria before quoting verbatim.`,
     ].join("\n"),
     recommendedRefs: rule.recommendedRefs,
   };

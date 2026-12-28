@@ -14,6 +14,7 @@ import {
   HardDrive,
   Image as ImageIcon,
   Info,
+  Library,
   Link2,
   Maximize2,
   MessageSquareText,
@@ -84,7 +85,13 @@ import {
   validateAndParseSourceRef,
   type ValidatedSourceTarget,
 } from './sourceNavigation';
+import {
+  buildTalmudSefariaRef,
+  DAF_SEFARIA_FULL_EVENT,
+  dispatchOpenFullSefariaRef,
+} from '../../talmud/components/DafSefariaSlideUpDrawer';
 import { useGeminiLiveChavruta } from './useGeminiLiveChavruta';
+import { getChavrutaWorkStageLabel } from './chavrutaProtocol';
 import { useChavrutaRoom } from './useChavrutaRoom';
 import {
   ChavrutaGroupRoomWorkspace,
@@ -578,11 +585,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       if (!validated.ok) return;
 
       const currentCtx = passageContextRef.current;
-      // Deduplicate against already-active Talmud daf, active embedded Sefaria ref, or in-flight request.
+      // When Sefaria is explicitly requested, always allow opening/refreshing the embedded
+      // Sefaria split-view even if the same Talmud daf is already open locally.
+      const isExplicitSefaria = validated.kind === 'sefaria';
       if (
-        isSameActiveSource(validated, currentCtx.tractateId, currentCtx.dafId) ||
-        activeEmbeddedKeyRef.current === validated.canonicalKey ||
-        pendingNavRef.current?.canonicalKey === validated.canonicalKey
+        !isExplicitSefaria &&
+        (isSameActiveSource(validated, currentCtx.tractateId, currentCtx.dafId) ||
+          activeEmbeddedKeyRef.current === validated.canonicalKey ||
+          pendingNavRef.current?.canonicalKey === validated.canonicalKey)
       ) {
         return;
       }
@@ -597,7 +607,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         setExternalSefariaTarget(null);
         setFallbackReason(null);
         pendingNavRef.current = validated;
-        if (!validated.localTalmud && result !== 'pending') {
+        if ((!validated.localTalmud || isExplicitSefaria) && result !== 'pending') {
           activeEmbeddedKeyRef.current = validated.canonicalKey;
           pendingNavRef.current = null;
           liveSyncRef.current?.(
@@ -623,6 +633,45 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   });
   const liveSyncRef = useRef<typeof live.syncSourceContext | null>(null);
   liveSyncRef.current = live.syncSourceContext;
+
+  const handleOpenFullSefaria = useCallback(() => {
+    const verifiedRef = live.lastSourceVerification?.ref?.trim();
+    const fallbackDafRef =
+      passageContext.tractateId && passageContext.dafId
+        ? buildTalmudSefariaRef(passageContext.tractateId, passageContext.dafId)
+        : '';
+    const targetRef = verifiedRef || fallbackDafRef;
+    const returnLabelKa = passageContext.folioLabel || undefined;
+    if (targetRef) {
+      dispatchOpenFullSefariaRef(targetRef, returnLabelKa);
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(DAF_SEFARIA_FULL_EVENT, { detail: { returnLabelKa } })
+      );
+    }
+  }, [
+    live.lastSourceVerification?.ref,
+    passageContext.tractateId,
+    passageContext.dafId,
+    passageContext.folioLabel,
+  ]);
+
+  // Keep the active line/word cursor silently synced while connected so "start from here" always targets the exact line.
+  useEffect(() => {
+    if (live.connectionStatus !== 'connected') return;
+    live.syncCursorContext(passageContext);
+  }, [
+    live.connectionStatus,
+    live.syncCursorContext,
+    passageContext,
+    passageContext.tractateId,
+    passageContext.dafId,
+    passageContext.activeSection,
+    passageContext.selectedHotspotWord,
+    passageContext.selectedLineTextHe,
+  ]);
 
   // ---- Multi-user Zoom-style Chavruta Group Rooms ----
   const [showGroupRooms, setShowGroupRooms] = useState(false);
@@ -1944,6 +1993,21 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
+              data-testid="chavruta-open-full-sefaria-btn"
+              onClick={handleOpenFullSefaria}
+              aria-label="სეფარია"
+              title={
+                live.lastSourceVerification?.ref
+                  ? `სრული სეფარია: ${live.lastSourceVerification.ref}`
+                  : 'სრული სეფარიის გვერდი (ქართული)'
+              }
+              className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-[#D4A44A]/70 bg-gradient-to-b from-[#282b34]/95 to-[#111319]/98 px-1.5 text-[10px] font-bold text-[#F5E6BE] hover:brightness-115 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Library className="h-3 w-3 shrink-0 text-[#DFC27C]" aria-hidden="true" />
+              <span>სეფარია</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setFloatingSize(null);
                 setIsFloatingCompact((v) => !v);
@@ -2384,6 +2448,21 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               <div className="flex shrink-0 items-center gap-1 pr-0.5">
                 <button
                   type="button"
+                  data-testid="chavruta-open-full-sefaria-btn"
+                  onClick={handleOpenFullSefaria}
+                  aria-label="სეფარია"
+                  title={
+                    live.lastSourceVerification?.ref
+                      ? `სრული სეფარია: ${live.lastSourceVerification.ref}`
+                      : 'სრული სეფარიის გვერდი (ქართული)'
+                  }
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#D4A44A]/75 bg-gradient-to-b from-[#282b34]/95 to-[#111319]/98 px-1.5 text-[10px] font-bold text-[#F5E6BE] hover:brightness-115 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/80"
+                >
+                  <Library className="h-3 w-3 shrink-0 text-[#DFC27C]" aria-hidden="true" />
+                  <span>სეფარია</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => void handleStudyPassage()}
                   aria-label="Open passage study"
                   title="Study this passage"
@@ -2430,19 +2509,36 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => void handleStudyPassage()}
-                aria-label="Open passage study"
-                title="Study this passage"
-                className="relative flex h-full w-[66px] sm:w-[78px] shrink-0 items-center justify-center text-[#ffde84] hover:brightness-125 transition-[filter] cursor-pointer"
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,198,74,0.34)_0%,transparent_72%)]"
-                />
-                <BookOpen className="relative h-5 w-5 sm:h-6 sm:w-6 drop-shadow-[0_0_12px_rgba(255,212,96,0.95)]" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="chavruta-open-full-sefaria-btn"
+                  onClick={handleOpenFullSefaria}
+                  aria-label="სეფარია"
+                  title={
+                    live.lastSourceVerification?.ref
+                      ? `სრული სეფარია: ${live.lastSourceVerification.ref}`
+                      : 'სრული სეფარიის გვერდი (ქართული)'
+                  }
+                  className="mr-1.5 inline-flex h-[30px] shrink-0 items-center gap-1 rounded-full border border-[#D4A44A]/75 bg-gradient-to-b from-[#282b34]/95 to-[#111319]/98 px-2.5 text-[11px] font-bold text-[#F5E6BE] shadow-[inset_0_1px_1px_rgba(255,235,175,0.28),0_2px_6px_rgba(0,0,0,0.45)] hover:brightness-115 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/80"
+                >
+                  <Library className="h-3.5 w-3.5 shrink-0 text-[#DFC27C]" aria-hidden="true" />
+                  <span>სეფარია</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleStudyPassage()}
+                  aria-label="Open passage study"
+                  title="Study this passage"
+                  className="relative flex h-full w-[66px] sm:w-[78px] shrink-0 items-center justify-center text-[#ffde84] hover:brightness-125 transition-[filter] cursor-pointer"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,198,74,0.34)_0%,transparent_72%)]"
+                  />
+                  <BookOpen className="relative h-5 w-5 sm:h-6 sm:w-6 drop-shadow-[0_0_12px_rgba(255,212,96,0.95)]" />
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -3315,11 +3411,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                   </div>
                 )}
 
-                {/* Compact Status / Reconnect / Snapshot Notice Strip */}
+                {/* Compact Status / Reconnect / Snapshot / Verification Notice Strip */}
                 {!stageFullscreen &&
                   (live.errorMessage ||
                     live.connectionStatus === 'go_away' ||
                     live.connectionStatus === 'idle_timeout' ||
+                    live.showThinkingHint ||
+                    (live.workStage !== 'idle' && live.workStage !== 'completed') ||
+                    live.lastSourceVerification ||
                     live.statusMessage ||
                     snapshotNotice) && (
                     <div
@@ -3332,33 +3431,90 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                             : 'border-amber-200/18 bg-[#141928]/70 text-amber-100/80'
                       }`}
                     >
-                      <span dir="auto" className="min-w-0 leading-tight truncate">
-                        {snapshotNotice || live.errorMessage || live.statusMessage}
+                      <span dir="auto" className="min-w-0 leading-tight truncate flex items-center gap-1.5">
+                        {live.workStage !== 'idle' &&
+                          live.workStage !== 'completed' &&
+                          getChavrutaWorkStageLabel(live.workStage, activeLang) && (
+                            <span
+                              className={`shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                live.workStage === 'failed'
+                                  ? 'bg-rose-500/20 text-rose-200'
+                                  : live.workStage === 'streaming'
+                                    ? 'bg-emerald-500/20 text-emerald-200'
+                                    : 'bg-amber-400/20 text-amber-200'
+                              }`}
+                            >
+                              {getChavrutaWorkStageLabel(live.workStage, activeLang)}
+                            </span>
+                          )}
+                        <span className="truncate">
+                          {snapshotNotice || live.errorMessage || live.statusMessage}
+                        </span>
                         {!snapshotNotice && live.connectionStatus === 'connected' && (
-                          <span className="ml-1.5 text-[9.5px] text-amber-200/60 tabular-nums">
+                          <span className="shrink-0 text-[9.5px] text-amber-200/60 tabular-nums">
                             Idle {live.idleSecondsLeft}s
                           </span>
                         )}
                         {!snapshotNotice &&
                           live.connectionStatus === 'go_away' &&
                           live.goAwaySecondsLeft !== null && (
-                            <span className="ml-1.5 text-[9.5px] font-bold text-amber-300 tabular-nums">
+                            <span className="shrink-0 text-[9.5px] font-bold text-amber-300 tabular-nums">
                               ({live.goAwaySecondsLeft}s)
                             </span>
                           )}
                       </span>
-                      {(live.connectionStatus === 'go_away' ||
-                        live.connectionStatus === 'idle_timeout' ||
-                        live.connectionStatus === 'error') && (
-                        <button
-                          type="button"
-                          onClick={() => void live.connect()}
-                          className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-300/50 bg-amber-400/20 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-400/30 cursor-pointer"
-                        >
-                          <RefreshCw className="h-2.5 w-2.5" />
-                          <span>Reconnect</span>
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {live.lastSourceVerification && (
+                          <span
+                            title={
+                              [
+                                live.lastSourceVerification.ref,
+                                live.lastSourceVerification.versionTitle,
+                                live.lastSourceVerification.reason,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            }
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                              live.lastSourceVerification.verificationStatus === 'verified'
+                                ? 'border-emerald-400/40 bg-emerald-950/50 text-emerald-200'
+                                : live.lastSourceVerification.verificationStatus === 'partially_verified'
+                                  ? 'border-amber-400/40 bg-amber-950/50 text-amber-200'
+                                  : 'border-rose-400/40 bg-rose-950/50 text-rose-200'
+                            }`}
+                          >
+                            <span>
+                              {live.lastSourceVerification.verificationStatus === 'verified'
+                                ? 'Verified'
+                                : live.lastSourceVerification.verificationStatus === 'partially_verified'
+                                  ? 'Partially verified'
+                                  : 'Unverified'}
+                            </span>
+                            {live.lastSourceVerification.url && live.lastSourceVerification.ref && (
+                              <a
+                                href={live.lastSourceVerification.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="underline decoration-dotted hover:text-white truncate max-w-[110px]"
+                              >
+                                {live.lastSourceVerification.ref}
+                              </a>
+                            )}
+                          </span>
+                        )}
+                        {(live.connectionStatus === 'go_away' ||
+                          live.connectionStatus === 'idle_timeout' ||
+                          live.connectionStatus === 'error') && (
+                          <button
+                            type="button"
+                            onClick={() => void live.connect()}
+                            className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-300/50 bg-amber-400/20 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-400/30 cursor-pointer"
+                          >
+                            <RefreshCw className="h-2.5 w-2.5" />
+                            <span>Reconnect</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
               </div>

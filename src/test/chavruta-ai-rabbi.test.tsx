@@ -1107,7 +1107,7 @@ describe('navigate_to_source validation and server bridge', () => {
     );
 
     const contextSyncMessages = ws.sent.filter(
-      (m) => m['type'] === 'text_realtime' && String(m['text']).includes('Shabbat 31a')
+      (m) => m['type'] === 'silent_context' && String(m['text']).includes('Shabbat 31a')
     );
     expect(contextSyncMessages).toHaveLength(1);
 

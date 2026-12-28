@@ -232,6 +232,26 @@ export interface TorahAiStrings {
   chavrutaLoadDiscussion: string;
   chavrutaDeleteDiscussion: string;
   chavrutaSignInNote: string;
+  // Premium redesign chrome labels
+  navDashboard: string;
+  navTorah: string;
+  navChavruta: string;
+  navAiRabbi: string;
+  navHalacha: string;
+  navSettings: string;
+  navAdmin: string;
+  navAccount: string;
+  brandSubtitle: string;
+  myQuestionsTitle: string;
+  myQuestionsEmpty: string;
+  welcomeHeadline: string;
+  welcomeSubtitle: string;
+  statusOnline: string;
+  statusOffline: string;
+  statusSourceGrounded: string;
+  footerTagline: string;
+  toggleThemeLight: string;
+  toggleThemeDark: string;
 }
 
 const KA_STRINGS: TorahAiStrings = {
@@ -513,6 +533,25 @@ const KA_STRINGS: TorahAiStrings = {
   chavrutaLoadDiscussion: 'გახსნა',
   chavrutaDeleteDiscussion: 'წაშლა',
   chavrutaSignInNote: 'დისკუსიების შესანახად შედით ანგარიშში.',
+  navDashboard: 'მთავარი',
+  navTorah: 'თორა',
+  navChavruta: 'ხავრუთა',
+  navAiRabbi: 'AI Rabbi',
+  navHalacha: 'ჰალახა',
+  navSettings: 'პარამეტრები',
+  navAdmin: 'ადმინი',
+  navAccount: 'ანგარიში',
+  brandSubtitle: 'Learn · Ask · Discover',
+  myQuestionsTitle: 'ჩემი კითხვები',
+  myQuestionsEmpty: 'აქ გამოჩნდება თქვენი კითხვების ისტორია',
+  welcomeHeadline: 'კეთილი იყოს თქვენი მობრძანება თორა AI-ში!',
+  welcomeSubtitle: 'დასვით თქვენი კითხვა და მიიღეთ სარწმუნო, წყაროებზე დაფუძნებული პასუხი.',
+  statusOnline: 'ონლაინი',
+  statusOffline: 'ოფლაინი',
+  statusSourceGrounded: 'წყაროებზე დაფუძნებული პასუხები',
+  footerTagline: 'სიბრძნე ყოველ დღე',
+  toggleThemeLight: 'ნათელი რეჟიმი',
+  toggleThemeDark: 'მუქი რეჟიმი',
 };
 
 const HE_STRINGS: TorahAiStrings = {
@@ -794,6 +833,25 @@ const HE_STRINGS: TorahAiStrings = {
   chavrutaLoadDiscussion: 'טען',
   chavrutaDeleteDiscussion: 'מחיקה',
   chavrutaSignInNote: 'התחברו כדי לשמור ולשחזר דיונים.',
+  navDashboard: 'ראשי',
+  navTorah: 'תורה',
+  navChavruta: 'חברותא',
+  navAiRabbi: 'AI Rabbi',
+  navHalacha: 'הלכה',
+  navSettings: 'הגדרות',
+  navAdmin: 'ניהול',
+  navAccount: 'חשבון',
+  brandSubtitle: 'ללמוד · לשאול · לגלות',
+  myQuestionsTitle: 'השאלות שלי',
+  myQuestionsEmpty: 'כאן תופיע היסטוריית השאלות שלך',
+  welcomeHeadline: 'ברוכים הבאים לתורה AI!',
+  welcomeSubtitle: 'שאלו כל שאלה בתורה ובהלכה וקבלו תשובה מבוססת מקורות.',
+  statusOnline: 'מקוון',
+  statusOffline: 'לא מקוון',
+  statusSourceGrounded: 'תשובות מבוססות מקורות',
+  footerTagline: 'חוכמה בכל יום',
+  toggleThemeLight: 'מצב בהיר',
+  toggleThemeDark: 'מצב כהה',
 };
 
 const EN_STRINGS: TorahAiStrings = {
@@ -1075,6 +1133,25 @@ const EN_STRINGS: TorahAiStrings = {
   chavrutaLoadDiscussion: 'Open',
   chavrutaDeleteDiscussion: 'Delete',
   chavrutaSignInNote: 'Sign in to save and resume discussions.',
+  navDashboard: 'Dashboard',
+  navTorah: 'Torah',
+  navChavruta: 'Chavruta',
+  navAiRabbi: 'AI Rabbi',
+  navHalacha: 'Halacha',
+  navSettings: 'Settings',
+  navAdmin: 'Admin',
+  navAccount: 'Account',
+  brandSubtitle: 'Learn · Ask · Discover',
+  myQuestionsTitle: 'My Questions',
+  myQuestionsEmpty: 'Your question history will appear here',
+  welcomeHeadline: 'Welcome to Torah AI!',
+  welcomeSubtitle: 'Ask a Torah or halachic question and receive a source-grounded answer.',
+  statusOnline: 'Online',
+  statusOffline: 'Offline',
+  statusSourceGrounded: 'Source-grounded answers',
+  footerTagline: 'Wisdom every day',
+  toggleThemeLight: 'Light mode',
+  toggleThemeDark: 'Dark mode',
 };
 
 export function getTorahAiStrings(lang: TorahAiLang): TorahAiStrings {

@@ -51,6 +51,7 @@ describe('TorahAiWorkspace RTL, Georgian i18n, and SSE flow', () => {
     expect(container.textContent).toContain('ინტერაქტიული თორის AI რაბი');
     expect(container.textContent).toContain('სტუმრის რეჟიმი');
 
+    fireEvent.click(getByTestId('torah-lang-dropdown'));
     fireEvent.click(getByTestId('torah-lang-he'));
     expect(root.getAttribute('dir')).toBe('rtl');
     expect(container.textContent).toContain('רב AI אינטראקטיבי לתורה');
@@ -162,6 +163,8 @@ describe('TorahAiWorkspace RTL, Georgian i18n, and SSE flow', () => {
       />,
     );
 
+    expect(getByTestId('torah-source-he-text-S1').getAttribute('dir')).toBe('rtl');
+    fireEvent.click(getByText('Hide Hebrew'));
     expect(queryByTestId('torah-source-he-text-S1')).toBeNull();
     fireEvent.click(getByText('Original Hebrew'));
     expect(getByTestId('torah-source-he-text-S1').getAttribute('dir')).toBe('rtl');

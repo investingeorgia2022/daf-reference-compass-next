@@ -63,6 +63,29 @@ import {
   type ChavrutaVoiceName,
   type RabbiState,
 } from './chavrutaTypes';
+import {
+  CursorSyncGuard,
+  DEFAULT_CURSOR_DEBOUNCE_MS,
+  DEFAULT_THINKING_UI_THRESHOLD_MS,
+  RequestGenerationTracker,
+  SpokenWaitGuard,
+  chavrutaTelemetry,
+  routeChavrutaIntent,
+  type ChavrutaWorkStage,
+  type SourceVerificationStatus,
+} from './chavrutaProtocol';
+
+export interface ChavrutaSourceVerificationInfo {
+  found: boolean;
+  verificationStatus: SourceVerificationStatus;
+  ref?: string;
+  url?: string;
+  versionTitle?: string;
+  retrievedAt?: string;
+  decision?: string;
+  reason?: string;
+  requestId?: string;
+}
 
 export const CHAVRUTA_LIVE_WS_PATH = '/api/chavruta/live-ws';
 export const DEFAULT_CHAVRUTA_LIVE_WS_RELAY_URL =
@@ -97,7 +120,27 @@ type ServerInboundEvent =
       topic?: unknown;
       prompt?: unknown;
     }
-  | { type: 'silent_context_ack' }
+  | { type: 'silent_context_ack'; accepted?: unknown; reason?: unknown; sequence?: unknown }
+  | {
+      type: 'work_stage';
+      stage?: unknown;
+      requestId?: unknown;
+      generationId?: unknown;
+      intent?: unknown;
+    }
+  | {
+      type: 'source_verification';
+      requestId?: unknown;
+      generationId?: unknown;
+      found?: unknown;
+      verificationStatus?: unknown;
+      ref?: unknown;
+      url?: unknown;
+      versionTitle?: unknown;
+      retrievedAt?: unknown;
+      decision?: unknown;
+      reason?: unknown;
+    }
   | { type: 'interaction_status'; status?: unknown }
   | { type: 'level_updated'; level?: unknown; method?: unknown }
   | { type: 'interrupted' }
@@ -105,6 +148,25 @@ type ServerInboundEvent =
   | { type: 'go_away'; timeLeft?: unknown }
   | { type: 'error'; message?: unknown; code?: unknown }
   | { type: 'closed'; code?: unknown; reason?: unknown };
+
+const VALID_WORK_STAGES = new Set<ChavrutaWorkStage>([
+  'idle',
+  'thinking',
+  'retrieving',
+  'verifying',
+  'streaming',
+  'completed',
+  'failed',
+  'cancelled',
+]);
+
+function isValidWorkStage(value: unknown): value is ChavrutaWorkStage {
+  return typeof value === 'string' && VALID_WORK_STAGES.has(value as ChavrutaWorkStage);
+}
+
+function isValidVerificationStatus(value: unknown): value is SourceVerificationStatus {
+  return value === 'verified' || value === 'partially_verified' || value === 'unverified';
+}
 
 function isValidRabbiState(value: unknown): value is RabbiState {
   return typeof value === 'string' && (RABBI_STATES as readonly string[]).includes(value);
@@ -246,6 +308,11 @@ export interface UseGeminiLiveChavrutaResult {
     refLabel: string,
     sourceKey: string
   ) => void;
+  syncCursorContext: (context: ChavrutaPassageContext) => void;
+  workStage: ChavrutaWorkStage;
+  showThinkingHint: boolean;
+  lastSourceVerification: ChavrutaSourceVerificationInfo | null;
+  activeTopicId: string;
   dafSyncEnabled: boolean;
   setDafSyncEnabled: (enabled: boolean) => void;
   activeFocusLabel: string | null;
@@ -355,6 +422,11 @@ export function useGeminiLiveChavruta(
   const [transcript, setTranscript] = useState<ChavrutaTranscriptEntry[]>([]);
   const [dafSyncEnabled, setDafSyncEnabledState] = useState<boolean>(() => loadDafSyncEnabled());
   const [activeFocusLabel, setActiveFocusLabel] = useState<string | null>(null);
+  const [workStage, setWorkStage] = useState<ChavrutaWorkStage>('idle');
+  const [showThinkingHint, setShowThinkingHint] = useState<boolean>(false);
+  const [lastSourceVerification, setLastSourceVerification] =
+    useState<ChavrutaSourceVerificationInfo | null>(null);
+  const [activeTopicId, setActiveTopicId] = useState<string>('initial');
   const [attachedSources, setAttachedSources] = useState<AttachedContextSource[]>(() =>
     loadSavedContextSources()
   );
@@ -401,6 +473,19 @@ export function useGeminiLiveChavruta(
   const interactionInProgressRef = useRef<boolean>(false);
   const dafSyncEnabledRef = useRef<boolean>(dafSyncEnabled);
   const attachedSourcesRef = useRef<AttachedContextSource[]>(attachedSources);
+  const genTrackerRef = useRef<RequestGenerationTracker>(new RequestGenerationTracker());
+  const cursorGuardRef = useRef<CursorSyncGuard>(new CursorSyncGuard());
+  const spokenWaitGuardRef = useRef<SpokenWaitGuard>(new SpokenWaitGuard());
+  const cursorSyncTimerRef = useRef<number | null>(null);
+  const lastCursorSignatureRef = useRef<string | null>(null);
+  const lastConfirmedCursorSigRef = useRef<string | null>(null);
+  const pendingCursorSigsRef = useRef<Map<number, string>>(new Map());
+  const pendingSourcePageKeyRef = useRef<string | null>(null);
+  const thinkingHintTimerRef = useRef<number | null>(null);
+  const activeTopicIdRef = useRef<string>('initial');
+  const cursorActiveForTopicRef = useRef<boolean>(true);
+  const hasConnectedOnceRef = useRef<boolean>(false);
+  const sessionIdRef = useRef<string>(makeId('sess'));
 
   activeLangRef.current = activeLang;
   passageContextRef.current = options.passageContext;
@@ -526,6 +611,26 @@ export function useGeminiLiveChavruta(
     } else {
       lastOverrideStateRef.current = null;
     }
+  }, []);
+
+  const clearThinkingHintTimer = useCallback(() => {
+    if (thinkingHintTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(thinkingHintTimerRef.current);
+      thinkingHintTimerRef.current = null;
+    }
+    setShowThinkingHint(false);
+  }, []);
+
+  const scheduleThinkingHintTimer = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (thinkingHintTimerRef.current !== null) {
+      window.clearTimeout(thinkingHintTimerRef.current);
+    }
+    setShowThinkingHint(false);
+    thinkingHintTimerRef.current = window.setTimeout(() => {
+      thinkingHintTimerRef.current = null;
+      setShowThinkingHint(true);
+    }, DEFAULT_THINKING_UI_THRESHOLD_MS);
   }, []);
 
   const setVoiceName = useCallback((voice: ChavrutaVoiceName) => {
@@ -693,6 +798,21 @@ export function useGeminiLiveChavruta(
         window.clearTimeout(sourceSyncTimerRef.current);
         sourceSyncTimerRef.current = null;
       }
+      if (cursorSyncTimerRef.current !== null) {
+        window.clearTimeout(cursorSyncTimerRef.current);
+        cursorSyncTimerRef.current = null;
+      }
+      clearThinkingHintTimer();
+      genTrackerRef.current.bumpGeneration();
+      spokenWaitGuardRef.current.reset();
+      pendingCursorSigsRef.current.clear();
+      setWorkStage('idle');
+      if (!preserveLangSwitch) {
+        cursorGuardRef.current.reset();
+        lastCursorSignatureRef.current = null;
+        lastConfirmedCursorSigRef.current = null;
+        setLastSourceVerification(null);
+      }
       lastSyncedSourceKeyRef.current = null;
       if (!preserveLangSwitch) {
         syncedRefLabelRef.current = null;
@@ -719,7 +839,7 @@ export function useGeminiLiveChavruta(
       setConnectionStatus('disconnected');
       setRabbiState('listening');
     },
-    [emitAudioLevel, finalizeStreamingTurns, stopMicInternal]
+    [clearThinkingHintTimer, emitAudioLevel, finalizeStreamingTurns, stopMicInternal]
   );
 
   const disconnect = useCallback(async () => {
@@ -769,12 +889,23 @@ export function useGeminiLiveChavruta(
       await disconnectInternal(pendingLangSwitchRef.current !== null);
     }
 
+    if (hasConnectedOnceRef.current) {
+      chavrutaTelemetry.recordReconnect();
+    }
+    hasConnectedOnceRef.current = true;
+    sessionIdRef.current = makeId('sess');
+    cursorGuardRef.current.reset();
+    lastCursorSignatureRef.current = null;
+    pendingCursorSigsRef.current.clear();
+
     manualDisconnectRef.current = false;
     receivedGoAwayRef.current = false;
     sessionReadyRef.current = false;
     greetingSentForSessionRef.current = false;
     setGoAwaySecondsLeft(null);
     setErrorMessage(null);
+    setWorkStage('thinking');
+    scheduleThinkingHintTimer();
     setStatusMessage('Connecting to Rabbi Avraham…');
     setConnectionStatus('connecting');
     applyAutoState('thinking');
@@ -987,8 +1118,75 @@ export function useGeminiLiveChavruta(
             break;
           }
 
-          case 'silent_context_ack':
+          case 'silent_context_ack': {
+            const seq = typeof msg.sequence === 'number' ? msg.sequence : null;
+            if (seq !== null) {
+              const sig = pendingCursorSigsRef.current.get(seq);
+              pendingCursorSigsRef.current.delete(seq);
+              if (msg.accepted === false) {
+                chavrutaTelemetry.recordStaleDiscard();
+              } else if (sig) {
+                lastConfirmedCursorSigRef.current = sig;
+              }
+            }
             break;
+          }
+
+          case 'work_stage': {
+            const gen = typeof msg.generationId === 'number' ? msg.generationId : null;
+            if (gen !== null && !genTrackerRef.current.isGenerationActive(gen)) {
+              chavrutaTelemetry.recordStaleDiscard();
+              break;
+            }
+            if (isValidWorkStage(msg.stage)) {
+              setWorkStage(msg.stage);
+              if (msg.stage === 'thinking' || msg.stage === 'retrieving' || msg.stage === 'verifying') {
+                if (thinkingHintTimerRef.current === null && !rabbiSpeakingRef.current) {
+                  scheduleThinkingHintTimer();
+                }
+              } else if (
+                msg.stage === 'streaming' ||
+                msg.stage === 'completed' ||
+                msg.stage === 'failed' ||
+                msg.stage === 'cancelled' ||
+                msg.stage === 'idle'
+              ) {
+                clearThinkingHintTimer();
+              }
+            }
+            break;
+          }
+
+          case 'source_verification': {
+            const gen = typeof msg.generationId === 'number' ? msg.generationId : null;
+            if (gen !== null && !genTrackerRef.current.isGenerationActive(gen)) {
+              chavrutaTelemetry.recordStaleDiscard();
+              break;
+            }
+            const status: SourceVerificationStatus = isValidVerificationStatus(msg.verificationStatus)
+              ? msg.verificationStatus
+              : msg.found === true
+                ? 'partially_verified'
+                : 'unverified';
+            setLastSourceVerification({
+              found: msg.found === true,
+              verificationStatus: status,
+              ...(typeof msg.ref === 'string' && msg.ref ? { ref: msg.ref } : {}),
+              ...(typeof msg.url === 'string' && msg.url ? { url: msg.url } : {}),
+              ...(typeof msg.versionTitle === 'string' && msg.versionTitle
+                ? { versionTitle: msg.versionTitle }
+                : {}),
+              ...(typeof msg.retrievedAt === 'string' && msg.retrievedAt
+                ? { retrievedAt: msg.retrievedAt }
+                : {}),
+              ...(typeof msg.decision === 'string' && msg.decision ? { decision: msg.decision } : {}),
+              ...(typeof msg.reason === 'string' && msg.reason ? { reason: msg.reason } : {}),
+              ...(typeof msg.requestId === 'string' && msg.requestId
+                ? { requestId: msg.requestId }
+                : {}),
+            });
+            break;
+          }
 
           case 'lookup_daf_source': {
             const callId = typeof msg.id === 'string' && msg.id.trim() ? msg.id.trim() : '';
@@ -1054,6 +1252,9 @@ export function useGeminiLiveChavruta(
 
           case 'interrupted':
             interactionInProgressRef.current = false;
+            clearThinkingHintTimer();
+            setWorkStage('cancelled');
+            genTrackerRef.current.bumpGeneration();
             playbackRef.current?.stopAndFlush();
             emitAudioLevel(0);
             emitBargeIn();
@@ -1076,6 +1277,8 @@ export function useGeminiLiveChavruta(
           case 'output_transcription':
             if (typeof msg.text === 'string' && msg.text) {
               const chunkText = msg.text;
+              clearThinkingHintTimer();
+              setWorkStage('streaming');
               readingSyncRef.current?.enqueueChunk(chunkText);
               appendOrMergeTranscript('rabbi', 'speech', chunkText, activeOutputTurnIdRef, false);
               if (!lastOverrideStateRef.current) {
@@ -1089,6 +1292,8 @@ export function useGeminiLiveChavruta(
 
           case 'audio':
             if (typeof msg.data === 'string' && msg.data) {
+              clearThinkingHintTimer();
+              setWorkStage('streaming');
               playbackRef.current?.enqueueBase64Pcm(msg.data);
             }
             break;
@@ -1099,14 +1304,23 @@ export function useGeminiLiveChavruta(
             if (!rabbiSpeakingRef.current) {
               if (interactionInProgressRef.current) {
                 applyAutoState('thinking');
+                setWorkStage('thinking');
               } else {
+                clearThinkingHintTimer();
+                setWorkStage('completed');
                 applyAutoState('listening');
               }
+            } else {
+              clearThinkingHintTimer();
+              setWorkStage('completed');
             }
             break;
 
           case 'error': {
             interactionInProgressRef.current = false;
+            clearThinkingHintTimer();
+            setWorkStage('failed');
+            chavrutaTelemetry.recordSessionError();
             sawError = true;
             window.clearTimeout(connectTimeout);
             const message =
@@ -1196,12 +1410,14 @@ export function useGeminiLiveChavruta(
     appendOrMergeTranscript,
     applyAutoState,
     applyManualToolState,
+    clearThinkingHintTimer,
     disconnectInternal,
     emitAnalyser,
     emitAudioLevel,
     emitBargeIn,
     finalizeStreamingTurns,
     handleCloseState,
+    scheduleThinkingHintTimer,
     sendWsJson,
     stopMicInternal,
     touchActivity,
@@ -1271,10 +1487,41 @@ export function useGeminiLiveChavruta(
       }
       touchActivity();
       finalizeStreamingTurns();
+
+      // Advance generation so in-flight results from an earlier turn cannot overwrite this turn.
+      const generationId = genTrackerRef.current.bumpGeneration();
+      const { requestId } = genTrackerRef.current.beginRequest('txt');
+      const decision = routeChavrutaIntent(text, {
+        currentTopicId: activeTopicIdRef.current,
+        hasActiveDafCursor: Boolean(passageContextRef.current?.tractateId && passageContextRef.current?.dafId),
+        cursorActiveForTopic: cursorActiveForTopicRef.current,
+        requestId,
+      });
+
+      if (decision.intent === 'topic_pivot') {
+        activeTopicIdRef.current = decision.topicId;
+        cursorActiveForTopicRef.current = false;
+        setActiveTopicId(decision.topicId);
+        setLastSourceVerification(null);
+      } else if (decision.intent === 'active_daf') {
+        cursorActiveForTopicRef.current = true;
+      }
+
       appendOrMergeTranscript('user', 'text', text);
       applyAutoState('thinking');
-      const sent = sendWsJson({ type: 'client_text', text });
+      setWorkStage('thinking');
+      scheduleThinkingHintTimer();
+
+      const sent = sendWsJson({
+        type: 'client_text',
+        text,
+        requestId,
+        generationId,
+        topicId: activeTopicIdRef.current,
+      });
       if (!sent) {
+        clearThinkingHintTimer();
+        setWorkStage('failed');
         setErrorMessage('Failed to send message.');
       }
       return sent;
@@ -1282,8 +1529,10 @@ export function useGeminiLiveChavruta(
     [
       appendOrMergeTranscript,
       applyAutoState,
+      clearThinkingHintTimer,
       connect,
       finalizeStreamingTurns,
+      scheduleThinkingHintTimer,
       sendWsJson,
       touchActivity,
     ]
@@ -1306,12 +1555,22 @@ export function useGeminiLiveChavruta(
           context.selectedHotspotWord ? ` — "${context.selectedHotspotWord}"` : ''
         }`
       );
+      const generationId = genTrackerRef.current.bumpGeneration();
+      const { requestId } = genTrackerRef.current.beginRequest('pas');
+      cursorActiveForTopicRef.current = true;
       applyAutoState('thinking');
+      setWorkStage('thinking');
+      scheduleThinkingHintTimer();
       const sent = sendWsJson({
         type: 'client_text',
-        text: `Let us study this Talmud sugya in depth from the Vilna Daf. Read the relevant Hebrew/Aramaic text verbatim word-for-word (never paraphrasing when reading), unpack the pshat, explicitly distinguish textual proof (raya) from svara, incorporate exact relevant Rashi and Tosafot insights and any kushya/terutz, and close with one focused Socratic question:\n\n${formatted}`,
+        requestId,
+        generationId,
+        topicId: activeTopicIdRef.current,
+        text: `Let us study this Talmud sugya in depth from the Vilna Daf. Prioritize the Focused Passage / Focused Word cursor below as your exact starting line. Read the relevant Hebrew/Aramaic text verbatim word-for-word (never paraphrasing when reading), unpack the pshat, explicitly distinguish textual proof (raya) from svara, incorporate exact relevant Rashi and Tosafot insights and any kushya/terutz, and close with one focused Socratic question:\n\n${formatted}`,
       });
       if (!sent) {
+        clearThinkingHintTimer();
+        setWorkStage('failed');
         setErrorMessage('Failed to send passage context.');
       }
       return sent;
@@ -1319,8 +1578,10 @@ export function useGeminiLiveChavruta(
     [
       appendOrMergeTranscript,
       applyAutoState,
+      clearThinkingHintTimer,
       connect,
       finalizeStreamingTurns,
+      scheduleThinkingHintTimer,
       sendWsJson,
       touchActivity,
     ]
@@ -1432,8 +1693,16 @@ export function useGeminiLiveChavruta(
       if (sourceSyncTimerRef.current !== null) {
         window.clearTimeout(sourceSyncTimerRef.current);
       }
+      const nextDocId = (context.tractateId || refLabel).trim();
+      const nextPageId = (context.dafId || refLabel).trim();
+      pendingSourcePageKeyRef.current = `${nextDocId}::${nextPageId}`;
+      if (cursorSyncTimerRef.current !== null) {
+        window.clearTimeout(cursorSyncTimerRef.current);
+        cursorSyncTimerRef.current = null;
+      }
       sourceSyncTimerRef.current = window.setTimeout(() => {
         sourceSyncTimerRef.current = null;
+        pendingSourcePageKeyRef.current = null;
         if (lastSyncedSourceKeyRef.current === sourceKey) return;
         syncedRefLabelRef.current = refLabel;
         setSyncedRefLabel(refLabel);
@@ -1444,9 +1713,18 @@ export function useGeminiLiveChavruta(
         const formatted = formatPassageContextText(context);
         if (formatted) {
           touchActivity();
+          const docId = context.tractateId || refLabel;
+          const pageId = context.dafId || refLabel;
+          cursorGuardRef.current.invalidateForPageChange(docId, pageId);
+          const seq = cursorGuardRef.current.allocateSequence();
+          // Use silent_context so switching the viewer page updates the active reference
+          // WITHOUT forcing the model to abandon the user's current topic or repeat its greeting.
           sendWsJson({
-            type: 'text_realtime',
-            text: `The viewer has now switched to ${refLabel}. Continue seamlessly on this page using the updated passage context below without repeating your previous greeting:\n\n${formatted}`,
+            type: 'silent_context',
+            sequence: seq,
+            documentId: docId,
+            pageId,
+            text: `[VIEWER PAGE UPDATED — SILENT REFERENCE ONLY: ${refLabel}. If the user asks about this page or "this line", use this updated context. If the user is currently discussing another topic, keep following their topic without pulling them back.]\n\n${formatted}`,
           });
         }
         const canvas = getCanvas();
@@ -1454,13 +1732,89 @@ export function useGeminiLiveChavruta(
           dispatchSnapshotFrames(
             canvas,
             refLabel,
-            `Updated visual snapshot for ${refLabel}. Keep this newly opened page in mind as we continue.`
+            `Updated visual snapshot for ${refLabel} (reference context only).`
           );
         }
         appendOrMergeTranscript('system', 'context', `Synced to ${refLabel}`);
       }, SOURCE_SYNC_DEBOUNCE_MS);
     },
     [appendOrMergeTranscript, dispatchSnapshotFrames, sendWsJson, touchActivity]
+  );
+
+  const syncCursorContext = useCallback(
+    (context: ChavrutaPassageContext) => {
+      if (typeof window === 'undefined') return;
+      const docId = (context.tractateId || context.folioLabel || '').trim();
+      const pageId = (context.dafId || context.folioLabel || '').trim();
+      const lineHe = (context.selectedLineTextHe || '').trim();
+      const word = (context.selectedHotspotWord || '').trim();
+      const section = (context.activeSection || '').trim();
+      if (!docId || !pageId || (!lineHe && !word && !section)) return;
+      // Avoid sending a redundant cursor frame while a full page sync for the same page is already queued.
+      if (pendingSourcePageKeyRef.current === `${docId}::${pageId}`) return;
+
+      const sig = `${docId}::${pageId}::${section}::${word}::${lineHe.slice(0, 140)}`;
+      if (sig === lastCursorSignatureRef.current) return;
+
+      if (cursorSyncTimerRef.current !== null) {
+        window.clearTimeout(cursorSyncTimerRef.current);
+      }
+      cursorSyncTimerRef.current = window.setTimeout(() => {
+        cursorSyncTimerRef.current = null;
+        if (!wsRef.current || !sessionReadyRef.current) return;
+
+        cursorGuardRef.current.invalidateForPageChange(docId, pageId);
+        const sequence = cursorGuardRef.current.allocateSequence();
+        const payload = {
+          sessionId: sessionIdRef.current,
+          documentId: docId,
+          pageId,
+          ...(section ? { section } : {}),
+          ...(word ? { word } : {}),
+          ...(lineHe ? { lineTextHe: lineHe.slice(0, 600) } : {}),
+          sequence,
+          timestamp: Date.now(),
+          sourceId: `${docId}:${pageId}`,
+        };
+        const check = cursorGuardRef.current.acceptCursor(payload);
+        if (!check.accepted) {
+          chavrutaTelemetry.recordStaleDiscard();
+          return;
+        }
+        lastCursorSignatureRef.current = sig;
+        cursorActiveForTopicRef.current = true;
+        pendingCursorSigsRef.current.set(sequence, sig);
+        if (pendingCursorSigsRef.current.size > 40) {
+          const oldest = pendingCursorSigsRef.current.keys().next().value;
+          if (oldest !== undefined) pendingCursorSigsRef.current.delete(oldest);
+        }
+
+        const formattedCursor = [
+          `[ACTIVE DAF CURSOR UPDATE #${sequence} — SILENT]`,
+          `Daf: ${context.folioLabel} (${docId} ${pageId})`,
+          section ? `Section: ${section}` : '',
+          word ? `Selected Word/Hotspot: "${word}"` : '',
+          lineHe ? `Selected Line (HE): ${lineHe.slice(0, 600)}` : '',
+          `INSTRUCTION: Treat this as the exact line/word where the user is currently standing if they ask to start here or explain "this line". Do NOT interrupt your current reply or pull a user back if they pivoted to an unrelated topic.`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const sent = sendWsJson({
+          type: 'silent_context',
+          text: formattedCursor,
+          sequence,
+          documentId: docId,
+          pageId,
+        });
+        if (!sent) {
+          pendingCursorSigsRef.current.delete(sequence);
+          // Preserve last confirmed signature so next update retries cleanly.
+          lastCursorSignatureRef.current = lastConfirmedCursorSigRef.current;
+        }
+      }, DEFAULT_CURSOR_DEBOUNCE_MS);
+    },
+    [sendWsJson]
   );
 
   const clearTranscript = useCallback(() => {
@@ -1519,6 +1873,12 @@ export function useGeminiLiveChavruta(
       if (sourceSyncTimerRef.current !== null) {
         window.clearTimeout(sourceSyncTimerRef.current);
       }
+      if (cursorSyncTimerRef.current !== null) {
+        window.clearTimeout(cursorSyncTimerRef.current);
+      }
+      if (thinkingHintTimerRef.current !== null) {
+        window.clearTimeout(thinkingHintTimerRef.current);
+      }
       void micRef.current?.stop().catch(() => undefined);
       void playbackRef.current?.dispose().catch(() => undefined);
       readingSyncRef.current?.clear();
@@ -1564,6 +1924,11 @@ export function useGeminiLiveChavruta(
     sendPageSnapshot,
     sendScreenFrame,
     syncSourceContext,
+    syncCursorContext,
+    workStage,
+    showThinkingHint,
+    lastSourceVerification,
+    activeTopicId,
     dafSyncEnabled,
     setDafSyncEnabled,
     activeFocusLabel,

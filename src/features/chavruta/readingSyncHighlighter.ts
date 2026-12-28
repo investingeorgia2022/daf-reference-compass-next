@@ -1,5 +1,6 @@
 // Synchronized sentence & word-level highlighter for on-screen text as Chavruta reads aloud.
 // Uses the CSS Custom Highlight API (CSS.highlights) so React DOM nodes are never mutated.
+import { chavrutaTelemetry } from './chavrutaProtocol';
 
 const SENTENCE_HIGHLIGHT_NAME = 'chavruta-sentence';
 const WORD_HIGHLIGHT_NAME = 'chavruta-word';
@@ -39,6 +40,8 @@ const BLOCK_TAGS = new Set([
 ]);
 
 const HEBREW_NIKUD_RE = /[\u0591-\u05C7]/g;
+const BIDI_MARKS_RE = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const HEBREW_LETTER_RE = /[\u05D0-\u05EA]/;
 const STRIP_PUNCT_RE = /["״׳'’`´.,:;!?()[\]{}<>«»„“—–\-/\\׃׀·•*]+/g;
 const SENTENCE_BREAK_CHARS = new Set(['.', '?', '!', ':', '׃', ';', '\n']);
 
@@ -68,7 +71,9 @@ interface BlockTextIndex {
 }
 
 export function normalizeSyncWord(raw: string): string {
+  // Strip bidi marks, nikud/cantillation, and punctuation while preserving Hebrew final letters (ך ם ן ף ץ).
   return raw
+    .replace(BIDI_MARKS_RE, '')
     .replace(HEBREW_NIKUD_RE, '')
     .replace(STRIP_PUNCT_RE, '')
     .trim()
@@ -189,6 +194,91 @@ function indexRootBlocks(
   }
 
   return Array.from(byBlock.values()).filter((b) => b.tokens.length > 0);
+}
+
+// Scoped DOM block cache invalidated by a MutationObserver watching only active reading containers.
+interface CachedReadingIndex {
+  blocks: BlockTextIndex[];
+  roots: HTMLElement[];
+  dirty: boolean;
+  observer: MutationObserver | null;
+}
+
+let cachedReadingIndex: CachedReadingIndex | null = null;
+
+function disconnectIndexObserver(): void {
+  if (cachedReadingIndex?.observer) {
+    try {
+      cachedReadingIndex.observer.disconnect();
+    } catch {
+      // ignore
+    }
+    cachedReadingIndex.observer = null;
+  }
+}
+
+export function invalidateChavrutaReadingIndex(): void {
+  if (cachedReadingIndex) {
+    cachedReadingIndex.dirty = true;
+  }
+}
+
+function sameRootList(a: HTMLElement[], b: Array<{ el: HTMLElement }>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]?.el) return false;
+  }
+  return true;
+}
+
+function getCachedIndexedBlocks(): BlockTextIndex[] {
+  const roots = collectCandidateRoots();
+  if (roots.length === 0) {
+    disconnectIndexObserver();
+    cachedReadingIndex = null;
+    return [];
+  }
+
+  if (
+    cachedReadingIndex &&
+    !cachedReadingIndex.dirty &&
+    sameRootList(cachedReadingIndex.roots, roots)
+  ) {
+    return cachedReadingIndex.blocks;
+  }
+
+  disconnectIndexObserver();
+  const buildStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const allBlocks: BlockTextIndex[] = [];
+  for (const r of roots) {
+    allBlocks.push(...indexRootBlocks(r.el, r.source));
+  }
+  const buildDuration = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - buildStart;
+  chavrutaTelemetry.recordIndexBuild(Math.max(0, buildDuration));
+
+  let observer: MutationObserver | null = null;
+  if (typeof MutationObserver !== 'undefined') {
+    observer = new MutationObserver(() => {
+      if (cachedReadingIndex) {
+        cachedReadingIndex.dirty = true;
+      }
+    });
+    for (const r of roots) {
+      try {
+        observer.observe(r.el, { childList: true, characterData: true, subtree: true });
+      } catch {
+        // ignore detached node errors
+      }
+    }
+  }
+
+  cachedReadingIndex = {
+    blocks: allBlocks,
+    roots: roots.map((r) => r.el),
+    dirty: false,
+    observer,
+  };
+  return allBlocks;
 }
 
 function wordsRoughlyMatch(spokenNorm: string, pageNorm: string): boolean {
@@ -312,6 +402,8 @@ function applyCssHighlights(sentenceRange: Range | null, wordRange: Range | null
 }
 
 export function clearChavrutaReadingHighlights(): void {
+  disconnectIndexObserver();
+  cachedReadingIndex = null;
   if (typeof window === 'undefined') return;
   const highlights = (window as unknown as {
     CSS?: { highlights?: { delete: (name: string) => void } };
@@ -356,27 +448,32 @@ export function findNextMatchingOnScreenToken(
   const norm = normalizeSyncWord(spokenToken);
   if (!norm) return null;
 
-  const roots = collectCandidateRoots();
-  if (roots.length === 0) return null;
-
-  // Fast path: advance forward inside the currently active block
-  const allBlocks: BlockTextIndex[] = [];
-  for (const r of roots) {
-    allBlocks.push(...indexRootBlocks(r.el, r.source));
-  }
+  const allBlocks = getCachedIndexedBlocks();
   if (allBlocks.length === 0) return null;
 
+  const ctx = recentContextNorms.filter(Boolean).slice(-4);
+  const prevSpoken = ctx.length >= 2 ? ctx[ctx.length - 2] : undefined;
+
+  // Fast path: advance forward inside the currently active block (widened window +18)
   if (prevBlockEl) {
     const activeBlock = allBlocks.find((b) => b.el === prevBlockEl);
     if (activeBlock) {
       const startIdx = Math.max(0, prevTokenIndex + 1);
-      const windowEnd = Math.min(activeBlock.tokens.length, startIdx + 8);
+      const windowEnd = Math.min(activeBlock.tokens.length, startIdx + 18);
       for (let i = startIdx; i < windowEnd; i += 1) {
         const tok = activeBlock.tokens[i];
-        if (tok && wordsRoughlyMatch(norm, tok.norm)) {
-          const bounds = locateSentenceBounds(activeBlock, tok);
-          return { block: activeBlock, tokenIndex: i, token: tok, sentence: bounds.sentenceText };
+        if (!tok || !wordsRoughlyMatch(norm, tok.norm)) continue;
+        // For far jumps (>= 8 tokens ahead) with short words, require neighboring context confirmation
+        if (i - startIdx >= 8 && norm.length < 4 && prevSpoken) {
+          const pTok = i > 0 ? activeBlock.tokens[i - 1] : undefined;
+          const pTok2 = i > 1 ? activeBlock.tokens[i - 2] : undefined;
+          const hasCtx =
+            (pTok && wordsRoughlyMatch(prevSpoken, pTok.norm)) ||
+            (pTok2 && wordsRoughlyMatch(prevSpoken, pTok2.norm));
+          if (!hasCtx) continue;
         }
+        const bounds = locateSentenceBounds(activeBlock, tok);
+        return { block: activeBlock, tokenIndex: i, token: tok, sentence: bounds.sentenceText };
       }
       // Small backtrack inside same sentence in case Gemini re-emitted the previous word
       const backStart = Math.max(0, prevTokenIndex - 1);
@@ -391,16 +488,14 @@ export function findNextMatchingOnScreenToken(
   }
 
   // Require at least 2-word context confirmation when jumping to a brand-new block
-  // (prevents single common words like "את", "של", "the" from jumping randomly)
-  const ctx = recentContextNorms.filter(Boolean).slice(-3);
+  // (prevents single common words like "את", "של", "the" from jumping randomly;
+  // also enables short Hebrew words <4 chars to match accurately via context).
   if (ctx.length >= 2) {
     for (const block of allBlocks) {
       for (let i = 0; i < block.tokens.length; i += 1) {
         const tok = block.tokens[i];
         if (!tok || !wordsRoughlyMatch(norm, tok.norm)) continue;
-        // Verify previous spoken word matches the preceding token(s)
         let contextHits = 0;
-        const prevSpoken = ctx[ctx.length - 2];
         if (prevSpoken) {
           for (let back = 1; back <= 2 && i - back >= 0; back += 1) {
             const pTok = block.tokens[i - back];
@@ -441,6 +536,7 @@ export function findNextMatchingOnScreenToken(
 export class ChavrutaReadingSyncController {
   private pendingQueue: Array<{ raw: string; norm: string }> = [];
   private recentNorms: string[] = [];
+  private recentHebrewNorms: string[] = [];
   private recentRawWords: string[] = [];
   private activeBlockEl: HTMLElement | null = null;
   private activeTokenIndex = -1;
@@ -490,17 +586,28 @@ export class ChavrutaReadingSyncController {
     if (this.recentNorms.length > 6) {
       this.recentNorms.shift();
     }
+    const isHebrewToken = HEBREW_LETTER_RE.test(next.norm);
+    if (isHebrewToken) {
+      // Rolling Hebrew buffer survives Georgian interjections/pauses between quoted words.
+      this.recentHebrewNorms.push(next.norm);
+      if (this.recentHebrewNorms.length > 6) {
+        this.recentHebrewNorms.shift();
+      }
+    }
     this.recentRawWords.push(next.raw);
     if (this.recentRawWords.length > 6) {
       this.recentRawWords.shift();
     }
 
+    const matchStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const match = findNextMatchingOnScreenToken(
       next.raw,
       this.activeBlockEl,
       this.activeTokenIndex,
-      this.recentNorms
+      isHebrewToken ? this.recentHebrewNorms : this.recentNorms
     );
+    const matchDuration = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - matchStart;
+    chavrutaTelemetry.recordHighlight(Math.max(0, matchDuration), Boolean(match));
 
     if (match) {
       const switchedBlock = this.activeBlockEl !== match.block.el;
@@ -589,6 +696,7 @@ export class ChavrutaReadingSyncController {
     }
     this.pendingQueue = [];
     this.recentNorms = [];
+    this.recentHebrewNorms = [];
     this.recentRawWords = [];
     this.activeBlockEl = null;
     this.activeTokenIndex = -1;

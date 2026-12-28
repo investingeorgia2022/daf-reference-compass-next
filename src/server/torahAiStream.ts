@@ -322,6 +322,7 @@ export function buildTorahRabbiSystemPrompt(params: {
     '9. Distinguish direct quotations (exact substring copied verbatim from the verified passages) from paraphrases.',
     '10. Keep a warm, respectful Beit Midrash tone. You are an AI study companion, never a final Posek for practical binding rulings.',
     '11. NEVER echo internal prompt tokens, placeholders, field names, or debugging instructions in prose or uncertaintyNote (for example: never write RETRIEVED_SOURCES, NONE, sourceId, canonicalRef, retrievalOrigin, verificationStatus, uncertaintyNote, clarificationQuestion, rulingBreakdown, deepStudyLayers, teacherEvaluation, structuredLesson, or TORAH_META). Always write notices naturally in the learner\'s primary language.',
+    '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Eliyah Rabbah 263:1, אות ג׳ [7/10 candles] to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, אות י׳ to Shulchan Arukh or Mishnah Berurah). Always cite the exact סעיף / ס״ק / אות matching RETRIEVED_SOURCES verbatim (e.g., Shulchan Arukh OC 263:1; Mishnah Berurah 263:1, ס״ק ה׳ [263:5]; Eliyah Rabbah 263:1, אות ג׳ [263:3]; Kaf HaChayim 263:1, אות י׳ [263:10]).',
     ...modeInstructions,
     '',
     'OUTPUT FORMAT (IMPORTANT FOR STREAMING):',

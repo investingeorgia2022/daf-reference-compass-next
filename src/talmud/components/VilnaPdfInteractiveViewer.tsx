@@ -2781,6 +2781,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const [chavrutaSyncSentenceSpotIds, setChavrutaSyncSentenceSpotIds] = useState<Set<string>>(() => new Set());
   const chavrutaSyncAnchorIndexRef = useRef<number>(-1);
   const chavrutaSyncScrollIdRef = useRef<string | null>(null);
+  const chavrutaSyncRollingHeRef = useRef<string[]>([]);
   const chavrutaFocusSnapshotRef = useRef<{
     dafKey: string;
     scale: number;
@@ -2791,6 +2792,23 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     hasScrollEl: boolean;
   } | null>(null);
   const chavrutaLastFocusRef = useRef<{ sig: string; at: number } | null>(null);
+
+  const hotspotIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < hotspots.length; i += 1) {
+      map.set(hotspots[i].id, i);
+    }
+    return map;
+  }, [hotspots]);
+
+  // Reset PDF Chavruta sync state cleanly whenever the loaded page/hotspots change.
+  useEffect(() => {
+    chavrutaSyncAnchorIndexRef.current = -1;
+    chavrutaSyncScrollIdRef.current = null;
+    chavrutaSyncRollingHeRef.current = [];
+    setChavrutaSyncSpotIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setChavrutaSyncSentenceSpotIds((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [hotspots]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -2804,6 +2822,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       if (!detail || !detail.active || !detail.word) {
         chavrutaSyncAnchorIndexRef.current = -1;
         chavrutaSyncScrollIdRef.current = null;
+        chavrutaSyncRollingHeRef.current = [];
         setChavrutaSyncSpotIds((prev) => (prev.size === 0 ? prev : new Set()));
         setChavrutaSyncSentenceSpotIds((prev) => (prev.size === 0 ? prev : new Set()));
         return;
@@ -2811,25 +2830,29 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       if (hotspots.length === 0) return;
 
       const rawWord = String(detail.word).trim();
-      if (!/[א-ת]/.test(rawWord)) return;
+      const heLettersOnly = rawWord.replace(/[^\u05D0-\u05EA]/g, '');
+      // Keep the rolling Hebrew buffer intact when Georgian/non-Hebrew interjections arrive.
+      if (!heLettersOnly) return;
 
-      const recentHe = Array.isArray(detail.recentWords)
+      const rolling = chavrutaSyncRollingHeRef.current;
+      if (rolling[rolling.length - 1] !== rawWord) {
+        rolling.push(rawWord);
+        if (rolling.length > 6) rolling.shift();
+      }
+      const recentHeFromEvent = Array.isArray(detail.recentWords)
         ? detail.recentWords
             .map((w) => String(w).trim())
             .filter((w) => /[א-ת]/.test(w))
         : [];
-      const phrase = recentHe.length >= 2 ? recentHe.slice(-2).join(' ') : '';
+      const contextHe = recentHeFromEvent.length >= 2 ? recentHeFromEvent : rolling;
+      const phrase = contextHe.length >= 2 ? contextHe.slice(-2).join(' ') : '';
 
+      // Single primary search pass; allows short Hebrew words when paired with neighbor context.
       let hits = phrase ? searchDaf(hotspots, phrase, 10) : [];
-      if (hits.length === 0 && rawWord.replace(/[^\u05D0-\u05EA]/g, '').length >= 3) {
+      if (hits.length === 0 && heLettersOnly.length >= 3) {
         hits = searchDaf(hotspots, rawWord, 14);
       }
       if (hits.length === 0) return;
-
-      const indexById = new Map<string, number>();
-      for (let i = 0; i < hotspots.length; i += 1) {
-        indexById.set(hotspots[i].id, i);
-      }
 
       const prevIdx = chavrutaSyncAnchorIndexRef.current;
       let chosen = hits[0];
@@ -2837,7 +2860,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         let bestDist = Infinity;
         for (const h of hits) {
           const lastId = h.ids[h.ids.length - 1];
-          const idx = indexById.get(lastId);
+          const idx = hotspotIndexById.get(lastId);
           if (idx === undefined) continue;
           const forwardDist = idx >= prevIdx ? idx - prevIdx : (idx - prevIdx) * -2 + 200;
           if (forwardDist < bestDist) {
@@ -2849,7 +2872,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
 
       const targetId = chosen.ids[chosen.ids.length - 1];
       if (!targetId) return;
-      const targetIdx = indexById.get(targetId);
+      const targetIdx = hotspotIndexById.get(targetId);
       if (targetIdx !== undefined) {
         chavrutaSyncAnchorIndexRef.current = targetIdx;
       }
@@ -2859,16 +2882,11 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
         return new Set([targetId]);
       });
 
-      // Compute soft gold sentence wash around the matched hotspot on the same column/section
+      // Compute soft gold sentence wash around the matched hotspot without redundant searchDaf scans.
       if (targetIdx !== undefined) {
         const anchorSpot = hotspots[targetIdx];
-        const nextSentenceIds = new Set<string>([targetId]);
-        const sentStr = String(detail.sentence || '').trim();
-        const sentHits = sentStr && /[א-ת]/.test(sentStr) ? searchDaf(hotspots, sentStr.slice(0, 80), 2) : [];
-        if (sentHits.length > 0 && sentHits[0].ids.length > 1) {
-          for (const sid of sentHits[0].ids) nextSentenceIds.add(sid);
-        } else if (anchorSpot) {
-          // Walk outward within the same section stopping at sentence punctuation
+        const nextSentenceIds = new Set<string>(chosen.ids);
+        if (anchorSpot) {
           const isBreak = (t?: string) => Boolean(t && /[.:?!׃]/.test(t));
           for (let step = 1; step <= 6 && targetIdx - step >= 0; step += 1) {
             const s = hotspots[targetIdx - step];
@@ -2882,7 +2900,19 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             if (isBreak(s.text || s.word)) break;
           }
         }
-        setChavrutaSyncSentenceSpotIds(nextSentenceIds);
+        setChavrutaSyncSentenceSpotIds((prev) => {
+          if (prev.size === nextSentenceIds.size) {
+            let identical = true;
+            for (const id of nextSentenceIds) {
+              if (!prev.has(id)) {
+                identical = false;
+                break;
+              }
+            }
+            if (identical) return prev;
+          }
+          return nextSentenceIds;
+        });
       }
 
       if (
@@ -2905,7 +2935,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     return () => {
       window.removeEventListener('talmud-chavruta-reading-sync', onChavrutaSync);
     };
-  }, [hotspots]);
+  }, [hotspots, hotspotIndexById]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

@@ -49,7 +49,8 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
   speakingSourceKey,
   loadingSourceKey,
 }) => {
-  const [expanded, setExpanded] = useState(false);
+  const hasOriginalHe = Boolean(citation.heText && citation.heText.trim().length > 0);
+  const [expanded, setExpanded] = useState(hasOriginalHe);
   const audioKey = `source-he-${citation.sourceId}-${citation.canonicalRef}`;
   const isSpeaking = speakingSourceKey === audioKey;
   const isAudioLoading = loadingSourceKey === audioKey;
@@ -61,6 +62,9 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
   if (citation.siman) {
     locationParts.push(citation.seif ? `${citation.siman}:${citation.seif}` : `Siman ${citation.siman}`);
   }
+  if (citation.seifKatan) {
+    locationParts.push(citation.seifKatan);
+  }
 
   const traditionLabel =
     citation.tradition === 'sephardic'
@@ -69,17 +73,18 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
         ? strings.ashkenazi
         : null;
 
-  const hasOriginalHe = Boolean(citation.heText && citation.heText.trim().length > 0);
   const href = safeHttpsSefariaUrl(citation.sourceUrl);
 
   return (
     <article
       data-testid={`torah-source-card-${citation.sourceId}`}
-      className="border-b border-border/80 pb-4 pt-3 last:border-b-0"
+      className="mb-3 rounded-xl border border-[#C69E4B]/24 bg-[#101725]/92 p-3.5 transition-colors hover:border-[#E5C47A]/45 last:mb-0 [[data-torah-theme='light']_&]:bg-white [[data-torah-theme='light']_&]:border-[#C69E4B]/35"
     >
       {/* Clean unboxed metadata row — zero static pills */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground tabular-nums">
-        <span className="font-semibold text-[var(--study-accent)]">[{citation.index}]</span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#B8B2A5] tabular-nums [[data-torah-theme='light']_&]:text-stone-600">
+        <span className="font-semibold text-[#DFC27C] [[data-torah-theme='light']_&]:text-amber-800">
+          [{citation.index}]
+        </span>
         <span aria-hidden="true">·</span>
         <span>{strings.rulingLabels[citation.rulingKind]}</span>
         {citation.sourceLayer && (
@@ -107,14 +112,14 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
       </div>
 
       {/* Primary canonical citation title */}
-      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-sm font-semibold text-foreground leading-snug">
+      <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-[13.5px] font-semibold text-[#F6EFE0] leading-snug [[data-torah-theme='light']_&]:text-stone-900">
           {citation.canonicalRef}
         </h4>
         {citation.heRef && (
           <span
             dir="rtl"
-            className="text-sm font-serif text-foreground/85 leading-snug"
+            className="text-sm font-serif text-[#E5C47A]/90 leading-snug [[data-torah-theme='light']_&]:text-amber-900"
           >
             {citation.heRef}
           </span>
@@ -122,7 +127,10 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
       </div>
 
       {locationParts.length > 0 && (
-        <p className="mt-0.5 text-[11.5px] text-muted-foreground tabular-nums">
+        <p
+          data-testid={`torah-source-section-${citation.sourceId}`}
+          className="mt-0.5 text-[11px] text-[#777D89] tabular-nums [[data-torah-theme='light']_&]:text-stone-500"
+        >
           {locationParts.join(' · ')}
           {citation.author ? ` · ${citation.author}` : ''}
         </p>
@@ -132,7 +140,7 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
       {citation.quoteType === 'direct' && citation.quotedText && (
         <blockquote
           dir={/[\u0590-\u05FF]/.test(citation.quotedText) ? 'rtl' : 'ltr'}
-          className="mt-2 border-y border-border/60 py-2 text-[13.5px] font-serif leading-relaxed text-foreground/90"
+          className="mt-2.5 rounded-lg border border-[#C69E4B]/18 bg-[#0A0E17]/75 px-3 py-2 text-[13.5px] font-serif leading-relaxed text-[#F6EFE0]/92 [[data-torah-theme='light']_&]:bg-amber-50/70 [[data-torah-theme='light']_&]:text-stone-800"
         >
           “{citation.quotedText}”
         </blockquote>
@@ -143,7 +151,7 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
         <div
           dir="rtl"
           data-testid={`torah-source-he-text-${citation.sourceId}`}
-          className="mt-2.5 rounded-md border border-border/70 bg-muted/40 p-3 text-[15px] font-serif leading-[1.85] text-foreground whitespace-pre-wrap"
+          className="mt-2.5 rounded-lg border border-[#C69E4B]/22 bg-[#07090D]/80 p-3 text-[15px] font-serif leading-[1.85] text-[#F6EFE0] whitespace-pre-wrap [[data-torah-theme='light']_&]:bg-stone-50 [[data-torah-theme='light']_&]:text-stone-900"
         >
           {citation.heText}
         </div>
@@ -153,7 +161,7 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
       {!hasOriginalHe && expanded && citation.enText && (
         <div
           dir="ltr"
-          className="mt-2.5 rounded-md border border-border/70 bg-muted/40 p-3 text-[13.5px] leading-relaxed text-foreground whitespace-pre-wrap"
+          className="mt-2.5 rounded-lg border border-[#C69E4B]/22 bg-[#07090D]/80 p-3 text-[13.5px] leading-relaxed text-[#F6EFE0] whitespace-pre-wrap [[data-torah-theme='light']_&]:bg-stone-50 [[data-torah-theme='light']_&]:text-stone-900"
         >
           {citation.enText}
         </div>
@@ -226,6 +234,7 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
           href={href}
           target="_blank"
           rel="noopener noreferrer"
+          data-testid={`torah-source-sefaria-link-${citation.sourceId}`}
           className="inline-flex min-h-[36px] items-center gap-1 font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap shrink-0"
         >
           <ExternalLink className="w-3.5 h-3.5" />
