@@ -105,8 +105,8 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
 
 export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingKind {
   const clean = (raw || '').toLowerCase();
-  // Preserve explicitly curated non-din labels before applying work-based defaults.
-  if (clean === 'minhag' || clean === 'segulah' || clean === 'practice' ||
+  // Preserve every explicit passage-level ruling label before applying work-based defaults.
+  if (clean === 'din' || clean === 'minhag' || clean === 'segulah' || clean === 'practice' ||
       clean === 'disputed' || clean === 'aggadah' || clean === 'commentary') {
     return clean;
   }
