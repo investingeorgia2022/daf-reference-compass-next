@@ -177,6 +177,39 @@ describe('Sefaria commentary source text disclosure', () => {
     expect(comparison).not.toHaveTextContent('Tosafot on Berakhot 2a:1');
   });
 
+  it('translates a linked commentary into Georgian only after the learner requests it', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'ქართულად თარგმნა' }));
+    expect(await screen.findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
+  });
+
+  it('shows the requested Georgian commentary translation inside the source comparison, separate from source text', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'შედარება +' }))[0]);
+    const comparison = await screen.findByTestId('sefaria-source-comparison');
+    fireEvent.click(await screen.findByRole('button', { name: 'ამ კომენტარის ქართულად თარგმნა' }));
+    expect(await screen.findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
+    expect(comparison).toHaveTextContent('ქართული თარგმანი');
+    expect(comparison).toHaveTextContent('Sefaria · Rashi on Berakhot 2a:1');
+  });
+
   it('keeps the linked English source collapsed until explicitly requested', async () => {
     render(
       <DafSefariaSlideUpDrawer
