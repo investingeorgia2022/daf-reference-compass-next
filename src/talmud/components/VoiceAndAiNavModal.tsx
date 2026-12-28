@@ -2425,6 +2425,9 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                             </div>
                           )}
                           {src.quotedSnippetHe && (
+                            <div className="text-[10px] font-bold text-amber-600 dark:text-amber-300">API-ის მიერ დაბრუნებული ებრაული ფრაგმენტი · გადაამოწმეთ მითითებულ წყაროში</div>
+                          )}
+                          {src.quotedSnippetHe && (
                             <div
                               dir="rtl"
                               className="font-serif text-xs opacity-90 px-2 py-1 rounded bg-black/15 border border-[#C49A6C]/30"
