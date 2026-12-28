@@ -360,6 +360,10 @@ const WORK_FAMILY_PATTERNS: ReadonlyArray<{ family: Exclude<TorahWorkFamily, 'ot
     re: /\bkaf\s+hachay?im\b|\bkaf\s+ha-?chay?im\b|כף\s+החיים|כה["״']?ח\b/i,
   },
   {
+    family: 'magen_avraham',
+    re: /\\bmagen\\s+avraham\\b|מגן\\s+אברהם/i,
+  },
+  {
     family: 'shulchan_arukh',
     re: /\bshulchan\s+aru?kh\b|\bshulhan\s+aru?kh\b|\bmechaber\b|\bmaran\b|שולחן\s+ערוך|שו["״]ע/i,
   },
