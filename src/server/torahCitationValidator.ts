@@ -220,7 +220,7 @@ export function parseRefMetadata(canonicalRef: string): {
   const clean = canonicalRef.trim();
   const dafMatch = clean.match(/\b(\d{1,3}[ab])\b/i);
   const shulchanMatch = clean.match(
-    /(?:shulchan\s+aru?kh|orach\s+chayim|yoreh\s+deah|even\s+haezer|choshen\s+mishpat|mishnah\s+berurah)[^0-9]*(\d{1,4})(?::(\d{1,3}))?/i,
+    /(?:shulchan\s+aru?kh|orach\s+chayim|yoreh\s+deah|even\s+haezer|choshen\s+mishpat|mishnah\s+berurah|magen\s+avraham)[^0-9]*(\d{1,4})(?::(\d{1,3}))?/i,
   );
   const chapterVerseMatch = !shulchanMatch ? clean.match(/\b(\d{1,3}):(\d{1,3})\b/) : null;
   const chapterOnlyMatch =
