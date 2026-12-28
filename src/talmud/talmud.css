@@ -2418,7 +2418,8 @@ html[data-color-palette="classic-sapphire"] [data-mini-globe-orb="true"] svg,
     gap: 7px;
     bottom: max(12px, env(safe-area-inset-bottom));
   }
-  .beit-selection-toolbar-copy { flex-basis: 100%; }\n  .beit-selection-study-modes { flex: 1 1 100%; order: 3; }
+  .beit-selection-toolbar-copy { flex-basis: 100%; }
+  .beit-selection-study-modes { flex: 1 1 100%; order: 3; }
   .beit-selection-toolbar button { flex: 1 1 auto; }
   .beit-selection-toolbar .beit-selection-dismiss { flex: 0 0 30px; }
 }
