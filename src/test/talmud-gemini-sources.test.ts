@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RetrievedTorahSource } from '../features/torahAi/torahAiTypes';
 import { buildLegacyTalmudSourceCards } from '../server/talmudGeminiSources';
+import { normalizeGeminiSourceReference } from '../talmud/utils/geminiSourceReference';
 
 function source(overrides: Partial<RetrievedTorahSource> = {}): RetrievedTorahSource {
   return {
@@ -32,6 +33,23 @@ describe('legacy AI Rabbi retrieved source cards', () => {
         explanationKa: '',
       },
     ]);
+  });
+
+  it('feeds the AI Rabbi UI normalizer with exact retrieved text and navigable daf metadata', () => {
+    const [card] = buildLegacyTalmudSourceCards([source()]);
+    const normalized = normalizeGeminiSourceReference(
+      card as unknown as Record<string, unknown>,
+      0,
+    );
+
+    expect(normalized).toMatchObject({
+      titleKa: 'Berakhot 2a',
+      quotedSnippetHe: 'מאימתי קורין את שמע',
+      realmId: 'talmud',
+      tractateId: 'Berakhot',
+      dafId: '2a',
+      navigable: true,
+    });
   });
 
   it('does not invent a tractate or daf for a non-Talmud reference', () => {
