@@ -63,7 +63,10 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validProvenance({ ...valid, source_url: 'https://www.sefaria.org:444/Genesis_1.1', source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org:444/Genesis_1.1' } })).toBe(false);
     expect(validProvenance({ ...valid, source_url: 'https://www.sefaria.org/Genesis_1.1?redirect=1', source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org/Genesis_1.1?redirect=1' } })).toBe(false);
   });
-  it('builds Sefaria section paths with a dot between title and section', () => {\n    expect(canonicalSefariaPath('Genesis 1:1')).toBe('/Genesis.1.1');\n    expect(canonicalSefariaPath('Shulchan Arukh, Orach Chayim 263:1')).toBe('/Shulchan_Arukh,_Orach_Chayim.263.1');\n    expect(canonicalSefariaPath('Mishnah Berurah 263:1')).toBe('/Mishnah_Berurah.263.1');\n  });\n  it('accepts encoded comma characters only when the decoded Sefaria path matches the canonical ref', () => {
+  it('builds Sefaria section paths with a dot between title and section', () => {
+    expect(canonicalSefariaPath('Genesis 1:1')).toBe('/Genesis.1.1');\n    expect(canonicalSefariaPath('Shulchan Arukh, Orach Chayim 263:1')).toBe('/Shulchan_Arukh,_Orach_Chayim.263.1');\n    expect(canonicalSefariaPath('Mishnah Berurah 263:1')).toBe('/Mishnah_Berurah.263.1');
+  });
+  it('accepts encoded comma characters only when the decoded Sefaria path matches the canonical ref', () => {
     const canonical = 'Shulchan Arukh, Orach Chayim 263:1';
     const encodedUrl = 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim.263.1';
     const valid = {
@@ -82,7 +85,7 @@ describe('Stage 12.1 corpus ingestion safety', () => {
       source_url: 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim.263.2',
       source_meta: {
         ...valid.source_meta,
-        source_url: 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim_263.2',
+        source_url: 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim.263.2',
       },
     })).toBe(false);
   });
