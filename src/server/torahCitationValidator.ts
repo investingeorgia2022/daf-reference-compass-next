@@ -662,10 +662,8 @@ function validateDailyHalachot(
     const title = cleanSafeText(rec['title'], 160) || primaryCit.canonicalRef;
     const explanation = cleanSafeText(rec['explanation'], 700);
     if (!explanation) continue;
-    const rawKind = typeof rec['rulingKind'] === 'string' ? rec['rulingKind'] : '';
-    const rulingKind: TorahRulingKind = ALLOWED_RULING_KINDS.has(rawKind as TorahRulingKind)
-      ? (rawKind as TorahRulingKind)
-      : primaryCit.rulingKind;
+    // Daily-halacha entries inherit the classification of their exact verified source.
+    const rulingKind: TorahRulingKind = primaryCit.rulingKind;
     out.push({
       index: out.length + 1,
       title,
@@ -868,10 +866,10 @@ export function validateAndBuildTorahAnswer(params: {
       isQuoteSupportedBySource(quotedText, matched);
     const finalQuoteType: TorahQuoteType = quoteSupported ? 'direct' : 'paraphrase';
 
-    const rawKind = typeof rawCit.rulingKind === 'string' ? rawCit.rulingKind : '';
-    const rulingKind: TorahRulingKind = ALLOWED_RULING_KINDS.has(rawKind as TorahRulingKind)
-      ? (rawKind as TorahRulingKind)
-      : matched.rulingKind;
+    // The model may describe the passage, but it cannot override the retrieved source's
+    // curated ruling classification. This prevents commentary/minhag/segulah from being
+    // promoted to din by an unverified metadata label.
+    const rulingKind: TorahRulingKind = matched.rulingKind;
 
     verifiedCitations.push({
       sourceId: matched.sourceId,
@@ -1046,12 +1044,16 @@ export function validateAndBuildTorahAnswer(params: {
     !Array.isArray(meta['rulingBreakdown'])
       ? (meta['rulingBreakdown'] as Record<string, unknown>)
       : {};
+  // A category is surfaced only when at least one cited, verified source carries
+  // that exact curated classification. Model-authored prose alone is not evidence.
+  const hasRulingKind = (kind: TorahRulingKind) =>
+    verifiedCitations.some((citation) => citation.rulingKind === kind);
   const rulingBreakdown: TorahRulingBreakdown = {
-    din: cleanSafeText(rawRulings['din'], 420),
-    minhag: cleanSafeText(rawRulings['minhag'], 420),
-    segulah: cleanSafeText(rawRulings['segulah'], 420),
-    practice: cleanSafeText(rawRulings['practice'], 420),
-    disputed: cleanSafeText(rawRulings['disputed'], 420),
+    din: hasRulingKind('din') ? cleanSafeText(rawRulings['din'], 420) : undefined,
+    minhag: hasRulingKind('minhag') ? cleanSafeText(rawRulings['minhag'], 420) : undefined,
+    segulah: hasRulingKind('segulah') ? cleanSafeText(rawRulings['segulah'], 420) : undefined,
+    practice: hasRulingKind('practice') ? cleanSafeText(rawRulings['practice'], 420) : undefined,
+    disputed: hasRulingKind('disputed') ? cleanSafeText(rawRulings['disputed'], 420) : undefined,
     historical: cleanSafeText(rawRulings['historical'], 420),
   };
 
