@@ -646,8 +646,8 @@ export function buildSefariaTranslationCacheKey(
   englishText = ''
 ): string {
   const normalized = [hebrewText, englishText]
-    .map((value) => (value || '').replace(/\\s+/g, ' ').trim())
-    .join('\\u241f');
+    .map((value) => (value || '').replace(/\s+/g, ' ').trim())
+    .join('\u241f');
   let hash = 2166136261;
   for (let i = 0; i < normalized.length; i += 1) {
     hash ^= normalized.charCodeAt(i);
