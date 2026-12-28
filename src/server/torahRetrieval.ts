@@ -81,7 +81,7 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
   const isRemaOrHarav =
     /rema|ramah|isserles|shulchan arukh harav|שולחן ערוך הרב|רמ״א|רמא/i.test(ref);
   const isMechaberBase =
-    /shulchan aru?kh|shulhan aru?kh|שולחן ערוך|שו["״]ע/i.test(ref) && !isRemaOrHarav;
+    /^(?:shulchan aru?kh|shulhan aru?kh|שולחן ערוך|שו["״]ע)/i.test(ref.trim()) && !isRemaOrHarav;
   // The Mechaber's base text is foundational/shared, even if an older corpus row
   // carries an inferred Sephardic/Ashkenazi tag.
   if (isMechaberBase) return 'general';
