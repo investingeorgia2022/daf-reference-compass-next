@@ -343,6 +343,7 @@ export type TorahWorkFamily =
   | 'mishnah_berurah'
   | 'eliyah_rabbah'
   | 'kaf_hachayim'
+  | 'magen_avraham'
   | 'other';
 
 const WORK_FAMILY_PATTERNS: ReadonlyArray<{ family: Exclude<TorahWorkFamily, 'other'>; re: RegExp }> = [
