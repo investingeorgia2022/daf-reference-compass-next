@@ -58,6 +58,21 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     expect(extractCandidateRefs('რა არის შაბათის სანთლების ანთების მთავარი წესი?')).toEqual([]);
   });
 
+  it('parses explicit Hebrew Orach Chayim, Mishnah Berurah, and Kaf HaChayim references', () => {
+    const query = [
+      'שולחן ערוך אורח חיים סימן רס״ג סעיף א׳',
+      'רמ״א שם סעיף א׳',
+      'משנה ברורה סימן רס״ג ס״ק ה׳',
+      'כף החיים סימן רס״ג אות ה׳',
+    ].join(' ; ');
+
+    expect(extractCandidateRefs(query)).toEqual([
+      'Shulchan Arukh, Orach Chayim 263:1',
+      'Mishnah Berurah 263:5',
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:5',
+    ]);
+  });
+
   it('retrieves Mishnah Shabbat 2:1 cleanly for Georgian, Hebrew, and English queries', async () => {
     for (const q of ['შაბათი 2:1', 'משנה שבת ב:א', 'Shabbat 2:1']) {
       const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
