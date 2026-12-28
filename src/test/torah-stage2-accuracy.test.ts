@@ -133,7 +133,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
 
 describe('Stage 2 — citation stripping, 5-way classification, conflicts & layers', () => {
   it('strips fabricated prose references, preserves disputed category, conflicts, layers, and tradition sourceIds', () => {
-    const sa = makeSource({ sourceId: 'S1', tradition: 'sephardic' });
+    const sa = makeSource({ sourceId: 'S1', tradition: 'general' });
     const mb = makeSource({
       sourceId: 'S2',
       canonicalRef: 'Mishnah Berurah 253:1',
@@ -159,13 +159,14 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
         opinions: {
           hasDifference: true,
           sephardic: 'Follows Shulchan Arukh baseline.',
-          sephardicSourceIds: ['S1', 'S99'],
+          sephardicSourceIds: ['S1', 'S99'], // S1 is Shulchan Arukh and must not be treated as Sephardic-only
           ashkenazi: 'Follows Rema / Mishnah Berurah stringency.',
           ashkenaziSourceIds: ['S2'],
         },
         rulingBreakdown: {
           din: 'Core Shabbat warming prohibition.',
           disputed: 'Reheating foods with partial moisture remains disputed between authorities.',
+          disputedSourceIds: ['S1', 'S2'],
         },
         conflicts: [
           {
