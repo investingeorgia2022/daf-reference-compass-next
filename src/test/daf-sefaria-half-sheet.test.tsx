@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   DafSefariaSlideUpDrawer,
   filterSefariaCommentaryByAuthor,
@@ -187,9 +187,11 @@ describe('Sefaria commentary source text disclosure', () => {
       />
     );
 
-    expect(screen.queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'ქართულად თარგმნა' }));
-    expect(await screen.findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
+    const rashiCard = screen.getByText('რაში').closest('article');
+    expect(rashiCard).not.toBeNull();
+    expect(within(rashiCard!).queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
+    fireEvent.click(await within(rashiCard!).findByRole('button', { name: 'ქართულად თარგმნა' }));
+    expect(await within(rashiCard!).findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
   });
 
   it('shows the requested Georgian commentary translation inside the source comparison, separate from source text', async () => {
@@ -204,8 +206,8 @@ describe('Sefaria commentary source text disclosure', () => {
 
     fireEvent.click((await screen.findAllByRole('button', { name: 'შედარება +' }))[0]);
     const comparison = await screen.findByTestId('sefaria-source-comparison');
-    fireEvent.click(await screen.findByRole('button', { name: 'ამ კომენტარის ქართულად თარგმნა' }));
-    expect(await screen.findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
+    fireEvent.click(await within(comparison).findByRole('button', { name: 'ამ კომენტარის ქართულად თარგმნა' }));
+    expect(await within(comparison).findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
     expect(comparison).toHaveTextContent('ქართული თარგმანი');
     expect(comparison).toHaveTextContent('Sefaria · Rashi on Berakhot 2a:1');
   });
