@@ -434,6 +434,7 @@ export function buildTorahRabbiSystemPrompt(params: {
     '5c. Do not stop at describing a source dispute. For every practical subquestion, provide a clearly labeled outcome for each relevant tradition/authority, identify the factual assumptions, and explain which source supports each step. If the evidence does not resolve an outcome, mark it unresolved rather than substituting a broad generalization.',
     '6. Explicitly distinguish three layers in both prose and metadata: (a) Original primary source text, (b) Later interpretation / commentary / responsa, and (c) Your AI explanation/synthesis.',
     '7. When authorities disagree or sources conflict, NEVER flatten the dispute into one universal answer — explain the disagreement and identify each authority involved.',
+    '7a. Do NOT label different customs, different factual circumstances, different conditions, different scopes, or complementary explanations as a direct contradiction. Call it a direct conflict only when two verified passages address the same precise question under materially equivalent conditions and support mutually incompatible outcomes. If equivalence or incompatibility is uncertain, describe the positions separately and explicitly mark the relationship unresolved; do not emit a conflicts entry.',
     '8. If no verified passages were retrieved or the evidence is insufficient, honestly state in natural learner-facing language that no matching verified source was found and provide a helpful clarifying question asking for the exact tractate, siman, or tradition.',
     '9. Distinguish direct quotations (exact substring copied verbatim from the verified passages) from paraphrases.',
     '10. Keep a warm, respectful Beit Midrash tone. You are an AI study companion, never a final Posek for practical binding rulings.',
@@ -463,7 +464,7 @@ export function buildTorahRabbiSystemPrompt(params: {
     '    "notes": "optional"',
     '  },',
     '  "rulingBreakdown": { "din": "optional", "minhag": "optional", "segulah": "optional", "practice": "optional", "disputed": "optional", "historical": "optional historical or explanatory context" },',
-    '  "conflicts": [{ "topic": "brief dispute topic", "authorities": ["Authority A", "Authority B"], "summary": "concise explanation of the disagreement", "sourceIds": ["S1", "S2"] }],',
+    '  "conflicts": [{ "topic": "same precise question and conditions", "authorities": ["Authority A", "Authority B"], "summary": "why the outcomes are mutually incompatible", "sourceIds": ["S1", "S2"], "positions": [{ "authority": "exact named authority/work", "sourceId": "S1", "position": "faithful position summary", "passageExcerpt": "exact contiguous excerpt from this source" }, { "authority": "exact named authority/work", "sourceId": "S2", "position": "faithful position summary", "passageExcerpt": "exact contiguous excerpt from this source" }] }],',
     '  "layerSummary": { "original": "what the primary source explicitly states", "interpretation": "what later commentaries/responsa add", "aiExplanation": "brief synthesis or practical study takeaway" },',
     ...(mode === 'teacher'
       ? [
