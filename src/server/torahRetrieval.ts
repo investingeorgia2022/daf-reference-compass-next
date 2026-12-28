@@ -309,6 +309,16 @@ function normalizeHebrewHalachaRefs(raw: string): string {
     }
   }
 
+  // Tolerant fallback for Hebrew punctuation/spacing variants in copied citations.
+  const saLoose = /(?:שולחן\\s*ערוך|שו["״׳]?ע)[\\s\\S]{0,24}?(?:אורח\\s*חיים|או["״׳]?ח)[\\s\\S]{0,20}?סימן\\s*([\\u0590-\\u05FF"״׳']{1,5})[\\s\\S]{0,12}?סעיף\\s*([\\u0590-\\u05FF"״׳']{1,5})/gi;
+  for (const m of raw.matchAll(saLoose)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const seifNo = convertHebrewNumeral(m[2] ?? '');
+    if (simanNo !== null && simanNo <= 999 && seifNo !== null && seifNo <= 99) {
+      add(`Shulchan Arukh, Orach Chayim ${simanNo}:${seifNo}`);
+    }
+  }
+
   const mb = /משנה\s+ברורה\s+(?:אורח\s+חיים\s+)?סימן\s*([\u0590-\u05FF"״׳']{1,5})\s*(?:ס"ק|ס״ק|סעיף\s+קטן)\s*([\u0590-\u05FF"״׳']{1,5})/gi;
   for (const m of raw.matchAll(mb)) {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
@@ -425,7 +435,7 @@ export function extractCandidateRefs(query: string): string[] {
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
     // Commentaries must be matched before their embedded base-work refs.
-    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3}){0,2}(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
