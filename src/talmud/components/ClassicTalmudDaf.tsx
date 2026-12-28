@@ -321,12 +321,6 @@ const DAF_SECTION_OPTIONS: SelectOption[] = [
     sublabel: 'მარცხენა შიდა სვეტი — კლასიკური თოსაფოთი',
   },
   {
-    value: 'daf-section-chavruta',
-    badgeHe: 'פירוש חברותא',
-    label: 'חברותא / ხავრუთა (გემარის ახსნა)',
-    sublabel: 'გემარის სრული სასწავლო ახსნა — ხავრუთა',
-  },
-  {
     value: 'daf-section-masoret',
     badgeHe: 'מסורת הש״ס',
     label: 'מסורת הש״ס / მასორეთ ჰაშასი',
@@ -339,22 +333,10 @@ const DAF_SECTION_OPTIONS: SelectOption[] = [
     sublabel: 'მარცხენა გარე არშია — ჰალახა და ფასუკები',
   },
   {
-    value: 'daf-section-study-center',
-    badgeHe: 'מרכז לימוד',
-    label: 'ინტელექტუალური სასწავლო ცენტრი',
-    sublabel: 'ჰალახა, აუდიო-შიური, სინოპტიკა, ტესტი, საზომები, ბარათები',
-  },
-  {
     value: 'daf-section-poskim-grid',
     badgeHe: 'פוסקי הדורות',
     label: 'פוסקי ספרד ואשכנז / ფოსკიმების ბადე',
     sublabel: 'სეფარადული და აშკენაზური ფოსკიმების ჰალახური დასკვნები',
-  },
-  {
-    value: 'daf-section-sefaria-all',
-    badgeHe: 'כל המפרשים',
-    label: 'כל מפרשי ספריא / სეფარიას ყველა კომენტარი',
-    sublabel: 'ყველა კომენტატორი სეფარიადან ამ გვერდზე',
   },
 ];
 

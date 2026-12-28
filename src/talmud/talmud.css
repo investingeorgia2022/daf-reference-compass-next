@@ -114,7 +114,7 @@
 body:has(.dedication-overlay) { overflow: hidden; }
 body:has(.dedication-overlay) .fixed.bottom-0,
 body:has(.dedication-overlay) [data-scroll-top-float] { visibility: hidden; pointer-events: none; }
-[data-study-center] { border-radius: 8px; background: var(--study-surface) !important; color: var(--study-ink) !important; border-color: var(--study-rule) !important; scroll-margin-top: 60px; }
+[data-study-center]:not([data-study-center-glass="true"]) { border-radius: 8px; background: var(--study-surface) !important; color: var(--study-ink) !important; border-color: var(--study-rule) !important; scroll-margin-top: 60px; }
 .study-center-header { padding: 12px; border-bottom: 1px solid var(--study-rule); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
 .study-center-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .study-center-title svg { width: 18px; height: 18px; color: var(--study-accent); }
@@ -1993,4 +1993,107 @@ html[data-color-palette="classic-sapphire"] [data-mini-globe-orb="true"],
 html[data-color-palette="classic-sapphire"] [data-mini-globe-orb="true"] svg,
 [data-galactic-home="true"] [data-mini-globe-orb="true"] svg {
   color: #e0f2fe !important;
+}
+
+/* Sleek thin Crystal Glass scrollbar for drawers, sheets, and modals */
+.crystal-thin-scrollbar {
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(180, 138, 52, 0.36) transparent !important;
+}
+.crystal-thin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.crystal-thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.crystal-thin-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(180, 138, 52, 0.36);
+  border-radius: 9999px;
+}
+.crystal-thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(180, 138, 52, 0.58);
+}
+.dark .crystal-thin-scrollbar {
+  scrollbar-color: rgba(212, 164, 74, 0.34) transparent !important;
+}
+.dark .crystal-thin-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(212, 164, 74, 0.34);
+}
+.dark .crystal-thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 164, 74, 0.56);
+}
+html[data-color-palette="classic-sapphire"] .crystal-thin-scrollbar {
+  scrollbar-color: rgba(56, 189, 248, 0.38) transparent !important;
+}
+html[data-color-palette="classic-sapphire"] .crystal-thin-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.38);
+}
+html[data-color-palette="classic-sapphire"] .crystal-thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.62);
+}
+
+/* ===== Motion-sphere refinements for Study Panel buttons & tab icons ===== */
+.crystal-orb.crystal-orb-compact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.16s ease;
+}
+.crystal-orb.crystal-orb-compact::before {
+  opacity: 0.56;
+}
+.crystal-orb.crystal-orb-compact:hover {
+  filter: brightness(1.1);
+  transform: translateY(-0.5px) scale(1.06);
+}
+.crystal-orb.crystal-orb-compact:active {
+  animation: crystal-orb-bounce 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform: scale(0.91);
+}
+.crystal-orb.crystal-orb-rose {
+  border-color: rgba(251, 113, 133, 0.72) !important;
+  background:
+    radial-gradient(circle at 32% 24%, rgba(255, 241, 242, 0.68) 0%, rgba(251, 113, 133, 0.22) 18%, transparent 38%),
+    radial-gradient(circle at 50% 58%, rgba(136, 19, 55, 0.90) 0%, rgba(76, 5, 25, 0.96) 66%, rgba(40, 2, 14, 0.98) 100%) !important;
+  color: #fecdd3 !important;
+}
+.crystal-orb.crystal-orb-rose::before {
+  background:
+    linear-gradient(transparent calc(50% - 0.5px), rgba(253, 164, 175, 0.42) 50%, transparent calc(50% + 0.5px)),
+    repeating-radial-gradient(ellipse 22% 100% at 50% 50%, transparent 0 92%, rgba(253, 164, 175, 0.36) 94%, transparent 100%);
+}
+.icon-orb.icon-orb-sm {
+  width: 20px;
+  height: 20px;
+}
+.icon-orb.icon-orb-lg {
+  width: 28px;
+  height: 28px;
+}
+.icon-orb[data-active="true"] {
+  background: radial-gradient(circle at 34% 26%, rgba(255, 249, 232, 0.52), rgba(38, 32, 22, 0.92) 48%, rgba(14, 12, 8, 0.98) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 242, 200, 0.62), 0 2px 6px rgba(20, 14, 6, 0.45);
+  color: #f6dca0;
+}
+.icon-orb[data-active="true"]::before {
+  opacity: 0.62;
+}
+html[data-color-palette="classic-sapphire"] .icon-orb[data-active="true"] {
+  background: radial-gradient(circle at 34% 26%, rgba(240, 249, 255, 0.56), rgba(11, 34, 75, 0.92) 48%, rgba(3, 11, 30, 0.98) 100%);
+  box-shadow: inset 0 0 0 1px rgba(186, 230, 253, 0.72), 0 2px 6px rgba(2, 8, 25, 0.52);
+  color: #e0f2fe;
+}
+html[data-color-palette="classic-sapphire"] .icon-orb::before {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 4px, rgba(186, 230, 253, 0.42) 4px 5px),
+    linear-gradient(transparent 48%, rgba(186, 230, 253, 0.46) 48% 52%, transparent 52%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .crystal-orb.crystal-orb-compact::before,
+  .crystal-orb.crystal-orb-rose::before,
+  .crystal-orb.crystal-orb-compact:active {
+    animation: none;
+  }
 }

@@ -99,6 +99,12 @@ import {
   SheetResizeHandle,
   useResizableSheet,
 } from '../../talmud/components/useResizableSheet';
+import { InlineHebrewTranslator } from '../../components/InlineHebrewTranslator';
+import { SefariaInAppLink } from '../../components/SefariaInAppLink';
+import {
+  localizeEmbeddedRefsDisplay,
+  localizeRefDisplay,
+} from '../../talmud/utils/sefariaGeorgianCatalog';
 import { useTorahVoice } from './useTorahVoice';
 
 export interface TorahAiWorkspaceProps {
@@ -118,12 +124,20 @@ function normalizeInitialLang(raw?: string): TorahAiLang {
   return 'ka';
 }
 
+const SHORT_MONTHS: Record<TorahAiLang, readonly string[]> = {
+  ka: ['იან', 'თებ', 'მარ', 'აპრ', 'მაი', 'ივნ', 'ივლ', 'აგვ', 'სექ', 'ოქტ', 'ნოე', 'დეკ'],
+  he: ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יוני', 'יולי', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+};
+
 function formatShortDate(iso: string, lang: TorahAiLang): string {
   try {
-    const locale = lang === 'he' ? 'he-IL' : lang === 'en' ? 'en-US' : 'ka-GE';
-    return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(
-      new Date(iso),
-    );
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    const months = SHORT_MONTHS[lang] ?? SHORT_MONTHS.ka;
+    const month = months[dt.getMonth()] ?? '';
+    const day = dt.getDate();
+    return lang === 'he' ? `${day} ב${month}` : `${day} ${month}`;
   } catch {
     return '';
   }
@@ -1303,7 +1317,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   isLight ? 'text-[#7A5915]' : 'text-[#F6EFE0]'
                 }`}
               >
-                Torah AI
+                {lang === 'ka' ? 'თორა AI' : lang === 'he' ? 'תורה AI' : 'Torah AI'}
               </span>
               <span
                 className={`mt-0.5 text-[9.5px] sm:text-[10px] font-medium tracking-[0.06em] sm:tracking-[0.08em] whitespace-nowrap ${
@@ -1317,7 +1331,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
 
           {/* Center: Clean Horizontal Navigation Links */}
           <nav
-            aria-label="Torah AI navigation"
+            aria-label={
+              lang === 'ka'
+                ? 'თორა AI ნავიგაცია'
+                : lang === 'he'
+                  ? 'ניווט תורה AI'
+                  : 'Torah AI navigation'
+            }
             className="hidden lg:flex min-w-0 items-center gap-1 xl:gap-1.5 overflow-x-auto no-scrollbar px-1"
           >
             {headerNavItems.map((item) => (
@@ -1502,7 +1522,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
 
         {/* Compact mobile/tablet horizontal main nav strip */}
         <nav
-          aria-label="Torah AI mobile navigation"
+          aria-label={
+            lang === 'ka'
+              ? 'თორა AI მობილური ნავიგაცია'
+              : lang === 'he'
+                ? 'ניווט תורה AI בנייד'
+                : 'Torah AI mobile navigation'
+          }
           className={`flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar border-t px-3 py-1.5 ${
             isLight ? 'border-[#C69E4B]/20' : 'border-[#C69E4B]/14'
           }`}
@@ -1749,7 +1775,13 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(topPanelRatio * 100)}
-        aria-label="Torah AI ზედა პანელის აწევა/ჩამოწევა"
+        aria-label={
+          lang === 'ka'
+            ? 'თორა AI ზედა პანელის აწევა/ჩამოწევა'
+            : lang === 'he'
+              ? 'גרירת החלונית העליונה של תורה AI'
+              : 'Resize Torah AI top panel'
+        }
         data-testid="torah-top-panel-drag-handle"
         onPointerDown={handleTopPanelPointerDown}
         onPointerMove={handleTopPanelPointerMove}
@@ -2472,6 +2504,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                                   key={`${msg.id}-${cit.sourceId}`}
                                   citation={cit}
                                   strings={s}
+                                  lang={lang}
                                   isSaved={savedRefSet.has(cit.canonicalRef.toLowerCase())}
                                   onSave={(c) => void handleSaveCitation(c)}
                                   onOpenLocalTalmud={onOpenLocalTalmud}
@@ -3005,6 +3038,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     key={`rail-${cit.sourceId}`}
                     citation={cit}
                     strings={s}
+                    lang={lang}
                     isSaved={savedRefSet.has(cit.canonicalRef.toLowerCase())}
                     onSave={(c) => void handleSaveCitation(c)}
                     onOpenLocalTalmud={onOpenLocalTalmud}
@@ -3075,7 +3109,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         className="min-w-0 flex-1 text-start cursor-pointer"
                       >
                         <p className={`line-clamp-2 text-[12.5px] font-medium leading-snug ${isLight ? 'text-[#1F1B16]' : 'text-[#F6EFE0]'}`}>
-                          {item.title}
+                          {localizeEmbeddedRefsDisplay(item.title, lang)}
                         </p>
                         <p className="mt-1 text-[11px] text-[#858B96] tabular-nums">
                           {s.scopes[item.topicScope]} · {formatShortDate(item.updatedAt, lang)}
@@ -3115,7 +3149,9 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                           </p>
                           {b.canonicalRefs.length > 0 && (
                             <p className={`mt-0.5 truncate text-[11px] ${isLight ? 'text-[#8A6D2F]' : 'text-[#DFC27C]'}`}>
-                              {b.canonicalRefs.join(' · ')}
+                              {b.canonicalRefs
+                                .map((r) => localizeRefDisplay(r, lang))
+                                .join(' · ')}
                             </p>
                           )}
                         </button>
@@ -3141,7 +3177,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     {lessonProgress.map((item) => (
                       <div key={item.id} className="py-2.5">
                         <p className={`text-[12.5px] font-semibold ${isLight ? 'text-[#1F1B16]' : 'text-[#F6EFE0]'}`}>
-                          {item.topic}
+                          {localizeEmbeddedRefsDisplay(item.topic, lang)}
                         </p>
                         <p className={`mt-0.5 text-[11px] tabular-nums ${isLight ? 'text-[#5E5548]' : 'text-[#B8B2A5]'}`}>
                           {s.dailyCompletedBadge(item.completedHalachot, item.totalHalachot)} ·{' '}
@@ -3157,30 +3193,49 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                 </p>
               ) : (
                 <div className="divide-y divide-[#C69E4B]/16">
-                  {savedRefs.map((ref) => (
-                    <div key={ref.id} className="py-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <a
-                          href={ref.sourceUrl || 'https://www.sefaria.org'}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`text-[12.5px] font-semibold ${
-                            isLight
-                              ? 'text-[#1F1B16] hover:text-[#7A5915]'
-                              : 'text-[#F6EFE0] hover:text-[#E5C47A]'
-                          }`}
-                        >
-                          {ref.canonicalRef}
-                        </a>
-                        <Bookmark className="h-3.5 w-3.5 text-[#DFC27C] shrink-0 mt-0.5" />
+                  {savedRefs.map((ref) => {
+                    const displayRef = localizeRefDisplay(ref.canonicalRef, lang, ref.label);
+                    return (
+                      <div key={ref.id} className="py-2.5 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <SefariaInAppLink
+                            sefariaRef={ref.canonicalRef}
+                            sourceUrl={ref.sourceUrl || 'https://www.sefaria.org'}
+                            label={displayRef}
+                            titleKa={displayRef}
+                            titleHe={ref.label}
+                            contextSnippetHe={ref.heText ?? undefined}
+                            externalAriaLabel={s.openExternalSefaria}
+                            externalTitle={s.openExternalSefaria}
+                            showPrimaryIcon={false}
+                            buttonClassName={`min-h-0 text-[12.5px] font-semibold text-start whitespace-normal ${
+                              isLight
+                                ? 'text-[#1F1B16] hover:text-[#7A5915]'
+                                : 'text-[#F6EFE0] hover:text-[#E5C47A]'
+                            }`}
+                          />
+                          <Bookmark className="h-3.5 w-3.5 text-[#DFC27C] shrink-0 mt-0.5" />
+                        </div>
+                        {ref.heText && (
+                          <div className="space-y-1.5">
+                            <p
+                              dir="rtl"
+                              lang="he"
+                              className="line-clamp-3 font-serif text-xs leading-relaxed text-[#B8B2A5]"
+                            >
+                              {ref.heText}
+                            </p>
+                            <InlineHebrewTranslator
+                              text={ref.heText}
+                              uiLang={lang}
+                              compact
+                              testIdPrefix={`saved-ref-translate-${ref.id}`}
+                            />
+                          </div>
+                        )}
                       </div>
-                      {ref.heText && (
-                        <p dir="rtl" className="mt-1 line-clamp-2 font-serif text-xs text-[#B8B2A5]">
-                          {ref.heText}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -3207,7 +3262,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           <div className="mt-2 hidden lg:flex items-center justify-center gap-2.5 text-[11px]">
             <span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C69E4B]/45" aria-hidden="true" />
             <span className={isLight ? 'text-[#8A6D2F] font-medium whitespace-nowrap' : 'text-[#DFC27C]/85 font-medium whitespace-nowrap'}>
-              Torah AI · {s.footerTagline}
+              {lang === 'ka' ? 'თორა AI' : lang === 'he' ? 'תורה AI' : 'Torah AI'} · {s.footerTagline}
             </span>
             <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C69E4B]/45" aria-hidden="true" />
           </div>

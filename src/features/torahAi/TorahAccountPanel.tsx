@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { TorahAiLang, TorahStudyLevel, TorahTopicScope } from './torahAiTypes';
 import { TORAH_STUDY_LEVELS, TORAH_TOPIC_SCOPES } from './torahAiTypes';
+import { getTorahAiStrings } from './torahAiI18n';
 import type {
   TorahSubscriptionRecord,
   TorahUsageCounterSummary,
@@ -43,12 +44,26 @@ const TXT = {
     prefsTitle: 'სწავლის პარამეტრები',
     savePrefs: 'პარამეტრების შენახვა',
     saved: 'შენახულია',
+    deleted: 'მონაცემები წაიშალა.',
+    close: 'დახურვა',
+    authenticatedFallback: 'ავტორიზებული მომხმარებელი',
+    plans: {
+      free: 'უფასო',
+      plus: 'პლუსი',
+      pro: 'პრო',
+      scholar: 'მკვლევარი',
+    } as Record<string, string>,
+    enforcementScopes: {
+      user: 'მომხმარებლის კვოტა',
+      global: 'საერთო კვოტა',
+      guest: 'სტუმრის კვოტა',
+    } as Record<string, string>,
     exportBtn: 'მონაცემების ექსპორტი (JSON)',
     deleteBtn: 'ჩემი სასწავლო მონაცემების წაშლა',
     deleteConfirm: 'დასადასტურებლად ჩაწერეთ: DELETE_MY_DATA',
     privacyTitle: 'კონფიდენციალურობა და პირობები',
     privacyBody:
-      'AI რაბის პასუხები სასწავლო ხასიათისაა და არ წარმოადგენს სავალდებულო ჰალახურ გადაწყვეტილებას. API გასაღებები არ ინახება ბრაუზერში და მონაცემებზე წვდომა დაცულია მომხმარებლის მფლობელობის წესებით (RLS).',
+      'AI რაბის პასუხები სასწავლო ხასიათისაა და არ წარმოადგენს სავალდებულო ჰალახურ გადაწყვეტილებას. გასაღებები არ ინახება ბრაუზერში და მონაცემებზე წვდომა დაცულია მომხმარებლის მფლობელობის წესებით.',
   },
   he: {
     title: 'חשבון, מנוי ופרטיות',
@@ -63,12 +78,26 @@ const TXT = {
     prefsTitle: 'העדפות לימוד',
     savePrefs: 'שמירת העדפות',
     saved: 'נשמר',
+    deleted: 'הנתונים נמחקו.',
+    close: 'סגירה',
+    authenticatedFallback: 'משתמש מחובר',
+    plans: {
+      free: 'חינמי',
+      plus: 'פלוס',
+      pro: 'פרו',
+      scholar: 'חוקר',
+    } as Record<string, string>,
+    enforcementScopes: {
+      user: 'מכסת משתמש',
+      global: 'מכסה כללית',
+      guest: 'מכסת אורח',
+    } as Record<string, string>,
     exportBtn: 'ייצוא הנתונים שלי (JSON)',
     deleteBtn: 'מחיקת נתוני הלימוד שלי',
     deleteConfirm: 'לאישור הקלידו: DELETE_MY_DATA',
     privacyTitle: 'פרטיות ותנאי שימוש',
     privacyBody:
-      'תשובות הרב ה-AI נועדו ללימוד בלבד ואינן פסק הלכה מחייב. מפתחות API אינם נחשפים לדפדפן וכל הנתונים מוגנים בהרשאות RLS לפי בעלות המשתמש.',
+      'תשובות הרב ה-AI נועדו ללימוד בלבד ואינן פסק הלכה מחייב. מפתחות אינם נחשפים לדפדפן וכל הנתונים מוגנים בהרשאות בעלות המשתמש.',
   },
   en: {
     title: 'Account, Subscription & Privacy',
@@ -83,6 +112,20 @@ const TXT = {
     prefsTitle: 'Learning Preferences',
     savePrefs: 'Save Preferences',
     saved: 'Saved',
+    deleted: 'Deleted.',
+    close: 'Close',
+    authenticatedFallback: 'Authenticated',
+    plans: {
+      free: 'Free',
+      plus: 'Plus',
+      pro: 'Pro',
+      scholar: 'Scholar',
+    } as Record<string, string>,
+    enforcementScopes: {
+      user: 'Per-user quota',
+      global: 'Global quota',
+      guest: 'Guest quota',
+    } as Record<string, string>,
     exportBtn: 'Export My Data (JSON)',
     deleteBtn: 'Delete My Learning Data',
     deleteConfirm: 'Type DELETE_MY_DATA to confirm',
@@ -104,6 +147,7 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
   onClose,
 }) => {
   const s = TXT[lang];
+  const i18n = getTorahAiStrings(lang);
   const [loading, setLoading] = useState(false);
   const [subscription, setSubscription] = useState<TorahSubscriptionRecord | null>(null);
   const [usage, setUsage] = useState<TorahUsageCounterSummary | null>(null);
@@ -208,7 +252,7 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
       if (res.ok) {
         setDeleteText('');
         onDataDeleted();
-        setStatusMsg('Deleted.');
+        setStatusMsg(s.deleted);
       }
     } finally {
       setLoading(false);
@@ -228,7 +272,7 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close"
+          aria-label={s.close}
           className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full border border-[#C69E4B]/25 bg-[#151923] text-[#E4CFA3] cursor-pointer"
         >
           <X className="h-4 w-4" />
@@ -259,11 +303,14 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#E4CFA3]">
                 <UserCheck className="h-3.5 w-3.5 text-[#C69E4B]" />
-                {userEmail || 'Authenticated'}
+                {userEmail || s.authenticatedFallback}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#DFC27C]/45 bg-[#C69E4B]/18 px-3 py-0.5 font-semibold uppercase text-[#FFF6DC]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#DFC27C]/45 bg-[#C69E4B]/18 px-3 py-0.5 font-semibold text-[#FFF6DC]">
                 <CreditCard className="h-3 w-3" />
-                {s.planLabel}: {subscription?.entitlements.plan ?? 'free'}
+                {s.planLabel}:{' '}
+                {s.plans[subscription?.entitlements.plan ?? 'free'] ??
+                  subscription?.entitlements.plan ??
+                  s.plans.free}
               </span>
             </div>
             {!subscription?.paymentsConfigured && (
@@ -276,7 +323,9 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
             <div className="rounded-2xl border border-[#C69E4B]/24 bg-[#0F131B] p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-[#E4CFA3]">{s.usageTitle}</span>
-                <span className="text-[10.5px] text-[#B7B0A1]">{usage.enforcementScope}</span>
+                <span className="text-[10.5px] text-[#B7B0A1]">
+                  {s.enforcementScopes[usage.enforcementScope] ?? usage.enforcementScope}
+                </span>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -324,9 +373,9 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
                 onChange={(e) => setUiLang(e.target.value as TorahAiLang)}
                 className="h-9 rounded-lg border border-[#C69E4B]/25 bg-[#0B0E14] px-2.5 text-[#F6EFE0]"
               >
-                <option value="ka">ქართული (KA)</option>
-                <option value="he">עברית (HE)</option>
-                <option value="en">English (EN)</option>
+                <option value="ka">ქართული</option>
+                <option value="he">עברית</option>
+                <option value="en">English</option>
               </select>
               <select
                 value={studyLevel}
@@ -335,7 +384,7 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
               >
                 {TORAH_STUDY_LEVELS.map((l) => (
                   <option key={l} value={l}>
-                    {l}
+                    {i18n.levelLabels[l]}
                   </option>
                 ))}
               </select>
@@ -346,7 +395,7 @@ export const TorahAccountPanel: React.FC<TorahAccountPanelProps> = ({
               >
                 {TORAH_TOPIC_SCOPES.map((sc) => (
                   <option key={sc} value={sc}>
-                    {sc}
+                    {i18n.scopes[sc]}
                   </option>
                 ))}
               </select>

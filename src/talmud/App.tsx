@@ -104,6 +104,7 @@ import { WindowsWindowControls } from './components/WindowsWindowControls';
 import { ClassicTalmudDaf } from './components/ClassicTalmudDaf';
 import { WordSentencePopover } from './components/WordSentencePopover';
 import { SmartStudyPanels } from './components/SmartStudyPanels';
+import { StudyCenterMobileSheet } from './components/StudyCenterMobileSheet';
 import { VoiceAndAiNavModal } from './components/VoiceAndAiNavModal';
 import { ShasSearchModal } from './components/ShasSearchModal';
 import { SearchReturnPill } from './components/SearchReturnPill';
@@ -312,7 +313,7 @@ const UI_STRINGS: Record<
     settingsBtn: 'პარამეტრები',
     voiceNav: 'ხმოვანი',
     aiSearch: 'AI ძიება',
-    studyCenter: 'ცენტრი 30+',
+    studyCenter: 'სასწავლო',
     commentaries: 'მეფორშიმი',
     onlineLabel: 'ონლაინ',
   },
@@ -335,7 +336,7 @@ const UI_STRINGS: Record<
     settingsBtn: 'הגדרות',
     voiceNav: 'קולי',
     aiSearch: 'חיפוש AI',
-    studyCenter: 'מרכז 30+',
+    studyCenter: 'לימוד',
     commentaries: 'מפרשים',
     onlineLabel: 'מחוברים',
   },
@@ -358,7 +359,7 @@ const UI_STRINGS: Record<
     settingsBtn: 'Settings',
     voiceNav: 'Voice',
     aiSearch: 'AI Search',
-    studyCenter: 'Center 30+',
+    studyCenter: 'Study',
     commentaries: 'Commentaries',
     onlineLabel: 'Online',
   },
@@ -381,7 +382,7 @@ const UI_STRINGS: Record<
     settingsBtn: 'Настройки',
     voiceNav: 'Голос',
     aiSearch: 'AI Поиск',
-    studyCenter: 'Центр 30+',
+    studyCenter: 'Учёба',
     commentaries: 'Мефоршим',
     onlineLabel: 'Онлайн',
   },
@@ -404,7 +405,7 @@ const UI_STRINGS: Record<
     settingsBtn: 'Paramètres',
     voiceNav: 'Voix',
     aiSearch: 'Recherche IA',
-    studyCenter: 'Centre 30+',
+    studyCenter: 'Étude',
     commentaries: 'Commentaires',
     onlineLabel: 'En ligne',
   },
@@ -427,7 +428,7 @@ const UI_STRINGS: Record<
     settingsBtn: 'Ajustes',
     voiceNav: 'Voz',
     aiSearch: 'Búsqueda IA',
-    studyCenter: 'Centro 30+',
+    studyCenter: 'Estudio',
     commentaries: 'Comentarios',
     onlineLabel: 'En línea',
   },
@@ -450,7 +451,7 @@ const UI_STRINGS: Record<
     settingsBtn: 'Einstellungen',
     voiceNav: 'Sprache',
     aiSearch: 'KI-Suche',
-    studyCenter: 'Zentrum 30+',
+    studyCenter: 'Studium',
     commentaries: 'Kommentare',
     onlineLabel: 'Online',
   },
@@ -1370,6 +1371,7 @@ export function App() {
   }, []);
   const [isJoystickOpen, setIsJoystickOpen] = useState<boolean>(false);
   const [isStudyCenterCollapsed, setIsStudyCenterCollapsed] = useState<boolean>(false);
+  const [isStudyCenterSheetOpen, setIsStudyCenterSheetOpen] = useState<boolean>(false);
   const [activeRealm, setActiveRealm] = useState<SacredRealmId>('talmud');
   const [realmTarget, setRealmTarget] = useState<{ bookId?: string; chapter?: number }>({});
   const [turBookId, setTurBookId] = useState<string>('Tur,_Orach_Chaim');
@@ -5096,7 +5098,7 @@ export function App() {
                     { id: 'controls', icon: '🧭', labelKa: 'ტრაქტატი', title: 'კასკადური სარჩევი (სედერი • ტრაქტატი • ფერეკი • მიშნა)' },
                     { id: 'chavruta', icon: '', labelKa: 'Chavruta', title: 'Chavruta AI Rabbi — Real-time Beit Midrash study partner (Imaginary AI, Not a Posek)' },
                     { id: 'torah-ai', icon: '📖', labelKa: 'თორის AI', title: 'ინტერაქტიული თორის AI რაბი — წყაროებით გადამოწმებული კვლევა' },
-                    { id: 'study-hub', icon: '🏛️', labelKa: 'ცენტრი', title: '30+ სასწავლო მოდული და მეფორშიმი' },
+                    { id: 'study-hub', icon: '🏛️', labelKa: 'სასწავლო', title: 'შენიშვნები, არამეული ლექსიკონი, ბრძენნი და ფლეშ-ბარათები' },
                   ] as const)
             ).map((tab) => {
               if (tab.id === 'chavruta') {
@@ -5176,13 +5178,7 @@ export function App() {
                     } else if (tab.id === 'controls') {
                       setIsCascadingSelectorOpen(true);
                     } else if (tab.id === 'study-hub') {
-                      setShowBelowDaf(true);
-                      setIsStudyCenterCollapsed(false);
-                      setTimeout(() => {
-                        document
-                          .getElementById('daf-section-study-center')
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }, 80);
+                      setIsStudyCenterSheetOpen((v) => !v);
                     }
                   }}
                   title={tab.title}
@@ -6151,55 +6147,6 @@ export function App() {
             uiLang={uiLang}
             onChangeUiLang={(nextLang) => setUiLang(nextLang as UILang)}
             globalChavrutaHosted={true}
-            belowDafStudyCenter={
-              showBelowDaf ? (
-                <SmartStudyPanels
-                  dafData={dafData}
-                  tractateNameHe={currentTractate.nameHe}
-                  tractateNameKa={currentTractate.nameKa}
-                  isDark={isDark}
-                  uiLang={uiLang}
-                  notes={notes}
-                  onAddDafNote={handleAddDafNote}
-                  onUpdateNote={handleUpdateNote}
-                  onDeleteNote={handleDeleteNote}
-                  onHighlightSentence={(id) => {
-                    setHighlightedSentenceId(null);
-                    setTimeout(() => {
-                      setHighlightedSentenceId(id);
-                      if (!id || !id.startsWith('chav-')) {
-                        const anchorEl = document.getElementById('talmud-daf-folio-anchor');
-                        if (anchorEl) {
-                          anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        }
-                      }
-                    }, 25);
-                  }}
-                  completedDapim={completedDapim}
-                  onToggleDafComplete={handleToggleDafComplete}
-                  onNavigateToDaf={(trId, dId) => {
-                    handleRecordCitationReturnPoint({
-                      fromSectionId: 'daf-section-study-center',
-                      fromElementId: 'daf-section-study-center',
-                      fromWindowScrollY: typeof window !== 'undefined' ? window.scrollY : 0,
-                      sourceLabelKa: `${currentTractate.nameKa} ${selectedDafId} • სასწავლო ცენტრი`,
-                      targetLabelKa: `${trId} ${dId}`,
-                    });
-                    handleNavigateFromVoiceOrAi(trId, dId);
-                  }}
-                  onNavigateFromShas={handleNavigateFromShasSearch}
-                  isCollapsed={!showBelowDaf || isStudyCenterCollapsed}
-                  onToggleCollapse={() => {
-                    if (!showBelowDaf) {
-                      setShowBelowDaf(true);
-                      setIsStudyCenterCollapsed(false);
-                    } else {
-                      setIsStudyCenterCollapsed((v) => !v);
-                    }
-                  }}
-                />
-              ) : null
-            }
           />
         )}
         </div>
@@ -9743,6 +9690,44 @@ export function App() {
         onOpenFullSefaria={(targetRef) => openFullSefariaFromDaf(targetRef)}
         onJumpToVilnaDaf={(jump) => {
           handleNavigateFromVoiceOrAi(jump.tractateId, jump.dafId, 'daf-section-gemara', jump.citeHe);
+        }}
+      />
+
+      <StudyCenterMobileSheet
+        isOpen={isStudyCenterSheetOpen}
+        onClose={() => setIsStudyCenterSheetOpen(false)}
+        dafData={dafData}
+        tractateNameHe={currentTractate.nameHe}
+        tractateNameKa={currentTractate.nameKa}
+        isDark={isDark}
+        uiLang={uiLang}
+        notes={notes}
+        onAddDafNote={handleAddDafNote}
+        onUpdateNote={handleUpdateNote}
+        onDeleteNote={handleDeleteNote}
+        onHighlightSentence={(id) => {
+          setHighlightedSentenceId(null);
+          setTimeout(() => {
+            setHighlightedSentenceId(id);
+            if (!id || !id.startsWith('chav-')) {
+              const anchorEl = document.getElementById('talmud-daf-folio-anchor');
+              if (anchorEl) {
+                anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }
+          }, 25);
+        }}
+        completedDapim={completedDapim}
+        onToggleDafComplete={handleToggleDafComplete}
+        onNavigateToDaf={(trId, dId) => {
+          handleRecordCitationReturnPoint({
+            fromSectionId: 'daf-section-study-center',
+            fromElementId: 'daf-section-study-center',
+            fromWindowScrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+            sourceLabelKa: `${currentTractate.nameKa} ${selectedDafId} • სასწავლო`,
+            targetLabelKa: `${trId} ${dId}`,
+          });
+          handleNavigateFromVoiceOrAi(trId, dId);
         }}
       />
 

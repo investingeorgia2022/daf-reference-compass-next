@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { InlineHebrewTranslator } from '../../components/InlineHebrewTranslator';
+import { SefariaInAppLink } from '../../components/SefariaInAppLink';
+import { localizeRefDisplay } from '../../talmud/utils/sefariaGeorgianCatalog';
 import { DAILY_HALACHA_TOPICS, type DailyHalachaTopic } from './dailyHalachotCatalog';
 import type { TorahAiStrings } from './torahAiI18n';
 import {
@@ -204,7 +207,11 @@ export const TorahStructuredStudyPanel: React.FC<TorahStructuredStudyPanelProps>
             {primaryCitation ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-semibold text-foreground">{primaryCitation.canonicalRef}</p>
+                  <p className="font-semibold text-foreground">
+                    {localizeRefDisplay(primaryCitation.canonicalRef, lang, primaryCitation.heRef, {
+                      isTalmud: Boolean(primaryCitation.localTalmud),
+                    })}
+                  </p>
                   <div className="flex items-center gap-2 text-xs">
                     {primaryCitation.localTalmud && onOpenLocalTalmud && (
                       <button
@@ -220,14 +227,18 @@ export const TorahStructuredStudyPanel: React.FC<TorahStructuredStudyPanelProps>
                         {s.openInReader}
                       </button>
                     )}
-                    <a
-                      href={primaryCitation.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-medium text-muted-foreground hover:text-foreground hover:underline"
-                    >
-                      {s.openSefaria}
-                    </a>
+                    <SefariaInAppLink
+                      sefariaRef={primaryCitation.canonicalRef}
+                      sourceUrl={primaryCitation.sourceUrl}
+                      label={s.openSefaria}
+                      titleKa={localizeRefDisplay(primaryCitation.canonicalRef, 'ka', primaryCitation.heRef)}
+                      titleHe={primaryCitation.heRef}
+                      contextSnippetHe={primaryCitation.heText}
+                      externalAriaLabel={s.openExternalSefaria}
+                      externalTitle={s.openExternalSefaria}
+                      showPrimaryIcon={false}
+                      buttonClassName="font-medium text-muted-foreground hover:text-foreground"
+                    />
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -249,13 +260,22 @@ export const TorahStructuredStudyPanel: React.FC<TorahStructuredStudyPanelProps>
 
         {step === 3 && (
           <div className="space-y-3">
-            <div className="rounded-lg border border-border/80 bg-background p-3">
+            <div className="rounded-lg border border-border/80 bg-background p-3 space-y-2">
               <p className="text-[11px] font-semibold text-muted-foreground">
                 {s.sourceLayerOriginal} ({s.showHebrew})
               </p>
-              <p dir="rtl" className="mt-1.5 font-serif text-base leading-loose text-foreground">
+              <p dir="rtl" lang="he" className="font-serif text-base leading-loose text-foreground">
                 {lesson?.hebrewOriginal || primaryCitation?.heText || '—'}
               </p>
+              {(lesson?.hebrewOriginal || primaryCitation?.heText) && (
+                <InlineHebrewTranslator
+                  text={lesson?.hebrewOriginal || primaryCitation?.heText || ''}
+                  fallbackEnglishText={primaryCitation?.enText}
+                  uiLang={lang}
+                  compact
+                  testIdPrefix="structured-step3-translate"
+                />
+              )}
             </div>
             <div className="rounded-lg border border-[var(--study-accent)]/35 bg-[var(--study-accent)]/5 p-3">
               <p className="text-[11px] font-semibold text-[var(--study-accent)]">

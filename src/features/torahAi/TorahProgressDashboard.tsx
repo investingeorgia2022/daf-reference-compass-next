@@ -10,6 +10,10 @@ import {
   X,
 } from 'lucide-react';
 import type { TorahAiStrings } from './torahAiI18n';
+import {
+  localizeEmbeddedRefsDisplay,
+  localizeRefDisplay,
+} from '../../talmud/utils/sefariaGeorgianCatalog';
 import type {
   TorahAiLang,
   TorahAiSessionSummary,
@@ -37,6 +41,12 @@ export interface TorahProgressDashboardProps {
   onClose: () => void;
 }
 
+const PROGRESS_SHORT_MONTHS: Record<TorahAiLang, readonly string[]> = {
+  ka: ['იან', 'თებ', 'მარ', 'აპრ', 'მაი', 'ივნ', 'ივლ', 'აგვ', 'სექ', 'ოქტ', 'ნოე', 'დეკ'],
+  he: ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יונ׳', 'יול׳', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+};
+
 export const TorahProgressDashboard: React.FC<TorahProgressDashboardProps> = ({
   lang,
   strings: s,
@@ -54,14 +64,10 @@ export const TorahProgressDashboard: React.FC<TorahProgressDashboardProps> = ({
   onClose,
 }) => {
   const formatDate = (iso: string) => {
-    try {
-      const locale = lang === 'he' ? 'he-IL' : lang === 'en' ? 'en-US' : 'ka-GE';
-      return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(
-        new Date(iso),
-      );
-    } catch {
-      return '';
-    }
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    const month = PROGRESS_SHORT_MONTHS[lang][dt.getMonth()] ?? '';
+    return `${dt.getDate()} ${month}`;
   };
 
   return (
@@ -192,7 +198,9 @@ export const TorahProgressDashboard: React.FC<TorahProgressDashboardProps> = ({
                     <p className="text-[11px] font-medium text-[var(--study-accent)]">
                       {lesson.reason}
                     </p>
-                    <p className="mt-1 text-sm font-semibold text-foreground">{lesson.title}</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      {localizeEmbeddedRefsDisplay(lesson.title, lang)}
+                    </p>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
                       {s.modeLabels[lesson.mode]} · {s.scopes[lesson.scope]}
                     </p>
@@ -214,7 +222,7 @@ export const TorahProgressDashboard: React.FC<TorahProgressDashboardProps> = ({
                     key={topic}
                     className="rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs text-foreground"
                   >
-                    {topic}
+                    {localizeEmbeddedRefsDisplay(topic, lang)}
                   </span>
                 ))}
               </div>
@@ -240,7 +248,7 @@ export const TorahProgressDashboard: React.FC<TorahProgressDashboardProps> = ({
                       )}
                       {b.canonicalRefs.length > 0 && (
                         <p className="mt-1 text-[11px] text-[var(--study-accent)]">
-                          {b.canonicalRefs.join(' · ')}
+                          {b.canonicalRefs.map((r) => localizeRefDisplay(r, lang)).join(' · ')}
                         </p>
                       )}
                     </div>
@@ -276,7 +284,14 @@ export const TorahProgressDashboard: React.FC<TorahProgressDashboardProps> = ({
                     <div className="min-w-0">
                       <p className="font-semibold text-foreground">{d.roomTitle}</p>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {[d.sourceRef || d.folioLabel, formatDate(d.updatedAt)]
+                        {[
+                          d.sourceRef
+                            ? localizeRefDisplay(d.sourceRef, lang)
+                            : d.folioLabel
+                              ? localizeEmbeddedRefsDisplay(d.folioLabel, lang)
+                              : '',
+                          formatDate(d.updatedAt),
+                        ]
                           .filter(Boolean)
                           .join(' · ')}
                       </p>
@@ -312,7 +327,9 @@ export const TorahProgressDashboard: React.FC<TorahProgressDashboardProps> = ({
                     onClick={() => onLoadSession(sess.id)}
                     className="flex w-full items-center justify-between gap-2 p-3 text-start text-xs hover:bg-muted/50 cursor-pointer"
                   >
-                    <span className="truncate font-medium text-foreground">{sess.title}</span>
+                    <span className="truncate font-medium text-foreground">
+                      {localizeEmbeddedRefsDisplay(sess.title, lang)}
+                    </span>
                     <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
                       {formatDate(sess.updatedAt)}
                     </span>

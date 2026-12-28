@@ -37,6 +37,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { SefariaInAppLink } from '../../components/SefariaInAppLink';
+import { localizeRefDisplay } from '../../talmud/utils/sefariaGeorgianCatalog';
 import {
   CHAVRUTA_DISCLAIMER_BADGE,
   CHAVRUTA_SUPPORTED_LANGS,
@@ -569,14 +571,19 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     (target: ValidatedSourceTarget, reason?: string) => {
       setExternalSefariaTarget(target);
       setFallbackReason(
-        reason || 'Embedded Sefaria could not load this source — open externally if needed.'
+        reason ||
+          (activeLang === 'he'
+            ? 'לא ניתן לטעון את המקור בספריא הפנימית — ניתן לפתוח בקישור החיצוני.'
+            : activeLang === 'en'
+              ? 'Embedded Sefaria could not load this source — open externally if needed.'
+              : 'წყარო შიდა სეფარიაში ვერ ჩაიტვირთა — სურვილის შემთხვევაში გახსენით გარე ბმულით.')
       );
       if (autoOpenSefariaRef.current && lastAutoOpenedKeyRef.current !== target.canonicalKey) {
         lastAutoOpenedKeyRef.current = target.canonicalKey;
         triggerSafeSefariaAnchor(target.sefariaUrl);
       }
     },
-    []
+    [activeLang]
   );
 
   const handleNavigateToSource = useCallback(
@@ -1015,13 +1022,18 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         pendingNavRef.current = null;
         surfaceFallbackSefaria(
           pending,
-          detail.error || 'Embedded Sefaria could not find this reference.'
+          detail.error ||
+            (activeLang === 'he'
+              ? 'לא נמצאה הפניה זו בספריא הפנימית.'
+              : activeLang === 'en'
+                ? 'Embedded Sefaria could not find this reference.'
+                : 'შიდა სეფარიაში ეს მითითება ვერ მოიძებნა.')
         );
       }
     };
     window.addEventListener(SEFARIA_DRAWER_STATUS_EVENT, onDrawerStatus);
     return () => window.removeEventListener(SEFARIA_DRAWER_STATUS_EVENT, onDrawerStatus);
-  }, [live.syncSourceContext, surfaceFallbackSefaria]);
+  }, [activeLang, live.syncSourceContext, surfaceFallbackSefaria]);
 
   // Once the UI confirms passageContext changed to the requested Talmud daf, sync context & snapshot silently.
   useEffect(() => {
@@ -1827,8 +1839,20 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           dir="auto"
           value={draftText}
           onChange={(e) => setDraftText(e.target.value)}
-          placeholder="Ask Rabbi Avraham in Hebrew, English, or Georgian…"
-          aria-label="Message Rabbi Avraham"
+          placeholder={
+            activeLang === 'he'
+              ? 'שאלו את הרב אברהם בעברית, גאורגית או אנגלית…'
+              : activeLang === 'en'
+                ? 'Ask Rabbi Avraham in Hebrew, English, or Georgian…'
+                : 'ჰკითხეთ რაბი ავრაჰამს ქართულად ან ებრაულად…'
+          }
+          aria-label={
+            activeLang === 'he'
+              ? 'הודעה לרב אברהם'
+              : activeLang === 'en'
+                ? 'Message Rabbi Avraham'
+                : 'შეტყობინება რაბი ავრაჰამს'
+          }
           className="min-h-[34px] flex-1 min-w-0 rounded-full border border-amber-300/30 bg-[#060a14]/95 px-3 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-[#f3cb77]/75 focus:outline-none"
         />
         {openAiEnabled && (
@@ -1837,7 +1861,13 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             data-testid="openai-chavruta-send-btn"
             disabled={!draftText.trim() || openAiLoading}
             onClick={() => void handleAskOpenAi()}
-            title="გადამოწმებული პასუხი ChatGPT (OpenAI BYOK) + Sefaria"
+            title={
+              activeLang === 'he'
+                ? 'תשובה מאומתת עם GPT וספריא'
+                : activeLang === 'en'
+                  ? 'Verified answer via OpenAI BYOK + Sefaria'
+                  : 'გადამოწმებული პასუხი სეფარიას წყაროებით'
+            }
             className="h-8 px-2.5 shrink-0 rounded-full border border-emerald-400/60 bg-emerald-500/20 text-[10.5px] font-black text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-35 transition-colors cursor-pointer whitespace-nowrap"
           >
             {openAiLoading ? '…' : 'GPT'}
@@ -1846,7 +1876,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         <button
           type="submit"
           disabled={!draftText.trim()}
-          aria-label="Send message"
+          aria-label={
+            activeLang === 'he' ? 'שליחה' : activeLang === 'en' ? 'Send message' : 'გაგზავნა'
+          }
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#f3cb77]/70 bg-gradient-to-b from-[#f5cf7b] to-[#c99532] text-stone-950 hover:from-[#ffdd91] hover:to-[#d9a644] disabled:opacity-35 transition-colors cursor-pointer"
         >
           <Send className="h-3.5 w-3.5" />
@@ -2677,16 +2709,30 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                 onChange={(e) => toggleAutoOpenSefaria(e.target.checked)}
                 className="h-3.5 w-3.5 accent-amber-400 cursor-pointer"
               />
-              <span className="truncate">Auto-open Sefaria fallback</span>
+              <span className="truncate">
+                {activeLang === 'he'
+                  ? 'פתיחה אוטומטית בספריא בגיבוי'
+                  : activeLang === 'en'
+                    ? 'Auto-open Sefaria fallback'
+                    : 'სეფარიაში ავტომატური გახსნა'}
+              </span>
             </label>
 
             <div
               data-testid="chavruta-avatar-mode-toggle"
               role="group"
-              aria-label="Avatar renderer mode"
+              aria-label={
+                activeLang === 'he'
+                  ? 'מצב תצוגת דמות'
+                  : activeLang === 'en'
+                    ? 'Avatar renderer mode'
+                    : 'ავატარის რეჟიმი'
+              }
               className="flex h-8 items-center gap-0.5 rounded-lg border border-amber-200/20 bg-[#0A0D15] p-0.5 shrink-0"
             >
-              <span className="px-1.5 text-[10px] font-semibold text-amber-100/70">Avatar</span>
+              <span className="px-1.5 text-[10px] font-semibold text-amber-100/70">
+                {activeLang === 'he' ? 'דמות' : activeLang === 'en' ? 'Avatar' : 'ავატარი'}
+              </span>
               {(['2d', '3d'] as const).map((option) => {
                 const selected = avatarMode === option;
                 return (
@@ -2822,26 +2868,29 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             >
               <div className="min-w-0 flex-1 break-words">
                 <span className="font-semibold text-sky-100">
-                  {externalSefariaTarget.normalizedRef}
+                  {localizeRefDisplay(externalSefariaTarget.normalizedRef, 'ka')}
                 </span>
                 <span className="ml-1.5 text-[10px] text-sky-200/70">
-                  {fallbackReason || 'Embedded Sefaria fallback — Live stays active'}
+                  {fallbackReason || 'შიდა სეფარიას ფანჯარა — ხავრუთა აქტიურია'}
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <a
-                  data-testid="chavruta-open-sefaria-link"
-                  href={externalSefariaTarget.sefariaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-sky-300/50 bg-sky-400/20 px-2 text-[10.5px] font-bold text-sky-50 hover:bg-sky-400/30 transition-colors"
-                >
-                  <ExternalLink className="h-3 w-3 shrink-0" />
-                  <span>Open in Sefaria</span>
-                </a>
+                <SefariaInAppLink
+                  sefariaRef={externalSefariaTarget.normalizedRef}
+                  sourceUrl={externalSefariaTarget.sefariaUrl}
+                  label="სეფარიაში გახსნა"
+                  origin="chavruta-live"
+                  externalAriaLabel="გარე საიტზე გახსნა (sefaria.org)"
+                  externalTitle="გარე საიტზე გახსნა (sefaria.org)"
+                  dataTestId="chavruta-open-sefaria-inapp"
+                  externalDataTestId="chavruta-open-sefaria-link"
+                  buttonClassName="min-h-0 h-7 rounded-md border border-sky-300/50 bg-sky-400/20 px-2 text-[10.5px] font-bold text-sky-50 hover:bg-sky-400/30 hover:no-underline"
+                  externalClassName="min-h-0 h-7 w-7 border border-sky-300/30 bg-sky-400/10 text-sky-100 hover:bg-sky-400/25"
+                  showPrimaryIcon={false}
+                />
                 <button
                   type="button"
-                  aria-label="Dismiss Sefaria source"
+                  aria-label="სეფარიას ზოლის დახურვა"
                   onClick={() => setExternalSefariaTarget(null)}
                   className="flex h-7 w-7 items-center justify-center rounded-md border border-sky-200/20 text-sky-200/75 hover:bg-white/10 cursor-pointer"
                 >
@@ -3485,20 +3534,23 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                           >
                             <span>
                               {live.lastSourceVerification.verificationStatus === 'verified'
-                                ? 'Verified'
+                                ? 'დადასტურებული'
                                 : live.lastSourceVerification.verificationStatus === 'partially_verified'
-                                  ? 'Partially verified'
-                                  : 'Unverified'}
+                                  ? 'ნაწილობრივ დადასტურებული'
+                                  : 'დაუდასტურებელი'}
                             </span>
                             {live.lastSourceVerification.url && live.lastSourceVerification.ref && (
-                              <a
-                                href={live.lastSourceVerification.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="underline decoration-dotted hover:text-white truncate max-w-[110px]"
-                              >
-                                {live.lastSourceVerification.ref}
-                              </a>
+                              <SefariaInAppLink
+                                sefariaRef={live.lastSourceVerification.ref}
+                                sourceUrl={live.lastSourceVerification.url}
+                                label={localizeRefDisplay(live.lastSourceVerification.ref, 'ka')}
+                                origin="chavruta-live"
+                                externalAriaLabel="გარე საიტზე გახსნა (sefaria.org)"
+                                externalTitle="გარე საიტზე გახსნა (sefaria.org)"
+                                showPrimaryIcon={false}
+                                buttonClassName="min-h-0 text-[9.5px] text-current underline decoration-dotted hover:text-white truncate max-w-[110px]"
+                                externalClassName="min-h-0 min-w-0 p-0.5 text-current hover:bg-transparent hover:text-white"
+                              />
                             )}
                           </span>
                         )}
@@ -3511,7 +3563,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                             className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-300/50 bg-amber-400/20 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-400/30 cursor-pointer"
                           >
                             <RefreshCw className="h-2.5 w-2.5" />
-                            <span>Reconnect</span>
+                            <span>ხელახლა დაკავშირება</span>
                           </button>
                         )}
                       </div>

@@ -17,8 +17,6 @@ import {
 import * as georgianTranslator from '../talmud/utils/georgianTranslator';
 import { sefariaTtsEngine } from '../talmud/utils/sefariaTtsEngine';
 import { PerushChavrutaPanel } from '../talmud/components/PerushChavrutaPanel';
-import { SmartStudyPanels } from '../talmud/components/SmartStudyPanels';
-import { TalmudBelowDafSections } from '../talmud/components/TalmudBelowDafSections';
 import { ClassicTalmudDaf } from '../talmud/components/ClassicTalmudDaf';
 import { computeWelcomeStageGeometry } from '../talmud/components/GalacticGlobeAndAiGreeter';
 import { SefariaAudioPlayer } from '../talmud/components/SefariaAudioPlayer';
@@ -206,62 +204,6 @@ describe('Perush Chavruta (פירוש חברותא) Integration & UI', () => {
     );
 
     expect(container.querySelector('[data-chavruta-fallback-notice="true"]')).toBeTruthy();
-  });
-
-  it('renders Perush Chavruta inside SmartStudyPanels Chavruta tab above AI Chavruta Q&A', () => {
-    render(
-      <SmartStudyPanels
-        dafData={MOCK_TAANIT_6A_DAF}
-        tractateNameKa="თაანითი"
-        isDark={false}
-        notes={[]}
-        completedDapim={[]}
-        onDeleteNote={() => {}}
-        onHighlightSentence={() => {}}
-        initialTab="chavruta"
-      />
-    );
-
-    expect(
-      document.querySelector('[data-perush-chavruta-panel="true"]')
-    ).toBeTruthy();
-    expect(screen.getByPlaceholderText('ჰკითხეთ ხავრუთას ამ სუგიაზე...')).toBeInTheDocument();
-  });
-
-  it('renders #daf-section-chavruta side-by-side layout inside TalmudBelowDafSections', () => {
-    const { container } = render(
-      <TalmudBelowDafSections
-        dafData={MOCK_TAANIT_6A_DAF}
-        tractateNameHe="תענית"
-        tractateNameKa="თაანითი"
-        isDark={false}
-        notes={[]}
-        onDeleteNote={() => {}}
-        onOpenAddNoteModal={() => {}}
-        onOpenSectionFullscreen={() => {}}
-        makeInteractiveSentence={(id, source, hebrewText, translationKa, explanationKa) => ({
-          id,
-          source,
-          hebrewText,
-          translationKa,
-          explanationKa,
-        })}
-        renderInlineInteractiveWords={(s) => <span>{s.hebrewText}</span>}
-        extractTosafotCitations={() => []}
-        onTriggerTosafotDeepLink={() => {}}
-        onShowTosafotCitationTooltip={() => {}}
-        onHideTosafotCitationTooltip={() => {}}
-        deepLinkedSentenceId={null}
-        onSetDeepLinkedSentenceId={() => {}}
-        liveCrossHighlightEnabled={true}
-        crossLinkedIds={new Set()}
-        onHoverSentence={() => {}}
-      />
-    );
-
-    const section = container.querySelector('#daf-section-chavruta');
-    expect(section).toBeTruthy();
-    expect(section?.textContent).toContain('תלמיה רווה נחת גדודה');
   });
 
   it('removes top-of-daf Chavruta/Side-by-Side pills and supports Drawer -> Split View -> Minimize/Restore via dock event', () => {
@@ -691,49 +633,6 @@ describe('Perush Chavruta (פירוש חברותא) Integration & UI', () => {
     } finally {
       Element.prototype.scrollIntoView = origScrollIntoView;
     }
-  });
-
-  it('wires #daf-section-chavruta in TalmudBelowDafSections to onHighlightChavrutaPassage', () => {
-    const onHighlightChavrutaPassage = vi.fn();
-    const onSetDeepLinkedSentenceId = vi.fn();
-    render(
-      <TalmudBelowDafSections
-        dafData={MOCK_TAANIT_6A_DAF}
-        tractateNameHe="תענית"
-        tractateNameKa="თაანითი"
-        isDark={false}
-        notes={[]}
-        onDeleteNote={() => {}}
-        onOpenAddNoteModal={() => {}}
-        onOpenSectionFullscreen={() => {}}
-        makeInteractiveSentence={(id, source, hebrewText, translationKa, explanationKa) => ({
-          id,
-          source,
-          hebrewText,
-          translationKa,
-          explanationKa,
-        })}
-        renderInlineInteractiveWords={(s) => <span>{s.hebrewText}</span>}
-        extractTosafotCitations={() => []}
-        onTriggerTosafotDeepLink={() => {}}
-        onShowTosafotCitationTooltip={() => {}}
-        onHideTosafotCitationTooltip={() => {}}
-        deepLinkedSentenceId={null}
-        onSetDeepLinkedSentenceId={onSetDeepLinkedSentenceId}
-        onHighlightChavrutaPassage={onHighlightChavrutaPassage}
-        liveCrossHighlightEnabled={true}
-        crossLinkedIds={new Set()}
-        onHoverSentence={() => {}}
-      />,
-    );
-
-    const quoteSyncBtn = document.querySelector(
-      '#daf-section-chavruta [data-chavruta-quote-sync="chav-taanit-6a-1"]',
-    ) as HTMLElement;
-    expect(quoteSyncBtn).toBeTruthy();
-    fireEvent.click(quoteSyncBtn);
-    expect(onHighlightChavrutaPassage).toHaveBeenCalledWith('chav-taanit-6a-1');
-    expect(onSetDeepLinkedSentenceId).not.toHaveBeenCalled();
   });
 
   it('handles ClassicTalmudDaf Text Daf chav-* highlight without crashing or jumping to raw chav-* ID', () => {

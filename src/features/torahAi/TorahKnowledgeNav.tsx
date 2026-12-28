@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, ExternalLink, Search, X } from 'lucide-react';
+import { BookOpen, Search, X } from 'lucide-react';
+import { InlineHebrewTranslator } from '../../components/InlineHebrewTranslator';
+import { SefariaInAppLink } from '../../components/SefariaInAppLink';
+import { localizeRefDisplay } from '../../talmud/utils/sefariaGeorgianCatalog';
 import { fetchTorahSources } from './torahAiClient';
 import type { TorahAiStrings } from './torahAiI18n';
 import type {
@@ -172,7 +175,9 @@ export const TorahKnowledgeNav: React.FC<TorahKnowledgeNavProps> = ({
                 >
                   <p className="text-sm font-semibold text-foreground">{node.labels[lang]}</p>
                   <p className="mt-0.5 text-[11px] font-medium text-[var(--study-accent)]">
-                    {node.canonicalRef}
+                    {localizeRefDisplay(node.canonicalRef, lang, node.labels.he, {
+                      isTalmud: Boolean(node.localTalmud),
+                    })}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground line-clamp-2">
                     {node.description[lang]}
@@ -189,7 +194,10 @@ export const TorahKnowledgeNav: React.FC<TorahKnowledgeNavProps> = ({
             <>
               <div className="space-y-1 border-b border-border/70 pb-3">
                 <p className="text-[11px] font-medium text-[var(--study-accent)]">
-                  {s.knowledgeCategories[selectedNode.category]} · {selectedNode.canonicalRef}
+                  {s.knowledgeCategories[selectedNode.category]} ·{' '}
+                  {localizeRefDisplay(selectedNode.canonicalRef, lang, selectedNode.labels.he, {
+                    isTalmud: Boolean(selectedNode.localTalmud),
+                  })}
                 </p>
                 <h3 className="text-lg font-serif font-semibold text-foreground">
                   {selectedNode.labels[lang]}
@@ -282,33 +290,55 @@ export const TorahKnowledgeNav: React.FC<TorahKnowledgeNavProps> = ({
                 ) : loadError ? (
                   <p className="text-xs text-destructive">{s.knowledgeLoadError}</p>
                 ) : previewSources.length > 0 ? (
-                  previewSources.map((src) => (
-                    <div
-                      key={src.sourceId + src.canonicalRef}
-                      className="rounded-lg border border-border/70 bg-background p-3 text-xs space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-foreground">{src.canonicalRef}</span>
-                        <a
-                          href={src.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-[var(--study-accent)] hover:underline"
-                        >
-                          <span>{s.openSefaria}</span>
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
+                  previewSources.map((src) => {
+                    const displayRef = localizeRefDisplay(src.canonicalRef, lang, src.heRef);
+                    return (
+                      <div
+                        key={src.sourceId + src.canonicalRef}
+                        className="rounded-lg border border-border/70 bg-background p-3 text-xs space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">{displayRef}</span>
+                          <SefariaInAppLink
+                            sefariaRef={src.canonicalRef}
+                            sourceUrl={src.sourceUrl}
+                            label={s.openSefaria}
+                            titleKa={displayRef}
+                            titleHe={src.heRef}
+                            sourceKindLabelKa={s.knowledgeCategories[selectedNode.category]}
+                            contextSnippetHe={src.heText}
+                            externalAriaLabel={s.openExternalSefaria}
+                            externalTitle={s.openExternalSefaria}
+                            dataTestId={`knowledge-source-inapp-sefaria-${src.sourceId}`}
+                            externalDataTestId={`knowledge-source-ext-sefaria-${src.sourceId}`}
+                            buttonClassName="text-[11px]"
+                            showPrimaryIcon={false}
+                          />
+                        </div>
+                        {src.heText && (
+                          <div className="space-y-2">
+                            <p
+                              dir="rtl"
+                              lang="he"
+                              className="line-clamp-4 font-serif text-sm leading-relaxed text-foreground/90"
+                            >
+                              {src.heText}
+                            </p>
+                            <InlineHebrewTranslator
+                              text={src.heText}
+                              fallbackEnglishText={src.enText}
+                              uiLang={lang}
+                              compact
+                              testIdPrefix={`knowledge-he-translate-${src.sourceId}`}
+                            />
+                          </div>
+                        )}
+                        {src.enText && lang === 'en' && (
+                          <p className="line-clamp-2 text-muted-foreground">{src.enText}</p>
+                        )}
                       </div>
-                      {src.heText && (
-                        <p dir="rtl" className="line-clamp-3 font-serif text-sm text-foreground/90">
-                          {src.heText}
-                        </p>
-                      )}
-                      {src.enText && (
-                        <p className="line-clamp-2 text-muted-foreground">{src.enText}</p>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <button
                     type="button"

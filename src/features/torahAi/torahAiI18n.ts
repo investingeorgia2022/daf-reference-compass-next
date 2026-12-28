@@ -51,6 +51,11 @@ export interface TorahAiStrings {
   openSource: string;
   openInReader: string;
   openSefaria: string;
+  openExternalSefaria: string;
+  originCorpus: string;
+  originSefaria: string;
+  chapterShort: string;
+  simanPrefix: string;
   showHebrew: string;
   hideHebrew: string;
   directQuote: string;
@@ -296,7 +301,12 @@ const KA_STRINGS: TorahAiStrings = {
   removeRef: 'წაშლა',
   openSource: 'გახსნა',
   openInReader: 'დაფზე გახსნა',
-  openSefaria: 'Sefaria-ზე გახსნა',
+  openSefaria: 'სეფარიაში გახსნა',
+  openExternalSefaria: 'გარე საიტზე გახსნა (sefaria.org)',
+  originCorpus: 'შიდა ბაზა',
+  originSefaria: 'სეფარია',
+  chapterShort: 'თავი',
+  simanPrefix: 'სიმანი',
   showHebrew: 'ებრაული ორიგინალი',
   hideHebrew: 'ორიგინალის დამალვა',
   directQuote: 'პირდაპირი ციტატა',
@@ -336,11 +346,11 @@ const KA_STRINGS: TorahAiStrings = {
   retrievingSources: 'ვამოწმებ გადამოწმებულ წყაროებს...',
   sourcesRetrieved: (pg, sf) =>
     pg > 0 && sf > 0
-      ? `ნაპოვნია ${pg} ბაზიდან · ${sf} Sefaria-დან`
+      ? `ნაპოვნია ${pg} ბაზიდან · ${sf} სეფარიიდან`
       : pg > 0
         ? `ნაპოვნია ${pg} წყარო ბაზიდან`
         : sf > 0
-          ? `ნაპოვნია ${sf} წყარო Sefaria-დან`
+          ? `ნაპოვნია ${sf} წყარო სეფარიიდან`
           : 'პირდაპირი წყარო ვერ მოიძებნა',
   emptyHistory: 'შენახული საუბრები ჯერ არ არის.',
   emptySaved: 'შენახული წყაროები ჯერ არ არის.',
@@ -399,7 +409,7 @@ const KA_STRINGS: TorahAiStrings = {
   starterQuestions: [
     'როგორ განსხვავდება სეფარდული და აშკენაზური ტრადიცია შაბათზე საჭმლის გათბობაში (השהיה და חזרה)?',
     'რა განსხვავებაა დინს, მინჰაგს და სეგულას შორის ჰალახურ პრაქტიკაში?',
-    'რას ამბობს თალმუდი (Berakhot 2a) საღამოს კრიათ შემა-ს დაწყების დროზე?',
+    'რას ამბობს თალმუდი (ბერახოთი 2ა) საღამოს კრიათ შემა-ს დაწყების დროზე?',
     'როგორ განმარტავს რამბამი და შულხან არუხი კედელზე მეზუზის დაკიდების წესს?',
   ],
   scopes: {
@@ -515,7 +525,7 @@ const KA_STRINGS: TorahAiStrings = {
   profileCorrectIncorrect: (correct, incorrect) => `${correct} სწორი · ${incorrect} არასწორი`,
   chavrutaStudyTab: 'სწავლა',
   chavrutaStudyTitle: 'ჭკვიანი ხავრუთა — წყაროს განხილვა',
-  chavrutaLookupPlaceholder: 'მაგ: Berakhot 2a ან Shulchan Arukh OC 253',
+  chavrutaLookupPlaceholder: 'მაგ: ბერახოთი 2ა ან შულხან არუხი ორახ ხაიმი 253',
   chavrutaLookupBtn: 'მოძებნა',
   chavrutaHighlightPlaceholder: 'მონიშნეთ სიტყვა ან ფრაზა გასარჩევად...',
   chavrutaHighlightBtn: 'მონიშვნა',
@@ -536,12 +546,12 @@ const KA_STRINGS: TorahAiStrings = {
   navDashboard: 'მთავარი',
   navTorah: 'თორა',
   navChavruta: 'ხავრუთა',
-  navAiRabbi: 'AI Rabbi',
+  navAiRabbi: 'AI რაბი',
   navHalacha: 'ჰალახა',
   navSettings: 'პარამეტრები',
   navAdmin: 'ადმინი',
   navAccount: 'ანგარიში',
-  brandSubtitle: 'Learn · Ask · Discover',
+  brandSubtitle: 'სწავლა · კითხვა · აღმოჩენა',
   myQuestionsTitle: 'ჩემი კითხვები',
   myQuestionsEmpty: 'აქ გამოჩნდება თქვენი კითხვების ისტორია',
   welcomeHeadline: 'კეთილი იყოს თქვენი მობრძანება თორა AI-ში!',
@@ -597,6 +607,11 @@ const HE_STRINGS: TorahAiStrings = {
   openSource: 'פתיחה',
   openInReader: 'פתח בדף',
   openSefaria: 'פתח בספריא',
+  openExternalSefaria: 'פתיחה באתר החיצוני (sefaria.org)',
+  originCorpus: 'מאגר פנימי',
+  originSefaria: 'ספריא',
+  chapterShort: 'פרק',
+  simanPrefix: 'סימן',
   showHebrew: 'טקסט עברי מקורי',
   hideHebrew: 'הסתר מקור',
   directQuote: 'ציטוט ישיר',
@@ -815,7 +830,7 @@ const HE_STRINGS: TorahAiStrings = {
   profileCorrectIncorrect: (correct, incorrect) => `${correct} נכונות · ${incorrect} שגויות`,
   chavrutaStudyTab: 'לימוד',
   chavrutaStudyTitle: 'חברותא חכמה — לימוד מקור',
-  chavrutaLookupPlaceholder: 'למשל: Berakhot 2a או Shulchan Arukh OC 253',
+  chavrutaLookupPlaceholder: 'למשל: ברכות ב׳ א׳ או שו״ע או״ח רנ״ג',
   chavrutaLookupBtn: 'חיפוש',
   chavrutaHighlightPlaceholder: 'הדגישו מילה או משפט לדיון...',
   chavrutaHighlightBtn: 'הדגשה',
@@ -836,7 +851,7 @@ const HE_STRINGS: TorahAiStrings = {
   navDashboard: 'ראשי',
   navTorah: 'תורה',
   navChavruta: 'חברותא',
-  navAiRabbi: 'AI Rabbi',
+  navAiRabbi: 'רב AI',
   navHalacha: 'הלכה',
   navSettings: 'הגדרות',
   navAdmin: 'ניהול',
@@ -897,6 +912,11 @@ const EN_STRINGS: TorahAiStrings = {
   openSource: 'Open',
   openInReader: 'Open in reader',
   openSefaria: 'Open on Sefaria',
+  openExternalSefaria: 'Open on external website (sefaria.org)',
+  originCorpus: 'Corpus',
+  originSefaria: 'Sefaria',
+  chapterShort: 'Ch.',
+  simanPrefix: 'Siman',
   showHebrew: 'Original Hebrew',
   hideHebrew: 'Hide Hebrew',
   directQuote: 'Direct quotation',

@@ -1,5 +1,7 @@
 import React from 'react';
 import { ArrowRight, BookmarkCheck, MessageSquarePlus } from 'lucide-react';
+import { InlineHebrewTranslator } from '../../components/InlineHebrewTranslator';
+import { localizeRefDisplay } from '../../talmud/utils/sefariaGeorgianCatalog';
 import type { DailyHalachaTopic } from './dailyHalachotCatalog';
 import type { TorahAiStrings } from './torahAiI18n';
 import type {
@@ -148,15 +150,39 @@ export const TwoHalachotCards: React.FC<TwoHalachotCardsProps> = ({
               {strings.rulingLabels[item.rulingKind]}
             </span>
           </div>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">{item.canonicalRef}</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {localizeRefDisplay(
+              item.canonicalRef,
+              /[\u0590-\u05FF]/.test(strings.openSefaria)
+                ? 'he'
+                : /[\u10A0-\u10FF]/.test(strings.openSefaria)
+                  ? 'ka'
+                  : 'en',
+            )}
+          </p>
 
           {item.originalHebrew && (
-            <p
-              dir="rtl"
-              className="mt-2.5 rounded-lg bg-muted/40 px-3 py-2 font-serif text-[13px] leading-relaxed text-foreground"
-            >
-              {item.originalHebrew}
-            </p>
+            <div className="mt-2.5 space-y-2">
+              <p
+                dir="rtl"
+                lang="he"
+                className="rounded-lg bg-muted/40 px-3 py-2 font-serif text-[13px] leading-relaxed text-foreground"
+              >
+                {item.originalHebrew}
+              </p>
+              <InlineHebrewTranslator
+                text={item.originalHebrew}
+                uiLang={
+                  /[\u0590-\u05FF]/.test(strings.openSefaria)
+                    ? 'he'
+                    : /[\u10A0-\u10FF]/.test(strings.openSefaria)
+                      ? 'ka'
+                      : 'en'
+                }
+                compact
+                testIdPrefix={`daily-halacha-translate-${item.index}`}
+              />
+            </div>
           )}
 
           <p className="mt-2.5 text-foreground/90">{item.explanation}</p>

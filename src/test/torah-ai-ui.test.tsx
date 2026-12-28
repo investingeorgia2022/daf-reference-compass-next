@@ -245,7 +245,7 @@ describe('TorahAiWorkspace RTL, Georgian i18n, and SSE flow', () => {
 
     await findByTestId('torah-ruling-breakdown');
     expect(getByTestId('torah-ruling-breakdown').textContent).toContain('სადავო / გადაუწყვეტელი');
-    expect(getByTestId('torah-opinion-sephardic').textContent).toContain('Berakhot 2a');
+    expect(getByTestId('torah-opinion-sephardic').textContent).toContain('ბერახოთი · დაფი 2ა');
     expect(getByTestId('torah-opinion-ashkenazi').textContent).toContain('აშკენაზური პოზიცია');
     expect(getByTestId('torah-conflicts-section').textContent).toContain('Shulchan Arukh');
     expect(getByTestId('torah-layer-summary').textContent).toContain('პირველწყარო');

@@ -27,6 +27,7 @@ import {
   sanitizeGeorgianText,
   translateWithTorahTalmudSpecServer,
 } from '../utils/georgianTranslator';
+import { SefariaInAppLink } from '../../components/SefariaInAppLink';
 
 export interface FullscreenSectionData {
   id: string;
@@ -1250,17 +1251,17 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                     <span>PDF ჩამოტვირთვა</span>
                   </a>
 
-                  <a
-                    href={`https://www.sefaria.org/${encodeURIComponent(
+                  <SefariaInAppLink
+                    sefariaRef={`${dafData.tractateId} ${dafData.dafId}`}
+                    sourceUrl={`https://www.sefaria.org/${encodeURIComponent(
                       dafData.tractateId
                     )}.${encodeURIComponent(dafData.dafId)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl border border-[#8B5A2B]/50 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Sefaria</span>
-                  </a>
+                    label="სეფარიაში"
+                    externalAriaLabel="გარე საიტზე გახსნა (sefaria.org)"
+                    externalTitle="გარე საიტზე გახსნა (sefaria.org)"
+                    className="px-2.5 py-1 rounded-xl border border-[#8B5A2B]/50"
+                    buttonClassName="min-h-0 text-xs font-bold"
+                  />
 
                   <button
                     type="button"

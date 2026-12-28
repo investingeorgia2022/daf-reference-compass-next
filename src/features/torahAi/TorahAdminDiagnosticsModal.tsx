@@ -381,7 +381,7 @@ export const TorahAdminDiagnosticsModal: React.FC<TorahAdminDiagnosticsModalProp
             <div className="flex flex-wrap items-center gap-2">
               <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#DFC27C]">
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Admin</span>
+                <span>{lang === 'ka' ? 'ადმინი' : lang === 'he' ? 'ניהול' : 'Admin'}</span>
               </p>
               {report && <StatusIndicator status={report.overallStatus} labels={t.statuses} />}
             </div>

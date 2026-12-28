@@ -253,13 +253,30 @@ export interface AramaicTermCard {
   translitKa: string;
   meaningHe: string;
   meaningKa: string;
-  category: 'question' | 'proof' | 'structure' | 'resolution' | 'source';
+  category:
+    | 'question'
+    | 'proof'
+    | 'structure'
+    | 'resolution'
+    | 'source'
+    | 'halacha'
+    | 'abbreviation'
+    | 'measure';
   usageKa?: string;
 }
+
+export type SageEraGroup =
+  | 'zugot'
+  | 'tannaim'
+  | 'amoraim'
+  | 'geonim'
+  | 'rishonim'
+  | 'acharonim';
 
 export interface SageBio {
   nameHe: string;
   nameKa: string;
+  eraGroup?: SageEraGroup;
   era?: string;
   academy?: string;
   titleKa?: string;

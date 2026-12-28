@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, ExternalLink, Languages, Loader2, Search, Volume2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { InlineHebrewTranslator } from '../../components/InlineHebrewTranslator';
+import { SefariaInAppLink } from '../../components/SefariaInAppLink';
 import { BiblicalCitation, findQuotedVerse } from '../utils/biblicalCitation';
 import { getVerseSources, sourceText, type VerseSource } from '../utils/biblicalStudy';
 import { translateWithTorahTalmudSpecServer } from '../utils/georgianTranslator';
@@ -23,7 +25,18 @@ function SourceExplanation({ source, onOpenInAppSefaria }: { source: VerseSource
   }
   return <details className="verse-source" data-source-ref={source.ref}>
     <summary><span>{source.author}</span><small dir="rtl">{source.label}</small></summary>
-    {source.hebrew && <p dir="rtl" lang="he">{source.hebrew}</p>}
+    {source.hebrew && (
+      <div className="space-y-1.5">
+        <p dir="rtl" lang="he">{source.hebrew}</p>
+        <InlineHebrewTranslator
+          text={source.hebrew}
+          fallbackEnglishText={source.english}
+          uiLang="ka"
+          compact
+          testIdPrefix={`biblical-source-translate-${source.ref.replace(/\W+/g, '_')}`}
+        />
+      </div>
+    )}
     {!source.hebrew && <p lang="en">{source.english}</p>}
     {translation ? <p lang="ka" className="verse-translation">{translation}</p> : <Button variant="outline" size="sm" disabled={loading} onClick={translate}>{loading ? <Loader2 className="animate-spin" size={16}/> : <Languages size={16}/>} ქართული თარგმანი</Button>}
     {error && <p role="alert">თარგმანი ვერ ჩაიტვირთა. სცადეთ ხელახლა.</p>}
@@ -31,7 +44,18 @@ function SourceExplanation({ source, onOpenInAppSefaria }: { source: VerseSource
       <Button variant="secondary" size="sm" onClick={() => onOpenInAppSefaria(source.ref)}>
         <ExternalLink size={14} /> სრულ სეფარიაში
       </Button>
-      <a href={`https://www.sefaria.org/${encodeURIComponent(source.ref)}`} target="_blank" rel="noopener noreferrer">Sefaria ↗</a>
+      <SefariaInAppLink
+        sefariaRef={source.ref}
+        sourceUrl={`https://www.sefaria.org/${encodeURIComponent(source.ref)}`}
+        label="სეფარიაში"
+        titleHe={source.label}
+        contextSnippetHe={source.hebrew}
+        externalAriaLabel="გარე საიტზე გახსნა (sefaria.org)"
+        externalTitle="გარე საიტზე გახსნა (sefaria.org)"
+        showPrimaryIcon={false}
+        onBeforeOpen={() => {}}
+        buttonClassName="text-xs"
+      />
     </div>
   </details>;
 }
@@ -153,7 +177,17 @@ export function BiblicalVerseWindow({ citation, onClose }: { citation: BiblicalC
       {result && <>
         {!selectedVerse && <div className="verse-chapter"><p>ზუსტი მუხლი ვერ განისაზღვრა. აირჩიეთ მუხლი:</p>{result.verses.map((text, i) => <Button variant="ghost" key={i} onClick={() => setSelectedVerse(i+1)} dir="rtl">{i+1}. {text}</Button>)}</div>}
         {selectedVerse && <>
-          <div className="biblical-verse-text" dir="rtl"><p data-verse={selectedVerse}><span>{selectedVerse}.</span> {verseText}</p></div>
+          <div className="biblical-verse-text space-y-2" dir="rtl">
+            <p data-verse={selectedVerse} lang="he"><span>{selectedVerse}.</span> {verseText}</p>
+            <div dir="ltr">
+              <InlineHebrewTranslator
+                text={verseText}
+                uiLang="ka"
+                compact
+                testIdPrefix="biblical-main-verse-translate"
+              />
+            </div>
+          </div>
           <div className="verse-translation" lang="ka">
             <div className="flex items-center justify-between gap-2">
               <h3>ქართული თარგმანი</h3>

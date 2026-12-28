@@ -1,6 +1,8 @@
 // @ts-nocheck
 import { AramaicTermCard, LexiconEntry, SageBio } from "../types/talmud";
 import { SIDDUR_WORD_LEXICON, repairSiddurOcrWord } from "../utils/siddurPdfCanonicalFixer";
+import { ARAMAIC_FULL_TERMS } from "./aramaicLexiconFull";
+import { TALMUD_SAGES_FULL } from "./talmudSagesFull";
 
 export function normalizeHebrewWord(word: string): string {
   return word
@@ -602,7 +604,7 @@ export const TALMUD_LEXICON: Record<string, LexiconEntry> = {
   }
 };
 
-export const ARAMAIC_KEY_TERMS: AramaicTermCard[] = [
+const ARAMAIC_BASE_KEY_TERMS: AramaicTermCard[] = [
   {
     "termHe": "מתני׳ (משנה)",
     "translitKa": "მათნი (მიშნა)",
@@ -675,10 +677,29 @@ export const ARAMAIC_KEY_TERMS: AramaicTermCard[] = [
   }
 ];
 
-export const TALMUD_SAGES: SageBio[] = [
+function dedupeAramaicTerms(list: AramaicTermCard[]): AramaicTermCard[] {
+  const seen = new Set<string>();
+  const out: AramaicTermCard[] = [];
+  for (const item of list) {
+    const primaryHe = item.termHe.replace(/\([^)]*\)/g, "");
+    const key = normalizeHebrewWord(primaryHe) || normalizeHebrewWord(item.termHe);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+export const ARAMAIC_KEY_TERMS: AramaicTermCard[] = dedupeAramaicTerms([
+  ...ARAMAIC_BASE_KEY_TERMS,
+  ...ARAMAIC_FULL_TERMS,
+]);
+
+const TALMUD_SAGES_BASE: SageBio[] = [
   {
     "nameHe": "רבי אליעזר בן הורקנוס",
     "nameKa": "რაბი ელიყეზერ ბენ ჰურკანოსი",
+    "eraGroup": "tannaim",
     "era": "תנא (דור שני) • თანა (II თაობა)",
     "academy": "לוד / יבנה • ლოდი / იავნე",
     "bioKa": "რაბან იოხანან ბენ ზაქაის უდიდესი მოწაფე, ტრადიციის უზუსტესი მცველი."
@@ -686,6 +707,7 @@ export const TALMUD_SAGES: SageBio[] = [
   {
     "nameHe": "רבן גמליאל דיבנה",
     "nameKa": "რაბან გამლიელი (იავნელი)",
+    "eraGroup": "tannaim",
     "era": "תנא (דור שני) • თანა (II თაობა, ნასი)",
     "academy": "יבנה • იავნეს სანჰედრინი",
     "bioKa": "სანჰედრინის პრეზიდენტი (ნასი), რომელმაც დაადგინა შმონე-ყესრეს (ყამიდას) 18 კურთხევის წესი."
@@ -693,6 +715,7 @@ export const TALMUD_SAGES: SageBio[] = [
   {
     "nameHe": "רבי יהושע בן חנניה",
     "nameKa": "რაბი იეჰოშუაყ ბენ ხანანია",
+    "eraGroup": "tannaim",
     "era": "תנא (דור שני) • თანა (II თაობა)",
     "academy": "יבנה / פקיעין • იავნე",
     "bioKa": "ლევიანი და ტაძრის მგალობელი, რაბი ელიყეზერის მუდმივი ოპონენტი ჰალახურ დისკუსიებში."
@@ -700,6 +723,7 @@ export const TALMUD_SAGES: SageBio[] = [
   {
     "nameHe": "רש״י (רבי שלמה יצחקי)",
     "nameKa": "რაში (რაბი შლომო იცხაკი)",
+    "eraGroup": "rishonim",
     "era": "ראשונים (1040–1105) • რიშონიმი",
     "academy": "טרויש / וורמייזא • ტრუა / ვორმსი",
     "bioKa": "თორისა და თალმუდ ბაბლის უდიდესი კომენტატორი („ფარშანდათა“), რომლის განმარტებაც ყველა დაფის შიდა სვეტშია."
@@ -707,11 +731,31 @@ export const TALMUD_SAGES: SageBio[] = [
   {
     "nameHe": "בעלי התוספות",
     "nameKa": "ბაყალეი ჰათოსაფოთი (თოსაფისტები)",
+    "eraGroup": "rishonim",
     "era": "ראשונים (מאות 12–13) • რიშონიმი",
     "academy": "צרפת ואשכנז • საფრანგეთი და აშქენაზი",
     "bioKa": "რაშის შვილიშვილები (რაბენუ თამი, რაშბამი) და მოწაფეები, რომლებიც ადარებენ მთელ შასს ერთიან ლოგიკურ სისტემაში."
   }
 ];
+
+function dedupeSages(list: SageBio[]): SageBio[] {
+  const seen = new Set<string>();
+  const out: SageBio[] = [];
+  for (const item of list) {
+    const primaryHe = item.nameHe.replace(/\([^)]*\)/g, "");
+    const key = normalizeHebrewWord(primaryHe) || normalizeHebrewWord(item.nameHe);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+// Keep chronological order from Zugot -> Acharonim while preserving any unique base entry.
+export const TALMUD_SAGES: SageBio[] = dedupeSages([
+  ...TALMUD_SAGES_FULL,
+  ...TALMUD_SAGES_BASE,
+]);
 
 // Smart lookup that also strips common Hebrew/Aramaic prefixes (ו, ה, ב, כ, ל, מ, ד, ש)
 export function lookupGeorgianLexicon(rawWord: string): LexiconEntry | undefined {

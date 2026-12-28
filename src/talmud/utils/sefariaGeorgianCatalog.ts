@@ -372,7 +372,46 @@ const BOOK_TITLE_KA_MAP: Record<string, string> = {
   'Kaf HaChayim': 'ქაფ ჰახაიმი',
   'Kaf HaChaim': 'ქაფ ჰახაიმი',
   'Kaf HaHaim': 'ქაფ ჰახაიმი',
+  'Eliyah Rabbah': 'ელია რაბა',
+  'Elijah Rabbah': 'ელია რაბა',
+  'Magen Avraham': 'მაგენ ავრაჰამი',
+  'Taz': 'თაზი (ტურეი ზაჰავი)',
+  'Turei Zahav': 'ტურეი ზაჰავი',
+  'Shach': 'შახი',
+  'Siftei Kohen': 'სიფთეი კოჰენი',
+  'Biur Halakha': 'ბიურ ჰალახა',
+  'Biur Halacha': 'ბიურ ჰალახა',
+  "Sha'ar HaTziyun": 'შაყარ ჰაციონი',
+  'Shaar HaTziyun': 'შაყარ ჰაციონი',
+  "Ba'er Hetev": 'ბაერ ჰეთევი',
+  'Baer Hetev': 'ბაერ ჰეთევი',
+  'Shulchan Arukh HaRav': 'შულხან ყარუხი ჰარავი',
+  'Levush': 'ლევუში',
+  'Beur HaGra': 'ბეურ ჰაგრა',
+  'Biur HaGra': 'ბიურ ჰაგრა',
+  'Pithei Teshuvah': 'ფითხეი თეშუვა',
+  'Igrot Moshe': 'იგროთ მოშე',
+  'Yabia Omer': 'იაბიყა ომერი',
   'Yalkut Yosef': 'იალკუტ იოსეფი',
+  'Chatam Sofer': 'ხათამ სოფერი',
+  'Pri Megadim': 'ფრი მეგადიმი',
+  'Mishnah Berurah on Shulchan Arukh, Orach Chayim': 'მიშნა ბრურა — შულხან ყარუხი, ორახ ხაიმი',
+  'Eliyah Rabbah on Shulchan Arukh, Orach Chayim': 'ელია რაბა — შულხან ყარუხი, ორახ ხაიმი',
+  'Kaf HaChayim on Shulchan Arukh, Orach Chayim': 'ქაფ ჰახაიმი — შულხან ყარუხი, ორახ ხაიმი',
+  'Rama': 'რემ״ა',
+  'Rema': 'რემ״ა',
+  'Rashi': 'რაში',
+  'Tosafot': 'თოსაფოთი',
+  'Rambam': 'რამბამი',
+  'Ramban': 'რამბანი',
+  'Rashba': 'რაშბა',
+  'Ritva': 'რიტვა',
+  'Ran': 'რანი',
+  'Rosh': 'როში',
+  'Rif': 'რიფი',
+  'Meiri': 'მეირი',
+  'Maharsha': 'მაჰარშა',
+  'Maharal': 'მაჰარალი',
 
   // Liturgy
   'Siddur Ashkenaz': 'სიდურ აშქენაზი',
@@ -1108,6 +1147,197 @@ export function localizeRefKa(
 
   const titleKa = localizeBookTitleKa(trimmed);
   return { titleKa, locationKa: '', fullKa: titleKa };
+}
+
+const HE_REF_NAME_MAP: Record<string, string> = {
+  'Eliyah Rabbah on Shulchan Arukh, Orach Chayim': 'אליה רבה או״ח',
+  'Kaf HaChayim on Shulchan Arukh, Orach Chayim': 'כף החיים או״ח',
+  'Mishnah Berurah on Shulchan Arukh, Orach Chayim': 'משנה ברורה או״ח',
+  'Shulchan Arukh, Orach Chayim': 'שולחן ערוך, אורח חיים',
+  'Shulchan Arukh, Orach Chaim': 'שולחן ערוך, אורח חיים',
+  'Shulchan Arukh, Yoreh Deah': 'שולחן ערוך, יורה דעה',
+  'Shulchan Arukh, Even HaEzer': 'שולחן ערוך, אבן העזר',
+  'Shulchan Arukh, Choshen Mishpat': 'שולחן ערוך, חושן משפט',
+  'Shulchan Arukh': 'שולחן ערוך',
+  'Shulchan Aruch': 'שולחן ערוך',
+  'Kitzur Shulchan Arukh': 'קיצור שולחן ערוך',
+  'Arukh HaShulchan': 'ערוך השולחן',
+  'Orach Chayim': 'או״ח',
+  'Orach Chaim': 'או״ח',
+  'Yoreh Deah': 'יו״ד',
+  'Even HaEzer': 'אבן העזר',
+  'Choshen Mishpat': 'חו״מ',
+  'Mishnah Berurah': 'משנה ברורה',
+  'Eliyah Rabbah': 'אליה רבה',
+  'Elijah Rabbah': 'אליה רבה',
+  'Kaf HaChayim': 'כף החיים',
+  'Kaf HaChaim': 'כף החיים',
+  'Magen Avraham': 'מגן אברהם',
+  'Biur Halakha': 'ביאור הלכה',
+  'Biur Halacha': 'ביאור הלכה',
+  'Beur HaGra': 'ביאור הגר״א',
+  'Igrot Moshe': 'אגרות משה',
+  'Yabia Omer': 'יביע אומר',
+  'Yalkut Yosef': 'ילקוט יוסף',
+  'Mishneh Torah': 'משנה תורה',
+  Rambam: 'רמב״ם',
+  Rema: 'רמ״א',
+  Rama: 'רמ״א',
+  Rashi: 'רש״י',
+  Tosafot: 'תוספות',
+  Taz: 'ט״ז',
+  Shach: 'ש״ך',
+  Tur: 'טור',
+  'Beit Yosef': 'בית יוסף',
+  Berakhot: 'ברכות',
+  Shabbat: 'שבת',
+  Eruvin: 'עירובין',
+  Pesachim: 'פסחים',
+  Shekalim: 'שקלים',
+  Yoma: 'יומא',
+  Sukkah: 'סוכה',
+  Beitzah: 'ביצה',
+  'Rosh Hashanah': 'ראש השנה',
+  Taanit: 'תענית',
+  Megillah: 'מגילה',
+  'Moed Katan': 'מועד קטן',
+  Chagigah: 'חגיגה',
+  Yevamot: 'יבמות',
+  Ketubot: 'כתובות',
+  Nedarim: 'נדרים',
+  Nazir: 'נזיר',
+  Sotah: 'סוטה',
+  Gittin: 'גיטין',
+  Kiddushin: 'קידושין',
+  'Bava Kamma': 'בבא קמא',
+  'Bava Metzia': 'בבא מציעא',
+  'Bava Batra': 'בבא בתרא',
+  Sanhedrin: 'סנהדרין',
+  Makkot: 'מכות',
+  Shevuot: 'שבועות',
+  'Avodah Zarah': 'עבודה זרה',
+  Horayot: 'הוריות',
+  Zevachim: 'זבחים',
+  Menachot: 'מנחות',
+  Chullin: 'חולין',
+  Bekhorot: 'בכורות',
+  Arakhin: 'ערכין',
+  Temurah: 'תמורה',
+  Keritot: 'כריתות',
+  Meilah: 'מעילה',
+  Niddah: 'נידה',
+  'Pirkei Avot': 'פרקי אבות',
+  Avot: 'אבות',
+  Genesis: 'בראשית',
+  Exodus: 'שמות',
+  Leviticus: 'ויקרא',
+  Numbers: 'במדבר',
+  Deuteronomy: 'דברים',
+  Psalms: 'תהילים',
+  Proverbs: 'משלי',
+  Isaiah: 'ישעיהו',
+  Jeremiah: 'ירמיהו',
+  Ezekiel: 'יחזקאל',
+};
+
+const EMBEDDED_REF_KEYS_SORTED = Array.from(
+  new Set([
+    ...Object.keys(HE_REF_NAME_MAP),
+    'Shulchan Arukh, Orach Chayim',
+    'Shulchan Arukh, Yoreh Deah',
+    'Shulchan Arukh, Even HaEzer',
+    'Shulchan Arukh, Choshen Mishpat',
+    'Sabbath',
+    'Tefillin, Mezuzah and the Torah Scroll',
+  ]),
+).sort((a, b) => b.length - a.length);
+
+const EMBEDDED_REF_REGEX = new RegExp(
+  `\\b(${EMBEDDED_REF_KEYS_SORTED.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:\\s+(\\d{1,4}[ab]?(?::\\d{1,3}(?:-\\d{1,3})?)?))?\\b`,
+  'g',
+);
+
+/**
+ * Formats a known English canonical reference into Hebrew when no server `heRef` is available.
+ */
+export function localizeRefHe(ref: string): string {
+  const trimmed = (ref || '').trim();
+  if (!trimmed || !containsLatinScript(trimmed)) return trimmed;
+
+  const coordMatch = trimmed.match(
+    /^(.*?)[,\s]+(\d+[ab]?(?::\d+(?:-\d+)?)?(?:-\d+[ab]?(?::\d+)?)?)$/i,
+  );
+  if (coordMatch) {
+    const rawPrefix = coordMatch[1].trim();
+    const rawCoord = coordMatch[2].trim();
+    const heTitle = HE_REF_NAME_MAP[rawPrefix];
+    if (heTitle) {
+      const heCoord = rawCoord
+        .replace(/\b(\d+)a\b/gi, '$1 ע״א')
+        .replace(/\b(\d+)b\b/gi, '$1 ע״ב');
+      return `${heTitle} ${heCoord}`;
+    }
+  }
+  return HE_REF_NAME_MAP[trimmed] || trimmed;
+}
+
+/**
+ * Formats a Sefaria/canonical reference for display in the active UI language ('ka', 'he', 'en')
+ * while keeping the canonical English reference intact for API calls and links.
+ */
+export function localizeRefDisplay(
+  ref: string,
+  lang: 'ka' | 'he' | 'en',
+  heRef?: string | null,
+  options?: { isTalmud?: boolean }
+): string {
+  const trimmed = (ref || '').trim();
+  const cleanHe = (heRef || '').trim();
+  if (lang === 'he') {
+    if (cleanHe) return cleanHe;
+    if (!containsLatinScript(trimmed)) return trimmed;
+    return localizeRefHe(trimmed);
+  }
+  if (lang === 'ka') {
+    if (!trimmed) return cleanHe;
+    return localizeRefKa(trimmed, options).fullKa || trimmed;
+  }
+  return trimmed || cleanHe;
+}
+
+/**
+ * Rewrites ONLY recognized embedded English canonical references (e.g. "(Orach Chayim 253)",
+ * "(Berakhot 2a)", "Shulchan Arukh, Orach Chayim 253:1") inside mixed display strings such as
+ * historical saved lesson topics or session titles, without altering Georgian prose or user-typed
+ * Hebrew words (e.g. "כהן גדול").
+ */
+export function localizeEmbeddedRefsDisplay(
+  text: string,
+  lang: 'ka' | 'he' | 'en',
+): string {
+  if (!text || lang === 'en' || !containsLatinScript(text)) return text;
+
+  return text.replace(EMBEDDED_REF_REGEX, (fullMatch, namePart: string, coordPart?: string) => {
+    const cleanName = namePart.trim();
+    if (lang === 'he') {
+      const heName = HE_REF_NAME_MAP[cleanName];
+      if (!heName) return fullMatch;
+      if (!coordPart) return heName;
+      const heCoord = coordPart
+        .replace(/\b(\d+)a\b/gi, '$1 ע״א')
+        .replace(/\b(\d+)b\b/gi, '$1 ע״ב');
+      return `${heName} ${heCoord}`;
+    }
+
+    // Georgian inline form: concise without extra middle dots inside parentheses
+    const kaName = BOOK_TITLE_KA_MAP[cleanName] || localizeBookTitleKa(cleanName);
+    if (!kaName) return fullMatch;
+    if (!coordPart) return kaName;
+    const kaCoord = coordPart
+      .replace(/\b(\d+)a\b/gi, '$1ა')
+      .replace(/\b(\d+)b\b/gi, '$1ბ');
+    return `${kaName} ${kaCoord}`;
+  });
 }
 
 /**

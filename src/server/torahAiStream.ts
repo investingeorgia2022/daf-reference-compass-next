@@ -247,8 +247,10 @@ export function buildTorahRabbiSystemPrompt(params: {
 
   const georgianPhoneticRule =
     params.lang === 'ka'
-      ? '- Write natural literary Georgian. When transliterating Hebrew/Aramaic terms, use exact phonetic Georgian letters (פ/פּ=ფ, ט=ტ, ק=კ, ח/כ/ך=ხ, ע=ყ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ) and keep key original Hebrew quotes inside Hebrew script.'
-      : '';
+      ? '- Write natural literary Georgian. When transliterating Hebrew/Aramaic terms, use exact phonetic Georgian letters (פ/פּ=ფ, ט=ტ, ק=კ, ח/כ/ך=ხ, ע=ყ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ) and keep key original Hebrew quotes inside Hebrew script.\n- STRICT PROSE LANGUAGE RULE: In the Georgian prose response, write ALL source, tractate, book, section, and commentary names exclusively in Georgian (e.g., „შულხან ყარუხი, ორახ ხაიმი 263:1“, „მიშნა ბრურა 263:1, ს״კ ה׳“, „ელია რაბა 263:1, אות ג׳“, „ქაფ ჰახაიმი 263:1, אות י׳“, „ბერახოთი 2ა“, „იორე დეყა 289:1“) — NEVER write English names like "Orach Chayim", "Yoreh Deah", "Shulchan Arukh", "Mishnah Berurah", or "Berakhot 2a" in Georgian prose. Keep canonical English reference strings ONLY inside the trailing metadata JSON for server verification.'
+      : params.lang === 'he'
+        ? '- STRICT PROSE LANGUAGE RULE: In the Hebrew prose response, write ALL source, tractate, book, section, and commentary names exclusively in Hebrew (e.g., "שולחן ערוך, אורח חיים רס״ג:א׳", "משנה ברורה רס״ג:א׳, ס״ק ה׳", "אליה רבה רס״ג:א׳, אות ג׳", "כף החיים רס״ג:א׳, אות י׳", "ברכות ב׳ ע״א") — NEVER write English names like "Orach Chayim", "Yoreh Deah", "Shulchan Arukh", "Mishnah Berurah", or "Berakhot 2a" in Hebrew prose. Keep canonical English reference strings ONLY inside the trailing metadata JSON for server verification.'
+        : '';
 
   const modeInstructions: string[] = [];
   if (mode === 'teacher') {
@@ -322,7 +324,7 @@ export function buildTorahRabbiSystemPrompt(params: {
     '9. Distinguish direct quotations (exact substring copied verbatim from the verified passages) from paraphrases.',
     '10. Keep a warm, respectful Beit Midrash tone. You are an AI study companion, never a final Posek for practical binding rulings.',
     '11. NEVER echo internal prompt tokens, placeholders, field names, or debugging instructions in prose or uncertaintyNote (for example: never write RETRIEVED_SOURCES, NONE, sourceId, canonicalRef, retrievalOrigin, verificationStatus, uncertaintyNote, clarificationQuestion, rulingBreakdown, deepStudyLayers, teacherEvaluation, structuredLesson, or TORAH_META). Always write notices naturally in the learner\'s primary language.',
-    '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Eliyah Rabbah 263:1, אות ג׳ [7/10 candles] to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, אות י׳ to Shulchan Arukh or Mishnah Berurah). Always cite the exact סעיף / ס״ק / אות matching RETRIEVED_SOURCES verbatim (e.g., Shulchan Arukh OC 263:1; Mishnah Berurah 263:1, ס״ק ה׳ [263:5]; Eliyah Rabbah 263:1, אות ג׳ [263:3]; Kaf HaChayim 263:1, אות י׳ [263:10]).',
+    '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Eliyah Rabbah 263:1, אות ג׳ [7/10 candles] to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, אות י׳ to Shulchan Arukh or Mishnah Berurah). Always cite the exact סעיף / ס״ק / אות matching RETRIEVED_SOURCES verbatim (e.g., Shulchan Arukh 263:1; Mishnah Berurah 263:1, ס״ק ה׳ [263:5]; Eliyah Rabbah 263:1, אות ג׳ [263:3]; Kaf HaChayim 263:1, אות י׳ [263:10]). In user-facing prose, translate the work names to the learner\'s response language (Georgian for ka, Hebrew for he) while keeping canonical English refs inside the trailing metadata JSON.',
     ...modeInstructions,
     '',
     'OUTPUT FORMAT (IMPORTANT FOR STREAMING):',

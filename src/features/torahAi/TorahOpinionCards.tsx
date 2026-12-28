@@ -1,4 +1,6 @@
 import React from 'react';
+import { InlineHebrewTranslator } from '../../components/InlineHebrewTranslator';
+import { localizeRefDisplay } from '../../talmud/utils/sefariaGeorgianCatalog';
 import type { TorahAiStrings } from './torahAiI18n';
 import {
   classifyAndSegmentSourcePassage,
@@ -75,6 +77,16 @@ const EntryCard: React.FC<{
   const compositionLabel = getCompositionLabel(composition, strings);
   const isUncertain =
     entry.attributionStatus === 'uncertain' || composition === 'uncertain';
+  const uiLang: 'ka' | 'he' | 'en' = /[\u0590-\u05FF]/.test(strings.openSefaria)
+    ? 'he'
+    : /[\u10A0-\u10FF]/.test(strings.openSefaria)
+      ? 'ka'
+      : 'en';
+  const primaryRefLabel = primaryCit
+    ? localizeRefDisplay(primaryCit.canonicalRef, uiLang, primaryCit.heRef, {
+        isTalmud: Boolean(primaryCit.localTalmud),
+      })
+    : '';
 
   return (
     <div
@@ -120,39 +132,53 @@ const EntryCard: React.FC<{
       )}
 
       {entry.mechaberExcerpt || entry.remaExcerpt ? (
-        <div className="mt-2 space-y-1.5">
+        <div className="mt-2 space-y-2">
           {entry.mechaberExcerpt && (
-            <div data-testid="torah-excerpt-mechaber">
+            <div data-testid="torah-excerpt-mechaber" className="space-y-1">
               <p className="text-[10.5px] font-medium text-muted-foreground">
                 {strings.excerptFromPrimarySource} · {strings.excerptMechaberLabel}
-                {primaryCit ? ` (${primaryCit.canonicalRef})` : ''}
+                {primaryRefLabel ? ` (${primaryRefLabel})` : ''}
               </p>
               <p
                 dir="rtl"
-                className="mt-0.5 rounded bg-muted/40 px-2.5 py-1.5 font-serif text-[12px] leading-relaxed text-foreground/90"
+                lang="he"
+                className="rounded bg-muted/40 px-2.5 py-1.5 font-serif text-[12px] leading-relaxed text-foreground/90"
               >
                 {entry.mechaberExcerpt}
               </p>
+              <InlineHebrewTranslator
+                text={entry.mechaberExcerpt}
+                uiLang={uiLang}
+                compact
+                testIdPrefix="opinion-mechaber-translate"
+              />
             </div>
           )}
           {entry.remaExcerpt && (
-            <div data-testid="torah-excerpt-rema">
+            <div data-testid="torah-excerpt-rema" className="space-y-1">
               <p className="text-[10.5px] font-medium text-muted-foreground">
                 {strings.excerptFromPrimarySource} · {strings.excerptRemaLabel}
-                {primaryCit ? ` (${primaryCit.canonicalRef})` : ''}
+                {primaryRefLabel ? ` (${primaryRefLabel})` : ''}
               </p>
               <p
                 dir="rtl"
-                className="mt-0.5 rounded bg-muted/40 px-2.5 py-1.5 font-serif text-[12px] leading-relaxed text-foreground/90"
+                lang="he"
+                className="rounded bg-muted/40 px-2.5 py-1.5 font-serif text-[12px] leading-relaxed text-foreground/90"
               >
                 {entry.remaExcerpt}
               </p>
+              <InlineHebrewTranslator
+                text={entry.remaExcerpt}
+                uiLang={uiLang}
+                compact
+                testIdPrefix="opinion-rema-translate"
+              />
             </div>
           )}
         </div>
       ) : (
         entry.originalText && (
-          <div className="mt-2" data-testid="torah-opinion-excerpt">
+          <div className="mt-2 space-y-1" data-testid="torah-opinion-excerpt">
             <p className="text-[10.5px] font-medium text-muted-foreground">
               {strings.excerptFromPrimarySource}
               {entry.excerptAuthority === 'mechaber'
@@ -160,14 +186,21 @@ const EntryCard: React.FC<{
                 : entry.excerptAuthority === 'rema'
                   ? ` · ${strings.excerptRemaLabel}`
                   : ''}
-              {primaryCit ? ` (${primaryCit.canonicalRef})` : ''}
+              {primaryRefLabel ? ` (${primaryRefLabel})` : ''}
             </p>
             <p
               dir="rtl"
-              className="mt-0.5 rounded bg-muted/40 px-2.5 py-1.5 font-serif text-[12px] leading-relaxed text-foreground/90"
+              lang="he"
+              className="rounded bg-muted/40 px-2.5 py-1.5 font-serif text-[12px] leading-relaxed text-foreground/90"
             >
               {entry.originalText}
             </p>
+            <InlineHebrewTranslator
+              text={entry.originalText}
+              uiLang={uiLang}
+              compact
+              testIdPrefix="opinion-excerpt-translate"
+            />
           </div>
         )
       )}
@@ -190,7 +223,10 @@ const EntryCard: React.FC<{
                 onClick={onInspectSources}
                 className="text-[var(--study-accent)] hover:underline cursor-pointer"
               >
-                [{src.index}] {src.canonicalRef}
+                [{src.index}]{' '}
+                {localizeRefDisplay(src.canonicalRef, uiLang, src.heRef, {
+                  isTalmud: Boolean(src.localTalmud),
+                })}
               </button>
             </React.Fragment>
           ))}
@@ -271,7 +307,17 @@ const LegacySummaryCard: React.FC<{
                 onClick={onInspectSources}
                 className="text-[var(--study-accent)] hover:underline cursor-pointer"
               >
-                [{src.index}] {src.canonicalRef}
+                [{src.index}]{' '}
+                {localizeRefDisplay(
+                  src.canonicalRef,
+                  /[\u0590-\u05FF]/.test(strings.openSefaria)
+                    ? 'he'
+                    : /[\u10A0-\u10FF]/.test(strings.openSefaria)
+                      ? 'ka'
+                      : 'en',
+                  src.heRef,
+                  { isTalmud: Boolean(src.localTalmud) },
+                )}
               </button>
             </React.Fragment>
           ))}

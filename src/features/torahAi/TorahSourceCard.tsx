@@ -5,17 +5,20 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Loader2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { InlineHebrewTranslator } from '../../components/InlineHebrewTranslator';
+import { SefariaInAppLink, safeHttpsSefariaUrl } from '../../components/SefariaInAppLink';
+import { localizeRefDisplay } from '../../talmud/utils/sefariaGeorgianCatalog';
 import type { TorahAiStrings } from './torahAiI18n';
-import type { VerifiedTorahCitation } from './torahAiTypes';
+import type { TorahAiLang, VerifiedTorahCitation } from './torahAiTypes';
 
 interface TorahSourceCardProps {
   citation: VerifiedTorahCitation;
   strings: TorahAiStrings;
+  lang?: TorahAiLang | undefined;
   isSaved: boolean;
   onSave: (citation: VerifiedTorahCitation) => void;
   onOpenLocalTalmud?: ((tractateId: string, dafId: string) => void) | undefined;
@@ -24,24 +27,10 @@ interface TorahSourceCardProps {
   loadingSourceKey?: string | null | undefined;
 }
 
-function safeHttpsSefariaUrl(raw: string): string {
-  try {
-    const parsed = new URL(raw);
-    if (
-      parsed.protocol === 'https:' &&
-      (parsed.hostname === 'www.sefaria.org' || parsed.hostname === 'sefaria.org')
-    ) {
-      return parsed.toString();
-    }
-  } catch {
-    // Fallback below
-  }
-  return 'https://www.sefaria.org';
-}
-
 export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
   citation,
   strings,
+  lang = 'ka',
   isSaved,
   onSave,
   onOpenLocalTalmud,
@@ -55,12 +44,21 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
   const isSpeaking = speakingSourceKey === audioKey;
   const isAudioLoading = loadingSourceKey === audioKey;
 
+  const localizedBook = citation.book
+    ? localizeRefDisplay(citation.book, lang, citation.heRef)
+    : '';
+  const localizedRef = localizeRefDisplay(citation.canonicalRef, lang, citation.heRef, {
+    isTalmud: Boolean(citation.localTalmud),
+  });
+
   const locationParts: string[] = [];
-  if (citation.book) locationParts.push(citation.book);
-  if (citation.chapter) locationParts.push(`Ch. ${citation.chapter}`);
+  if (localizedBook) locationParts.push(localizedBook);
+  if (citation.chapter) locationParts.push(`${strings.chapterShort} ${citation.chapter}`);
   if (citation.daf) locationParts.push(citation.daf);
   if (citation.siman) {
-    locationParts.push(citation.seif ? `${citation.siman}:${citation.seif}` : `Siman ${citation.siman}`);
+    locationParts.push(
+      citation.seif ? `${citation.siman}:${citation.seif}` : `${strings.simanPrefix} ${citation.siman}`,
+    );
   }
   if (citation.seifKatan) {
     locationParts.push(citation.seifKatan);
@@ -108,13 +106,17 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
           </>
         )}
         <span aria-hidden="true">·</span>
-        <span>{citation.retrievalOrigin === 'pgvector' ? 'Corpus' : 'Sefaria'}</span>
+        <span>
+          {citation.retrievalOrigin === 'pgvector'
+            ? strings.originCorpus
+            : strings.originSefaria}
+        </span>
       </div>
 
       {/* Primary canonical citation title */}
       <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
         <h4 className="text-[13.5px] font-semibold text-[#F6EFE0] leading-snug [[data-torah-theme='light']_&]:text-stone-900">
-          {citation.canonicalRef}
+          {localizedRef}
         </h4>
         {citation.heRef && (
           <span
@@ -146,14 +148,24 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
         </blockquote>
       )}
 
-      {/* Expandable Hebrew original text */}
+      {/* Expandable Hebrew original text + inline translator */}
       {hasOriginalHe && expanded && (
-        <div
-          dir="rtl"
-          data-testid={`torah-source-he-text-${citation.sourceId}`}
-          className="mt-2.5 rounded-lg border border-[#C69E4B]/22 bg-[#07090D]/80 p-3 text-[15px] font-serif leading-[1.85] text-[#F6EFE0] whitespace-pre-wrap [[data-torah-theme='light']_&]:bg-stone-50 [[data-torah-theme='light']_&]:text-stone-900"
-        >
-          {citation.heText}
+        <div className="mt-2.5 space-y-2">
+          <div
+            dir="rtl"
+            lang="he"
+            data-testid={`torah-source-he-text-${citation.sourceId}`}
+            className="rounded-lg border border-[#C69E4B]/22 bg-[#07090D]/80 p-3 text-[15px] font-serif leading-[1.85] text-[#F6EFE0] whitespace-pre-wrap [[data-torah-theme='light']_&]:bg-stone-50 [[data-torah-theme='light']_&]:text-stone-900"
+          >
+            {citation.heText}
+          </div>
+          <InlineHebrewTranslator
+            text={citation.heText!}
+            fallbackEnglishText={citation.enText}
+            uiLang={lang}
+            compact
+            testIdPrefix={`torah-source-translate-${citation.sourceId}`}
+          />
         </div>
       )}
 
@@ -230,16 +242,20 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
           </button>
         )}
 
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid={`torah-source-sefaria-link-${citation.sourceId}`}
-          className="inline-flex min-h-[36px] items-center gap-1 font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap shrink-0"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          <span>{strings.openSefaria}</span>
-        </a>
+        <SefariaInAppLink
+          sefariaRef={citation.canonicalRef}
+          sourceUrl={href}
+          label={strings.openSefaria}
+          titleKa={localizedRef}
+          titleHe={citation.heRef}
+          contextSnippetHe={citation.heText}
+          externalAriaLabel={strings.openExternalSefaria}
+          externalTitle={strings.openExternalSefaria}
+          dataTestId={`torah-source-sefaria-inapp-${citation.sourceId}`}
+          externalDataTestId={`torah-source-sefaria-link-${citation.sourceId}`}
+          showPrimaryIcon={false}
+          buttonClassName="min-h-[36px] text-xs font-medium text-muted-foreground hover:text-foreground"
+        />
 
         <button
           type="button"

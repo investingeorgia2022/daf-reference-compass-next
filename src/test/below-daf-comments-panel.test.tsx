@@ -422,41 +422,6 @@ describe('TalmudBelowDafSections — Comments Panel & Commentaries Explorer', ()
     expect(within(personalSection).getByText(longText)).toBeInTheDocument();
   });
 
-  it('keeps commentaries explorer counts accurate under search, shows empty reset CTA, and avoids nested scroll traps', () => {
-    render(<CommentsPanelHarness />);
-    const explorer = document.getElementById('daf-section-sefaria-all')!;
-
-    // Initial tab count: 1 tosafot + 1 rashi + 2 commentaries = 4
-    expect(within(explorer).getByRole('tab', { name: /ყველა\s*\(4\)/ })).toBeInTheDocument();
-
-    // Search for Rashba -> count should drop to 1 accurately on the "ყველა" tab
-    const searchInput = within(explorer).getByLabelText('ძიება კომენტარებში');
-    fireEvent.change(searchInput, { target: { value: 'რაშბა' } });
-    expect(within(explorer).getByRole('tab', { name: /ყველა\s*\(1\)/ })).toBeInTheDocument();
-    expect(within(explorer).getByText('რაშბა')).toBeInTheDocument();
-
-    // Search for non-existent query -> empty state + reset CTA works
-    fireEvent.change(searchInput, { target: { value: 'არარსებული_ფრაზა_xyz' } });
-    expect(
-      within(explorer).getByText('მოძიებული ფილტრებით კომენტარები ვერ მოიძებნა')
-    ).toBeInTheDocument();
-
-    const resetButtons = within(explorer).getAllByRole('button', { name: 'ფილტრების გასუფთავება' });
-    fireEvent.click(resetButtons[0]);
-    expect((searchInput as HTMLInputElement).value).toBe('');
-    expect(within(explorer).getByRole('tab', { name: /ყველა\s*\(4\)/ })).toBeInTheDocument();
-
-    // Verify RTL/LTR attributes and absence of nested scroll trap containers inside commentary cards
-    const cards = explorer.querySelectorAll('[data-commentary-card]');
-    expect(cards.length).toBe(4);
-    cards.forEach((card) => {
-      expect(card.querySelector('[class*="max-h-[340px]"]')).toBeNull();
-      expect(card.querySelector('.overflow-y-auto')).toBeNull();
-      expect(card.querySelector('[dir="rtl"][lang="he"]')).not.toBeNull();
-      expect(card.querySelector('[dir="ltr"][lang="ka"]')).not.toBeNull();
-    });
-  });
-
   it('hides visible vertical scroll indicators on the Talmud Board in talmud.css without disabling overflow scrolling', () => {
     const cssPath = path.resolve(process.cwd(), 'src/talmud/talmud.css');
     const css = fs.readFileSync(cssPath, 'utf8');
@@ -504,17 +469,7 @@ describe('TalmudBelowDafSections — Comments Panel & Commentaries Explorer', ()
     const personalSection = document.getElementById('daf-section-personal-comments')!;
     expect(personalSection.querySelectorAll('[data-personal-comment-card="true"]')).toHaveLength(20);
     expect(personalSection.querySelectorAll('[data-personal-comment-reply="true"]')).toHaveLength(3);
-
-    // Tab switching in the commentaries explorer
-    const explorer = document.getElementById('daf-section-sefaria-all')!;
-    fireEvent.click(within(explorer).getByRole('tab', { name: /რაში\s*\(1\)/ }));
-    expect(explorer.querySelectorAll('[data-commentary-card="rashi"]')).toHaveLength(1);
-    expect(explorer.querySelectorAll('[data-commentary-card="tosafot"]')).toHaveLength(0);
-
-    // Collapse all & expand all button works
-    fireEvent.click(within(explorer).getByRole('button', { name: 'ყველას დაკეცვა' }));
-    expect(within(explorer).getByRole('button', { name: 'ყველას გაშლა' })).toBeInTheDocument();
-    fireEvent.click(within(explorer).getByRole('button', { name: 'ყველას გაშლა' }));
-    expect(within(explorer).getByRole('button', { name: 'ყველას დაკეცვა' })).toBeInTheDocument();
+    expect(document.getElementById('daf-section-sefaria-all')).toBeNull();
+    expect(document.getElementById('daf-section-chavruta')).toBeNull();
   });
 });

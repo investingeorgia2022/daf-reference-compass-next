@@ -1,4 +1,5 @@
 import { DAILY_HALACHA_TOPICS } from './dailyHalachotCatalog';
+import { localizeEmbeddedRefsDisplay } from '../../talmud/utils/sefariaGeorgianCatalog';
 import type {
   TorahAiLang,
   TorahAiSessionSummary,
@@ -155,7 +156,7 @@ export function buildTorahLearningProfile(params: {
 
   const topicsStudied = Array.from(topicCounts.entries())
     .sort((a, b) => b[1] - a[1])
-    .map(([t]) => t)
+    .map(([t]) => localizeEmbeddedRefsDisplay(t, lang))
     .slice(0, 12);
 
   const recommendedLevel = deriveStudyLevel({
@@ -176,10 +177,14 @@ export function buildTorahLearningProfile(params: {
       const matchedCatalog = DAILY_HALACHA_TOPICS.find((t) => t.lessonKey === p.lessonKey);
       recommendedLessons.push({
         lessonKey: p.lessonKey,
-        title: matchedCatalog ? matchedCatalog.labels[lang] : p.topic,
+        title: matchedCatalog
+          ? matchedCatalog.labels[lang]
+          : localizeEmbeddedRefsDisplay(p.topic, lang),
         scope: (matchedCatalog?.scope ?? 'halacha') as TorahTopicScope,
         mode: p.mode === 'daily_halachot' ? 'daily_halachot' : 'structured_study',
-        prompt: matchedCatalog ? matchedCatalog.prompt[lang] : p.topic,
+        prompt: matchedCatalog
+          ? matchedCatalog.prompt[lang]
+          : localizeEmbeddedRefsDisplay(p.topic, lang),
         reason: reasons.continueLesson,
       });
       if (recommendedLessons.length >= 4) break;

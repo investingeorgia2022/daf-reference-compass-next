@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShasSearchWorkspace } from '../talmud/components/ShasSearchWorkspace';
 import { ShasSearchModal } from '../talmud/components/ShasSearchModal';
 import { DafSearchPanel } from '../talmud/components/DafSearchPanel';
-import { SmartStudyPanels } from '../talmud/components/SmartStudyPanels';
 import { GeminiSettingsSection } from '../talmud/components/GeminiSettingsSection';
 import type { DafPageData } from '../talmud/types/talmud';
 
@@ -151,27 +150,6 @@ describe('Shas Search UI & Integration Entry Points', () => {
     expect(
       screen.getByText(/ძიება მთელ შასში \(37 ტრაქტატი/i)
     ).toBeInTheDocument();
-  });
-
-  it('offers "0. მთელ შასში ძიება" directly inside SmartStudyPanels selector', () => {
-    render(
-      <SmartStudyPanels
-        dafData={sampleDafData}
-        tractateNameHe="תענית"
-        tractateNameKa="თაანითი"
-        isDark={false}
-        uiLang="ka"
-        notes={[]}
-        onDeleteNote={vi.fn()}
-        onHighlightSentence={vi.fn()}
-        completedDapim={[]}
-        onToggleDafComplete={vi.fn()}
-      />
-    );
-
-    const selector = screen.getByRole('button', { name: /სასწავლო ინსტრუმენტი/i });
-    fireEvent.click(selector);
-    expect(screen.getByText(/0\. მთელ შასში ძიება/i)).toBeInTheDocument();
   });
 
   it('uses Crystal Glass shell, collapsible starter phrases, and modern SearchableSelect in Settings', async () => {
