@@ -107,6 +107,11 @@ describe('Stage 12.1 corpus ingestion safety', () => {
   it('blocks promotion when staged source text no longer matches its SHA-256 digest', () => {
     const row = {
       canonical_ref: 'Genesis 1:1',
+      he_ref: 'בראשית',
+      chapter: '1',
+      daf: null,
+      siman: null,
+      seif: null,
       book: 'Genesis',
       corpus: 'torah',
       tradition: 'general',
@@ -131,6 +136,11 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validPromotionRow({ ...staged, en_text: 'In the beginning' })).toBe(false);
     expect(validPromotionRow({ ...staged, ka_text: 'დასაწყისში' })).toBe(false);
     expect(validPromotionRow({ ...staged, book: 'Different book' })).toBe(false);
+    expect(validPromotionRow({ ...staged, he_ref: 'שמות' })).toBe(false);
+    expect(validPromotionRow({ ...staged, chapter: '2' })).toBe(false);
+    expect(validPromotionRow({ ...staged, daf: '2a' })).toBe(false);
+    expect(validPromotionRow({ ...staged, siman: '2' })).toBe(false);
+    expect(validPromotionRow({ ...staged, seif: '2' })).toBe(false);
     expect(validPromotionRow({ ...staged, corpus: 'acharonim' })).toBe(false);
     expect(validPromotionRow({ ...staged, author: 'Different author' })).toBe(false);
     expect(validPromotionRow({ ...staged, source_url: 'https://www.sefaria.org/Genesis_1.2', source_meta: { ...staged.source_meta, source_url: 'https://www.sefaria.org/Genesis_1.2' } })).toBe(false);
