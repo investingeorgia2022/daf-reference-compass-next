@@ -292,12 +292,6 @@ function convertHebrewNumeral(raw: string): number | null {
  * Only maps Orach Chayim citations with an explicit siman; it never guesses a missing siman.
  */
 function normalizeHebrewHalachaRefs(raw: string): string {
-  const numeral = '[\\u0590-\\u05FF"״׳\\']{1,5}';
-  const section = new RegExp(
-    `(?:סעיף|סימן קטן|ס"ק|ס״ק)\\s*(${numeral})`,
-    'i',
-  );
-  const siman = new RegExp(`(?:סימן)\\s*(${numeral})`, 'i');
   const out: string[] = [];
   const seen = new Set<string>();
   const add = (ref: string) => {
