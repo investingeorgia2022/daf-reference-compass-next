@@ -43,7 +43,12 @@ describe('Stage 12.1 corpus ingestion safety', () => {
   it('cleans HTML and flattens Sefaria text arrays', () => {
     expect(cleanText(['<b>שבת</b>', ['שלום&nbsp;עולם']])).toBe('שבת\nשלום עולם');
   });
-  it('preserves complete source text instead of silently truncating long sections', () => {\n    const longText = 'א'.repeat(3000);\n    expect(cleanText(longText)).toBe(longText);\n    expect(cleanText(longText)).toHaveLength(3000);\n  });\n  it('accepts only complete Sefaria provenance with an explicit reusable license', () => {
+  it('preserves complete source text instead of silently truncating long sections', () => {
+    const longText = 'א'.repeat(3000);
+    expect(cleanText(longText)).toBe(longText);
+    expect(cleanText(longText)).toHaveLength(3000);
+  });
+  it('accepts only complete Sefaria provenance with an explicit reusable license', () => {
     const valid = {
       canonical_ref: 'Genesis 1:1',
       source_url: 'https://www.sefaria.org/Genesis.1.1',
