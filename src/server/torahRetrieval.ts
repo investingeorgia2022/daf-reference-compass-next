@@ -462,6 +462,14 @@ export function extractCandidateRefs(query: string): string[] {
       }
     }
   }
+  // Preserve the user's citation order even though richer commentary patterns
+  // are evaluated before base works to prevent embedded-ref duplication.
+  const sourceOrder = new Map<string, number>();
+  for (const candidate of candidates) {
+    const index = normalizedQuery.toLowerCase().indexOf(candidate.toLowerCase());
+    sourceOrder.set(candidate, index < 0 ? Number.MAX_SAFE_INTEGER : index);
+  }
+  candidates.sort((a, b) => (sourceOrder.get(a) ?? 0) - (sourceOrder.get(b) ?? 0));
   return candidates.slice(0, 6);
 }
 
