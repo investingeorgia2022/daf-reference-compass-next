@@ -457,15 +457,18 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
       const siman = ocMatch[1];
       if (siman === '263') {
         hasSiman263 = true;
-        // Exact verified nosei keilim for Shabbat candles (OC 263:1):
+        // Exact verified sources for Shabbat candle customs and forgotten-lighting cases (OC 263:1):
         // - Mishnah Berurah 263:1, ס״ק ה׳ -> Sefaria "Mishnah Berurah 263:5"
         // - Eliyah Rabbah 263:1, אות ג׳ -> Sefaria "Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3"
-        // - Kaf HaChayim 263:1, אות י׳ -> Sefaria "Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10"
+        // - Kaf HaChayim 263:1, אות י׳–י״ג -> Sefaria notes 263:10–13 (forgetting, amount of increase, and help for a poor woman)
         const exact263Refs = [
           'Shulchan Arukh, Orach Chayim 263:1',
           'Mishnah Berurah 263:5',
           'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3',
           'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:11',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:12',
+          'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:13',
         ];
         for (const exactRef of exact263Refs) {
           const exactLower = exactRef.toLowerCase();
@@ -500,7 +503,7 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
       }
     }
   }
-  return paired.slice(0, hasSiman263 ? 4 : 2);
+  return paired.slice(0, hasSiman263 ? 7 : 2);
 }
 
 /** Sorts retrieved sources so authoritative primary texts precede secondary/later commentaries while honoring relevance. */
