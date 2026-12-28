@@ -564,6 +564,8 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(commentaryAnswer.layerSummary?.original).toBeUndefined();
     expect(commentaryAnswer.layerSummary?.interpretation).toBe('The verified commentary discusses the custom.');
     expect(commentaryAnswer.layerSummary?.interpretationSourceIds).toEqual(['S2']);
+    expect(commentaryAnswer.layerSummary?.originalSourceIds).toBeUndefined();
+    expect(commentaryAnswer.layerSummary?.aiExplanation).toBe('This is a clearly labelled synthesis.');
     expect(commentaryAnswer.layerSummary?.aiExplanationSourceIds).toEqual(['S4', 'S2']);
     expect(commentaryAnswer.rulingBreakdown.din).toBeUndefined();
     expect(commentaryAnswer.rulingBreakdown.minhag).toBeUndefined();
