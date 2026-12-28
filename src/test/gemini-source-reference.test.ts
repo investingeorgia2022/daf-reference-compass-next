@@ -59,6 +59,16 @@ describe('Gemini source reference normalization', () => {
     expect(source.navigable).toBe(false);
   });
 
+  it('rejects unknown realm names instead of routing to an unsupported library', () => {
+    const source = normalizeGeminiSourceReference(
+      { realmId: 'invented-library', bookId: 'Book', chapter: 1 },
+      4
+    );
+
+    expect(source.realmId).toBeUndefined();
+    expect(source.navigable).toBe(false);
+  });
+
   it('uses deterministic source IDs for a stable list render', () => {
     const input = { tractateId: 'Berakhot', dafId: '2a' };
     expect(normalizeGeminiSourceReference(input, 4).id).toBe('api-gem-src-4');
