@@ -1044,7 +1044,7 @@ describe('halachic conflict evidence validation', () => {
         }],
       }),
       TORAH_META_END_DELIMITER,
-    ].join('\\n');
+    ].join('\n');
     const result = validateAndBuildTorahAnswer({
       rawOutput, retrievedSources: sources, lang: 'en', provider: 'gemini',
       model: 'test-model', pgvectorCount: 0, sefariaCount: 2,
@@ -1072,7 +1072,7 @@ describe('halachic conflict evidence validation', () => {
         }],
       }),
       TORAH_META_END_DELIMITER,
-    ].join('\\n');
+    ].join('\n');
     const result = validateAndBuildTorahAnswer({
       rawOutput, retrievedSources: sources, lang: 'en', provider: 'gemini',
       model: 'test-model', pgvectorCount: 0, sefariaCount: 2,
