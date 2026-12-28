@@ -714,7 +714,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('Kaf HaChayim OC 263:1, אות ה׳ separately discusses');
     expect(prompt).toContain('אות ג׳');
     expect(prompt).toContain('אות י׳');
-    expect(prompt).toContain('Kaf HaChayim OC 263:11-13');
+    expect(prompt).toContain('KAF HACHAYIM OC 263:11-13 NUANCE');
     expect(prompt).toContain('Rabbi Yaakov Chaim Sofer');
     expect(prompt).toContain('author=Rabbi Yaakov Chaim Sofer');
     expect(prompt).toContain('Never identify Kaf HaChayim as Rabbi Chaim Palagi');
