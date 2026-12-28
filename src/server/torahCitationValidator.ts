@@ -315,21 +315,32 @@ function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSou
   return found;
 }
 
-function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]): boolean {
+export function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]): boolean {
   const normalizedRef = normalizeForQuoteMatch(refText).replace(/\bshulchan arukh\b/g, 'shulchan arukh');
+  const mbMatch = normalizedRef.match(/^mishnah berurah\s+(\d{1,4})(?::(\d{1,3}))?$/);
+
   for (const src of retrieved) {
+    // Mishnah Berurah references must match the exact se'if when one is supplied.
+    // A same-siman source must not validate a different subsection (e.g. 263:6 for 263:40).
+    if (mbMatch) {
+      const sourceRef = normalizeForQuoteMatch(src.canonicalRef || '');
+      const sourceMbMatch = sourceRef.match(/^mishnah berurah\s+(\d{1,4})(?::(\d{1,3}))?/);
+      const sourceSiman = String(src.siman || sourceMbMatch?.[1] || '');
+      const sourceSeif = String(src.seif || sourceMbMatch?.[2] || '');
+      if (sourceSiman !== mbMatch[1]) continue;
+      if (!mbMatch[2] || sourceSeif === mbMatch[2]) return true;
+      continue;
+    }
+
     const hay = normalizeForQuoteMatch(
-      [src.canonicalRef, src.heRef, src.book, src.daf, src.siman, src.seif ? `${src.siman}:${src.seif}` : '', src.enText, src.heText]
+      [src.canonicalRef, src.heRef, src.book, src.daf, src.siman, src.seif ? \`\${src.siman}:\${src.seif}\` : '', src.enText, src.heText]
         .filter(Boolean)
         .join(' '),
     );
     if (hay.includes(normalizedRef)) return true;
-    // Allow matching canonical ref with or without Shulchan Arukh prefix when siman+seif matches
+    // Allow matching canonical ref with or without Shulchan Arukh prefix when siman+seif matches.
     const bareSection = normalizedRef.replace(/^shulchan aruk?h\s+/, '');
     if (bareSection.length >= 6 && hay.includes(bareSection)) return true;
-    // Allow Mishnah Berurah siman reference when parent siman matches retrieved Mishnah Berurah
-    const mbMatch = normalizedRef.match(/^mishnah berurah\s+(\d+)/);
-    if (mbMatch && hay.includes(`mishnah berurah ${mbMatch[1]}`)) return true;
   }
   return false;
 }
