@@ -163,7 +163,7 @@ export const TwoHalachotCards: React.FC<TwoHalachotCardsProps> = ({
 
           {item.practicalImplications && (
             <div className="mt-2.5 border-t border-border/60 pt-2">
-              <p className="font-semibold text-foreground">{strings.dailyPracticalLabel}</p>
+              <p className="font-semibold text-foreground">{item.practicalImplicationsBasis === 'educational_inference' ? strings.dailyInferenceLabel : strings.dailyPracticalLabel}</p>
               <p className="mt-0.5 text-muted-foreground">{item.practicalImplications}</p>
             </div>
           )}
