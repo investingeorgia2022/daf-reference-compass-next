@@ -334,7 +334,7 @@ export function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSou
     }
 
     const hay = normalizeForQuoteMatch(
-      [src.canonicalRef, src.heRef, src.book, src.daf, src.siman, src.seif ? \`\${src.siman}:\${src.seif}\` : '', src.enText, src.heText]
+      [src.canonicalRef, src.heRef, src.book, src.daf, src.siman, src.seif ? `${src.siman}:${src.seif}` : '', src.enText, src.heText]
         .filter(Boolean)
         .join(' '),
     );
