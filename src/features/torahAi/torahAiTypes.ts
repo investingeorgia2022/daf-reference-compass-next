@@ -212,6 +212,8 @@ export interface TorahDailyHalachaItem {
   originalHebrew?: string | undefined;
   explanation: string;
   practicalImplications?: string | undefined;
+  practicalImplicationsBasis?: 'source_based' | 'educational_inference' | undefined;
+  practicalImplicationsSourceIds?: string[] | undefined;
   comprehensionQuestion?: string | undefined;
   sourceIds: string[];
 }
