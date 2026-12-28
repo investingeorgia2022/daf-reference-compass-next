@@ -58,7 +58,9 @@ export interface DafSefariaDrawerRequest {
   titleHe?: string;
   sourceKindLabelKa?: string;
   contextSnippetHe?: string;
-  commentaryFilter?: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh';\n  /** Restrict linked source results to a named Sefaria commentator (e.g. Rashi or Tosafot). */\n  commentatorFilter?: 'Rashi' | 'Tosafot';
+  commentaryFilter?: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh';
+  /** Restrict linked source results to a named Sefaria commentator (e.g. Rashi or Tosafot). */
+  commentatorFilter?: 'Rashi' | 'Tosafot';
   vilnaJump?: DafSefariaVilnaJump;
   /** Source origin ('chavruta-live' | 'daf'); both open as a half-height resizable bottom sheet keeping the daf interactive. */
   origin?: 'chavruta-live' | 'daf';
