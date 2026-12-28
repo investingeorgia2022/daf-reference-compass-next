@@ -3,6 +3,7 @@ import {
   buildSefariaTranslationCacheKey,
   fetchSefariaLinks,
 } from '../talmud/utils/sefariaGeorgianApi';
+import { buildTranslationContentFingerprint } from '../talmud/utils/georgianTranslator';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,5 +80,25 @@ describe('Sefaria Georgian translation cache identity', () => {
     const google = buildSefariaTranslationCacheKey('Berakhot 2a:1', 'google', 'טקסט', 'text');
 
     expect(google).not.toBe(ai);
+  });
+});
+
+
+describe('Georgian AI translation content fingerprint', () => {
+  it('uses complete source strings rather than a truncated prefix', () => {
+    const prefix = 'א'.repeat(700);
+    const first = buildTranslationContentFingerprint(prefix + ' ראשון', 'English hint');
+    const second = buildTranslationContentFingerprint(prefix + ' שני', 'English hint');
+
+    expect(second).not.toBe(first);
+  });
+
+  it('distinguishes Hebrew source and English context independently', () => {
+    const original = buildTranslationContentFingerprint('מקור עברי', 'English context');
+    const changedHebrew = buildTranslationContentFingerprint('מקור עברי חדש', 'English context');
+    const changedEnglish = buildTranslationContentFingerprint('מקור עברי', 'Different English context');
+
+    expect(changedHebrew).not.toBe(original);
+    expect(changedEnglish).not.toBe(original);
   });
 });
