@@ -1107,10 +1107,16 @@ export function validateAndBuildTorahAnswer(params: {
     !Array.isArray(meta['layerSummary'])
       ? (meta['layerSummary'] as Record<string, unknown>)
       : {};
+  const originalSourceIds = filterVerifiedSourceIds(rawLayers['originalSourceIds'], verifiedIds);
+  const interpretationSourceIds = filterVerifiedSourceIds(rawLayers['interpretationSourceIds'], verifiedIds);
+  const aiExplanationSourceIds = filterVerifiedSourceIds(rawLayers['aiExplanationSourceIds'], verifiedIds);
   const layerSummaryCandidate: TorahLayerSummary = {
-    original: cleanSafeText(rawLayers['original'], 420),
-    interpretation: cleanSafeText(rawLayers['interpretation'], 420),
-    aiExplanation: cleanSafeText(rawLayers['aiExplanation'], 420),
+    original: originalSourceIds.length > 0 ? cleanSafeText(rawLayers['original'], 420) : undefined,
+    originalSourceIds: originalSourceIds.length > 0 ? originalSourceIds : undefined,
+    interpretation: interpretationSourceIds.length > 0 ? cleanSafeText(rawLayers['interpretation'], 420) : undefined,
+    interpretationSourceIds: interpretationSourceIds.length > 0 ? interpretationSourceIds : undefined,
+    aiExplanation: aiExplanationSourceIds.length > 0 ? cleanSafeText(rawLayers['aiExplanation'], 420) : undefined,
+    aiExplanationSourceIds: aiExplanationSourceIds.length > 0 ? aiExplanationSourceIds : undefined,
   };
   const layerSummary =
     layerSummaryCandidate.original ||
