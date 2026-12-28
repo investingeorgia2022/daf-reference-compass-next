@@ -846,79 +846,9 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
 
   const [geminiLoading, setGeminiLoading] = useState(false);
   const [geminiResponse, setGeminiResponse] = useState<GeminiAskResponse>({
-    question: 'როდის იწყება საღამოს „შემას“ კითხვა და სად წერია ეს თორაში, თალმუდსა და შულხან არუხში?',
-    answerKa:
-      'საღამოს „შემა ისრაელის“ კითხვის დრო იწყება ვარსკვლავების გამოსვლიდან (צאת הכוכבים), როდესაც კოჰენები ტვილას შემდეგ კვლავ იღებენ თერუმის ჭამის უფლებას. ეს კანონი ეფუძნება თორის პასუკს „בשכבך ובקומך“ (დაწოლისას და ადგომისას), იხსნება ბერახოთის პირველივე მიშნასა და გემარაში (2a–2b) და დადგენილია ჰალახად რამბამსა და შულხან არუხში (ორახ ხაიმ, სიმანი 235). ქვემოთ მოცემულ თითოეულ წყაროზე დაჭერით პირდაპირ გადახვალთ შესაბამის წიგნსა და დაფზე!',
-    answerHe:
-      'זמן קריאת שמע של ערבית מתחיל מצאת הכוכבים (משעה שהכהנים נכנסים לאכול בתרומתן), ונלמד מן הפסוק ״בשכבך ובקומך״ (דברים ו׳, ז׳), כמבואר במשנה ובגמרא מסכת ברכות דף ב׳ ע״א–ע״ב, וברמב״ם ובשולחן ערוך אורח חיים סימן רל״ה.',
-    keyPointsKa: [
-      'დაწყების დრო: ვარსკვლავების გამოსვლა (צאת הכוכבים — 3 საშუალო ვარსკვლავის გამოჩენა).',
-      'რაბი ელიეზერი: პირველი გუშაგის დასრულებამდე (შუაღამის მესამედი).',
-      'ბრძენები (חכמים): შუაღამემდე (חצות הלילה), რათა ადამიანი ცოდვას განერიდოს.',
-      'რაბან გამლიელი: ცისკრის ამოსვლამდე (עמוד השחר) — ძირითადი კანონით.',
-    ],
-    halachaTakeawayKa:
-      'შულხან არუხი (ორახ ხაიმ 235:1–3): საღამოს შემა იკითხება ვარსკვლავების გამოსვლიდან შუაღამემდე, ხოლო თუ დააგვიანდა — ცისკრის ამოსვლამდე კურთხევებით.',
-    sources: [
-      {
-        id: 'gem-src-1',
-        titleKa: 'თალმუდი • ბერახოთ 2a — მიშნა: საღამოს შემას კითხვის დრო',
-        titleHe: 'מסכת ברכות דף ב׳ ע״א — מאימתי קורין את שמע בערבין',
-        realmId: 'talmud',
-        tractateId: 'Berakhot',
-        dafId: '2a',
-        section: 'daf-section-mishnah',
-        quotedSnippetHe: 'מֵאֵימָתַי קוֹרִין אֶת שְׁמַע בְּעַרְבִין',
-        explanationKa: 'შასის პირველი მიშნა: საღამოს შემას კითხვის დაწყებისა და დასრულების დროები.',
-      },
-      {
-        id: 'gem-src-2',
-        titleKa: 'თალმუდი • ბერახოთ 2b — გემარა: ვარსკვლავების გამოსვლა (צאת הכוכבים)',
-        titleHe: 'מסכת ברכות דף ב׳ ע״ב — צאת הכוכבים הוא גמר ביאת השמש',
-        realmId: 'talmud',
-        tractateId: 'Berakhot',
-        dafId: '2b',
-        section: 'daf-section-gemara',
-        quotedSnippetHe: 'מִשּׁוּם דְּקָא בָּעֵי לְמִתְנֵי סיפא',
-        explanationKa: 'გემარა ადგენს, რომ ვარსკვლავების გამოსვლა არის ღამის დადგომის უტყუარი ნიშანი.',
-      },
-      {
-        id: 'gem-src-3',
-        titleKa: 'თორა • დევარიმი (რჯული) თავი 6 — შემა ისრაელი (שמע ישראל)',
-        titleHe: 'חומש דברים פרק ו׳ — שמע ישראל ה׳ אלהינו ה׳ אחד',
-        realmId: 'torah',
-        bookId: 'Deuteronomy',
-        chapter: 6,
-        tractateId: 'Berakhot',
-        dafId: '2a',
-        quotedSnippetHe: 'שְׁמַע יִשְׂרָאֵל יְהוָה אֱלֹהֵינוּ יְהוָה אֶחָד',
-        explanationKa: 'თორის წყარო შემას კითხვის მცნებისთვის საღამოს და დილით („בשכבך ובקומך“).',
-      },
-      {
-        id: 'gem-src-4',
-        titleKa: 'შულხან არუხი • ორახ ხაიმ, სიმანი 1 და 235',
-        titleHe: 'שולחן ערוך אורח חיים — הלכות קריאת שמע ותפילה',
-        realmId: 'shulchan-aruch',
-        bookId: 'Shulchan_Arukh,_Orach_Chayim',
-        chapter: 1,
-        tractateId: 'Berakhot',
-        dafId: '2a',
-        quotedSnippetHe: 'יִתְגַּבֵּר כַּאֲרִי לַעֲמֹד בַּבֹּקֶר לַעֲבוֹדַת בּוֹרְאוֹ',
-        explanationKa: 'პრაქტიკული ჰალახა ლოცვისა და შემას კითხვის შესახებ შულხან არუხში.',
-      },
-      {
-        id: 'gem-src-5',
-        titleKa: 'რამბამი (მიშნე თორა) • ჰილხოთ კრიათ შემა, თავი 1',
-        titleHe: 'רמב״ם משנה תורה — ספר אהבה, הלכות קריאת שמע פרק א׳',
-        realmId: 'rambam',
-        bookId: 'Mishneh_Torah,_Reading_the_Shema',
-        chapter: 1,
-        tractateId: 'Berakhot',
-        dafId: '2a',
-        quotedSnippetHe: 'פְּעָמַיִם בְּכָל יוֹם קוֹרִין אֶת שְׁמַע בָּעֶרֶב וּבַבֹּקֶר',
-        explanationKa: 'რამბამის კოდიფიკაცია დღეში ორჯერ შემას კითხვის მცნებაზე.',
-      },
-    ],
+    question: '',
+    answerKa: '',
+    sources: [],
   });
 
   const recognitionRef = useRef<any>(null);
@@ -1516,20 +1446,11 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
     if (!q) return;
 
     setGeminiLoading(true);
-    const localMatches = searchAcrossCorpus(q, 'all', currentDafData);
-    const mappedLocalSources: GeminiCitedSource[] = localMatches.slice(0, 5).map((m, idx) => ({
-      id: `local-gem-src-${idx}-${m.id}`,
-      titleKa: `${m.sectionLabelKa} — ${m.titleKa}`,
-      titleHe: m.titleHe,
-      realmId: m.realmId || 'talmud',
-      bookId: m.bookId,
-      chapter: m.chapter,
-      tractateId: m.tractateId,
-      dafId: m.dafId,
-      section: m.section,
-      quotedSnippetHe: m.quotedSnippetHe,
-      explanationKa: m.explanationKa,
-    }));
+    setGeminiResponse({
+      question: q,
+      answerKa: 'პასუხი მუშავდება. წყაროები გამოჩნდება მხოლოდ სერვერის პასუხის მიღების შემდეგ.',
+      sources: [],
+    });
 
     try {
       const res = await fetch(getBackendUrl('/api/talmud/ask-gemini'), {
@@ -1541,30 +1462,43 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
         const data = await res.json();
         if (data && (data.answerKa || data.sources)) {
           const apiSources: GeminiCitedSource[] = Array.isArray(data.sources)
-            ? data.sources.map((s: any, idx: number) => ({
-                id: `api-gem-src-${idx}-${Date.now()}`,
-                titleKa: s.labelKa || s.titleKa || `${s.tractateId || s.bookId || 'წყარო'} ${s.dafId || s.chapter || ''}`,
-                titleHe: s.labelHe || s.titleHe || s.quoteHe || s.quotedSnippetHe || '',
-                realmId: (String(s.realmId || 'talmud').replace(/_/g, '-') as SacredRealmId),
-                bookId: s.bookId,
-                chapter: typeof s.chapter === 'number' ? s.chapter : Number(s.chapter) || 1,
-                tractateId: s.tractateId || 'Berakhot',
-                dafId: s.dafId || '2a',
-                section: s.section || 'daf-section-gemara',
-                quotedSnippetHe: s.quoteHe || s.quotedSnippetHe || '',
-                explanationKa: s.explanationKa || '',
-              }))
+            ? data.sources.map((s: any, idx: number) => {
+                const rawRealm = typeof s.realmId === 'string' ? s.realmId.replace(/_/g, '-') : '';
+                const realmId = rawRealm ? (rawRealm as SacredRealmId) : undefined;
+                const bookId = typeof s.bookId === 'string' && s.bookId.trim() ? s.bookId : undefined;
+                const chapterValue = Number(s.chapter);
+                const chapter = Number.isFinite(chapterValue) && chapterValue > 0 ? chapterValue : undefined;
+                const tractateId = typeof s.tractateId === 'string' && s.tractateId.trim() ? s.tractateId : undefined;
+                const dafId = typeof s.dafId === 'string' && /^\\d+[ab]$/i.test(s.dafId.trim()) ? s.dafId.trim() : undefined;
+                const isTalmud = realmId === 'talmud' || (!realmId && Boolean(tractateId && dafId));
+                const navigable = isTalmud
+                  ? Boolean(tractateId && dafId)
+                  : Boolean(realmId && bookId && chapter);
+                return {
+                  id: `api-gem-src-${idx}-${Date.now()}`,
+                  titleKa: s.labelKa || s.titleKa || [tractateId, dafId, bookId, chapter].filter(Boolean).join(' ') || 'წყაროს მითითება',
+                  titleHe: s.labelHe || s.titleHe || s.quoteHe || s.quotedSnippetHe || '',
+                  realmId,
+                  bookId,
+                  chapter,
+                  tractateId,
+                  dafId,
+                  section: typeof s.section === 'string' && s.section.trim() ? s.section : undefined,
+                  quotedSnippetHe: s.quoteHe || s.quotedSnippetHe || '',
+                  explanationKa: s.explanationKa || '',
+                  navigable,
+                };
+              })
             : [];
-          const combinedSources = [...apiSources, ...mappedLocalSources].slice(0, 6);
           setGeminiResponse({
             question: q,
             answerKa:
               data.answerKa ||
               `კითხვაზე „${q}“ ნაპოვნია პირდაპირი წყაროები თორაში, მიშნაში, თალმუდსა და ჰალახის კოდექსებში. დააჭირეთ ქვემოთ მოცემულ ნებისმიერ წყაროს ზუსტ ადგილზე გადასასვლელად.`,
-            answerHe: data.summaryHe || data.answerHe || mappedLocalSources[0]?.quotedSnippetHe || '',
+            answerHe: data.summaryHe || data.answerHe || '',
             keyPointsKa: Array.isArray(data.keyPointsKa) ? data.keyPointsKa : [],
             halachaTakeawayKa: data.halachaTakeawayKa || '',
-            sources: combinedSources.length > 0 ? combinedSources : mappedLocalSources,
+            sources: apiSources.slice(0, 6),
             webSources: Array.isArray(data.webSources) ? data.webSources : [],
           });
           setGeminiLoading(false);
@@ -1575,14 +1509,10 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
       // Fallback to curated intelligent synthesis below
     }
 
-    const top = localMatches[0];
     setGeminiResponse({
       question: q,
-      answerKa: top
-        ? `${top.explanationKa} — ეს საკითხი დეტალურად განიხილება წყაროში: ${top.sectionLabelKa} (${top.titleKa}). ქვემოთ მოცემულ წყაროებზე დაჭერით პირდაპირ გადახვალთ შესაბამის წიგნსა და დაფზე და მოინიშნება ზუსტი ადგილი.`
-        : `თქვენს კითხვაზე („${q}“) მოძიებულია კლასიკური წყაროები თორადან, თალმუდიდან, რამბამიდან და შულხან არუხიდან. დააჭირეთ ნებისმიერ წყაროს პირდაპირ გადასასვლელად.`,
-      answerHe: top?.quotedSnippetHe || 'ראה במקורות שלהלן בתורה, במשנה, בתלמוד ובפוסקים.',
-      sources: mappedLocalSources,
+      answerKa: 'AI სერვისის პასუხი ამჟამად მიუწვდომელია. ადგილობრივი კატალოგის დამთხვევები თავისთავად არ ადასტურებს წყაროს ტექსტს ან ჰალახურ დასკვნას; სცადეთ ხელახლა მოგვიანებით.',
+      sources: [],
     });
     setGeminiLoading(false);
   };
@@ -2446,7 +2376,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                     }`}
                   >
                     <div className="text-[10.5px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-300 mb-0.5">
-                      ⚖️ პრაქტიკული ჰალახა (הלכה למעשה):
+                      ⚖️ ჰალახური ორიენტირი · არა პრაქტიკული ფსაკი:
                     </div>
                     <div className="text-xs font-bold leading-relaxed">
                       {geminiResponse.halachaTakeawayKa}
@@ -2459,7 +2389,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                   <div className="text-xs font-extrabold flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
                     <BookOpen className="w-4 h-4" />
                     <span>
-                      პასუხში მოყვანილი წყაროები ({geminiResponse.sources.length}) — დააჭირეთ ნებისმიერ წყაროს პირდაპირ გადასასვლელად:
+                      სერვერის მიერ დაბრუნებული წყაროს მითითებები ({geminiResponse.sources.length}) — გადამოწმებამდე არ ჩაითვალოს დამოუკიდებლად დადასტურებულ ციტატებად:
                     </span>
                   </div>
 
@@ -2467,8 +2397,11 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                     {geminiResponse.sources.map((src) => (
                       <div
                         key={src.id}
-                        onClick={() => navigateToExactSource(src)}
-                        className={`p-3 rounded-xl border cursor-pointer transition-all hover:scale-[1.005] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        onClick={src.navigable ? () => navigateToExactSource(src) : undefined}
+                        role={src.navigable ? 'button' : undefined}
+                        tabIndex={src.navigable ? 0 : undefined}
+                        aria-disabled={!src.navigable}
+                        className={`p-3 rounded-xl border ${src.navigable ? 'cursor-pointer transition-all hover:scale-[1.005]' : 'opacity-80'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                           isDark
                             ? 'bg-[#2E1F15] hover:bg-[#3A271B] border-[#C49A6C]/50'
                             : 'bg-[#F5EBDC] hover:bg-[#E8D8BE] border-[#8C6239]/55'
@@ -2512,8 +2445,18 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                           <span>გადასვლა წყაროზე</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
+                        {!src.navigable && (
+                          <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                            ზუსტი წიგნი/თავი ან ტრაქტატი/დაფი არ დაბრუნებულა — გადასვლა გამორთულია, რათა არ შეიქმნას გამოგონილი მისამართი.
+                          </p>
+                        )}
                       </div>
                     ))}
+                    {geminiResponse.sources.length === 0 && (
+                      <p className="text-xs opacity-75">
+                        წყარო ჯერ არ დაბრუნებულა. კატალოგის დამთხვევა ან AI-ის განმარტება წყაროს პირდაპირ ციტატად არ ითვლება.
+                      </p>
+                    )}
                   </div>
                 </div>
 
