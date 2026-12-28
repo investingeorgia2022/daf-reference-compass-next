@@ -67,6 +67,9 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(canonicalSefariaPath('Genesis 1:1')).toBe('/Genesis.1.1');
     expect(canonicalSefariaPath('Shulchan Arukh, Orach Chayim 263:1')).toBe('/Shulchan_Arukh,_Orach_Chayim.263.1');
     expect(canonicalSefariaPath('Mishnah Berurah 263:1')).toBe('/Mishnah_Berurah.263.1');
+    expect(canonicalSefariaPath('Genesis 1:1-2')).toBe('/Genesis.1.1-2');
+    expect(canonicalSefariaPath('Shabbat 32a:1-2')).toBe('/Shabbat.32a.1-2');
+    expect(canonicalSefariaPath('Genesis 1:1-2:3')).toBe('/Genesis.1.1-2.3');
   });
   it('accepts encoded comma characters only when the decoded Sefaria path matches the canonical ref', () => {
     const canonical = 'Shulchan Arukh, Orach Chayim 263:1';
