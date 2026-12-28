@@ -1822,25 +1822,52 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                           />
                         )}
 
-                        {/* Explicit disagreement / conflict disclosure naming authorities */}
+                        {/* Evidence-backed differences: avoid labeling every difference a direct contradiction. */}
                         {hasConflicts && (
                           <div
                             data-testid="torah-conflicts-section"
                             className="mt-5 border-t border-border/70 pt-4"
                           >
                             <h3 className="text-xs font-semibold text-muted-foreground">
-                              {s.conflictsTitle}
+                              {lang === 'ka'
+                                ? 'წყაროებში წარმოდგენილი განსხვავებული პოზიციები'
+                                : lang === 'he'
+                                  ? 'עמדות שונות המופיעות במקורות'
+                                  : 'Distinct positions represented in the sources'}
                             </h3>
                             <div className="mt-2.5 divide-y divide-border/60 text-xs leading-relaxed">
                               {msg.conflicts!.map((conflict, idx) => (
-                                <div key={`${conflict.topic}-${idx}`} className="py-2 first:pt-0 last:pb-0">
+                                <div key={`${conflict.topic}-${idx}`} className="py-3 first:pt-0 last:pb-0">
                                   <p className="font-semibold text-foreground">{conflict.topic}</p>
-                                  {conflict.authorities.length > 0 && (
-                                    <p className="mt-0.5 text-[11.5px] text-[var(--study-accent)]">
-                                      {s.conflictAuthorities}: {conflict.authorities.join(' · ')}
-                                    </p>
+                                  <p className="mt-1 text-muted-foreground">{conflict.summary}</p>
+                                  {conflict.positions && conflict.positions.length > 0 && (
+                                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                                      {conflict.positions.map((position) => (
+                                        <div
+                                          key={position.sourceId}
+                                          className="rounded-lg border border-border/70 bg-background/50 p-3"
+                                        >
+                                          <p className="font-semibold text-[var(--study-accent)]">
+                                            {position.authority}
+                                          </p>
+                                          <p className="mt-1 text-foreground/90">{position.position}</p>
+                                          <blockquote className="mt-2 border-s-2 border-[var(--study-accent)]/60 ps-2 text-muted-foreground">
+                                            {position.passageExcerpt}
+                                          </blockquote>
+                                          <p className="mt-2 text-[10px] text-muted-foreground">
+                                            {lang === 'ka' ? 'წყაროს ID' : lang === 'he' ? 'מזהה מקור' : 'Source ID'}: {position.sourceId}
+                                          </p>
+                                        </div>
+                                      ))}
+                                    </div>
                                   )}
-                                  <p className="mt-0.5 text-muted-foreground">{conflict.summary}</p>
+                                  <p className="mt-2 text-[10.5px] text-muted-foreground">
+                                    {lang === 'ka'
+                                      ? 'შენიშვნა: განსხვავებული პოზიციები თავისთავად არ ამტკიცებს პირდაპირ წინააღმდეგობას; საჭიროა საკითხის, პირობებისა და კონტექსტის შედარება.'
+                                      : lang === 'he'
+                                        ? 'הערה: עמדות שונות אינן מוכיחות כשלעצמן סתירה ישירה; יש להשוות את הנושא, התנאים וההקשר.'
+                                        : 'Note: distinct positions do not by themselves prove a direct contradiction; the subject, conditions, and context must be compared.'}
+                                  </p>
                                 </div>
                               ))}
                             </div>
