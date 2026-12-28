@@ -507,6 +507,52 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     }
   });
 
+  it('keeps the retrieved work author separate and only accepts a reported authority named in the passage', () => {
+    const validated = validateAndBuildTorahAnswer({
+      rawOutput: wrapMeta('Kaf HaChayim reports earlier views [S4].', {
+        confidence: 'high',
+        citations: [{ sourceId: 'S4', canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10', quoteType: 'paraphrase' }],
+        opinions: {
+          hasDifference: false,
+          sephardicEntries: [
+            {
+              authority: 'Kaf HaChayim',
+              workTitle: 'Kaf HaChayim',
+              location: '263:1, אות י׳',
+              explanation: 'The passage cites the Bach.',
+              basis: 'explicit',
+              reportedAuthority: 'ב"ח',
+              sourceIds: ['S4'],
+            },
+            {
+              authority: 'Kaf HaChayim',
+              workTitle: 'Kaf HaChayim',
+              location: '263:1, אות י׳',
+              explanation: 'Unsupported name must not be accepted.',
+              basis: 'inferred',
+              reportedAuthority: 'Rabbi Chaim Palagi',
+              sourceIds: ['S4'],
+            },
+          ],
+        },
+      }),
+      retrievedSources: ALL_SEVEN_SOURCES,
+      lang: 'ka',
+      provider: 'gemini',
+      model: 'gemini-flash-latest',
+      pgvectorCount: 0,
+      sefariaCount: 7,
+    });
+
+    const entries = validated.opinions.sephardicEntries || [];
+    expect(entries[0]?.sourceAuthor).toContain('Rabbi Yaakov Chaim Sofer');
+    expect(entries[0]?.reportedAuthority).toBe('ב"ח');
+    expect(entries[0]?.reportedAuthorityVerified).toBe(true);
+    expect(entries[1]?.sourceAuthor).toContain('Rabbi Yaakov Chaim Sofer');
+    expect(entries[1]?.reportedAuthority).toBeUndefined();
+    expect(entries[1]?.reportedAuthorityVerified).toBe(false);
+  });
+
   it('includes anti-misattribution rule in the Torah AI Rabbi system prompt', () => {
     const prompt = buildTorahRabbiSystemPrompt({
       lang: 'ka',
