@@ -367,6 +367,24 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     ).toBe(true);
   });
 
+  it('preserves the verified Mishnah Berurah 263:5 braided-candle attribution', () => {
+    expect(
+      validateWorkAndSubSectionAttribution({
+        claimedAuthority: 'Mishnah Berurah',
+        claimedRef: 'Mishnah Berurah 263:1, ס״ק ה׳',
+        sourceCanonicalRef: MB_263_5.canonicalRef,
+        sourceSeifKatan: MB_263_5.seifKatan,
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(
+      hasCrossWorkTextMismatch({
+        sourceCanonicalRef: MB_263_5.canonicalRef,
+        quotedOrClaimedText: 'משני נרות קלועים ביחד ומנהג הגון הוא',
+      }),
+    ).toBe(false);
+  });
+
   it('rejects wrong סעיף קטן / אות citations in metadata, opinions, and inline prose', () => {
     expect(
       validateWorkAndSubSectionAttribution({
@@ -690,6 +708,10 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('If the passage does not establish the status clearly');
     expect(prompt).toContain('NEVER attribute Eliyah Rabbah');
     expect(prompt).toContain('ס״ק ה׳');
+    expect(prompt).toContain('Mishnah Berurah 263:5 (ס״ק ה׳ on Shulchan Arukh OC 263:1)');
+    expect(prompt).toContain('really does describe two braided wax candles as מנהג הגון');
+    expect(prompt).toContain('do not confuse its numbered commentary 263:5 with Shulchan Arukh OC 263:5');
+    expect(prompt).toContain('Kaf HaChayim OC 263:1, אות ה׳ separately discusses');
     expect(prompt).toContain('אות ג׳');
     expect(prompt).toContain('אות י׳');
     expect(prompt).toContain('Kaf HaChayim OC 263:11-13');
