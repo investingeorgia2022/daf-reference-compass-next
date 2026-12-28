@@ -71,6 +71,9 @@ export interface TorahAiStrings {
   passageRemaLabel: string;
   passageMixedLabel: string;
   attributionUncertainLabel: string;
+  sourceAuthorLabel: string;
+  reportedAuthorityLabel: string;
+  reportedAuthorityUnverifiedLabel: string;
   unverifiedOpinionLabel: string;
   rulingClassification: string;
   layerBreakdownTitle: string;
@@ -320,6 +323,9 @@ const KA_STRINGS: TorahAiStrings = {
   passageRemaLabel: 'შეიცავს რემ״ა-ს (הגה) კომენტარს',
   passageMixedLabel: 'შერეული მონაკვეთი: მეხაბერი და რემ״ა (הגה)',
   attributionUncertainLabel: 'ავტორობის მიკუთვნება დაუზუსტებელია — გადაამოწმეთ წყაროში',
+  sourceAuthorLabel: 'ნაშრომის ავტორი',
+  reportedAuthorityLabel: 'ციტირებული ავტორიტეტი',
+  reportedAuthorityUnverifiedLabel: 'ციტირებული ავტორიტეტი ტექსტში ვერ დადასტურდა',
   unverifiedOpinionLabel: 'დაუდასტურებელი შეჯამება — დამხმარე წყარო არ არის მიბმული',
   rulingClassification: 'ჰალახური კლასიფიკაცია',
   layerBreakdownTitle: 'წყაროსა და განმარტების ფენები',
@@ -620,6 +626,9 @@ const HE_STRINGS: TorahAiStrings = {
   passageRemaLabel: 'מכיל הגהת הרמ״א',
   passageMixedLabel: 'קטע משולב: המחבר ורמ״א (הגה)',
   attributionUncertainLabel: 'ייחוס לא ודאי — יש לאמת במקור',
+  sourceAuthorLabel: 'מחבר החיבור',
+  reportedAuthorityLabel: 'הסמכות המצוטטת',
+  reportedAuthorityUnverifiedLabel: 'הסמכות המצוטטת לא אומתה בטקסט',
   unverifiedOpinionLabel: 'סיכום לא מאומת — לא קושר מקור תומך',
   rulingClassification: 'סיווג הלכתי',
   layerBreakdownTitle: 'הבחנה בין מקור, פרשנות והסבר',
@@ -920,6 +929,9 @@ const EN_STRINGS: TorahAiStrings = {
   passageRemaLabel: 'Contains Rema (הגה) gloss',
   passageMixedLabel: 'Combined passage: Mechaber & Rema (הגה)',
   attributionUncertainLabel: 'Attribution uncertain — verify in source',
+  sourceAuthorLabel: 'Work author',
+  reportedAuthorityLabel: 'Quoted authority',
+  reportedAuthorityUnverifiedLabel: 'Quoted authority not verified in passage',
   unverifiedOpinionLabel: 'Unverified summary — no supporting source linked',
   rulingClassification: 'Halachic Classification',
   layerBreakdownTitle: 'Source, Interpretation & AI Layers',
