@@ -1112,7 +1112,7 @@ export async function translateToGeorgianLive(
       context?.hebrewOriginal || (/[\u0590-\u05FF]/.test(raw) ? raw : '');
     const enPayload =
       context?.englishHint || (sourceLang === 'en' || /[A-Za-z]{4,}/.test(raw) ? raw : '');
-    const aiCacheKey = `ka:gemini-v3:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${context?.headingHe || ''}:${(hePayload || enPayload).slice(0, 400)}`;
+    const aiCacheKey = `ka:gemini-v4:${context?.tractate || ''}:${context?.daf || ''}:${context?.section || ''}:${context?.headingHe || ''}:he=${hePayload.slice(0, 600)}:en=${enPayload.slice(0, 600)}`;
     if (!context?.forceRefresh && translationCache.has(aiCacheKey)) {
       return translationCache.get(aiCacheKey)!;
     }
