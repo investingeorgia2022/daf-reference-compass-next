@@ -41,6 +41,20 @@ vi.mock('../talmud/utils/sefariaGeorgianApi', () => ({
       hebrewText: 'מאימתי קורין את שמע',
       englishText: 'From when does one recite the Shema?',
     },
+    {
+      id: 'Tosafot-Berakhot-2a-1',
+      ref: 'Tosafot on Berakhot 2a:1',
+      anchorRef: 'Berakhot 2a:1',
+      sourceRef: 'Tosafot on Berakhot 2a:1',
+      category: 'Commentary',
+      categoryKa: 'კომენტარი',
+      commentatorEn: 'Tosafot',
+      commentatorHe: 'תוספות',
+      commentatorKa: 'თოსაფოთი',
+      heRef: 'תוספות על ברכות ב׳ א׳',
+      hebrewText: '',
+      englishText: '',
+    },
   ]),
   translateSefariaSegmentKa: vi.fn(async () => 'როდიდან კითხულობენ შმას საღამოს'),
 }));
@@ -117,6 +131,26 @@ describe('Sefaria commentary source text disclosure', () => {
     document.body.innerHTML = '';
     document.documentElement.removeAttribute('data-chavruta-active');
     document.documentElement.removeAttribute('data-chavruta-floating');
+  });
+
+  it('shows metadata-only links without pretending source text was retrieved', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+        onAnalyzeCommentary={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Sefaria-მ წყაროს ბმული დააბრუნა, მაგრამ ტექსტი ამ მოთხოვნაში არ მოაწოდა.'
+    );
+    const analyzeButtons = await screen.findAllByRole('button', { name: 'AI ანალიზი' });
+    expect(analyzeButtons).toHaveLength(2);
+    expect(analyzeButtons[0]).toBeEnabled();
+    expect(analyzeButtons[1]).toBeDisabled();
   });
 
   it('keeps the linked English source collapsed until explicitly requested', async () => {
