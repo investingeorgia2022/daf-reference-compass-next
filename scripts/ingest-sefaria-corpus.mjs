@@ -68,6 +68,17 @@ export function canonicalSefariaPath(canonicalRef) {
   return '/' + match[1].replaceAll(' ', '_') + '.' + match[2];
 }
 
+export function selectHebrewVersion(versions, expectedTitle) {
+  if (!Array.isArray(versions) || typeof expectedTitle !== 'string' || !expectedTitle.trim()) return null;
+  return versions.find((version) => {
+    const language = String(version?.language ?? '').toLowerCase();
+    const family = String(version?.languageFamilyName ?? '').toLowerCase();
+    const actual = String(version?.actualLanguage ?? '').toLowerCase();
+    return version?.versionTitle === expectedTitle &&
+      (language === 'he' || family === 'hebrew' || actual === 'he');
+  }) ?? null;
+}
+
 export function validProvenance(row) {
   try {
     const sourceUrl = new URL(String(row?.source_url ?? ''));
@@ -136,8 +147,9 @@ async function fetchSource(seed) {
   const tref = seed.canonical_ref.replaceAll(':', '.');
   const data = await getJson('https://www.sefaria.org/api/v3/texts/' + encodeURIComponent(tref) + '?' + query);
   const versions = Array.isArray(data.versions) ? data.versions : Object.values(data.versions ?? {});
-  const selected = versions.find((v) => v.language === 'he' || v.languageFamilyName === 'hebrew') ?? versions[0];
-  const heText = cleanText(selected?.text ?? data.text);
+  const selected = selectHebrewVersion(versions, chosen.versionTitle);
+  if (!selected) throw new Error('Sefaria did not return the exact requested Hebrew edition for ' + seed.canonical_ref);
+  const heText = cleanText(selected.text);
   const license = normalizeLicense(selected?.license ?? chosen.license);
   if (!heText || !license) throw new Error('Missing Hebrew text or permitted edition license for ' + seed.canonical_ref);
   const sourceUrl = 'https://www.sefaria.org' + canonicalSefariaPath(seed.canonical_ref);
