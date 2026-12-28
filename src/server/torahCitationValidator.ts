@@ -183,9 +183,9 @@ function formatHebrewNumeral(n: number): string | undefined {
 
 function deriveSeifKatanLabel(canonicalRef: string, seif?: string): string | undefined {
   const explicitSk = canonicalRef.match(/(?:ס["״']?ק|סעיף\s+קטן)\s*([\u0590-\u05FF]{1,3}["״׳']?)/);
-  if (explicitSk) return \`ס״ק \${explicitSk[1]}\`;
+  if (explicitSk) return `ס״ק ${explicitSk[1]}`;
   const explicitOt = canonicalRef.match(/אות\s*([\u0590-\u05FF]{1,3}["״׳']?)/);
-  if (explicitOt) return \`אות \${explicitOt[1]}\`;
+  if (explicitOt) return `אות ${explicitOt[1]}`;
 
   const family = detectCanonicalWorkFamily(canonicalRef);
   // Kaf HaChayim refs have three levels: siman:Shulchan-Arukh-seif:comment-letter.
@@ -194,7 +194,7 @@ function deriveSeifKatanLabel(canonicalRef: string, seif?: string): string | und
     const commentSegment = canonicalRef.match(/:(\d{1,2})$/)?.[1];
     if (commentSegment) {
       const commentHebrew = formatHebrewNumeral(Number(commentSegment));
-      if (commentHebrew) return \`אות \${commentHebrew}\`;
+      if (commentHebrew) return `אות ${commentHebrew}`;
     }
   }
 
@@ -203,8 +203,8 @@ function deriveSeifKatanLabel(canonicalRef: string, seif?: string): string | und
   const heNum = formatHebrewNumeral(num);
   if (!heNum) return undefined;
 
-  if (family === 'mishnah_berurah' || family === 'magen_avraham') return \`ס״ק \${heNum}\`;
-  if (family === 'eliyah_rabbah' || family === 'kaf_hachayim') return \`אות \${heNum}\`;
+  if (family === 'mishnah_berurah' || family === 'magen_avraham') return `ס״ק ${heNum}`;
+  if (family === 'eliyah_rabbah' || family === 'kaf_hachayim') return `אות ${heNum}`;
   return undefined;
 }
 
