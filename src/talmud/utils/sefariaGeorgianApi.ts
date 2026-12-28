@@ -571,7 +571,7 @@ export async function fetchSefariaLinks(
     const enRaw = Array.isArray(item.text) ? item.text.join(' ') : item.text;
     const hebrewText = cleanSefariaText(heRaw);
     const englishText = cleanSefariaText(enRaw);
-    if (!hebrewText && !englishText) continue;
+    // Keep link metadata even when Sefaria omits with_text content; the UI can report that accurately.
 
     const category = String(item.category || 'Commentary');
     const commentatorEn = String(
