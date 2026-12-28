@@ -1025,8 +1025,12 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                   {onAnalyzeCommentary && (
                                     <button
                                       type="button"
+                                      disabled={!item.hebrewText && !item.englishText}
+                                      title={!item.hebrewText && !item.englishText
+                                        ? 'Sefaria-მ ამ ბმულზე წყაროს ტექსტი არ დააბრუნა'
+                                        : undefined}
                                       onClick={() => onAnalyzeCommentary(item)}
-                                      className="px-2 py-1 rounded-md border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-[10.5px] font-bold cursor-pointer hover:bg-amber-500/20"
+                                      className="px-2 py-1 rounded-md border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-[10.5px] font-bold cursor-pointer hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
                                     >
                                       AI ანალიზი
                                     </button>
@@ -1063,6 +1067,12 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                 </p>
                               )}
 
+                              {!item.hebrewText && !item.englishText && (
+                                <p role="status" className="text-[11px] leading-relaxed rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 text-amber-800 dark:text-amber-200">
+                                  Sefaria-მ წყაროს ბმული დააბრუნა, მაგრამ ტექსტი ამ მოთხოვნაში არ მოაწოდა. გახსენით წყარო Sefaria-ში სრული ტექსტის სანახავად.
+                                </p>
+                              )}
+
                               {item.englishText && (
                                 <div className="border-t border-black/8 dark:border-white/10 pt-2">
                                   <button
@@ -1094,7 +1104,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                 <p lang="ka" className="text-xs leading-relaxed pt-1 border-t border-black/8 dark:border-white/10">
                                   {itemKa}
                                 </p>
-                              ) : (
+                              ) : item.hebrewText || item.englishText ? (
                                 <button
                                   type="button"
                                   disabled={isTranslatingItem}
@@ -1114,7 +1124,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                   )}
                                   <span>ქართულად თარგმნა</span>
                                 </button>
-                              )}
+                              ) : null}
                             </article>
                           );
                         })}
