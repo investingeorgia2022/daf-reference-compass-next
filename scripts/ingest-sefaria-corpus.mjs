@@ -104,7 +104,8 @@ export function validProvenance(row) {
 }
 export function sourceHash(row) {
   return createHash('sha256').update([
-    row.canonical_ref, row.he_ref ?? '', row.book ?? '', row.chapter ?? '', row.daf ?? '',\n    row.siman ?? '', row.seif ?? '', row.corpus ?? '', row.author ?? '', row.source_url ?? '',
+    row.canonical_ref, row.he_ref ?? '', row.book ?? '', row.chapter ?? '', row.daf ?? '',
+    row.siman ?? '', row.seif ?? '', row.corpus ?? '', row.author ?? '', row.source_url ?? '',
     row.he_text, row.en_text ?? '', row.ka_text ?? '',
     row.tradition, row.ruling_kind, row.source_meta?.provider ?? '', row.source_meta?.source_url ?? '', row.source_meta?.sefaria_version_title ?? '',
     row.source_meta?.sefaria_license ?? '',
