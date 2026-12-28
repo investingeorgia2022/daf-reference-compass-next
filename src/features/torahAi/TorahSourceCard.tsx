@@ -126,13 +126,13 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
         )}
       </div>
 
-      {locationParts.length > 0 && (
+      {(locationParts.length > 0 || citation.author) && (
         <p
           data-testid={`torah-source-section-${citation.sourceId}`}
           className="mt-0.5 text-[11px] text-[#777D89] tabular-nums [[data-torah-theme='light']_&]:text-stone-500"
         >
           {locationParts.join(' · ')}
-          {citation.author ? ` · ${citation.author}` : ''}
+          {citation.author ? `${locationParts.length > 0 ? ' · ' : ''}${citation.author}` : ''}
         </p>
       )}
 
