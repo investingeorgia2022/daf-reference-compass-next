@@ -91,6 +91,7 @@ const KAF_HACHAYIM_263_10: RetrievedTorahSource = {
   canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
   heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י׳',
   book: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim',
+  author: 'Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר)',
   siman: '263',
   seif: '10',
   seifKatan: 'אות י׳',
@@ -114,6 +115,7 @@ const KAF_HACHAYIM_263_11: RetrievedTorahSource = {
   canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:11',
   heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י״א',
   book: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim',
+  author: 'Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר)',
   siman: '263',
   seif: '11',
   seifKatan: 'אות י״א',
@@ -137,6 +139,7 @@ const KAF_HACHAYIM_263_12: RetrievedTorahSource = {
   canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:12',
   heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י״ב',
   book: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim',
+  author: 'Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר)',
   siman: '263',
   seif: '12',
   seifKatan: 'אות י״ב',
@@ -160,6 +163,7 @@ const KAF_HACHAYIM_263_13: RetrievedTorahSource = {
   canonicalRef: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:13',
   heRef: 'כף החיים על שולחן ערוך אורח חיים רס״ג י״ג',
   book: 'Kaf HaChayim on Shulchan Arukh, Orach Chayim',
+  author: 'Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר)',
   siman: '263',
   seif: '13',
   seifKatan: 'אות י״ג',
@@ -515,6 +519,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('אות י׳');
     expect(prompt).toContain('Kaf HaChayim OC 263:11-13');
     expect(prompt).toContain('Rabbi Yaakov Chaim Sofer');
+    expect(prompt).toContain('author=Rabbi Yaakov Chaim Sofer');
     expect(prompt).toContain('Never identify Kaf HaChayim as Rabbi Chaim Palagi');
     expect(prompt).toContain('poor woman');
     expect(prompt).toContain('dividing the same oil');
