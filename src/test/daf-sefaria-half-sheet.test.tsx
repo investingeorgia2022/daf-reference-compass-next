@@ -26,7 +26,22 @@ vi.mock('../talmud/utils/sefariaGeorgianApi', () => ({
       },
     ],
   })),
-  fetchSefariaLinks: vi.fn(async () => []),
+  fetchSefariaLinks: vi.fn(async () => [
+    {
+      id: 'Rashi-Berakhot-2a-1',
+      ref: 'Rashi on Berakhot 2a:1',
+      anchorRef: 'Berakhot 2a:1',
+      sourceRef: 'Rashi on Berakhot 2a:1',
+      category: 'Commentary',
+      categoryKa: 'კომენტარი',
+      commentatorEn: 'Rashi',
+      commentatorHe: 'רש״י',
+      commentatorKa: 'რაში',
+      heRef: 'רש״י על ברכות ב׳ א׳',
+      hebrewText: 'מאימתי קורין את שמע',
+      englishText: 'From when does one recite the Shema?',
+    },
+  ]),
   translateSefariaSegmentKa: vi.fn(async () => 'როდიდან კითხულობენ შმას საღამოს'),
 }));
 
@@ -94,6 +109,34 @@ describe('Sefaria half-sheet snap helpers', () => {
     expect(stepSefariaSheetSnap(0.5, 'down')).toBe(0.3);
     expect(stepSefariaSheetSnap(0.3, 'down')).toBe(0.3);
     expect(stepSefariaSheetSnap(0.96, 'up')).toBe(0.96);
+  });
+});
+
+describe('Sefaria commentary source text disclosure', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    document.documentElement.removeAttribute('data-chavruta-active');
+    document.documentElement.removeAttribute('data-chavruta-floating');
+  });
+
+  it('keeps the linked English source collapsed until explicitly requested', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    const toggle = await screen.findByRole('button', {
+      name: 'Sefaria-ს ინგლისური ტექსტის ჩვენება',
+    });
+    expect(screen.queryByText('From when does one recite the Shema?')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(await screen.findByText('From when does one recite the Shema?')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
