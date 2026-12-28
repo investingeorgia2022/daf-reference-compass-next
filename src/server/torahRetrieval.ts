@@ -113,7 +113,7 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
   return 'general';
 }
 
-export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingKind {
+export function normalizeRulingKind(raw?: string | null, ref = '', passageText = ''): TorahRulingKind {
   const clean = (raw || '').toLowerCase();
   // Preserve every explicit passage-level ruling label before applying work-based defaults.
   if (clean === 'din' || clean === 'minhag' || clean === 'segulah' || clean === 'practice' ||
@@ -123,6 +123,8 @@ export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingK
   if (/machloket|disput|מחלוקת/i.test(ref)) return 'disputed';
   if (/segul|סגול/i.test(ref)) return 'segulah';
   if (/minhag|מנהג/i.test(ref)) return 'minhag';
+  // A passage-level explicit description such as מנהג הגון is stronger than a work-level commentary default.
+  if (/מנהג\s+הגון|proper\s+custom|good\s+custom/i.test(passageText)) return 'minhag';
   // Nosei keilim are commentaries; a work title alone does not make every
   // passage a binding din. Passage-level metadata may still label a specific ruling.
   if (/mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|kaf ha-?chay?im|magen avraham|\btaz\b|\bshach\b|arukh hashulchan/i.test(ref)) {
@@ -975,7 +977,7 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
     seifKatan: parsedMeta.seifKatan,
     author: row.author || inferCanonicalAuthor(ref),
     tradition: normalizeTradition(row.tradition, ref),
-    rulingKind: normalizeRulingKind(row.ruling_kind, ref),
+    rulingKind: normalizeRulingKind(row.ruling_kind, ref, `${heText || ''} ${enText || ''}`),
     sourceLayer: classifySourceLayer(ref, corpus),
     authorityRank: computeAuthorityRank(ref, corpus),
     heText,
@@ -1056,7 +1058,7 @@ function mapSefariaResult(
     seifKatan: parsedMeta.seifKatan,
     author: inferCanonicalAuthor(ref),
     tradition: normalizeTradition(undefined, ref),
-    rulingKind: normalizeRulingKind(undefined, ref),
+    rulingKind: normalizeRulingKind(undefined, ref, `${heText || ''} ${enText || ''}`),
     sourceLayer: classifySourceLayer(ref, inferredCorpus),
     authorityRank: computeAuthorityRank(ref, inferredCorpus),
     heText,
