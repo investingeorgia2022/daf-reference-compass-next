@@ -37,16 +37,6 @@ import type {
 export const TORAH_META_DELIMITER = '[[TORAH_META_JSON]]';
 export const TORAH_META_END_DELIMITER = '[[/TORAH_META_JSON]]';
 
-const ALLOWED_RULING_KINDS = new Set<TorahRulingKind>([
-  'din',
-  'minhag',
-  'segulah',
-  'practice',
-  'disputed',
-  'aggadah',
-  'commentary',
-]);
-
 const DEFAULT_UNCERTAINTY: Record<TorahAiLang, string> = {
   ka: 'მოცემულ კითხვაზე გადამოწმებული წყაროები არასაკმარისია. ზუსტი ჰალახური დასკვნისთვის გთხოვთ გადაამოწმოთ პირველწყაროები ან მიმართოთ კვალიფიციურ რაბის.',
   he: 'המקורות המאומתים שנמצאו אינם מספיקים לפסיקה מלאה. מומלץ לבדוק במקורות הראשוניים או להתייעץ עם רב מוסמך.',
