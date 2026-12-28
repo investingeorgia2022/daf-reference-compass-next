@@ -5867,6 +5867,42 @@ export function App() {
         </div>
       )}
 
+      {/* HYBRID BEIT MIDRASH — READER CONTEXT STRIP */}
+      {!isGlobeOpen &&
+        activeRealm === 'talmud' &&
+        workspaceTab !== 'torah-ai' &&
+        !isDafMobileFullscreen && (
+          <section
+            data-beit-reader-context="true"
+            aria-label="მიმდინარე სასწავლო კონტექსტი"
+            className="beit-reader-context mx-auto w-full max-w-[1920px] px-3 sm:px-5 lg:px-7"
+          >
+            <div className="beit-reader-context-inner">
+              <div className="beit-reader-context-copy">
+                <span className="beit-reader-eyebrow">THE DIGITAL BEIT MIDRASH</span>
+                <div className="beit-reader-breadcrumb" aria-live="polite">
+                  <span>תלמוד בבלי</span>
+                  <span className="beit-reader-separator" aria-hidden="true">/</span>
+                  <strong>{currentTractate.nameKa}</strong>
+                  <span className="beit-reader-separator" aria-hidden="true">/</span>
+                  <span dir="rtl">{currentTractate.nameHe}</span>
+                  <span className="beit-reader-separator" aria-hidden="true">/</span>
+                  <strong>{selectedDafId}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="beit-reader-index-trigger"
+                onClick={() => setIsCascadingSelectorOpen(true)}
+                aria-label="ტრაქტატისა და დაფის სარჩევის გახსნა"
+              >
+                <span aria-hidden="true">☷</span>
+                <span>სარჩევი</span>
+              </button>
+            </div>
+          </section>
+        )}
+
       {/* MAIN TZURAT HADAF 3D FOLIO CANVAS — TALMUD, TANAKH, HALAKHA SCHOOLS, BLESSINGS OR CALENDAR */}
       {!isGlobeOpen && (
       <main
