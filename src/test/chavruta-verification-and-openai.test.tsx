@@ -138,7 +138,8 @@ describe("Chavruta deep verification & gemini-4-live upgrade", () => {
       { ref: "Ezekiel 24:2" },
       mockFetch as unknown as typeof fetch,
     );
-    expect(res.found).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(2); // V3 request followed by legacy V1 fallback.
+    expect(res.found, `Sefaria lookup failed: ${JSON.stringify(res)}`).toBe(true);
     expect(res.ref).toBe("Ezekiel 24:2");
     expect(res.textHe).toContain("בֶּן־אָדָם");
     expect(res.textHe).not.toContain("<b>");
