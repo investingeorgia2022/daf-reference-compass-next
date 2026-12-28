@@ -218,11 +218,17 @@ export interface TorahDailyHalachaItem {
 
 export interface TorahRulingBreakdown {
   din?: string | undefined;
+  dinSourceIds?: string[] | undefined;
   minhag?: string | undefined;
+  minhagSourceIds?: string[] | undefined;
   segulah?: string | undefined;
+  segulahSourceIds?: string[] | undefined;
   practice?: string | undefined;
+  practiceSourceIds?: string[] | undefined;
   disputed?: string | undefined;
+  disputedSourceIds?: string[] | undefined;
   historical?: string | undefined;
+  historicalSourceIds?: string[] | undefined;
 }
 
 export interface TorahDeepStudyLayer {
