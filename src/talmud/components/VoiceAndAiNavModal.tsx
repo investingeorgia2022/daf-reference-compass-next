@@ -839,7 +839,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
     }
     if (initialQuestion?.trim()) {
       setGeminiQuestion(
-        `გთხოვ, გააანალიზე ქვემოთ მოცემული მონაკვეთი და მიუთითე გადამოწმებადი წყაროები. განასხვავე ტექსტის პირდაპირი მნიშვნელობა, კომენტატორების განმარტებები და ჰალახური დასკვნა.\\n\\nმონიშნული ტექსტი: ${initialQuestion.trim()}`
+        `გთხოვ, გააანალიზე ქვემოთ მოცემული მონაკვეთი და მიუთითე გადამოწმებადი წყაროები. განასხვავე ტექსტის პირდაპირი მნიშვნელობა, კომენტატორების განმარტებები და ჰალახური დასკვნა.\n\nმონიშნული ტექსტი: ${initialQuestion.trim()}`
       );
     }
   }, [isOpen, initialTab, initialQuestion, initialPrompt]);
