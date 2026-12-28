@@ -272,8 +272,11 @@ export interface TorahOpinionConflict {
 
 export interface TorahLayerSummary {
   original?: string | undefined;
+  originalSourceIds?: string[] | undefined;
   interpretation?: string | undefined;
+  interpretationSourceIds?: string[] | undefined;
   aiExplanation?: string | undefined;
+  aiExplanationSourceIds?: string[] | undefined;
 }
 
 export interface TorahHistoryTurn {
