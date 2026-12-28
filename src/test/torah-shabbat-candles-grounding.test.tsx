@@ -529,6 +529,15 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
           explanation: 'Model metadata incorrectly calls this a binding din.',
           rulingKind: 'din',
           sourceIds: ['S4'],
+          practicalImplications: 'This unsupported takeaway must be suppressed.',
+        }, {
+          title: 'Proper custom',
+          explanation: 'The passage describes a custom.',
+          rulingKind: 'din',
+          sourceIds: ['S2'],
+          practicalImplications: 'The source describes this as a proper custom; do not present it as a binding obligation.',
+          practicalImplicationsBasis: 'educational_inference',
+          practicalImplicationsSourceIds: ['S2'],
         }],
       }),
       retrievedSources: ALL_SEVEN_SOURCES,
@@ -544,6 +553,10 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(commentaryAnswer.rulingBreakdown.din).toBeUndefined();
     expect(commentaryAnswer.rulingBreakdown.minhag).toBeUndefined();
     expect(commentaryAnswer.dailyHalachot?.[0]?.rulingKind).toBe('commentary');
+    expect(commentaryAnswer.dailyHalachot?.[0]?.practicalImplications).toBeUndefined();
+    expect(commentaryAnswer.dailyHalachot?.[1]?.rulingKind).toBe('minhag');
+    expect(commentaryAnswer.dailyHalachot?.[1]?.practicalImplicationsBasis).toBe('educational_inference');
+    expect(commentaryAnswer.dailyHalachot?.[1]?.practicalImplicationsSourceIds).toEqual(['S2']);
 
     const minhagAnswer = validateAndBuildTorahAnswer({
       rawOutput: wrapMeta('The passage describes a proper custom [S2].', {
