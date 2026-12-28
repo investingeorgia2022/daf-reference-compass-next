@@ -1110,13 +1110,16 @@ export function validateAndBuildTorahAnswer(params: {
   const originalSourceIds = filterVerifiedSourceIds(rawLayers['originalSourceIds'], verifiedIds);
   const interpretationSourceIds = filterVerifiedSourceIds(rawLayers['interpretationSourceIds'], verifiedIds);
   const aiExplanationSourceIds = filterVerifiedSourceIds(rawLayers['aiExplanationSourceIds'], verifiedIds);
+  const originalLayerText = originalSourceIds.length > 0 ? cleanSafeText(rawLayers['original'], 420) : undefined;
+  const interpretationLayerText = interpretationSourceIds.length > 0 ? cleanSafeText(rawLayers['interpretation'], 420) : undefined;
+  const aiExplanationLayerText = aiExplanationSourceIds.length > 0 ? cleanSafeText(rawLayers['aiExplanation'], 420) : undefined;
   const layerSummaryCandidate: TorahLayerSummary = {
-    original: originalSourceIds.length > 0 ? cleanSafeText(rawLayers['original'], 420) : undefined,
-    originalSourceIds: originalSourceIds.length > 0 ? originalSourceIds : undefined,
-    interpretation: interpretationSourceIds.length > 0 ? cleanSafeText(rawLayers['interpretation'], 420) : undefined,
-    interpretationSourceIds: interpretationSourceIds.length > 0 ? interpretationSourceIds : undefined,
-    aiExplanation: aiExplanationSourceIds.length > 0 ? cleanSafeText(rawLayers['aiExplanation'], 420) : undefined,
-    aiExplanationSourceIds: aiExplanationSourceIds.length > 0 ? aiExplanationSourceIds : undefined,
+    original: originalLayerText,
+    originalSourceIds: originalLayerText ? originalSourceIds : undefined,
+    interpretation: interpretationLayerText,
+    interpretationSourceIds: interpretationLayerText ? interpretationSourceIds : undefined,
+    aiExplanation: aiExplanationLayerText,
+    aiExplanationSourceIds: aiExplanationLayerText ? aiExplanationSourceIds : undefined,
   };
   const layerSummary =
     layerSummaryCandidate.original ||
