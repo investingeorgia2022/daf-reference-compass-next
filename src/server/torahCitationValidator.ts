@@ -984,10 +984,17 @@ export function validateAndBuildTorahAnswer(params: {
   const sephardic = cleanSafeText(rawOpinions['sephardic'], 600);
   const ashkenazi = cleanSafeText(rawOpinions['ashkenazi'], 600);
   const opinionNotes = cleanSafeText(rawOpinions['notes'], 400);
+  // A verified citation is not automatically evidence for either tradition.
+  // Only explicitly tradition-tagged sources may substantiate a tradition bucket;
+  // general sources (e.g. Shulchan Arukh) remain shared context, not Sephardic-only.
   const explicitSephIds = filterVerifiedSourceIds(rawOpinions['sephardicSourceIds'], verifiedIds);
   const explicitAshkIds = filterVerifiedSourceIds(rawOpinions['ashkenaziSourceIds'], verifiedIds);
-  const sephardicSourceIds = explicitSephIds;
-  const ashkenaziSourceIds = explicitAshkIds;
+  const sephardicSourceIds = explicitSephIds.filter(
+    (id) => citById.get(id)?.tradition === 'sephardic',
+  );
+  const ashkenaziSourceIds = explicitAshkIds.filter(
+    (id) => citById.get(id)?.tradition === 'ashkenazi',
+  );
   const sephMeta = resolveLegacyTraditionStatus('sephardic', sephardic, sephardicSourceIds, citById);
   const ashkMeta = resolveLegacyTraditionStatus('ashkenazi', ashkenazi, ashkenaziSourceIds, citById);
   const recordOpinionMismatch = (label: string) => {
