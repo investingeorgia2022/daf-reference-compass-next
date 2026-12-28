@@ -991,7 +991,12 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                         <div className="flex items-center justify-between gap-2">
                           <div>
                             <h4 className="text-xs font-extrabold">წყაროების შედარება</h4>
-                            <p className={`text-[10px] ${mutedText}`}>სეფარიიდან მიღებული ტექსტები • ციტატა და განმარტება განცალკევებულია</p>
+                            <p className={`text-[10px] ${mutedText}`}>ორიგინალი წყარო და დამხმარე თარგმანი ერთმანეთისგან მკაფიოდ არის გამიჯნული.</p>
+                            <div className={`mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[9px] ${mutedText}`}>
+                              <span>מקור · Sefaria-ს ტექსტი</span>
+                              <span>ქართული · ავტომატური თარგმანი</span>
+                              <span>AI განმარტება · ცალკე ანალიზი</span>
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -1003,13 +1008,16 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                           <article className="min-w-0 rounded-lg border border-[#1E4E79]/25 bg-[#1E4E79]/5 p-3 space-y-2">
-                            <div className="text-[11px] font-bold text-[#1E4E79] dark:text-[#9BC7F4]">גמარა · {activeSegment.ref}</div>
+                            <div className="text-[11px] font-bold text-[#1E4E79] dark:text-[#9BC7F4]">גמרא · Sefaria-ს ორიგინალი · {activeSegment.ref}</div>
                             {activeSegment.hebrewText ? (
-                              <p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{activeSegment.hebrewText}</p>
+                              <div className="space-y-1">
+                                <div className={`text-[9px] font-semibold uppercase tracking-wide ${mutedText}`}>ებრაული წყაროს ტექსტი</div>
+                                <p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{activeSegment.hebrewText}</p>
+                              </div>
                             ) : (
                               <p className={`text-xs ${mutedText}`}>გემარის ებრაული ტექსტი ამ ჩანაწერში არ არის.</p>
                             )}
-                            {activeSegment.englishText && <p lang="en" className="text-xs leading-relaxed border-t border-black/10 dark:border-white/10 pt-2">{activeSegment.englishText}</p>}
+                            {activeSegment.englishText && <div className="border-t border-black/10 dark:border-white/10 pt-2 space-y-1"><div className={`text-[9px] font-semibold ${mutedText}`}>Sefaria-ს ინგლისური ტექსტი</div><p lang="en" className="text-xs leading-relaxed">{activeSegment.englishText}</p></div>}
                           </article>
                           {comparisonItems.map((item) => (
                             <article key={item.id} className="min-w-0 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 space-y-2">
@@ -1028,10 +1036,10 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                   ამოღება
                                 </button>
                               </div>
-                              {item.hebrewText && <p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{item.hebrewText}</p>}
-                              {item.englishText && <p lang="en" className="text-xs leading-relaxed border-t border-black/10 dark:border-white/10 pt-2">{item.englishText}</p>}
+                              {item.hebrewText && <div className="space-y-1"><div className={`text-[9px] font-semibold uppercase tracking-wide ${mutedText}`}>Sefaria-ს ორიგინალი · ებრაული</div><p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{item.hebrewText}</p></div>}
+                              {item.englishText && <div className="border-t border-black/10 dark:border-white/10 pt-2 space-y-1"><div className={`text-[9px] font-semibold ${mutedText}`}>Sefaria-ს ინგლისური ტექსტი</div><p lang="en" className="text-xs leading-relaxed">{item.englishText}</p></div>}
                               <div className="border-t border-amber-500/15 pt-2 space-y-1.5">
-                                <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული თარგმანი · ცალკე AI/მანქანური დამუშავება</div>
+                                <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული ავტომატური თარგმანი · დამხმარე ტექსტი, არა წყაროს ციტატა</div>
                                 {translations[item.ref] ? (
                                   <p lang="ka" className="text-xs leading-relaxed">{translations[item.ref]}</p>
                                 ) : translatingRefs[item.ref] ? (
@@ -1049,7 +1057,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                             </article>
                           ))}
                         </div>
-                        <p className={`text-[10px] leading-relaxed ${mutedText}`}>შენიშვნა: აქ ნაჩვენებია Sefaria-ს მიერ დაბრუნებული ტექსტები. ქართული თარგმანი ან AI-განმარტება ცალკე უნდა მოითხოვოთ; ისინი წყაროს სიტყვასიტყვითი ტექსტი არ არის.</p>
+                        <p className={`text-[10px] leading-relaxed ${mutedText}`}>წყაროს ციტატად ითვლება მხოლოდ Sefaria-ს მიერ დაბრუნებული ორიგინალი ებრაული/ინგლისური ტექსტი. ქართული ავტომატური თარგმანი დამხმარეა. AI განმარტება, თუ ცალკე მოითხოვეთ, ინტერპრეტაციაა და არა პირველწყარო.</p>
                       </section>
                     )}
 
