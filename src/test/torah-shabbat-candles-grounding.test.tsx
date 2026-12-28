@@ -214,6 +214,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(normalizeRulingKind(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('commentary');
     expect(normalizeRulingKind('din', 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('din');
     expect(normalizeRulingKind(undefined, 'Shulchan Arukh, Orach Chayim 263:1')).toBe('din');
+    expect(normalizeRulingKind(undefined, 'Mishnah Berurah 263:5', MB_263_5.heText)).toBe('minhag');
     expect(MB_263_5.rulingKind).toBe('minhag');
   });
 
