@@ -5919,6 +5919,22 @@ export function App() {
                 </button>
                 <button
                   type="button"
+                  className="beit-reader-index-trigger"
+                  onClick={() => dispatchOpenDafSefariaDrawer({
+                    ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+                    titleKa: `${currentTractate.nameKa} ${selectedDafId}`,
+                    titleHe: `${currentTractate.nameHe} ${selectedDafId}`,
+                    sourceKindLabelKa: 'מפרשים ומקורות',
+                    commentaryFilter: 'Commentary',
+                    origin: 'daf',
+                  })}
+                  aria-label="מפרשי הדף ומקורות לפתוח"
+                >
+                  <span aria-hidden="true">📚</span>
+                  <span>მეფორშიმები</span>
+                </button>
+                <button
+                  type="button"
                   className="beit-reader-index-trigger beit-reader-ai-trigger"
                   onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })}
                   aria-label="AI Rabbi-ს გახსნა"
