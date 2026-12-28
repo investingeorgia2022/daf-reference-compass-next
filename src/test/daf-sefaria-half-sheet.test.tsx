@@ -164,7 +164,9 @@ describe('Sefaria commentary source text disclosure', () => {
     );
 
     const compareButtons = await screen.findAllByRole('button', { name: 'შედარება +' });
-    expect(compareButtons).toHaveLength(1);
+    expect(compareButtons).toHaveLength(2);
+    expect(compareButtons[0]).toBeEnabled();
+    expect(compareButtons[1]).toBeDisabled();
     fireEvent.click(compareButtons[0]);
 
     const comparison = await screen.findByTestId('sefaria-source-comparison');
