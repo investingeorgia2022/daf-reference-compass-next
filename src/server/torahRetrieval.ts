@@ -415,7 +415,6 @@ function normalizeMultilingualRefs(raw: string): string {
 export function extractCandidateRefs(query: string): string[] {
   const normalizedQuery = normalizeHebrewHalachaRefs(query) + ' ; ' + normalizeMultilingualRefs(normalizeSectionShorthand(query));
   const candidates: string[] = [];
-  const rawMatched: string[] = [];
   const patterns: Array<{ re: RegExp; prefix?: string }> = [
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
     {
@@ -455,9 +454,6 @@ export function extractCandidateRefs(query: string): string[] {
     while ((m = re.exec(normalizedQuery)) !== null) {
       const raw = (m[0] || '').replace(/,\s*/g, ', ').replace(/\s+/g, ' ').trim();
       if (!raw) continue;
-      const rawLower = raw.toLowerCase();
-      if (rawMatched.some((c) => c === rawLower || c.includes(rawLower))) continue;
-
       let ref = prefix ? `${prefix}${raw}` : raw;
       if (/^Yerushalmi\s+/i.test(ref)) {
         ref = ref.replace(/^Yerushalmi\s+/i, 'Jerusalem Talmud ');
@@ -482,7 +478,6 @@ export function extractCandidateRefs(query: string): string[] {
       });
       if (!embeddedInExisting && !candidates.some((c) => c.toLowerCase() === lower)) {
         candidates.push(ref);
-        rawMatched.push(rawLower);
       }
     }
   }
