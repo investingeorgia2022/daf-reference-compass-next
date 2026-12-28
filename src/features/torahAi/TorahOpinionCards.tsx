@@ -100,6 +100,21 @@ const EntryCard: React.FC<{
         {entry.workTitle}
         {entry.location ? ` · ${entry.location}` : ''}
       </p>
+      {entry.sourceAuthor && (
+        <p data-testid="torah-opinion-source-author" className="mt-1 text-[10.5px] text-muted-foreground">
+          {strings.sourceAuthorLabel}: {entry.sourceAuthor}
+        </p>
+      )}
+      {entry.reportedAuthorityVerified && entry.reportedAuthority && (
+        <p data-testid="torah-opinion-reported-authority" className="mt-0.5 text-[10.5px] text-muted-foreground">
+          {strings.reportedAuthorityLabel}: {entry.reportedAuthority}
+        </p>
+      )}
+      {entry.reportedAuthorityVerified === false && (
+        <p data-testid="torah-opinion-reported-authority-unverified" className="mt-0.5 text-[10.5px] text-amber-700 dark:text-amber-300">
+          {strings.reportedAuthorityUnverifiedLabel}
+        </p>
+      )}
 
       {compositionLabel && (
         <p
