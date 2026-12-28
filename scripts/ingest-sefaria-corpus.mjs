@@ -63,7 +63,7 @@ export function validSeed(seed) {
 
 export function canonicalSefariaPath(canonicalRef) {
   const normalized = String(canonicalRef ?? '').trim().replaceAll(':', '.');
-  const match = /^(.*\\S)\\s+(\\d+[a-z]?(?:\\.\\d+[a-z]?)*)$/i.exec(normalized);
+  const match = /^(.*\S)\s+(\d+[a-z]?(?:\.\d+[a-z]?)*)$/i.exec(normalized);
   if (!match) return '/' + normalized.replaceAll(' ', '_');
   return '/' + match[1].replaceAll(' ', '_') + '.' + match[2];
 }
