@@ -69,7 +69,7 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     expect(extractCandidateRefs(query)).toEqual([
       'Shulchan Arukh, Orach Chayim 263:1',
       'Mishnah Berurah 263:5',
-      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:5',
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:5',
     ]);
   });
 
