@@ -25,7 +25,7 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     const row = {
       canonical_ref: 'Responsa Example 1:1', book: 'Responsa Example', corpus: 'acharonim', tradition: 'general', ruling_kind: 'disputed',
       he_text: 'מחלוקת', source_url: 'https://www.sefaria.org/Responsa_Example.1.1',
-      source_meta: { provider: 'Sefaria', source_url: 'https://www.sefaria.org/Responsa_Example.1.1', sefaria_version_title: 'Edition', sefaria_license: 'CC-BY 4.0' },
+      source_meta: { provider: 'Sefaria', source_url: 'https://www.sefaria.org/Responsa_Example.1.1', sefaria_version_title: 'Edition', sefaria_license: 'CC-BY 4.0', original_license: 'CC-BY 4.0', language: 'he', retrieved_at: '2026-12-28T00:00:00.000Z' },
       embedding: Array(768).fill(0.01), embedding_dim: 768, embedding_model: 'models/gemini-embedding-001',
     };
     expect(validPromotionRow({ ...row, content_sha256: sourceHash(row) })).toBe(true);
@@ -134,6 +134,9 @@ describe('Stage 12.1 corpus ingestion safety', () => {
         source_url: 'https://www.sefaria.org/Genesis.1.1',
         sefaria_version_title: 'Tanach with Text Only',
         sefaria_license: 'CC-BY 4.0',
+        original_license: 'CC-BY 4.0',
+        language: 'he',
+        retrieved_at: '2026-12-28T00:00:00.000Z',
       },
       embedding: Array(768).fill(0.01),
       embedding_dim: 768,
@@ -159,6 +162,15 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validPromotionRow({ ...staged, source_url: 'https://www.sefaria.org/Genesis_1.2', source_meta: { ...staged.source_meta, source_url: 'https://www.sefaria.org/Genesis_1.2' } })).toBe(false);
     expect(validPromotionRow({ ...staged, content_sha256: '0'.repeat(64) })).toBe(false);
     expect(validPromotionRow({ ...staged, embedding_model: 'different-model' })).toBe(false);
+    const forgedLicense = { ...staged, source_meta: { ...staged.source_meta, original_license: 'CC-BY-NC 4.0' } };
+    forgedLicense.content_sha256 = sourceHash(forgedLicense);
+    expect(validPromotionRow(forgedLicense)).toBe(false);
+    const forgedLanguage = { ...staged, source_meta: { ...staged.source_meta, language: 'en' } };
+    forgedLanguage.content_sha256 = sourceHash(forgedLanguage);
+    expect(validPromotionRow(forgedLanguage)).toBe(false);
+    const invalidTimestamp = { ...staged, source_meta: { ...staged.source_meta, retrieved_at: 'not-a-date' } };
+    invalidTimestamp.content_sha256 = sourceHash(invalidTimestamp);
+    expect(validPromotionRow(invalidTimestamp)).toBe(false);
   });
   it('requires finite, non-zero 768-dimensional vectors', () => {
     expect(validEmbedding(Array(768).fill(0.1))).toBe(true);
