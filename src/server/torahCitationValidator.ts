@@ -318,10 +318,10 @@ function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSou
 function normalizeTorahSectionNumber(value: unknown): string {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
-  if (/^\\d+$/.test(raw)) return String(Number(raw));
+  if (/^\d+$/.test(raw)) return String(Number(raw));
 
   // Sefaria and Hebrew source records may encode se'if numbers with Hebrew numerals.
-  const hebrew = raw.replace(/[׳״'".\\s]/g, '');
+  const hebrew = raw.replace(/[׳״'".\s]/g, '');
   if (!/^[אבגדהוזחטיכלמנסעפצקרשת]+$/.test(hebrew)) return '';
   if (hebrew === 'טו') return '15';
   if (hebrew === 'טז') return '16';
