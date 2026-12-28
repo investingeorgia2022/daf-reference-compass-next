@@ -317,13 +317,14 @@ function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSou
 
 export function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]): boolean {
   const normalizedRef = normalizeForQuoteMatch(refText).replace(/\bshulchan arukh\b/g, 'shulchan arukh');
-  const mbMatch = normalizedRef.match(/^mishnah berurah\s+(\d{1,4})(?::(\d{1,3}))?$/);
+  const mbRef = refText.trim().toLowerCase().replace(/\s+/g, ' ');
+  const mbMatch = mbRef.match(/^mishnah berurah\s+(\d{1,4})(?::(\d{1,3}))?$/);
 
   for (const src of retrieved) {
     // Mishnah Berurah references must match the exact se'if when one is supplied.
     // A same-siman source must not validate a different subsection (e.g. 263:6 for 263:40).
     if (mbMatch) {
-      const sourceRef = normalizeForQuoteMatch(src.canonicalRef || '');
+      const sourceRef = (src.canonicalRef || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const sourceMbMatch = sourceRef.match(/^mishnah berurah\s+(\d{1,4})(?::(\d{1,3}))?/);
       const sourceSiman = String(src.siman || sourceMbMatch?.[1] || '');
       const sourceSeif = String(src.seif || sourceMbMatch?.[2] || '');
