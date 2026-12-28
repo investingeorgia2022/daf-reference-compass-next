@@ -1024,4 +1024,60 @@ describe('halachic conflict evidence validation', () => {
     expect(result.conflicts).toBeUndefined();
   });
 
+  it('rejects conflict positions when their excerpts are not exact retrieved passages', () => {
+    const sources = [
+      makeSource({ sourceId: 'S1', book: 'Mishnah Berurah', canonicalRef: 'Mishnah Berurah 263:43', enText: 'Verified Mishnah Berurah passage on candle lighting timing.' }),
+      makeSource({ sourceId: 'S2', book: 'Yalkut Yosef', canonicalRef: 'Yalkut Yosef, Orach Chayim 263:1', enText: 'Verified Yalkut Yosef passage on candle lighting timing.' }),
+    ];
+    const rawOutput = [
+      'The sources are presented as conflicting [S1] [S2].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        citations: [{ sourceId: 'S1' }, { sourceId: 'S2' }],
+        conflicts: [{
+          topic: 'Candle lighting',
+          summary: 'The model claims these positions conflict.',
+          positions: [
+            { authority: 'Mishnah Berurah', sourceId: 'S1', position: 'Requires lighting before the specified local deadline.', passageExcerpt: 'Invented Mishnah Berurah wording absent from the retrieved passage.' },
+            { authority: 'Yalkut Yosef', sourceId: 'S2', position: 'Allows lighting later under a stated custom.', passageExcerpt: 'Verified Yalkut Yosef passage on candle lighting timing.' },
+          ],
+        }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+    const result = validateAndBuildTorahAnswer({
+      rawOutput, retrievedSources: sources, lang: 'en', provider: 'gemini',
+      model: 'test-model', pgvectorCount: 0, sefariaCount: 2,
+    });
+    expect(result.conflicts).toBeUndefined();
+  });
+
+  it('rejects identical position summaries even when authorities and excerpts differ', () => {
+    const sources = [
+      makeSource({ sourceId: 'S1', book: 'Mishnah Berurah', canonicalRef: 'Mishnah Berurah 263:43', enText: 'Verified Mishnah Berurah passage on candle lighting timing.' }),
+      makeSource({ sourceId: 'S2', book: 'Yalkut Yosef', canonicalRef: 'Yalkut Yosef, Orach Chayim 263:1', enText: 'Verified Yalkut Yosef passage on candle lighting timing.' }),
+    ];
+    const rawOutput = [
+      'The sources are presented as conflicting [S1] [S2].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        citations: [{ sourceId: 'S1' }, { sourceId: 'S2' }],
+        conflicts: [{
+          topic: 'Candle lighting',
+          summary: 'The model claims these positions conflict.',
+          positions: [
+            { authority: 'Mishnah Berurah', sourceId: 'S1', position: 'Lighting must occur before the specified local deadline.', passageExcerpt: 'Verified Mishnah Berurah passage on candle lighting timing.' },
+            { authority: 'Yalkut Yosef', sourceId: 'S2', position: 'Lighting must occur before the specified local deadline.', passageExcerpt: 'Verified Yalkut Yosef passage on candle lighting timing.' },
+          ],
+        }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+    const result = validateAndBuildTorahAnswer({
+      rawOutput, retrievedSources: sources, lang: 'en', provider: 'gemini',
+      model: 'test-model', pgvectorCount: 0, sefariaCount: 2,
+    });
+    expect(result.conflicts).toBeUndefined();
+  });
+
 });
