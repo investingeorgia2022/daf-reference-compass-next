@@ -249,7 +249,7 @@ describe('TorahAiWorkspace RTL, Georgian i18n, and SSE flow', () => {
     expect(getByTestId('torah-opinion-ashkenazi').textContent).toContain('აშკენაზური პოზიცია');
     expect(getByTestId('torah-conflicts-section').textContent).toContain('Shulchan Arukh');
     expect(getAllByTestId('torah-layer-summary')[0]!.textContent).toContain('პირველწყარო');
-    expect(getByTestId('torah-layer-summary').textContent).toContain('გვიანდელი კომენტარი');
+    expect(getAllByTestId('torah-layer-summary').map((node) => node.textContent).join(' ')).toContain('გვიანდელი კომენტარი');
     expect(getByTestId('torah-layer-summary').textContent).toContain('AI-ის ახსნა');
     expect(getByTestId('torah-clarification-question').textContent).toContain('რომელი სიმანი გაინტერესებთ?');
   });
