@@ -262,6 +262,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     });
 
     const refs = out.sources.map((s) => s.canonicalRef);
+    expect(out.sources).toHaveLength(7);
     expect(refs).toContain('Shulchan Arukh, Orach Chayim 263:1');
     expect(refs).toContain('Mishnah Berurah 263:5');
     expect(refs).toContain('Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3');
@@ -276,7 +277,9 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_11.canonicalRef)?.seifKatan).toBe('אות י״א');
     expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_12.canonicalRef)?.seifKatan).toBe('אות י״ב');
     expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_13.canonicalRef)?.seifKatan).toBe('אות י״ג');
-    expect(out.sources.filter((s) => s.canonicalRef.includes('Kaf HaChayim') && s.siman === '263')).toHaveLength(4);
+    const kafSources = out.sources.filter((s) => s.canonicalRef.includes('Kaf HaChayim') && s.siman === '263');
+    expect(kafSources).toHaveLength(4);
+    expect(kafSources.every((s) => s.rulingKind === 'commentary')).toBe(true);
     expect(out.sources.find((s) => s.canonicalRef === ELIYAH_RABBAH_263_3.canonicalRef)?.tradition).toBe('ashkenazi');
     expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_10.canonicalRef)?.tradition).toBe('sephardic');
   });
@@ -498,6 +501,6 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('אות י׳');
     expect(prompt).toContain('Kaf HaChayim OC 263:11-13');
     expect(prompt).toContain('poor woman');
-    expect(prompt).toContain('same oil among more candles');
+    expect(prompt).toContain('dividing the same oil');
   });
 });
