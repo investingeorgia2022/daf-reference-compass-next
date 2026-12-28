@@ -8,7 +8,9 @@ on:
     paths:
       - "src/routes/api/torah/ask.ts"
       - "src/server/torahRetrieval.ts"
+      - "src/server/torahCitationValidator.ts"
       - "src/test/torah-*-quota.test.ts"
+      - "src/test/torah-mishnah-berurah-section-grounding.test.ts"
       - "package.json"
       - "bun.lock"
       - "vitest.config.ts"
@@ -38,7 +40,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run quota regression tests
-        run: bunx vitest run src/test/torah-embedding-quota.test.ts src/test/torah-translation-fallback-quota.test.ts
+        run: bunx vitest run src/test/torah-embedding-quota.test.ts src/test/torah-translation-fallback-quota.test.ts src/test/torah-mishnah-berurah-section-grounding.test.ts
 
       - name: Build
         run: bun run build
