@@ -280,6 +280,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   const [linksLoading, setLinksLoading] = useState(false);
   const [linkFilter, setLinkFilter] = useState<'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedEnglishRefs, setExpandedEnglishRefs] = useState<Set<string>>(() => new Set());
   const [audioSnap, setAudioSnap] = useState<SefariaTtsSnapshot>(() =>
     sefariaTtsEngine.getSnapshot()
   );
@@ -1043,6 +1044,15 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                 </div>
                               </div>
 
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[10px] rounded-md px-2 py-0.5 border border-amber-500/25 bg-amber-500/8 text-amber-800 dark:text-amber-200">
+                                  {item.categoryKa || item.category || 'წყარო'}
+                                </span>
+                                <span className="text-[10px] opacity-60">
+                                  Sefaria · {item.ref}
+                                </span>
+                              </div>
+
                               {item.hebrewText && (
                                 <p
                                   dir="rtl"
@@ -1051,6 +1061,33 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                 >
                                   {item.hebrewText}
                                 </p>
+                              )}
+
+                              {item.englishText && (
+                                <div className="border-t border-black/8 dark:border-white/10 pt-2">
+                                  <button
+                                    type="button"
+                                    aria-expanded={expandedEnglishRefs.has(item.ref)}
+                                    onClick={() =>
+                                      setExpandedEnglishRefs((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(item.ref)) next.delete(item.ref);
+                                        else next.add(item.ref);
+                                        return next;
+                                      })
+                                    }
+                                    className="text-[11px] font-semibold text-[#1E4E79] dark:text-[#9BC7F4] hover:underline cursor-pointer"
+                                  >
+                                    {expandedEnglishRefs.has(item.ref)
+                                      ? 'ინგლისური ტექსტის დამალვა'
+                                      : 'Sefaria-ს ინგლისური ტექსტის ჩვენება'}
+                                  </button>
+                                  {expandedEnglishRefs.has(item.ref) && (
+                                    <p lang="en" className="text-xs leading-relaxed pt-2 opacity-85 select-text">
+                                      {item.englishText}
+                                    </p>
+                                  )}
+                                </div>
                               )}
 
                               {itemKa ? (
