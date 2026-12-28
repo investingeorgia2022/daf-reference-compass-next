@@ -6017,7 +6017,6 @@ export function App() {
           )}
         <div
           data-global-realm-pane="true"
-          className="beit-reader-main-pane"
           style={
             isMobileChavrutaSplitActive
               ? isMobileRoomCollapsed
