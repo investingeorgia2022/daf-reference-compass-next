@@ -63,6 +63,29 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validProvenance({ ...valid, source_url: 'https://www.sefaria.org:444/Genesis_1.1', source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org:444/Genesis_1.1' } })).toBe(false);
     expect(validProvenance({ ...valid, source_url: 'https://www.sefaria.org/Genesis_1.1?redirect=1', source_meta: { ...valid.source_meta, source_url: 'https://www.sefaria.org/Genesis_1.1?redirect=1' } })).toBe(false);
   });
+  it('accepts encoded comma characters only when the decoded Sefaria path matches the canonical ref', () => {
+    const canonical = 'Shulchan Arukh, Orach Chayim 263:1';
+    const encodedUrl = 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim_263.1';
+    const valid = {
+      canonical_ref: canonical,
+      source_url: encodedUrl,
+      source_meta: {
+        provider: 'Sefaria',
+        source_url: encodedUrl,
+        sefaria_version_title: 'Shulchan Arukh edition',
+        sefaria_license: 'CC-BY 4.0',
+      },
+    };
+    expect(validProvenance(valid)).toBe(true);
+    expect(validProvenance({
+      ...valid,
+      source_url: 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim_263.2',
+      source_meta: {
+        ...valid.source_meta,
+        source_url: 'https://www.sefaria.org/Shulchan_Arukh%2C_Orach_Chayim_263.2',
+      },
+    })).toBe(false);
+  });
   it('blocks promotion when staged source text no longer matches its SHA-256 digest', () => {
     const row = {
       canonical_ref: 'Genesis 1:1',
