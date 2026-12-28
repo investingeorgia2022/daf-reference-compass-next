@@ -188,6 +188,9 @@ describe('Sefaria commentary source text disclosure', () => {
     expect(comparison).toHaveTextContent('Berakhot 2a:1');
     expect(comparison).toHaveTextContent('מאימתי קורין את שמע בערבית');
     expect(comparison).toHaveTextContent('Rashi on Berakhot 2a:1');
+    expect(comparison).toHaveTextContent('Sefaria-ს ორიგინალი · ებრაული');
+    expect(comparison).toHaveTextContent('ქართული თარგმანი · ავტომატური დამხმარე ტექსტი');
+    expect(comparison).toHaveTextContent('AI განმარტება · ცალკე ანალიზი');
     expect(comparison).toHaveTextContent('מאימתי קורין את שמע');
     expect(comparison).not.toHaveTextContent('Tosafot on Berakhot 2a:1');
   });
