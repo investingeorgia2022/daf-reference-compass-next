@@ -918,15 +918,19 @@ export function validateAndBuildTorahAnswer(params: {
       const passageExcerpt = cleanShortText(positionRecord['passageExcerpt'], 500);
       const source = sourceById.get(sourceId);
       const citationVerified = verifiedCitations.some((citation) => citation.sourceId === sourceId);
-      const sourceText = source
-        ? [source.heText, source.enText, source.kaText].filter(Boolean).join(' ')
-        : '';
+      // Match the excerpt inside ONE retrieved language field. Joining Hebrew,
+      // English, and Georgian first could accidentally validate a quote stitched
+      // across translation boundaries.
+      const sourceTexts = source ? [source.heText, source.enText, source.kaText].filter(
+        (text): text is string => typeof text === 'string' && text.length > 0,
+      ) : [];
       const excerptNormalized = passageExcerpt ? normalizeForQuoteMatch(passageExcerpt) : '';
-      const sourceNormalized = normalizeForQuoteMatch(sourceText);
+      const excerptMatchesSinglePassage = excerptNormalized.length >= 12 &&
+        sourceTexts.some((text) => normalizeForQuoteMatch(text).includes(excerptNormalized));
       const authorityMatchesSource = Boolean(source && authority && [source.book, source.canonicalRef, source.author]
         .some((identity) => typeof identity === 'string' && identity.toLocaleLowerCase().includes(authority.toLocaleLowerCase())));
       if (!authority || !source || !citationVerified || !position || position.length < 20 || !passageExcerpt ||
-          excerptNormalized.length < 12 || !sourceNormalized.includes(excerptNormalized) || !authorityMatchesSource) continue;
+          !excerptMatchesSinglePassage || !authorityMatchesSource) continue;
       if (positions.some((entry) => entry.sourceId === sourceId || entry.authority.toLocaleLowerCase() === authority.toLocaleLowerCase())) continue;
       positions.push({ authority, sourceId, position, passageExcerpt });
       if (positions.length >= 2) break;
