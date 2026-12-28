@@ -44,7 +44,7 @@ describe("Chavruta Live master Talmid Chacham prompt integration", () => {
     expect(prompt).toContain("Rav Shlomo Zalman Auerbach");
 
     // Bifnim, Shalshelet HaKabbalah, always-deep Iyun, Halacha L'Maaseh, Engagement
-    expect(prompt).toContain("בפנים");
+    expect(prompt).toContain("ACTIVE TEXT GROUNDING & ZERO TOPIC-LOCK");
     expect(prompt).toContain("Shalshelet HaKabbalah");
     expect(prompt).toContain("ALWAYS DEEP IYUN DEFAULT");
     expect(prompt).toContain("Opening greetings only");
