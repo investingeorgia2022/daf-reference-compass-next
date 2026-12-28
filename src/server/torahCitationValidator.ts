@@ -315,6 +315,26 @@ function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSou
   return found;
 }
 
+function normalizeTorahSectionNumber(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (/^\\d+$/.test(raw)) return String(Number(raw));
+
+  // Sefaria and Hebrew source records may encode se'if numbers with Hebrew numerals.
+  const hebrew = raw.replace(/[׳״'".\\s]/g, '');
+  if (!/^[אבגדהוזחטיכלמנסעפצקרשת]+$/.test(hebrew)) return '';
+  if (hebrew === 'טו') return '15';
+  if (hebrew === 'טז') return '16';
+
+  const values: Record<string, number> = {
+    א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9,
+    י: 10, כ: 20, ל: 30, מ: 40, נ: 50, ס: 60, ע: 70, פ: 80,
+    צ: 90, ק: 100, ר: 200, ש: 300, ת: 400,
+  };
+  const total = [...hebrew].reduce((sum, letter) => sum + (values[letter] || 0), 0);
+  return total > 0 ? String(total) : '';
+}
+
 export function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]): boolean {
   const normalizedRef = normalizeForQuoteMatch(refText).replace(/\bshulchan arukh\b/g, 'shulchan arukh');
   const mbRef = refText.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -326,8 +346,8 @@ export function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSou
     if (mbMatch) {
       const sourceRef = (src.canonicalRef || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const sourceMbMatch = sourceRef.match(/^mishnah berurah\s+(\d{1,4})(?::(\d{1,3}))?/);
-      const sourceSiman = String(src.siman || sourceMbMatch?.[1] || '');
-      const sourceSeif = String(src.seif || sourceMbMatch?.[2] || '');
+      const sourceSiman = normalizeTorahSectionNumber(src.siman) || sourceMbMatch?.[1] || '';
+      const sourceSeif = normalizeTorahSectionNumber(src.seif) || normalizeTorahSectionNumber(sourceMbMatch?.[2]);
       if (sourceSiman !== mbMatch[1]) continue;
       if (!mbMatch[2] || sourceSeif === mbMatch[2]) return true;
       continue;
