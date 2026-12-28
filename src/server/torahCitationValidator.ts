@@ -456,6 +456,16 @@ function validateOpinionEntries(
             ? `${primaryCit.siman}:${primaryCit.seif}`
             : primaryCit.siman
         : primaryCit.daf || primaryCit.chapter || primaryCit.canonicalRef);
+    const rawReportedAuthority = cleanSafeText(rec['reportedAuthority'], 120);
+    const reportedAuthorityNeedle = rawReportedAuthority ? normalizeForQuoteMatch(rawReportedAuthority) : '';
+    const sourcePassageText = [primaryCit.heText, primaryCit.enText, primaryCit.kaText]
+      .filter((part): part is string => Boolean(part))
+      .map((part) => normalizeForQuoteMatch(part))
+      .join(' ');
+    const reportedAuthorityVerified = Boolean(
+      reportedAuthorityNeedle && sourcePassageText.includes(reportedAuthorityNeedle),
+    );
+    const verifiedReportedAuthority = reportedAuthorityVerified ? rawReportedAuthority : undefined;
     const basis: TorahPositionBasis = rec['basis'] === 'explicit' ? 'explicit' : 'inferred';
     const workSubCheck = validateWorkAndSubSectionAttribution({
       claimedRef: `${workTitle} ${rawLocation || ''}`.trim(),
@@ -478,6 +488,9 @@ function validateOpinionEntries(
         : `${workSubCheck.reason}:${workTitle} ${rawLocation || ''}`.trim();
       onAttributionMismatch?.(reason);
       out.push({
+        sourceAuthor: primaryCit.author,
+        reportedAuthority: verifiedReportedAuthority,
+        reportedAuthorityVerified: rawReportedAuthority ? reportedAuthorityVerified : undefined,
         authority,
         workTitle,
         location,
@@ -506,6 +519,9 @@ function validateOpinionEntries(
       maxExcerptLen: 420,
     });
     out.push({
+      sourceAuthor: primaryCit.author,
+      reportedAuthority: verifiedReportedAuthority,
+      reportedAuthorityVerified: rawReportedAuthority ? reportedAuthorityVerified : undefined,
       authority,
       workTitle,
       location,
