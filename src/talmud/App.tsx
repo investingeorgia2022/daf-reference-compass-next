@@ -9980,6 +9980,14 @@ export function App() {
         onJumpToVilnaDaf={(jump) => {
           handleNavigateFromVoiceOrAi(jump.tractateId, jump.dafId, 'daf-section-gemara', jump.citeHe);
         }}
+        onAnalyzeCommentary={(item) => {
+          const selectedPassage = hybridSelectedPassage.trim();
+          setHybridStudyPrompt(
+            `נתוני מקור שנשלפו כעת מ־Sefaria. נתח את פירוש המקור עצמו, ולא פירוש כללי מזיכרון המודל.\n\nדף: ${currentTractate.nameKa} / ${currentTractate.nameHe} ${selectedDafId}.\nהקטע הנבחר בגמרא:\n${selectedPassage || 'לא סופק'}\n\nפרשן: ${item.commentatorEn} / ${item.commentatorHe}.\nמראה מקום מדויק כפי שהוחזר מ־Sefaria: ${item.ref}.\n\nტექსტი עברית שנשלף מ־Sefaria (ციტატა უცვლელად):\n${item.hebrewText}\n\nEnglish text returned by Sefaria, if present:\n${item.englishText || 'არ არის მოწოდებული'}\n\nგააკეთე: (1) მოკლე ზუსტი ქართული თარგმანი; (2) განმარტე ფრაზა/დიბურ ჰამათხილი, თუ ჩანს; (3) გამოყავი კომენტატორის კითხვა, არგუმენტი და პასუხი მხოლოდ მაშინ, თუ ისინი ტექსტში იკითხება; (4) აჩვენე კავშირი მონიშნულ გემარასთან. მკაფიოდ განასხვავე წყაროს პირდაპირი ტექსტი და შენი ახსნა. გამოიყენე ზემოთ მოცემული Sefaria მראה מקום; სხვა წყაროებს ნუ მიაწერ ზუსტ ციტატებს, თუ ისინი ცალკე არ გადაამოწმე. თუ მოწოდებული ტექსტი არასრულია ან არ იძლევა დასკვნის საშუალებას, ეს პირდაპირ თქვი.`
+          );
+          setDafSefariaDrawerRequest(null);
+          setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' });
+        }}
       />
 
       {/* SETTINGS MODAL (Font Size + Recently Viewed + 7 Languages + 4 Themes + Nikud) */}
