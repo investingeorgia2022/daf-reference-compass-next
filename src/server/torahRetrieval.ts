@@ -78,6 +78,13 @@ function normalizeCorpus(raw?: string | null): Exclude<TorahCorpusKind, 'all'> {
 
 export function normalizeTradition(raw?: string | null, ref = ''): TorahTradition {
   const clean = (raw || '').toLowerCase();
+  const isRemaOrHarav =
+    /rema|ramah|isserles|shulchan arukh harav|שולחן ערוך הרב|רמ״א|רמא/i.test(ref);
+  const isMechaberBase =
+    /shulchan aru?kh|shulhan aru?kh|שולחן ערוך|שו["״]ע/i.test(ref) && !isRemaOrHarav;
+  // The Mechaber's base text is foundational/shared, even if an older corpus row
+  // carries an inferred Sephardic/Ashkenazi tag.
+  if (isMechaberBase) return 'general';
   if (clean === 'sephardic' || clean === 'ashkenazi') return clean;
   if (
     /rema|ramah|mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|אליהו?\s+רבה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
@@ -92,11 +99,6 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
     )
   ) {
     return 'sephardic';
-  }
-  // The Mechaber's base Shulchan Arukh text is a shared foundational code;
-  // do not infer Sephardic tradition from the work title alone.
-  if (/shulchan aru?kh|shulhan aru?kh|שולחן ערוך|שו["״]ע/i.test(ref)) {
-    return 'general';
   }
   return 'general';
 }
