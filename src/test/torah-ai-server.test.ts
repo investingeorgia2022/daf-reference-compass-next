@@ -1080,4 +1080,39 @@ describe('halachic conflict evidence validation', () => {
     expect(result.conflicts).toBeUndefined();
   });
 
+
+  it('rejects excerpts stitched across separate source-language fields', () => {
+    const sources = [
+      makeSource({
+        sourceId: 'S1', book: 'Mishnah Berurah', canonicalRef: 'Mishnah Berurah 263:43',
+        heText: 'A unique boundary fragment', enText: 'another boundary fragment',
+      }),
+      makeSource({
+        sourceId: 'S2', book: 'Yalkut Yosef', canonicalRef: 'Yalkut Yosef, Orach Chayim 263:1',
+        heText: '', enText: 'A complete verified Yalkut Yosef passage on candle lighting.',
+      }),
+    ];
+    const rawOutput = [
+      'The sources are presented as conflicting [S1] [S2].',
+      TORAH_META_DELIMITER,
+      JSON.stringify({
+        citations: [{ sourceId: 'S1' }, { sourceId: 'S2' }],
+        conflicts: [{
+          topic: 'Candle lighting',
+          summary: 'The model claims these positions conflict.',
+          positions: [
+            { authority: 'Mishnah Berurah', sourceId: 'S1', position: 'Requires lighting before the specified local deadline.', passageExcerpt: 'boundary fragment another boundary' },
+            { authority: 'Yalkut Yosef', sourceId: 'S2', position: 'Allows lighting later under a stated custom.', passageExcerpt: 'A complete verified Yalkut Yosef passage on candle lighting.' },
+          ],
+        }],
+      }),
+      TORAH_META_END_DELIMITER,
+    ].join('\\n');
+    const result = validateAndBuildTorahAnswer({
+      rawOutput, retrievedSources: sources, lang: 'en', provider: 'gemini',
+      model: 'test-model', pgvectorCount: 0, sefariaCount: 2,
+    });
+    expect(result.conflicts).toBeUndefined();
+  });
+
 });
