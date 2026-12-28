@@ -361,7 +361,7 @@ const WORK_FAMILY_PATTERNS: ReadonlyArray<{ family: Exclude<TorahWorkFamily, 'ot
   },
   {
     family: 'magen_avraham',
-    re: /\\bmagen\\s+avraham\\b|מגן\\s+אברהם/i,
+    re: /\bmagen\s+avraham\b|מגן\s+אברהם/i,
   },
   {
     family: 'shulchan_arukh',
