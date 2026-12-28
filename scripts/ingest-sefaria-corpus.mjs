@@ -66,11 +66,15 @@ export function validProvenance(row) {
     const sourceUrl = new URL(String(row?.source_url ?? ''));
     const metaUrl = new URL(String(row?.source_meta?.source_url ?? ''));
     const expectedPath = '/' + String(row?.canonical_ref ?? '').replaceAll(':', '.').replaceAll(' ', '_');
+    // URL.pathname retains percent-encoding. Decode before comparing so valid
+    // Sefaria slugs containing commas (for example Shulchan Arukh refs) work,
+    // while the decoded path must still exactly match the canonical reference.
+    const decodedPath = decodeURIComponent(sourceUrl.pathname);
     return sourceUrl.protocol === 'https:' &&
       sourceUrl.hostname === 'www.sefaria.org' &&
       !sourceUrl.username && !sourceUrl.password && !sourceUrl.port &&
       !sourceUrl.search && !sourceUrl.hash &&
-      sourceUrl.pathname === expectedPath &&
+      decodedPath === expectedPath &&
       metaUrl.href === sourceUrl.href &&
       row?.source_meta?.provider === 'Sefaria' &&
       typeof row?.source_meta?.sefaria_version_title === 'string' &&
