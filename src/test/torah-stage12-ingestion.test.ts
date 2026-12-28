@@ -56,7 +56,11 @@ describe('Stage 12.1 corpus ingestion safety', () => {
         provider: 'Sefaria',
         source_url: 'https://www.sefaria.org/Genesis.1.1',
         sefaria_version_title: 'Tanach with Text Only',
-        sefaria_license: 'CC-BY 4.0',
+        sefaria_license: 'CC-BY',
+        original_license: 'CC-BY 4.0',
+        version_source: 'Sefaria',
+        language: 'he',
+        retrieved_at: '2026-12-28T00:00:00.000Z',
       },
     };
     expect(validProvenance(valid)).toBe(true);
@@ -146,6 +150,10 @@ describe('Stage 12.1 corpus ingestion safety', () => {
     expect(validPromotionRow({ ...staged, daf: '2a' })).toBe(false);
     expect(validPromotionRow({ ...staged, siman: '2' })).toBe(false);
     expect(validPromotionRow({ ...staged, seif: '2' })).toBe(false);
+    expect(validPromotionRow({ ...staged, source_meta: { ...staged.source_meta, original_license: 'CC-BY-NC' } })).toBe(false);
+    expect(validPromotionRow({ ...staged, source_meta: { ...staged.source_meta, version_source: 'Other source' } })).toBe(false);
+    expect(validPromotionRow({ ...staged, source_meta: { ...staged.source_meta, language: 'en' } })).toBe(false);
+    expect(validPromotionRow({ ...staged, source_meta: { ...staged.source_meta, retrieved_at: '2020-01-01T00:00:00.000Z' } })).toBe(false);
     expect(validPromotionRow({ ...staged, corpus: 'acharonim' })).toBe(false);
     expect(validPromotionRow({ ...staged, author: 'Different author' })).toBe(false);
     expect(validPromotionRow({ ...staged, source_url: 'https://www.sefaria.org/Genesis_1.2', source_meta: { ...staged.source_meta, source_url: 'https://www.sefaria.org/Genesis_1.2' } })).toBe(false);
