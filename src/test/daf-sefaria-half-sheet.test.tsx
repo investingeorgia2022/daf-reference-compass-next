@@ -210,7 +210,8 @@ describe('Sefaria commentary source text disclosure', () => {
     const rashiCard = screen.getByText('რაში').closest('article');
     expect(rashiCard).not.toBeNull();
     expect(within(rashiCard!).queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
-    fireEvent.click(await within(rashiCard!).findByRole('button', { name: 'ქართულად თარგმნა' }));
+    const translateButtons = await within(rashiCard!).findAllByRole('button', { name: 'ქართულად თარგმნა' });
+    fireEvent.click(translateButtons[translateButtons.length - 1]);
     expect(await within(rashiCard!).findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
   });
 
