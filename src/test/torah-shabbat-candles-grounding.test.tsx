@@ -631,6 +631,15 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
               reportedAuthority: 'Rabbi Chaim Palagi',
               sourceIds: ['S4'],
             },
+            {
+              authority: 'Kaf HaChayim',
+              workTitle: 'Kaf HaChayim',
+              location: '263:1, אות י׳',
+              explanation: 'A partial word is not evidence of a quoted authority.',
+              basis: 'inferred',
+              reportedAuthority: 'remind',
+              sourceIds: ['S4'],
+            },
           ],
         },
       }),
@@ -649,6 +658,8 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(entries[1]?.sourceAuthor).toContain('Rabbi Yaakov Chaim Sofer');
     expect(entries[1]?.reportedAuthority).toBeUndefined();
     expect(entries[1]?.reportedAuthorityVerified).toBe(false);
+    expect(entries[2]?.reportedAuthority).toBeUndefined();
+    expect(entries[2]?.reportedAuthorityVerified).toBe(false);
 
     const strings = getTorahAiStrings('ka');
     const { getByTestId, getAllByTestId, queryByText, unmount } = render(
@@ -659,10 +670,10 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
         onInspectSources={vi.fn()}
       />,
     );
-    expect(getAllByTestId('torah-opinion-source-author')).toHaveLength(2);
+    expect(getAllByTestId('torah-opinion-source-author')).toHaveLength(3);
     expect(getAllByTestId('torah-opinion-source-author')[0]?.textContent).toContain('Rabbi Yaakov Chaim Sofer');
     expect(getByTestId('torah-opinion-reported-authority').textContent).toContain('ב"ח');
-    expect(getByTestId('torah-opinion-reported-authority-unverified')).toBeTruthy();
+    expect(getAllByTestId('torah-opinion-reported-authority-unverified')).toHaveLength(2);
     expect(queryByText('Rabbi Chaim Palagi')).toBeNull();
     unmount();
   });
