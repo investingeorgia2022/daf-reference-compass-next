@@ -58,7 +58,7 @@ export interface DafSefariaDrawerRequest {
   titleHe?: string;
   sourceKindLabelKa?: string;
   contextSnippetHe?: string;
-  commentaryFilter?: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh';
+  commentaryFilter?: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh';\n  /** Restrict linked source results to a named Sefaria commentator (e.g. Rashi or Tosafot). */\n  commentatorFilter?: 'Rashi' | 'Tosafot';
   vilnaJump?: DafSefariaVilnaJump;
   /** Source origin ('chavruta-live' | 'daf'); both open as a half-height resizable bottom sheet keeping the daf interactive. */
   origin?: 'chavruta-live' | 'daf';
@@ -523,9 +523,17 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   }, [activeSegment?.ref, activeReq?.commentaryFilter]);
 
   const filteredLinks = useMemo(() => {
-    if (linkFilter === 'all') return links;
-    return links.filter((l) => l.category === linkFilter);
-  }, [links, linkFilter]);
+    const categoryMatches = linkFilter === 'all'
+      ? links
+      : links.filter((l) => l.category === linkFilter);
+    const requestedCommentator = activeReq?.commentatorFilter?.toLowerCase();
+    if (!requestedCommentator) return categoryMatches;
+    return categoryMatches.filter((item) =>
+      item.commentatorEn.toLowerCase() === requestedCommentator ||
+      item.commentatorEn.toLowerCase().startsWith(`${requestedCommentator} `) ||
+      item.commentatorEn.toLowerCase().startsWith(`${requestedCommentator} on`)
+    );
+  }, [links, linkFilter, activeReq?.commentatorFilter]);
 
   const activeSegTranslation = activeSegment ? translations[activeSegment.ref] : '';
   const isPlayingCurrentSeg =
@@ -919,7 +927,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-xs font-bold">
-                        კომენტარები და წყაროები ({links.length})
+                        {activeReq.commentatorFilter
+                          ? `${activeReq.commentatorFilter === 'Rashi' ? 'רש״י — რაშის წყაროები' : 'תוספות — თოსაფოთის წყაროები'} (${filteredLinks.length})`
+                          : `კომენტარები და წყაროები (${links.length})`}
                       </h3>
                     </div>
 
@@ -956,7 +966,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                       </div>
                     ) : filteredLinks.length === 0 ? (
                       <p className={`text-xs py-3 text-center ${mutedText}`}>
-                        ამ მონაკვეთისთვის კავშირები ვერ მოიძებნა.
+                        {activeReq.commentatorFilter
+                          ? `ამ მონაკვეთზე ${activeReq.commentatorFilter}‑ის დაკავშირებული ტექსტი სეფარიაში ვერ მოიძებნა. სხვა კომენტატორის ტექსტს ამ რეჟიმში არ ვაჩვენებთ.`
+                          : 'ამ მონაკვეთისთვის კავშირები ვერ მოიძებნა.'}
                       </p>
                     ) : (
                       <div className="space-y-2 pb-4">
