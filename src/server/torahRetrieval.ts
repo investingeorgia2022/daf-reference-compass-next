@@ -64,6 +64,7 @@ export interface RetrievalOutput {
 /** Returns a well-known author only when the canonical work title identifies that author unambiguously. */
 export function inferCanonicalAuthor(ref: string): string | undefined {
   if (/kaf ha-?chay?im|כף החיים/i.test(ref)) return 'Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר)';
+  if (/magen avraham|מגן אברהם/i.test(ref)) return 'Rabbi Avraham Gombiner (רבי אברהם אבלי הלוי גומבינר)';
   if (/mishnah berurah|משנה ברורה/i.test(ref)) return 'Rabbi Yisrael Meir Kagan (רבי ישראל מאיר הכהן)';
   if (/eliyah? rabbah|אליהו רבה/i.test(ref)) return 'Rabbi Eliyahu Shapiro (רבי אליהו שפירא)';
   if (/\brema\b|\br\.?m\.?a\.?\b|רמ״א|רמא/i.test(ref)) return 'Rabbi Moses Isserles (רבי משה איסרליש)';
@@ -322,7 +323,7 @@ function normalizeHebrewHalachaRefs(raw: string): string {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
     const otNo = convertHebrewNumeral(m[2] ?? '');
     if (simanNo !== null && simanNo <= 999 && otNo !== null && otNo <= 99) {
-      add(`Kaf HaChayim on Shulchan Arukh, Orach Chayim ${simanNo}:${otNo}`);
+      add(`Kaf HaChayim on Shulchan Arukh, Orach Chayim ${simanNo}:1:${otNo}`);
     }
   }
 
