@@ -1027,6 +1027,22 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                               </div>
                               {item.hebrewText && <p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{item.hebrewText}</p>}
                               {item.englishText && <p lang="en" className="text-xs leading-relaxed border-t border-black/10 dark:border-white/10 pt-2">{item.englishText}</p>}
+                              <div className="border-t border-amber-500/15 pt-2 space-y-1.5">
+                                <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული თარგმანი · ცალკე AI/მანქანური დამუშავება</div>
+                                {translations[item.ref] ? (
+                                  <p lang="ka" className="text-xs leading-relaxed">{translations[item.ref]}</p>
+                                ) : translatingRefs[item.ref] ? (
+                                  <div role="status" className="text-[10px] opacity-70 inline-flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> ითარგმნება…</div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => void translateRefText(item.ref, item.hebrewText, item.englishText)}
+                                    className="text-[10px] font-bold underline text-amber-800 dark:text-amber-200 cursor-pointer"
+                                  >
+                                    {translationErrorRef === item.ref ? 'თარგმანის ხელახლა ცდა' : 'ამ კომენტარის ქართულად თარგმნა'}
+                                  </button>
+                                )}
+                              </div>
                             </article>
                           ))}
                         </div>
@@ -1147,6 +1163,27 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                 >
                                   {item.hebrewText}
                                 </p>
+                              )}
+
+                              {itemKa && (
+                                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5 space-y-1">
+                                  <div className="text-[10px] font-bold text-amber-800 dark:text-amber-200">ქართული თარგმანი</div>
+                                  <p lang="ka" className="text-xs leading-relaxed">{itemKa}</p>
+                                </div>
+                              )}
+                              {(item.hebrewText || item.englishText) && !itemKa && (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isTranslatingItem}
+                                    onClick={() => void translateRefText(item.ref, item.hebrewText, item.englishText)}
+                                    className="min-h-[28px] px-2.5 rounded-md border border-amber-500/30 text-[10.5px] font-bold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isTranslatingItem ? <Loader2 className="w-3 h-3 animate-spin" /> : <Languages className="w-3 h-3" />}
+                                    <span>{isTranslatingItem ? 'ითარგმნება…' : translationErrorRef === item.ref ? 'ხელახლა თარგმნა' : 'ქართულად თარგმნა'}</span>
+                                  </button>
+                                  {translationErrorRef === item.ref && <span role="status" className="text-[10px] text-rose-600 dark:text-rose-400">თარგმანი ვერ შესრულდა.</span>}
+                                </div>
                               )}
 
                               {!item.hebrewText && !item.englishText && (
