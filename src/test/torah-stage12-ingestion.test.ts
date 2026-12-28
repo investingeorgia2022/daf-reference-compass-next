@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalSefariaPath, cleanText, expectedSeedTradition, sourceHash, validEmbedding, validProvenance, validPromotionRow, validSeed, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
+import { canonicalSefariaPath, cleanText, selectHebrewVersion, expectedSeedTradition, sourceHash, validEmbedding, validProvenance, validPromotionRow, validSeed, normalizeLicense } from '../../scripts/ingest-sefaria-corpus.mjs';
 import corpusSeeds from '../../scripts/torah-corpus-seed.json';
 
 describe('Stage 12.1 corpus ingestion safety', () => {
