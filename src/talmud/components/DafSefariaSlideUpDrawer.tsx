@@ -281,6 +281,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   const [linkFilter, setLinkFilter] = useState<'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedEnglishRefs, setExpandedEnglishRefs] = useState<Set<string>>(() => new Set());
+  const [comparisonRefs, setComparisonRefs] = useState<string[]>([]);
   const [audioSnap, setAudioSnap] = useState<SefariaTtsSnapshot>(() =>
     sefariaTtsEngine.getSnapshot()
   );
@@ -521,6 +522,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     }
     const controller = new AbortController();
     setLinksLoading(true);
+    setComparisonRefs([]);
     fetchSefariaLinks(activeSegment.ref, controller.signal)
       .then((items) => {
         if (controller.signal.aborted) return;
@@ -545,6 +547,13 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
       : links.filter((l) => l.category === linkFilter);
     return filterSefariaCommentaryByAuthor(categoryMatches, activeReq?.commentatorFilter);
   }, [links, linkFilter, activeReq?.commentatorFilter]);
+
+  const comparisonItems = useMemo(
+    () => comparisonRefs
+      .map((ref) => filteredLinks.find((item) => item.ref === ref))
+      .filter((item): item is SefariaLinkItem => Boolean(item && (item.hebrewText || item.englishText))),
+    [comparisonRefs, filteredLinks]
+  );
 
   const activeSegTranslation = activeSegment ? translations[activeSegment.ref] : '';
   const isPlayingCurrentSeg =
@@ -970,6 +979,61 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                       })}
                     </div>
 
+                    {comparisonItems.length > 0 && (
+                      <section
+                        aria-label="წყაროების შედარება"
+                        data-testid="sefaria-source-comparison"
+                        className={`rounded-xl border p-3 space-y-3 ${cardBg}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-extrabold">წყაროების შედარება</h4>
+                            <p className={`text-[10px] ${mutedText}`}>სეფარიიდან მიღებული ტექსტები • ციტატა და განმარტება განცალკევებულია</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setComparisonRefs([])}
+                            className="text-[10px] font-bold underline cursor-pointer"
+                          >
+                            გასუფთავება
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          <article className="min-w-0 rounded-lg border border-[#1E4E79]/25 bg-[#1E4E79]/5 p-3 space-y-2">
+                            <div className="text-[11px] font-bold text-[#1E4E79] dark:text-[#9BC7F4]">גמარა · {activeSegment.ref}</div>
+                            {activeSegment.hebrewText ? (
+                              <p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{activeSegment.hebrewText}</p>
+                            ) : (
+                              <p className={`text-xs ${mutedText}`}>გემარის ებრაული ტექსტი ამ ჩანაწერში არ არის.</p>
+                            )}
+                            {activeSegment.englishText && <p lang="en" className="text-xs leading-relaxed border-t border-black/10 dark:border-white/10 pt-2">{activeSegment.englishText}</p>}
+                          </article>
+                          {comparisonItems.map((item) => (
+                            <article key={item.id} className="min-w-0 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-bold">{item.commentatorKa || item.commentatorEn}</div>
+                                  <div dir="rtl" lang="he" className={`text-[10px] ${mutedText}`}>{item.heRef || item.ref}</div>
+                                  <div className="text-[10px] opacity-60 break-all">Sefaria · {item.ref}</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  aria-label={`შედარებიდან ამოღება: ${item.commentatorEn || item.ref}`}
+                                  onClick={() => setComparisonRefs((prev) => prev.filter((ref) => ref !== item.ref))}
+                                  className="shrink-0 text-[10px] font-bold underline cursor-pointer"
+                                >
+                                  ამოღება
+                                </button>
+                              </div>
+                              {item.hebrewText && <p dir="rtl" lang="he" className="font-serif text-sm leading-relaxed text-right">{item.hebrewText}</p>}
+                              {item.englishText && <p lang="en" className="text-xs leading-relaxed border-t border-black/10 dark:border-white/10 pt-2">{item.englishText}</p>}
+                            </article>
+                          ))}
+                        </div>
+                        <p className={`text-[10px] leading-relaxed ${mutedText}`}>შენიშვნა: აქ ნაჩვენებია Sefaria-ს მიერ დაბრუნებული ტექსტები. ქართული თარგმანი ან AI-განმარტება ცალკე უნდა მოითხოვოთ; ისინი წყაროს სიტყვასიტყვითი ტექსტი არ არის.</p>
+                      </section>
+                    )}
+
                     {linksLoading ? (
                       <div className="py-5 flex items-center justify-center gap-2 text-xs opacity-75">
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -1021,6 +1085,24 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                     className="px-2 py-1 rounded-md border border-black/10 dark:border-white/15 text-[10.5px] font-bold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
                                   >
                                     გახსნა
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!item.hebrewText && !item.englishText}
+                                    aria-pressed={comparisonRefs.includes(item.ref)}
+                                    onClick={() => setComparisonRefs((prev) => {
+                                      if (prev.includes(item.ref)) return prev.filter((ref) => ref !== item.ref);
+                                      if (prev.length >= 3) return prev;
+                                      return [...prev, item.ref];
+                                    })}
+                                    title={!item.hebrewText && !item.englishText
+                                      ? 'ტექსტის გარეშე წყაროს შედარება შეუძლებელია'
+                                      : comparisonRefs.length >= 3 && !comparisonRefs.includes(item.ref)
+                                        ? 'ერთდროულად მაქსიმუმ 3 კომენტარის შედარებაა შესაძლებელი'
+                                        : undefined}
+                                    className={`px-2 py-1 rounded-md border text-[10.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${comparisonRefs.includes(item.ref) ? 'border-amber-500 bg-amber-500/20 text-amber-900 dark:text-amber-100' : 'border-amber-500/30 hover:bg-amber-500/10'}`}
+                                  >
+                                    {comparisonRefs.includes(item.ref) ? 'შედარებაშია' : 'შედარება +'}
                                   </button>
                                   {onAnalyzeCommentary && (
                                     <button
