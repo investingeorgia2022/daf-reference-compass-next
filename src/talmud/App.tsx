@@ -5969,6 +5969,14 @@ export function App() {
         <div
           ref={aiSplitContainerRef}
           data-mobile-chavruta-split={isMobileChavrutaSplitActive ? 'true' : 'false'}
+          data-hybrid-reader-layout={
+            activeRealm === 'talmud' &&
+            !isAiChavrutaOpen &&
+            !isDafMobileFullscreen &&
+            !isMobileChavrutaSplitActive
+              ? 'true'
+              : 'false'
+          }
           style={
             isMobileChavrutaSplitActive
               ? { top: `${activeRealm === 'sefaria-ka' ? 0 : mobileSplitTopOffset}px` }
@@ -5986,8 +5994,30 @@ export function App() {
                 : 'w-full min-w-0'
           }
         >
+        {activeRealm === 'talmud' &&
+          !isAiChavrutaOpen &&
+          !isDafMobileFullscreen &&
+          !isMobileChavrutaSplitActive && (
+            <aside className="beit-reader-side-rail beit-reader-side-rail-left" aria-label="სასწავლო ნავიგაცია">
+              <div className="beit-reader-rail-heading">სასწავლო ნავიგაცია</div>
+              <button type="button" onClick={() => setIsCascadingSelectorOpen(true)}>
+                <span aria-hidden="true">☷</span><span>სარჩევი და დაფები</span>
+              </button>
+              <button type="button" aria-pressed={showAboveDaf} onClick={() => setShowAboveDaf((value) => !value)}>
+                <span aria-hidden="true">↑</span><span>{showAboveDaf ? 'ზედა პანელის დამალვა' : 'ზედა პანელის ჩვენება'}</span>
+              </button>
+              <button type="button" aria-pressed={showBelowDaf} onClick={() => setShowBelowDaf((value) => !value)}>
+                <span aria-hidden="true">▤</span><span>{showBelowDaf ? 'სასწავლო ცენტრის დამალვა' : 'სასწავლო ცენტრი'}</span>
+              </button>
+              <div className="beit-reader-rail-current">
+                <span>მიმდინარე დაფი</span>
+                <strong>{currentTractate.nameKa} · {selectedDafId}</strong>
+              </div>
+            </aside>
+          )}
         <div
           data-global-realm-pane="true"
+          className="beit-reader-main-pane"
           style={
             isMobileChavrutaSplitActive
               ? isMobileRoomCollapsed
@@ -6284,6 +6314,31 @@ export function App() {
           />
         )}
         </div>
+        {activeRealm === 'talmud' &&
+          !isAiChavrutaOpen &&
+          !isDafMobileFullscreen &&
+          !isMobileChavrutaSplitActive && (
+            <aside className="beit-reader-side-rail beit-reader-side-rail-right" aria-label="სიღრმისეული სწავლა">
+              <div className="beit-reader-rail-heading">სიღრმისეული სწავლა</div>
+              <button type="button" onClick={() => dispatchOpenDafSefariaDrawer({
+                ref: buildTalmudSefariaRef(currentTractate.id, selectedDafId),
+                titleKa: `${currentTractate.nameKa} ${selectedDafId}`,
+                titleHe: `${currentTractate.nameHe} ${selectedDafId}`,
+                sourceKindLabelKa: 'მეფორშიმები და წყაროები',
+                commentaryFilter: 'Commentary',
+                origin: 'daf',
+              })}>
+                <span aria-hidden="true">📚</span><span>მეფორშიმები</span>
+              </button>
+              <button type="button" onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })}>
+                <span aria-hidden="true">✧</span><span>AI Rabbi</span>
+              </button>
+              <button type="button" onClick={() => setIsAiChavrutaOpen(true)}>
+                <span aria-hidden="true">✦</span><span>Chavruta Live</span>
+              </button>
+              <p className="beit-reader-rail-note">წყაროები და სასწავლო დამხმარეები იხსნება არსებული მოდულებით.</p>
+            </aside>
+          )}
 
         {/* GLOBAL PERSISTENT CHAVRUTA AI RABBI HOST (ALL REALMS: SPLIT OR FLOATING) */}
         {isAiChavrutaOpen && (
