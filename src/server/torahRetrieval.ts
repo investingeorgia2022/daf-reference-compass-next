@@ -284,7 +284,57 @@ function convertHebrewNumeral(raw: string): number | null {
     if (!val) return null;
     total += val;
   }
-  return total > 0 && total <= 250 ? total : null;
+  return total > 0 && total <= 999 ? total : null;
+}
+
+/**
+ * Converts an explicit Hebrew halachic citation into Sefaria's canonical English ref.
+ * Only maps Orach Chayim citations with an explicit siman; it never guesses a missing siman.
+ */
+function normalizeHebrewHalachaRefs(raw: string): string {
+  const numeral = '[\\u0590-\\u05FF"״׳\\']{1,5}';
+  const section = new RegExp(
+    `(?:סעיף|סימן קטן|ס"ק|ס״ק)\\s*(${numeral})`,
+    'i',
+  );
+  const siman = new RegExp(`(?:סימן)\\s*(${numeral})`, 'i');
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (ref: string) => {
+    const key = ref.toLowerCase();
+    if (!seen.has(key)) { seen.add(key); out.push(ref); }
+  };
+
+  const sa = /(?:שולחן\\s+ערוך|שו["״]ע)\\s+(?:אורח\\s+חיים|או"ח|אורח\\s+חיי?ם)\\s+סימן\\s*([\\u0590-\\u05FF"״׳']{1,5})(?:\\s+סעיף\\s*([\\u0590-\\u05FF"״׳']{1,5}))?/gi;
+  for (const m of raw.matchAll(sa)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const seifNo = m[2] ? convertHebrewNumeral(m[2]) : 1;
+    if (simanNo !== null && simanNo <= 999 && seifNo !== null && seifNo <= 99) {
+      add(`Shulchan Arukh, Orach Chayim ${simanNo}:${seifNo}`);
+    }
+  }
+
+  const mb = /משנה\\s+ברורה\\s+(?:אורח\\s+חיים\\s+)?סימן\\s*([\\u0590-\\u05FF"״׳']{1,5})\\s*(?:ס"ק|ס״ק|סעיף\\s+קטן)\\s*([\\u0590-\\u05FF"״׳']{1,5})/gi;
+  for (const m of raw.matchAll(mb)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const seifKatan = convertHebrewNumeral(m[2] ?? '');
+    if (simanNo !== null && simanNo <= 999 && seifKatan !== null && seifKatan <= 99) {
+      add(`Mishnah Berurah ${simanNo}:${seifKatan}`);
+    }
+  }
+
+  const kh = /כף\\s+החיים\\s+(?:אורח\\s+חיים\\s+)?(?:סימן\\s*)?([\\u0590-\\u05FF"״׳']{1,5})\\s*(?:אות|ס"ק|ס״ק)\\s*([\\u0590-\\u05FF"״׳']{1,5})/gi;
+  for (const m of raw.matchAll(kh)) {
+    const simanNo = convertHebrewNumeral(m[1] ?? '');
+    const otNo = convertHebrewNumeral(m[2] ?? '');
+    if (simanNo !== null && simanNo <= 999 && otNo !== null && otNo <= 99) {
+      add(`Kaf HaChayim on Shulchan Arukh, Orach Chayim ${simanNo}:${otNo}`);
+    }
+  }
+
+  // Rema's gloss is embedded in the Shulchan Arukh text. A bare "רמ״א שם"
+  // is deliberately not resolved without an explicit adjacent Shulchan Arukh citation.
+  return out.join(' ; ');
 }
 
 /** Normalizes Georgian/Hebrew canonical tractate & Tanakh citations (preserving unknown words untouched). */
@@ -358,7 +408,7 @@ function normalizeMultilingualRefs(raw: string): string {
 
 /** Extracts likely explicit canonical refs across Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries, and responsa (EN/HE/KA). */
 export function extractCandidateRefs(query: string): string[] {
-  const normalizedQuery = normalizeMultilingualRefs(normalizeSectionShorthand(query));
+  const normalizedQuery = normalizeHebrewHalachaRefs(query) + ' ; ' + normalizeMultilingualRefs(normalizeSectionShorthand(query));
   const candidates: string[] = [];
   const rawMatched: string[] = [];
   const patterns: Array<{ re: RegExp; prefix?: string }> = [
