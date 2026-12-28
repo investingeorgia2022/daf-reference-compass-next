@@ -1057,8 +1057,12 @@ export async function retrieveVerifiedTorahSources(params: {
         defaultPgvectorQuery({ ...p, runtimeEnv: params.runtimeEnv });
   const sefariaFn = params.deps?.sefariaLookup ?? lookupSefariaSourceServer;
 
-  // Step 1: pgvector hybrid search (never throws; gracefully empty if table unseeded/unavailable)
-  const embedding = await withTimeout(embedFn(query), 2_200, null);
+  // Step 1: pgvector hybrid search (never throws; gracefully empty if table unseeded/unavailable).
+  // Gemini embeddings are opt-in: without the pgvector RPC/table, this would spend a
+  // separate Gemini request for every question while providing no retrieval benefit.
+  const embeddingEnabled =
+    readTorahEnv('TORAH_EMBEDDINGS_ENABLED', params.runtimeEnv).toLowerCase() === 'true';
+  const embedding = embeddingEnabled ? await withTimeout(embedFn(query), 2_200, null) : null;
   const pgRows = await withTimeout(
     pgFn({ query, scope: params.scope, embedding, limit }),
     PGVECTOR_TIMEOUT_MS,
