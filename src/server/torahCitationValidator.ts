@@ -192,8 +192,7 @@ function deriveSeifKatanLabel(canonicalRef: string, seif?: string): string | und
   const heNum = formatHebrewNumeral(num);
   if (!heNum) return undefined;
 
-  const family = detectCanonicalWorkFamily(canonicalRef);
-  if (family === 'mishnah_berurah') return `ס״ק ${heNum}`;
+  if (family === 'mishnah_berurah' || family === 'magen_avraham') return `ס״ק ${heNum}`;
   if (family === 'eliyah_rabbah' || family === 'kaf_hachayim') return `אות ${heNum}`;
   return undefined;
 }
