@@ -239,7 +239,7 @@ describe('TorahAiWorkspace RTL, Georgian i18n, and SSE flow', () => {
       vi.fn(async () => new Response(sseBody, { status: 200 })),
     );
 
-    const { getByTestId, findByTestId } = render(<TorahAiWorkspace initialLang="ka" />);
+    const { getByTestId, getAllByTestId, findByTestId } = render(<TorahAiWorkspace initialLang="ka" />);
     fireEvent.change(getByTestId('torah-question-input'), { target: { value: 'test stage 2' } });
     fireEvent.click(getByTestId('torah-send-btn'));
 
@@ -248,7 +248,7 @@ describe('TorahAiWorkspace RTL, Georgian i18n, and SSE flow', () => {
     expect(getByTestId('torah-opinion-sephardic').textContent).toContain('Berakhot 2a');
     expect(getByTestId('torah-opinion-ashkenazi').textContent).toContain('აშკენაზური პოზიცია');
     expect(getByTestId('torah-conflicts-section').textContent).toContain('Shulchan Arukh');
-    expect(getByTestId('torah-layer-summary').textContent).toContain('პირველწყარო');
+    expect(getAllByTestId('torah-layer-summary')[0]!.textContent).toContain('პირველწყარო');
     expect(getByTestId('torah-layer-summary').textContent).toContain('გვიანდელი კომენტარი');
     expect(getByTestId('torah-layer-summary').textContent).toContain('AI-ის ახსნა');
     expect(getByTestId('torah-clarification-question').textContent).toContain('რომელი სიმანი გაინტერესებთ?');
