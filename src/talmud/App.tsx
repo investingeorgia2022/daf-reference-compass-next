@@ -5994,7 +5994,7 @@ export function App() {
             const target = event.target as HTMLElement;
             if (target.closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
             const selection = window.getSelection();
-            const selected = selection?.toString().replace(/\\s+/g, ' ').trim() || '';
+            const selected = selection?.toString().replace(/\s+/g, ' ').trim() || '';
             if (!selected || selected.length < 3 || selected.length > 1400) return;
             const anchor = selection?.anchorNode;
             const anchorElement = anchor instanceof Element ? anchor : anchor?.parentElement;
