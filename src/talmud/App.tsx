@@ -1363,6 +1363,30 @@ export function App() {
     initialTab: 'voice' | 'ai' | 'gemini' | 'shas';
   }>({ isOpen: false, initialTab: 'voice' });
   const [hybridSelectedPassage, setHybridSelectedPassage] = useState('');
+  const [hybridStudyPrompt, setHybridStudyPrompt] = useState('');
+
+  const openHybridStudyMode = (mode: 'translation' | 'peshat' | 'rashi' | 'tosafot' | 'halacha') => {
+    const passage = hybridSelectedPassage.trim();
+    if (!passage) return;
+    const modeInstructions = {
+      translation: 'მოამზადე ზუსტი, სიტყვასიტყვითი თარგმანი ქართულად. ფრაზები დაყავი სიტყვებად, მიუთითე საკვანძო არამეული/ებრაული ტერმინების ძირითადი მნიშვნელობები და არ დაამატო განმარტება თარგმანის ნაწილში.',
+      peshat: 'განმარტე მხოლოდ פשט — მონაკვეთის პირდაპირი კონტექსტური მნიშვნელობა. გამოყავი წინადადების სტრუქტურა, მოსაუბრეები და მსჯელობის ლოგიკა; არ აურიო მოგვიანო კომენტარები ტექსტის პირდაპირ მნიშვნელობაში.',
+      rashi: 'განიხილე רש״י-ის განმარტება ამ მონაკვეთთან მიმართებით. ჯერ მიუთითე, მოიპოვე თუ არა კონკრეტული Rashi ტექსტი სანდო წყაროდან. თუ ტექსტი ხელმისაწვდომი არ არის, პირდაპირ თქვი და არ მიაწერო რაშის გამოგონილი განმარტება.',
+      tosafot: 'განიხილე תוספות-ის მსჯელობა ამ მონაკვეთთან მიმართებით: რა სირთულეს სვამენ, რომელ წყაროებს ადარებენ და როგორ აგვარებენ წინააღმდეგობას. მოიყვანე მხოლოდ გადამოწმებული ტექსტი; მიუწვდომლობისას ეს მკაფიოდ აღნიშნე.',
+      halacha: 'შეაფასე მონაკვეთის შესაძლო ჰალახური მნიშვნელობა. განასხვავე გემარის მსჯელობა, რიშონიმის პოზიციები, აჰარონიმების განმარტებები და პრაქტიკული פסיקה. ნუ გამოიტან პრაქტიკულ დასკვნას, თუ შესაბამისი კოდიფიცირებული წყარო ვერ გადაამოწმე.',
+    }[mode];
+    const modeLabels = {
+      translation: 'სიტყვასიტყვითი თარგმანი',
+      peshat: 'פשט — პირდაპირი მნიშვნელობა',
+      rashi: 'רש״י — რაში',
+      tosafot: 'תוספות — თოსაფოთი',
+      halacha: 'הלכה — ჰალახური ანალიზი',
+    }[mode];
+    setHybridStudyPrompt(
+      `სასწავლო რეჟიმი: ${modeLabels}.\n\n${modeInstructions}\n\nსასწავლო კონტექსტი: ${currentTractate.nameKa} / ${currentTractate.nameHe}, დაფი ${selectedDafId}.\n\nმონიშნული ორიგინალი ტექსტი:\n${passage}\n\nწყაროების სიზუსტის მკაცრი წესი: მიუთითე ზუსტი ტრაქტატი/დაფი/ამუდი ან წიგნი/სიმანი/სექცია მხოლოდ მაშინ, როცა წყარო ნამდვილად გადაამოწმე. განასხვავე ციტატა, პარაფრაზი და საკუთარი განმარტება. არ გამოიგონო ტექსტი, გვერდი ან ავტორის პოზიცია. თუ პირველწყარო ვერ მოიპოვე, თქვი „ვერ გადავამოწმე“ და მოითხოვე შესაბამისი წყაროს გახსნა.`
+    );
+    setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' });
+  };
 
   const [isOfflineLibraryModalOpen, setIsOfflineLibraryModalOpen] = useState<boolean>(false);
   useEffect(() => {
@@ -6344,11 +6368,21 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' })}
-                aria-label="მონიშნული მონაკვეთის განხილვა AI Rabbi-სთან"
+                onClick={() => {
+                  setHybridStudyPrompt('');
+                  setVoiceAiModalState({ isOpen: true, initialTab: 'gemini' });
+                }}
+                aria-label="მონიშნული მონაკვეთის ზოგადი განხილვა AI Rabbi-სთან"
               >
-                <span aria-hidden="true">✧</span> AI Rabbi-ს კითხვა
+                <span aria-hidden="true">✧</span> ზოგადი ანალიზი
               </button>
+              <div className="beit-selection-study-modes" role="group" aria-label="სასწავლო რეჟიმები">
+                <button type="button" onClick={() => openHybridStudyMode('translation')}>თარგმანი</button>
+                <button type="button" onClick={() => openHybridStudyMode('peshat')}>פשט</button>
+                <button type="button" onClick={() => openHybridStudyMode('rashi')}>רש״י</button>
+                <button type="button" onClick={() => openHybridStudyMode('tosafot')}>תוספות</button>
+                <button type="button" onClick={() => openHybridStudyMode('halacha')}>הלכה</button>
+              </div>
               <button
                 type="button"
                 onClick={() => dispatchOpenDafSefariaDrawer({
@@ -9967,7 +10001,7 @@ export function App() {
       <VoiceAndAiNavModal
         isOpen={voiceAiModalState.isOpen}
         initialTab={voiceAiModalState.initialTab}
-        initialQuestion={hybridSelectedPassage}
+        initialQuestion={hybridSelectedPassage}\n        initialPrompt={hybridStudyPrompt}
         onClose={() => setVoiceAiModalState((prev) => ({ ...prev, isOpen: false }))}
         onNavigateToDaf={handleNavigateFromVoiceOrAi}
         onNavigateFromShas={handleNavigateFromShasSearch}
