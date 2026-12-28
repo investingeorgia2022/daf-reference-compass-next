@@ -989,11 +989,31 @@ export function validateAndBuildTorahAnswer(params: {
   // general sources (e.g. Shulchan Arukh) remain shared context, not Sephardic-only.
   const explicitSephIds = filterVerifiedSourceIds(rawOpinions['sephardicSourceIds'], verifiedIds);
   const explicitAshkIds = filterVerifiedSourceIds(rawOpinions['ashkenaziSourceIds'], verifiedIds);
-  const sephardicSourceIds = explicitSephIds.filter(
-    (id) => citById.get(id)?.tradition === 'sephardic',
+  const supportsTraditionBucket = (
+    id: string,
+    side: 'sephardic' | 'ashkenazi',
+  ): boolean => {
+    const citation = citById.get(id);
+    if (!citation) return false;
+    if (citation.tradition === side) return true;
+    // A combined Shulchan Arukh + Rema passage is shared source material.
+    // It may support a legacy Mechaber/Rema summary only after the passage
+    // is explicitly segmented; it must not turn a general SA passage into
+    // a tradition-exclusive source on its own.
+    const composition = classifyAndSegmentSourcePassage({
+      canonicalRef: citation.canonicalRef,
+      author: citation.author,
+      book: citation.book,
+      heText: citation.heText,
+      enText: citation.enText,
+    }).composition;
+    return composition === 'mixed_mechaber_rema';
+  };
+  const sephardicSourceIds = explicitSephIds.filter((id) =>
+    supportsTraditionBucket(id, 'sephardic'),
   );
-  const ashkenaziSourceIds = explicitAshkIds.filter(
-    (id) => citById.get(id)?.tradition === 'ashkenazi',
+  const ashkenaziSourceIds = explicitAshkIds.filter((id) =>
+    supportsTraditionBucket(id, 'ashkenazi'),
   );
   const sephMeta = resolveLegacyTraditionStatus('sephardic', sephardic, sephardicSourceIds, citById);
   const ashkMeta = resolveLegacyTraditionStatus('ashkenazi', ashkenazi, ashkenaziSourceIds, citById);
