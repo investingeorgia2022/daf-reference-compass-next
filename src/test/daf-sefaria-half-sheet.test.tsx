@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
-  DafSefariaSlideUpDrawer,
+  DafSefariaSlideUpDrawer,\n  filterSefariaCommentaryByAuthor,
   SEFARIA_SHEET_DEFAULT_RATIO,
   cycleSefariaSheetSnap,
   resolveSefariaSheetSnap,
@@ -42,6 +42,34 @@ vi.mock('../talmud/utils/sefariaTtsEngine', () => ({
     startSession: vi.fn(async () => {}),
   },
 }));
+
+describe('Sefaria commentator source filtering', () => {
+  const linkedSources = [
+    { commentatorEn: 'Rashi' },
+    { commentatorEn: 'Rashi on Berakhot' },
+    { commentatorEn: 'Tosafot' },
+    { commentatorEn: 'Tosafot Yeshanim' },
+    { commentatorEn: 'Rashbam' },
+  ];
+
+  it('returns only Rashi-linked sources without matching similarly named commentators', () => {
+    expect(filterSefariaCommentaryByAuthor(linkedSources, 'Rashi')).toEqual([
+      linkedSources[0],
+      linkedSources[1],
+    ]);
+  });
+
+  it('returns only Tosafot-linked sources', () => {
+    expect(filterSefariaCommentaryByAuthor(linkedSources, 'Tosafot')).toEqual([
+      linkedSources[2],
+      linkedSources[3],
+    ]);
+  });
+
+  it('keeps all linked sources when no commentator filter is requested', () => {
+    expect(filterSefariaCommentaryByAuthor(linkedSources)).toEqual(linkedSources);
+  });
+});
 
 describe('Sefaria half-sheet snap helpers', () => {
   it('snaps to closest fixed point (30%, 50%, 96%) and closes below threshold', () => {
