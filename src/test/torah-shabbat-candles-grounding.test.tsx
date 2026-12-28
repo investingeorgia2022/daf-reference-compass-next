@@ -117,6 +117,8 @@ function wrapMeta(prose: string, meta: Record<string, unknown>): string {
 describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
   it('keeps source tradition and ruling labels distinct from work titles alone', () => {
     expect(normalizeTradition(undefined, 'Shulchan Arukh, Orach Chayim 263:1')).toBe('general');
+    expect(normalizeTradition('sephardic', 'Shulchan Arukh, Orach Chayim 263:1')).toBe('general');
+    expect(normalizeTradition('ashkenazi', 'Shulchan Arukh, Orach Chayim 263:1')).toBe('general');
     expect(normalizeTradition(undefined, 'Rema on Shulchan Arukh, Orach Chayim 263:1')).toBe('ashkenazi');
     expect(normalizeTradition(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('sephardic');
     expect(normalizeRulingKind(undefined, 'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3')).toBe('commentary');
