@@ -61,11 +61,18 @@ export function validSeed(seed) {
   return expected === null || seed.tradition === expected;
 }
 
+export function canonicalSefariaPath(canonicalRef) {
+  const normalized = String(canonicalRef ?? '').trim().replaceAll(':', '.');
+  const match = /^(.*\\S)\\s+(\\d+[a-z]?(?:\\.\\d+[a-z]?)*)$/i.exec(normalized);
+  if (!match) return '/' + normalized.replaceAll(' ', '_');
+  return '/' + match[1].replaceAll(' ', '_') + '.' + match[2];
+}
+
 export function validProvenance(row) {
   try {
     const sourceUrl = new URL(String(row?.source_url ?? ''));
     const metaUrl = new URL(String(row?.source_meta?.source_url ?? ''));
-    const expectedPath = '/' + String(row?.canonical_ref ?? '').replaceAll(':', '.').replaceAll(' ', '_');
+    const expectedPath = canonicalSefariaPath(row?.canonical_ref);
     // URL.pathname retains percent-encoding. Decode before comparing so valid
     // Sefaria slugs containing commas (for example Shulchan Arukh refs) work,
     // while the decoded path must still exactly match the canonical reference.
@@ -133,7 +140,7 @@ async function fetchSource(seed) {
   const heText = cleanText(selected?.text ?? data.text);
   const license = normalizeLicense(selected?.license ?? chosen.license);
   if (!heText || !license) throw new Error('Missing Hebrew text or permitted edition license for ' + seed.canonical_ref);
-  const sourceUrl = 'https://www.sefaria.org/' + seed.canonical_ref.replaceAll(':', '.').replaceAll(' ', '_');
+  const sourceUrl = 'https://www.sefaria.org' + canonicalSefariaPath(seed.canonical_ref);
   return {
     ...seed, he_text: heText, en_text: null, ka_text: null, source_url: sourceUrl,
     source_meta: {
