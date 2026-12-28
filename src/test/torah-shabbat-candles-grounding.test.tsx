@@ -17,7 +17,7 @@ import {
   validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
 import { buildTorahRabbiSystemPrompt } from '@/server/torahAiStream';
-import { normalizeRulingKind, normalizeTradition, retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
+import { inferCanonicalAuthor, normalizeRulingKind, normalizeTradition, retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
 
 const SA_263_1: RetrievedTorahSource = {
   sourceId: 'S1',
@@ -50,7 +50,7 @@ const MB_263_5: RetrievedTorahSource = {
   seif: '5',
   seifKatan: 'ס״ק ה׳',
   tradition: 'ashkenazi',
-  rulingKind: 'din',
+  rulingKind: 'minhag',
   sourceLayer: 'interpretation',
   authorityRank: 70,
   heText:
@@ -192,6 +192,15 @@ function wrapMeta(prose: string, meta: Record<string, unknown>): string {
 }
 
 describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
+  it('identifies canonical authors without confusing a work with an authority it cites', () => {
+    expect(inferCanonicalAuthor('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toContain('Yaakov Chaim Sofer');
+    expect(inferCanonicalAuthor('Mishnah Berurah 263:5')).toContain('Yisrael Meir Kagan');
+    expect(inferCanonicalAuthor('Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3')).toContain('Eliyahu Shapiro');
+    expect(inferCanonicalAuthor('Rema on Shulchan Arukh, Orach Chayim 263:1')).toContain('Moses Isserles');
+    expect(inferCanonicalAuthor('Shulchan Arukh, Orach Chayim 263:1')).toContain('Joseph Karo');
+    expect(inferCanonicalAuthor('Unknown commentary on Orach Chayim 263:1')).toBeUndefined();
+  });
+
   it('keeps source tradition and ruling labels distinct from work titles alone', () => {
     expect(normalizeTradition(undefined, 'Shulchan Arukh, Orach Chayim 263:1')).toBe('general');
     expect(normalizeTradition('sephardic', 'Shulchan Arukh, Orach Chayim 263:1')).toBe('general');
@@ -205,6 +214,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(normalizeRulingKind(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('commentary');
     expect(normalizeRulingKind('din', 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('din');
     expect(normalizeRulingKind(undefined, 'Shulchan Arukh, Orach Chayim 263:1')).toBe('din');
+    expect(MB_263_5.rulingKind).toBe('minhag');
   });
 
   it('parses canonical work families, Hebrew numerals, and subsection markers accurately', () => {
@@ -503,6 +513,8 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('אות ג׳');
     expect(prompt).toContain('אות י׳');
     expect(prompt).toContain('Kaf HaChayim OC 263:11-13');
+    expect(prompt).toContain('Rabbi Yaakov Chaim Sofer');
+    expect(prompt).toContain('Never identify Kaf HaChayim as Rabbi Chaim Palagi');
     expect(prompt).toContain('poor woman');
     expect(prompt).toContain('dividing the same oil');
   });
