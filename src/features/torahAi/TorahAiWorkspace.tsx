@@ -1839,7 +1839,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                               {msg.conflicts!.map((conflict, idx) => (
                                 <div key={`${conflict.topic}-${idx}`} className="py-3 first:pt-0 last:pb-0">
                                   <p className="font-semibold text-foreground">{conflict.topic}</p>
-                                  <p className="mt-1 text-muted-foreground">{conflict.summary}</p>
+                                  <p className="mt-1 text-muted-foreground"><span className="font-medium">{lang === 'ka' ? 'AI-ის შეჯამება: ' : lang === 'he' ? 'סיכום AI: ' : 'AI summary: '}</span>{conflict.summary}</p>
                                   {conflict.positions && conflict.positions.length > 0 && (
                                     <div className="mt-2 grid gap-2 sm:grid-cols-2">
                                       {conflict.positions.map((position) => (
@@ -1850,7 +1850,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                                           <p className="font-semibold text-[var(--study-accent)]">
                                             {position.authority}
                                           </p>
-                                          <p className="mt-1 text-foreground/90">{position.position}</p>
+                                          <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{lang === 'ka' ? 'პოზიციის განმარტება (AI)' : lang === 'he' ? 'הסבר העמדה (AI)' : 'Position summary (AI)'}</p>
+                                          <p className="mt-0.5 text-foreground/90">{position.position}</p>
                                           <blockquote className="mt-2 border-s-2 border-[var(--study-accent)]/60 ps-2 text-muted-foreground">
                                             {position.passageExcerpt}
                                           </blockquote>
