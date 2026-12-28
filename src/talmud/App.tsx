@@ -10001,7 +10001,8 @@ export function App() {
       <VoiceAndAiNavModal
         isOpen={voiceAiModalState.isOpen}
         initialTab={voiceAiModalState.initialTab}
-        initialQuestion={hybridSelectedPassage}\n        initialPrompt={hybridStudyPrompt}
+        initialQuestion={hybridSelectedPassage}
+        initialPrompt={hybridStudyPrompt}
         onClose={() => setVoiceAiModalState((prev) => ({ ...prev, isOpen: false }))}
         onNavigateToDaf={handleNavigateFromVoiceOrAi}
         onNavigateFromShas={handleNavigateFromShasSearch}
