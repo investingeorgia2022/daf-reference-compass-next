@@ -1034,17 +1034,39 @@ export function validateAndBuildTorahAnswer(params: {
     !Array.isArray(meta['rulingBreakdown'])
       ? (meta['rulingBreakdown'] as Record<string, unknown>)
       : {};
-  // A category is surfaced only when at least one cited, verified source carries
-  // that exact curated classification. Model-authored prose alone is not evidence.
-  const hasRulingKind = (kind: TorahRulingKind) =>
-    verifiedCitations.some((citation) => citation.rulingKind === kind);
+  // Every category needs its own explicit verified source IDs. A different
+  // cited source elsewhere in the answer cannot be used to substantiate this claim.
+  const validateRulingBreakdownEntry = (
+    key: 'din' | 'minhag' | 'segulah' | 'practice' | 'disputed' | 'historical',
+    expectedKind?: TorahRulingKind,
+  ): { text?: string; sourceIds?: string[] } => {
+    const sourceIds = filterVerifiedSourceIds(rawRulings[`${key}SourceIds`], verifiedIds);
+    const supported = sourceIds.filter((id) => {
+      const citation = citById.get(id);
+      return Boolean(citation && (!expectedKind || citation.rulingKind === expectedKind));
+    });
+    const text = supported.length > 0 ? cleanSafeText(rawRulings[key], 420) : undefined;
+    return text ? { text, sourceIds: supported } : {};
+  };
+  const dinEntry = validateRulingBreakdownEntry('din', 'din');
+  const minhagEntry = validateRulingBreakdownEntry('minhag', 'minhag');
+  const segulahEntry = validateRulingBreakdownEntry('segulah', 'segulah');
+  const practiceEntry = validateRulingBreakdownEntry('practice', 'practice');
+  const disputedEntry = validateRulingBreakdownEntry('disputed', 'disputed');
+  const historicalEntry = validateRulingBreakdownEntry('historical');
   const rulingBreakdown: TorahRulingBreakdown = {
-    din: hasRulingKind('din') ? cleanSafeText(rawRulings['din'], 420) : undefined,
-    minhag: hasRulingKind('minhag') ? cleanSafeText(rawRulings['minhag'], 420) : undefined,
-    segulah: hasRulingKind('segulah') ? cleanSafeText(rawRulings['segulah'], 420) : undefined,
-    practice: hasRulingKind('practice') ? cleanSafeText(rawRulings['practice'], 420) : undefined,
-    disputed: hasRulingKind('disputed') ? cleanSafeText(rawRulings['disputed'], 420) : undefined,
-    historical: cleanSafeText(rawRulings['historical'], 420),
+    din: dinEntry.text,
+    dinSourceIds: dinEntry.sourceIds,
+    minhag: minhagEntry.text,
+    minhagSourceIds: minhagEntry.sourceIds,
+    segulah: segulahEntry.text,
+    segulahSourceIds: segulahEntry.sourceIds,
+    practice: practiceEntry.text,
+    practiceSourceIds: practiceEntry.sourceIds,
+    disputed: disputedEntry.text,
+    disputedSourceIds: disputedEntry.sourceIds,
+    historical: historicalEntry.text,
+    historicalSourceIds: historicalEntry.sourceIds,
   };
 
   const rawConflicts = Array.isArray(meta['conflicts']) ? (meta['conflicts'] as unknown[]) : [];
