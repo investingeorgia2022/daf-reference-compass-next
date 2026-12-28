@@ -215,7 +215,7 @@ function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
       const rank = s.authorityRank ?? 100;
       const parts = [
         `[${s.sourceId}] ${s.canonicalRef}${s.heRef ? ` (${s.heRef})` : ''}`,
-        `corpus=${s.corpus} | layer=${layer} | rank=${rank} | tradition=${s.tradition} | rulingKind=${s.rulingKind} | origin=${s.retrievalOrigin}`,
+        `author=${s.author || 'not confirmed'} | corpus=${s.corpus} | layer=${layer} | rank=${rank} | tradition=${s.tradition} | rulingKind=${s.rulingKind} | origin=${s.retrievalOrigin}`,
       ];
       if (s.heText) parts.push(`HE: ${s.heText.slice(0, 1400)}`);
       if (s.enText) parts.push(`EN: ${s.enText.slice(0, 1100)}`);
