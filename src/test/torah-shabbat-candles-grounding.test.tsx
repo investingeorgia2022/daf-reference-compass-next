@@ -198,6 +198,9 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(normalizeTradition('ashkenazi', 'Shulchan Arukh, Orach Chayim 263:1')).toBe('general');
     expect(normalizeTradition(undefined, 'Rema on Shulchan Arukh, Orach Chayim 263:1')).toBe('ashkenazi');
     expect(normalizeTradition(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('sephardic');
+    expect(normalizeTradition(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:11')).toBe('sephardic');
+    expect(normalizeTradition(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:12')).toBe('sephardic');
+    expect(normalizeTradition(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:13')).toBe('sephardic');
     expect(normalizeRulingKind(undefined, 'Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3')).toBe('commentary');
     expect(normalizeRulingKind(undefined, 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('commentary');
     expect(normalizeRulingKind('din', 'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10')).toBe('din');
