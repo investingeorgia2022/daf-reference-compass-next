@@ -12,8 +12,8 @@ export const TRANSLATION_ENGINE_STORAGE_KEY = 'talmud_translation_engine_v1';
 
 /** Stable fingerprint over complete source/context strings for translation cache identity. */
 export function buildTranslationContentFingerprint(...parts: string[]): string {
-  const normalized = parts.map((part) => (part || '').replace(/\\s+/g, ' ').trim());
-  const payload = normalized.map((part) => `${part.length}:${part}`).join('\\u241e');
+  const normalized = parts.map((part) => (part || '').replace(/\s+/g, ' ').trim());
+  const payload = normalized.map((part) => `${part.length}:${part}`).join('\u241e');
   let hashA = 2166136261;
   let hashB = 2246822519;
   for (let i = 0; i < payload.length; i += 1) {
