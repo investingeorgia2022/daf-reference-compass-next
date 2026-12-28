@@ -28,6 +28,7 @@ import type { ShasJumpOptions, ShasSearchResultItem } from '../types/shasSearch'
 interface VoiceAndAiNavModalProps {
   isOpen: boolean;
   initialTab: 'voice' | 'ai' | 'gemini' | 'shas';
+  initialQuestion?: string;
   onClose: () => void;
   onNavigateToDaf: (
     tractateId: string,
@@ -797,6 +798,7 @@ function searchAcrossCorpus(
 export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
   isOpen,
   initialTab,
+  initialQuestion,
   onClose,
   onNavigateToDaf,
   onNavigateFromShas,
@@ -827,6 +829,14 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
 
   // Ask Gemini AI with clickable rabbinic sources state
   const [geminiQuestion, setGeminiQuestion] = useState('');
+  useEffect(() => {
+    if (isOpen && initialTab === 'gemini' && initialQuestion?.trim()) {
+      setGeminiQuestion(
+        `გთხოვ, გააანალიზე ქვემოთ მოცემული მონაკვეთი და მიუთითე გადამოწმებადი წყაროები. განასხვავე ტექსტის პირდაპირი მნიშვნელობა, კომენტატორების განმარტებები და ჰალახური დასკვნა.\\n\\nმონიშნული ტექსტი: ${initialQuestion.trim()}`
+      );
+    }
+  }, [isOpen, initialTab, initialQuestion]);
+
   const [geminiLoading, setGeminiLoading] = useState(false);
   const [geminiResponse, setGeminiResponse] = useState<GeminiAskResponse>({
     question: 'როდის იწყება საღამოს „შემას“ კითხვა და სად წერია ეს თორაში, თალმუდსა და შულხან არუხში?',
