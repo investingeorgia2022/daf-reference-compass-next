@@ -522,6 +522,13 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
           canonicalRef: MB_263_5.canonicalRef,
           quoteType: 'paraphrase',
         }],
+        layerSummary: {
+          original: 'This unbound claim must be removed.',
+          interpretation: 'The verified commentary discusses the custom.',
+          interpretationSourceIds: ['S2'],
+          aiExplanation: 'This is a clearly labelled synthesis.',
+          aiExplanationSourceIds: ['S4', 'S2'],
+        },
         rulingBreakdown: {
           din: 'The model incorrectly labels this commentary as binding din.',
           dinSourceIds: ['S4'],
@@ -554,6 +561,10 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     });
 
     expect(commentaryAnswer.citations[0]?.rulingKind).toBe('commentary');
+    expect(commentaryAnswer.layerSummary?.original).toBeUndefined();
+    expect(commentaryAnswer.layerSummary?.interpretation).toBe('The verified commentary discusses the custom.');
+    expect(commentaryAnswer.layerSummary?.interpretationSourceIds).toEqual(['S2']);
+    expect(commentaryAnswer.layerSummary?.aiExplanationSourceIds).toEqual(['S4', 'S2']);
     expect(commentaryAnswer.rulingBreakdown.din).toBeUndefined();
     expect(commentaryAnswer.rulingBreakdown.minhag).toBeUndefined();
     expect(commentaryAnswer.dailyHalachot?.[0]?.rulingKind).toBe('commentary');
