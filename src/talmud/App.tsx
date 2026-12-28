@@ -5890,15 +5890,43 @@ export function App() {
                   <strong>{selectedDafId}</strong>
                 </div>
               </div>
-              <button
-                type="button"
-                className="beit-reader-index-trigger"
-                onClick={() => setIsCascadingSelectorOpen(true)}
-                aria-label="ტრაქტატისა და დაფის სარჩევის გახსნა"
-              >
-                <span aria-hidden="true">☷</span>
-                <span>სარჩევი</span>
-              </button>
+              <div className="beit-reader-actions" data-beit-reader-actions="true">
+                <button
+                  type="button"
+                  className="beit-reader-index-trigger"
+                  onClick={() => setIsCascadingSelectorOpen(true)}
+                  aria-label="ტრაქტატისა და დაფის სარჩევის გახსნა"
+                >
+                  <span aria-hidden="true">☷</span>
+                  <span>სარჩევი</span>
+                </button>
+                <button
+                  type="button"
+                  className="beit-reader-index-trigger"
+                  onClick={() => {
+                    setShowBelowDaf(true);
+                    window.setTimeout(() => {
+                      document.getElementById('daf-section-study-center')?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start',
+                      });
+                    }, 80);
+                  }}
+                  aria-label="სასწავლო ცენტრის გახსნა"
+                >
+                  <span aria-hidden="true">▤</span>
+                  <span>სასწავლო ცენტრი</span>
+                </button>
+                <button
+                  type="button"
+                  className="beit-reader-index-trigger beit-reader-ai-trigger"
+                  onClick={() => setVoiceAiModalState({ isOpen: true, initialTab: 'ai' })}
+                  aria-label="AI Rabbi-ს გახსნა"
+                >
+                  <span aria-hidden="true">✧</span>
+                  <span>AI Rabbi</span>
+                </button>
+              </div>
             </div>
           </section>
         )}
