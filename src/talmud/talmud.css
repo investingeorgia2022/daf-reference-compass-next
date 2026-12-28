@@ -2192,3 +2192,45 @@ html[data-color-palette="classic-sapphire"] [data-mini-globe-orb="true"] svg,
     font-size: 10px;
   }
 }
+
+
+/* Reader launchers: expose existing study tools without duplicating their state. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-ai-trigger {
+  border-color: rgba(216, 193, 141, 0.62);
+  background: linear-gradient(135deg, rgba(185, 149, 80, 0.2), rgba(185, 149, 80, 0.07));
+  color: #f0dfb8;
+}
+[data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions button:active {
+  transform: translateY(1px);
+}
+@media (max-width: 640px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+    align-items: flex-start;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions {
+    gap: 5px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions button {
+    min-height: 29px;
+    padding-inline: 8px;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions button span:last-child {
+    font-size: 9px;
+  }
+}
+@media (max-width: 420px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-context-inner {
+    flex-direction: column;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] .beit-reader-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
