@@ -207,7 +207,8 @@ describe('Sefaria commentary source text disclosure', () => {
     );
 
     await screen.findByText('מאימתי קורין את שמע בערבית');
-    const rashiCard = screen.getByText('რაში').closest('article');
+    const rashiLabel = await screen.findByText('რაში');
+    const rashiCard = rashiLabel.closest('article');
     expect(rashiCard).not.toBeNull();
     expect(within(rashiCard!).queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
     const translateButtons = await within(rashiCard!).findAllByRole('button', { name: 'ქართულად თარგმნა' });
