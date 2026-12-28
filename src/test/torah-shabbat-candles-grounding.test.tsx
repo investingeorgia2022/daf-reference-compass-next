@@ -520,7 +520,9 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
         }],
         rulingBreakdown: {
           din: 'The model incorrectly labels this commentary as binding din.',
+          dinSourceIds: ['S4'],
           minhag: 'The model adds an unsupported custom label.',
+          minhagSourceIds: ['S4'],
         },
         dailyHalachot: [{
           title: 'Additional candle',
@@ -554,7 +556,9 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
         }],
         rulingBreakdown: {
           din: 'The model incorrectly promotes this custom to din.',
+          dinSourceIds: ['S2'],
           minhag: 'The source describes a proper custom.',
+          minhagSourceIds: ['S2'],
         },
       }),
       retrievedSources: ALL_SEVEN_SOURCES,
@@ -568,6 +572,7 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(minhagAnswer.citations[0]?.rulingKind).toBe('minhag');
     expect(minhagAnswer.rulingBreakdown.din).toBeUndefined();
     expect(minhagAnswer.rulingBreakdown.minhag).toBe('The source describes a proper custom.');
+    expect(minhagAnswer.rulingBreakdown.minhagSourceIds).toEqual(['S2']);
   });
 
   it('keeps the retrieved work author separate and only accepts a reported authority named in the passage', () => {
