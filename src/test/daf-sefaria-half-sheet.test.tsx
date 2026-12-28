@@ -50,7 +50,7 @@ vi.mock('../talmud/utils/sefariaGeorgianApi', () => ({
       categoryKa: 'კომენტარი',
       commentatorEn: 'Tosafot',
       commentatorHe: 'תוספות',
-      commentatorKa: 'თოსაფოთი',
+      commentatorKa: 'თוסაფოთი',
       heRef: 'תוספות על ברכות ב׳ א׳',
       hebrewText: '',
       englishText: '',
@@ -212,7 +212,8 @@ describe('Sefaria commentary source text disclosure', () => {
     expect(within(rashiCard!).queryByText('როდიდან კითხულობენ შმას საღამოს')).not.toBeInTheDocument();
     const translateButtons = await within(rashiCard!).findAllByRole('button', { name: 'ქართულად თარგმნა' });
     fireEvent.click(translateButtons[translateButtons.length - 1]);
-    expect(await within(rashiCard!).findByText('როდიდან კითხულობენ შმას საღამოს')).toBeInTheDocument();
+    const translations = await within(rashiCard!).findAllByText('როდიდან კითხულობენ შმას საღამოს');
+    expect(translations).toHaveLength(2);
   });
 
   it('shows the requested Georgian commentary translation inside the source comparison, separate from source text', async () => {
@@ -288,7 +289,6 @@ describe('DafSefariaSlideUpDrawer Chavruta Live resizable half-sheet mode', () =
       String(Math.round(SEFARIA_SHEET_DEFAULT_RATIO * 100))
     );
 
-    // Keyboard stepping adjusts height between snap levels
     fireEvent.keyDown(handle, { key: 'ArrowUp' });
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '96');
 
@@ -298,7 +298,6 @@ describe('DafSefariaSlideUpDrawer Chavruta Live resizable half-sheet mode', () =
     fireEvent.keyDown(handle, { key: 'ArrowDown' });
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '30');
 
-    // Escape closes the drawer
     fireEvent.keyDown(handle, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -326,7 +325,6 @@ describe('DafSefariaSlideUpDrawer Chavruta Live resizable half-sheet mode', () =
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '50');
     expect(handle).not.toBeNull();
 
-    // Stepping down from lowest snap (30%) closes the drawer revealing the full-screen daf
     fireEvent.keyDown(handle!, { key: 'ArrowDown' });
     expect(drawer).toHaveAttribute('data-sefaria-sheet-height', '30');
     fireEvent.keyDown(handle!, { key: 'ArrowDown' });
