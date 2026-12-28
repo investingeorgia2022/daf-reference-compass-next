@@ -2412,7 +2412,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-500/25 border border-amber-500/50">
                               {src.realmId && src.realmId !== 'talmud'
                                 ? SACRED_REALMS.find((r) => r.id === src.realmId)?.titleKa || src.realmId
-                                : `თალმუდი • ${src.tractateId || 'Berakhot'} ${src.dafId || '2a'}`}
+                                : (src.tractateId && src.dafId ? `თალმუდი • ${src.tractateId} ${src.dafId}` : 'წყაროს მისამართი არასრულია')}
                             </span>
                             <span>{src.titleKa}</span>
                           </div>
@@ -2436,11 +2436,12 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
 
                         <button
                           type="button"
+                          disabled={!src.navigable}
                           onClick={(e) => {
                             e.stopPropagation();
-                            navigateToExactSource(src);
+                            if (src.navigable) navigateToExactSource(src);
                           }}
-                          className="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0 bg-gradient-to-b from-[#FAF5EB] via-[#E8D8BE] to-[#C49A6C] text-[#2B1B10] border border-[#FAF5EB] shadow-[0_3px_0_#4A2E1B]"
+                          className="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0 bg-gradient-to-b from-[#FAF5EB] via-[#E8D8BE] to-[#C49A6C] text-[#2B1B10] border border-[#FAF5EB] shadow-[0_3px_0_#4A2E1B] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <span>გადასვლა წყაროზე</span>
                           <ArrowRight className="w-3.5 h-3.5" />
