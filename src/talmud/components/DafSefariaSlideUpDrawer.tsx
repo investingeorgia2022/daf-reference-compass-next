@@ -237,7 +237,8 @@ interface DafSefariaSlideUpDrawerProps {
   isChavrutaOpen?: boolean;
   onClose: () => void;
   onOpenFullSefaria: (ref: string) => void;
-  onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;\n  onAnalyzeCommentary?: (item: SefariaLinkItem) => void;
+  onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;
+  onAnalyzeCommentary?: (item: SefariaLinkItem) => void;
 }
 
 const LINK_FILTER_TABS: Array<{ id: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'; label: string }> = [
