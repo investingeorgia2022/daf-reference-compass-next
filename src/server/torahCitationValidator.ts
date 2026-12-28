@@ -654,6 +654,17 @@ function validateDailyHalachot(
     if (!explanation) continue;
     // Daily-halacha entries inherit the classification of their exact verified source.
     const rulingKind: TorahRulingKind = primaryCit.rulingKind;
+    const practicalSourceIds = filterVerifiedSourceIds(rec['practicalImplicationsSourceIds'], verifiedIds)
+      .filter((id) => sourceIds.includes(id));
+    const rawPracticalBasis = rec['practicalImplicationsBasis'];
+    const practicalBasis = rawPracticalBasis === 'source_based' || rawPracticalBasis === 'educational_inference'
+      ? rawPracticalBasis
+      : undefined;
+    // A practical takeaway is displayed only when separately bound to verified evidence
+    // included in this lesson card and explicitly labelled by its epistemic status.
+    const practicalImplications = practicalSourceIds.length > 0 && practicalBasis
+      ? cleanSafeText(rec['practicalImplications'], 420)
+      : undefined;
     out.push({
       index: out.length + 1,
       title,
@@ -661,7 +672,9 @@ function validateDailyHalachot(
       canonicalRef: primaryCit.canonicalRef,
       originalHebrew: primaryCit.heText ? primaryCit.heText.slice(0, 600) : undefined,
       explanation,
-      practicalImplications: cleanSafeText(rec['practicalImplications'], 420),
+      practicalImplications,
+      practicalImplicationsBasis: practicalImplications ? practicalBasis : undefined,
+      practicalImplicationsSourceIds: practicalImplications ? practicalSourceIds : undefined,
       comprehensionQuestion: cleanSafeText(rec['comprehensionQuestion'], 280),
       sourceIds,
     });
