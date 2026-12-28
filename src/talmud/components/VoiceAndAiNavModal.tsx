@@ -88,6 +88,7 @@ interface GeminiCitedSource {
   section?: string;
   quotedSnippetHe: string;
   explanationKa: string;
+  navigable?: boolean;
 }
 
 interface GeminiAskResponse {
@@ -1494,7 +1495,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
             question: q,
             answerKa:
               data.answerKa ||
-              `კითხვაზე „${q}“ ნაპოვნია პირდაპირი წყაროები თორაში, მიშნაში, თალმუდსა და ჰალახის კოდექსებში. დააჭირეთ ქვემოთ მოცემულ ნებისმიერ წყაროს ზუსტ ადგილზე გადასასვლელად.`,
+              'AI-მ განმარტების ტექსტი არ დააბრუნა. ქვემოთ ნაჩვენებია მხოლოდ დაბრუნებული წყაროს მითითებები; მათი ტექსტი ცალკე უნდა გადამოწმდეს.',
             answerHe: data.summaryHe || data.answerHe || '',
             keyPointsKa: Array.isArray(data.keyPointsKa) ? data.keyPointsKa : [],
             halachaTakeawayKa: data.halachaTakeawayKa || '',
@@ -2325,11 +2326,16 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                   )}
                 </div>
 
-                <p className="text-xs sm:text-sm leading-relaxed font-semibold">
-                  {geminiResponse.answerKa}
-                </p>
+                <div className="space-y-1">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-300">AI-ის განმარტება · არა პირველწყაროს ციტატა</div>
+                  <p className="text-xs sm:text-sm leading-relaxed font-semibold">
+                    {geminiResponse.answerKa}
+                  </p>
+                </div>
 
                 {geminiResponse.answerHe && (
+                  <div className="space-y-1">
+                  <div className="text-[10px] font-black text-amber-600 dark:text-amber-300">AI-ის ებრაული შეჯამება · არა წყაროს პირდაპირი ციტატა</div>
                   <div
                     dir="rtl"
                     className={`p-2.5 rounded-xl border font-serif text-sm font-bold ${
@@ -2339,6 +2345,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                     }`}
                   >
                     {geminiResponse.answerHe}
+                  </div>
                   </div>
                 )}
 
@@ -2397,11 +2404,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                     {geminiResponse.sources.map((src) => (
                       <div
                         key={src.id}
-                        onClick={src.navigable ? () => navigateToExactSource(src) : undefined}
-                        role={src.navigable ? 'button' : undefined}
-                        tabIndex={src.navigable ? 0 : undefined}
-                        aria-disabled={!src.navigable}
-                        className={`p-3 rounded-xl border ${src.navigable ? 'cursor-pointer transition-all hover:scale-[1.005]' : 'opacity-80'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        className={`p-3 rounded-xl border opacity-90 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                           isDark
                             ? 'bg-[#2E1F15] hover:bg-[#3A271B] border-[#C49A6C]/50'
                             : 'bg-[#F5EBDC] hover:bg-[#E8D8BE] border-[#8C6239]/55'
