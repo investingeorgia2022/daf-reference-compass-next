@@ -1994,3 +1994,104 @@ html[data-color-palette="classic-sapphire"] [data-mini-globe-orb="true"] svg,
 [data-galactic-home="true"] [data-mini-globe-orb="true"] svg {
   color: #e0f2fe !important;
 }
+
+
+/* Hybrid Beit Midrash — balanced reader design system.
+   Keeps the existing obsidian/gold identity while reducing ornamental noise
+   and giving the Vilna page a calm, book-like reading environment. */
+[data-talmud-app="true"][data-study-design="hybrid-beit-midras"] {
+  --beit-obsidian: #080b10;
+  --beit-panel: #111720;
+  --beit-panel-raised: #171f2a;
+  --beit-gold: #b99550;
+  --beit-gold-soft: #d8c18d;
+  --beit-parchment: #f0e9d9;
+  --beit-ink: #29251e;
+  --beit-muted: #a8afba;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(185, 149, 80, 0.075), transparent 42%),
+    var(--beit-obsidian);
+}
+
+/* Header: quieter glass, thinner gold rule, more breathing room. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] > [data-crystal-bar] {
+  border-radius: 0 0 18px 18px !important;
+  border-bottom-width: 1px !important;
+  backdrop-filter: blur(22px) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(125%) !important;
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.38),
+    inset 0 -1px 0 rgba(216, 193, 141, 0.28) !important;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] {
+  gap: 5px !important;
+  padding-inline: 5px !important;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button {
+  min-height: 34px;
+  letter-spacing: 0.005em;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease !important;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button[aria-pressed="true"],
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button[aria-current="page"] {
+  box-shadow: inset 0 -2px 0 var(--beit-gold-soft) !important;
+}
+
+/* The folio gets a restrained parchment surround, not a competing frame. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] #talmud-daf-folio-anchor {
+  scroll-padding-block: 18px;
+  scrollbar-gutter: stable;
+}
+
+[data-talmud-app][data-study-design="hybrid-beit-midras"] #talmud-daf-folio-anchor > :is(img, canvas, iframe) {
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+/* Dock: visually lighter and less tall; preserve every existing control. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] [data-modern-dock] > div:not([data-dock-search-slot="true"]):not([data-talmud-nav-shell="true"]):not([data-global-bottom-sheet-stage="true"]) {
+  border-radius: 16px 16px 0 0 !important;
+  box-shadow:
+    0 -8px 26px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(216, 193, 141, 0.18) !important;
+  backdrop-filter: blur(18px) saturate(118%);
+  -webkit-backdrop-filter: blur(18px) saturate(118%);
+}
+
+.dark [data-talmud-app][data-study-design="hybrid-beit-midras"] [data-modern-dock] > div:not([data-dock-search-slot="true"]):not([data-talmud-nav-shell="true"]):not([data-global-bottom-sheet-stage="true"]) {
+  background: linear-gradient(180deg, rgba(24, 29, 38, 0.94), rgba(12, 15, 21, 0.98)) !important;
+  border-color: rgba(185, 149, 80, 0.32) !important;
+}
+
+/* Focus remains visible and elegant for keyboard and assistive navigation. */
+[data-talmud-app][data-study-design="hybrid-beit-midras"] :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--beit-gold-soft);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(185, 149, 80, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] > [data-crystal-bar] {
+    border-radius: 0 0 14px 14px !important;
+  }
+  [data-talmud-app][data-study-design="hybrid-beit-midras"] [data-top-header-scroll] button {
+    min-height: 32px;
+  }
+}
