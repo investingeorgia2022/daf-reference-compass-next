@@ -87,36 +87,40 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
     return 'ashkenazi';
   }
   if (
-    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
+    /beit yosef|yalkut yosef|yabia omer|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
       ref,
     )
   ) {
     return 'sephardic';
+  }
+  // The Mechaber's base Shulchan Arukh text is a shared foundational code;
+  // do not infer Sephardic tradition from the work title alone.
+  if (/shulchan aru?kh|shulhan aru?kh|שולחן ערוך|שו["״]ע/i.test(ref)) {
+    return 'general';
   }
   return 'general';
 }
 
 export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingKind {
   const clean = (raw || '').toLowerCase();
-  if (
-    clean === 'din' ||
-    clean === 'minhag' ||
-    clean === 'segulah' ||
-    clean === 'practice' ||
-    clean === 'disputed' ||
-    clean === 'aggadah' ||
-    clean === 'commentary'
-  ) {
+  // Preserve explicitly curated non-din labels before applying work-based defaults.
+  if (clean === 'minhag' || clean === 'segulah' || clean === 'practice' ||
+      clean === 'disputed' || clean === 'aggadah' || clean === 'commentary') {
     return clean;
   }
   if (/machloket|disput|מחלוקת/i.test(ref)) return 'disputed';
   if (/segul|סגול/i.test(ref)) return 'segulah';
   if (/minhag|מנהג/i.test(ref)) return 'minhag';
-  if (/shulchan aru?kh|mishnah berurah|eliy?ah?u?\s+rabbah|elia\s+rabbah|kaf ha-?chay?im|mishneh torah|rambam|tur|arukh hashulchan|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(ref)) {
+  // Nosei keilim are commentaries; a work title alone does not make every
+  // passage a binding din. Passage-level metadata may still label a specific ruling.
+  if (/mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|kaf ha-?chay?im|magen avraham|\btaz\b|\bshach\b|arukh hashulchan/i.test(ref)) {
+    return 'commentary';
+  }
+  if (/shulchan aru?kh|mishneh torah|rambam|\btur\b|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(ref)) {
     return 'din';
   }
   if (/zohar|tikunei|etz chayim|kabbal/i.test(ref)) return 'commentary';
-  return 'commentary';
+  return clean === 'din' ? 'din' : 'commentary';
 }
 
 /**
