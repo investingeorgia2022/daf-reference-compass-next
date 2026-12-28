@@ -153,6 +153,28 @@ describe('Sefaria commentary source text disclosure', () => {
     expect(analyzeButtons[1]).toBeDisabled();
   });
 
+  it('compares the active Gemara segment with selected linked commentary and excludes metadata-only links', async () => {
+    render(
+      <DafSefariaSlideUpDrawer
+        request={{ ref: 'Berakhot 2a' }}
+        isDark={true}
+        onClose={vi.fn()}
+        onOpenFullSefaria={vi.fn()}
+      />
+    );
+
+    const compareButtons = await screen.findAllByRole('button', { name: 'შედარება +' });
+    expect(compareButtons).toHaveLength(1);
+    fireEvent.click(compareButtons[0]);
+
+    const comparison = await screen.findByTestId('sefaria-source-comparison');
+    expect(comparison).toHaveTextContent('Berakhot 2a:1');
+    expect(comparison).toHaveTextContent('מאימתי קורין את שמע בערבית');
+    expect(comparison).toHaveTextContent('Rashi on Berakhot 2a:1');
+    expect(comparison).toHaveTextContent('מאימתי קורין את שמע');
+    expect(comparison).not.toHaveTextContent('Tosafot on Berakhot 2a:1');
+  });
+
   it('keeps the linked English source collapsed until explicitly requested', async () => {
     render(
       <DafSefariaSlideUpDrawer
