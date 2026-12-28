@@ -237,7 +237,7 @@ interface DafSefariaSlideUpDrawerProps {
   isChavrutaOpen?: boolean;
   onClose: () => void;
   onOpenFullSefaria: (ref: string) => void;
-  onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;
+  onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;\n  onAnalyzeCommentary?: (item: SefariaLinkItem) => void;
 }
 
 const LINK_FILTER_TABS: Array<{ id: 'all' | 'Commentary' | 'Talmud' | 'Halakhah' | 'Tanakh'; label: string }> = [
@@ -1019,6 +1019,15 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                                   >
                                     გახსნა
                                   </button>
+                                  {onAnalyzeCommentary && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onAnalyzeCommentary(item)}
+                                      className="px-2 py-1 rounded-md border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-[10.5px] font-bold cursor-pointer hover:bg-amber-500/20"
+                                    >
+                                      AI ანალიზი
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {
