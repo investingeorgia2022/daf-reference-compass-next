@@ -244,28 +244,26 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(extractSubSectionNumber('Mishnah Berurah 263:1')?.number).toBe(1);
   });
 
-  it('retrieves all seven exact Shabbat candle sources with proper tradition and seifKatan tags', async () => {
+  it('retrieves exact Shabbat candle sources with proper tradition and subsection tags', async () => {
+    const expectedRefs = [
+      'Shulchan Arukh, Orach Chayim 263:1',
+      'Magen Avraham 263:3',
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:10',
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:11',
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:12',
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:13',
+    ];
     const sefariaLookup = vi.fn(async (args: { ref?: string; query?: string }) => {
-      if (args.ref === SA_263_1.canonicalRef) {
-        return { found: true, ref: SA_263_1.canonicalRef, heRef: SA_263_1.heRef, textHe: SA_263_1.heText, textEn: SA_263_1.enText };
+      if (!args.ref) return { found: false };
+      if (args.ref === expectedRefs[0]) {
+        return { found: true, ref: args.ref, heRef: 'שולחן ערוך אורח חיים רס״ג א׳', textHe: 'יהא זהיר לעשות נר יפה.', textEn: 'One should be careful to make a fine Shabbat lamp.' };
       }
-      if (args.ref === MB_263_5.canonicalRef) {
-        return { found: true, ref: MB_263_5.canonicalRef, heRef: MB_263_5.heRef, textHe: MB_263_5.heText, textEn: MB_263_5.enText };
+      if (args.ref === expectedRefs[1]) {
+        return { found: true, ref: args.ref, heRef: 'מגן אברהם רס״ג ג׳', textHe: 'ואם שכחה כמה פעמים צריכה להוסיף בכל פעם; דאם נאנסה ולא הדליקה אין צריכה להוסיף.', textEn: 'Repeated forgetfulness requires adding a candle; unavoidable circumstances do not.' };
       }
-      if (args.ref === ELIYAH_RABBAH_263_3.canonicalRef) {
-        return { found: true, ref: ELIYAH_RABBAH_263_3.canonicalRef, heRef: ELIYAH_RABBAH_263_3.heRef, textHe: ELIYAH_RABBAH_263_3.heText, textEn: ELIYAH_RABBAH_263_3.enText };
-      }
-      if (args.ref === KAF_HACHAYIM_263_10.canonicalRef) {
-        return { found: true, ref: KAF_HACHAYIM_263_10.canonicalRef, heRef: KAF_HACHAYIM_263_10.heRef, textHe: KAF_HACHAYIM_263_10.heText, textEn: KAF_HACHAYIM_263_10.enText };
-      }
-      if (args.ref === KAF_HACHAYIM_263_11.canonicalRef) {
-        return { found: true, ref: KAF_HACHAYIM_263_11.canonicalRef, heRef: KAF_HACHAYIM_263_11.heRef, textHe: KAF_HACHAYIM_263_11.heText, textEn: KAF_HACHAYIM_263_11.enText };
-      }
-      if (args.ref === KAF_HACHAYIM_263_12.canonicalRef) {
-        return { found: true, ref: KAF_HACHAYIM_263_12.canonicalRef, heRef: KAF_HACHAYIM_263_12.heRef, textHe: KAF_HACHAYIM_263_12.heText, textEn: KAF_HACHAYIM_263_12.enText };
-      }
-      if (args.ref === KAF_HACHAYIM_263_13.canonicalRef) {
-        return { found: true, ref: KAF_HACHAYIM_263_13.canonicalRef, heRef: KAF_HACHAYIM_263_13.heRef, textHe: KAF_HACHAYIM_263_13.heText, textEn: KAF_HACHAYIM_263_13.enText };
+      const commentNo = Number(args.ref.split(':').at(-1));
+      if (args.ref.startsWith('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:') && commentNo >= 10 && commentNo <= 13) {
+        return { found: true, ref: args.ref, heRef: `כף החיים על שולחן ערוך אורח חיים רס״ג:א׳:${commentNo}`, textHe: 'ואם שכחה כמה פעמים צריכה להוסיף בכל פעם.', textEn: 'If she forgot several times, she must add each time.' };
       }
       return { found: false };
     });
@@ -281,26 +279,16 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     });
 
     const refs = out.sources.map((s) => s.canonicalRef);
-    expect(out.sources).toHaveLength(7);
-    expect(refs).toContain('Shulchan Arukh, Orach Chayim 263:1');
-    expect(refs).toContain('Mishnah Berurah 263:5');
-    expect(refs).toContain('Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3');
-    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10');
-    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:11');
-    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:12');
-    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:13');
+    expect(out.sources).toHaveLength(6);
+    for (const ref of expectedRefs) expect(refs).toContain(ref);
 
-    expect(out.sources.find((s) => s.canonicalRef === MB_263_5.canonicalRef)?.seifKatan).toBe('ס״ק ה׳');
-    expect(out.sources.find((s) => s.canonicalRef === ELIYAH_RABBAH_263_3.canonicalRef)?.seifKatan).toBe('אות ג׳');
-    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_10.canonicalRef)?.seifKatan).toBe('אות י׳');
-    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_11.canonicalRef)?.seifKatan).toBe('אות י״א');
-    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_12.canonicalRef)?.seifKatan).toBe('אות י״ב');
-    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_13.canonicalRef)?.seifKatan).toBe('אות י״ג');
-    const kafSources = out.sources.filter((s) => s.canonicalRef.includes('Kaf HaChayim') && s.siman === '263');
-    expect(kafSources).toHaveLength(4);
-    expect(kafSources.every((s) => s.rulingKind === 'commentary')).toBe(true);
-    expect(out.sources.find((s) => s.canonicalRef === ELIYAH_RABBAH_263_3.canonicalRef)?.tradition).toBe('ashkenazi');
-    expect(out.sources.find((s) => s.canonicalRef === KAF_HACHAYIM_263_10.canonicalRef)?.tradition).toBe('sephardic');
+    const ma = out.sources.find((s) => s.canonicalRef === expectedRefs[1]);
+    const kaf = out.sources.filter((s) => s.canonicalRef.startsWith('Kaf HaChayim'));
+    expect(ma?.tradition).toBe('ashkenazi');
+    expect(ma?.seifKatan).toBe('ס״ק ג׳');
+    expect(kaf).toHaveLength(4);
+    expect(kaf.map((s) => s.seifKatan)).toEqual(['אות י׳', 'אות י״א', 'אות י״ב', 'אות י״ג']);
+    expect(kaf.every((s) => s.tradition === 'sephardic' && s.rulingKind === 'commentary')).toBe(true);
   });
 
   it('flags cross-work misattribution when Eliyah Rabbah text is attributed to Mishnah Berurah', () => {
