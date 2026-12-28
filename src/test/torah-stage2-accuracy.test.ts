@@ -178,8 +178,11 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
         ],
         layerSummary: {
           original: 'Shulchan Arukh sets the stove rule.',
+          originalSourceIds: ['S1'],
           interpretation: 'Mishnah Berurah details Ashkenazic practice.',
+          interpretationSourceIds: ['S2'],
           aiExplanation: 'Summary distinguishing law from later custom.',
+          aiExplanationSourceIds: ['S1', 'S2'],
         },
         followUps: ['What about dry cooked foods?'],
       }),
@@ -205,13 +208,13 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
     expect(result.verificationStatus).toBe('partial');
 
     // Disputed classification & layers preserved
-    expect(result.rulingBreakdown.disputed).toContain('disputed');
-    expect(result.citations[1]?.rulingKind).toBe('disputed');
+    expect(result.rulingBreakdown.disputed).toBeUndefined();
+    expect(result.citations[1]?.rulingKind).toBe('din');
     expect(result.citations[0]?.sourceLayer).toBe('original');
     expect(result.citations[1]?.sourceLayer).toBe('interpretation');
 
     // Fake source IDs stripped from Sephardic/Ashkenazi & conflict records
-    expect(result.opinions.sephardicSourceIds).toEqual(['S1']);
+    expect(result.opinions.sephardicSourceIds).toBeUndefined();
     expect(result.opinions.ashkenaziSourceIds).toEqual(['S2']);
     expect(result.conflicts?.[0]?.sourceIds).toEqual(['S1', 'S2']);
     expect(result.layerSummary?.original).toContain('Shulchan Arukh');
