@@ -659,6 +659,9 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
     expect(prompt).toContain('dividing the same oil');
     expect(prompt).toContain('AUTHOR VS QUOTED AUTHORITY');
     expect(prompt).toContain('TRANSMITTED OPINIONS & COMMUNITY SCOPE');
+    expect(prompt).toContain('SOURCE-LINKED BREAKDOWN');
+    expect(prompt).toContain('dinSourceIds');
+    expect(prompt).toContain('minhagSourceIds');
     expect(prompt).toContain('Do not turn a transmitted view into the retrieved author');
     expect(prompt).toContain('Do not infer a Sephardic/Ashkenazic community-wide practice from one individual authority');
     expect(prompt).toContain('reportedAuthority');
