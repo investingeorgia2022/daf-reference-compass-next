@@ -30,7 +30,7 @@ export function cleanText(value) {
   return flattenText(value).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&').replace(/&#39;|&apos;/gi, "'").replace(/&quot;/gi, '"')
     .replace(/[\t\r ]+/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n')
-    .replace(/\n{3,}/g, '\n\n').trim().slice(0, 2400);
+    .replace(/\n{3,}/g, '\n\n').trim();
 }
 export function validEmbedding(values) {
   let parsed = values;
