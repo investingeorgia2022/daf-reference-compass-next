@@ -130,6 +130,12 @@ export interface VerifiedTorahCitation {
 }
 
 export interface TorahOpinionEntry {
+  /** Verified author of the retrieved work; distinct from any authority quoted inside it. */
+  sourceAuthor?: string | undefined;
+  /** Another authority explicitly named in the retrieved passage and text-matched by the validator. */
+  reportedAuthority?: string | undefined;
+  /** Whether reportedAuthority was found verbatim/normalized in the retrieved passage. */
+  reportedAuthorityVerified?: boolean | undefined;
   authority: string;
   workTitle: string;
   location: string;
