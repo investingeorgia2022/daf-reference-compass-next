@@ -508,6 +508,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const onKickedRef = useRef(options.onKicked);
   const onCredentialsRefreshedRef = useRef(options.onCredentialsRefreshed);
   const remoteAudioContainerRef = useRef<HTMLDivElement | null>(null);
+  const mediaDeviceRefreshVersionRef = useRef(0);
   const selectedAudioInputIdRef = useRef<string>(selectedAudioInputId);
   const selectedVideoInputIdRef = useRef<string>(selectedVideoInputId);
 
@@ -765,8 +766,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
   const refreshMediaDevices = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    const refreshVersion = ++mediaDeviceRefreshVersionRef.current;
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
+      // Rapid plug/unplug events can resolve enumeration out of order. Only
+      // the newest snapshot may change selected devices or active media state.
+      if (refreshVersion !== mediaDeviceRefreshVersionRef.current) return;
       const audios = devices.filter((d) => d.kind === 'audioinput');
       const videos = devices.filter((d) => d.kind === 'videoinput');
       setAvailableAudioInputs(audios);
@@ -862,6 +867,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     void refreshMediaDevices();
 
     return () => {
+      mediaDeviceRefreshVersionRef.current += 1;
       mediaDevices.removeEventListener?.('devicechange', handleDeviceChange);
       if (!mediaDevices.addEventListener && mediaDevices.ondevicechange === handleDeviceChange) {
         mediaDevices.ondevicechange = null;
