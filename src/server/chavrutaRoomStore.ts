@@ -166,7 +166,7 @@ function isDurableObjectNamespaceLike(candidate: unknown): boolean {
 /**
  * Syncs whitelisted Cloudflare Worker `env` bindings onto a global fallback map
  * so server API routes and WS upgrade handlers share the exact same runtime configuration,
- * while preserving non-string `CHAVRUTA_ROOMS` and `AI` bindings separately.
+ * while preserving the non-string `CHAVRUTA_ROOMS` binding separately.
  */
 export function registerChavrutaRuntimeEnv(env: unknown): void {
   if (!env || typeof env !== 'object') return;
