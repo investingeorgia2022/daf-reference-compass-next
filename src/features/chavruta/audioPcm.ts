@@ -130,20 +130,35 @@ export async function startMicPcmCapture(callbacks: {
     },
   });
 
-  const AudioCtxCtor =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtxCtor) {
+  let audioCtx: AudioContext | null = null;
+  let source: MediaStreamAudioSourceNode | null = null;
+  try {
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtxCtor) {
+      throw new Error('Web Audio API is unavailable in this browser.');
+    }
+
+    audioCtx = new AudioCtxCtor({ sampleRate: MIC_TARGET_SAMPLE_RATE });
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume();
+    }
+    source = audioCtx.createMediaStreamSource(stream);
+  } catch (err) {
     stream.getTracks().forEach((track) => track.stop());
-    throw new Error('Web Audio API is unavailable in this browser.');
+    if (audioCtx && audioCtx.state !== 'closed') {
+      await captureAudioCtx.close().catch(() => undefined);
+    }
+    const wrapped =
+      err instanceof Error ? err : new Error('Failed to initialize microphone audio.');
+    callbacks.onError?.(wrapped);
+    throw wrapped;
   }
 
-  const audioCtx = new AudioCtxCtor({ sampleRate: MIC_TARGET_SAMPLE_RATE });
-  if (audioCtx.state === 'suspended') {
-    await audioCtx.resume();
-  }
-
-  const source = audioCtx.createMediaStreamSource(stream);
+  // The initialization guard above guarantees both resources are available.
+  const captureAudioCtx = audioCtx;
+  const captureSource = source;
   let pending = new Float32Array(0);
   let workletNode: AudioWorkletNode | null = null;
   let scriptNode: ScriptProcessorNode | null = null;
@@ -153,7 +168,7 @@ export async function startMicPcmCapture(callbacks: {
 
   const pushSamples = (raw: Float32Array) => {
     if (stopped || raw.length === 0) return;
-    const resampled = downsampleFloat32(raw, audioCtx.sampleRate, MIC_TARGET_SAMPLE_RATE);
+    const resampled = downsampleFloat32(raw, captureAudioCtx.sampleRate, MIC_TARGET_SAMPLE_RATE);
     if (resampled.length === 0) return;
 
     const merged = new Float32Array(pending.length + resampled.length);
@@ -173,37 +188,37 @@ export async function startMicPcmCapture(callbacks: {
   };
 
   try {
-    if (typeof AudioWorkletNode !== 'undefined' && audioCtx.audioWorklet) {
+    if (typeof AudioWorkletNode !== 'undefined' && captureAudioCtx.audioWorklet) {
       const blob = new Blob([PCM_CAPTURE_WORKLET_CODE], { type: 'application/javascript' });
       workletBlobUrl = URL.createObjectURL(blob);
-      await audioCtx.audioWorklet.addModule(workletBlobUrl);
-      workletNode = new AudioWorkletNode(audioCtx, 'chavruta-pcm-capture');
+      await captureAudioCtx.audioWorklet.addModule(workletBlobUrl);
+      workletNode = new AudioWorkletNode(captureAudioCtx, 'chavruta-pcm-capture');
       workletNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (event.data instanceof Float32Array) {
           pushSamples(event.data);
         }
       };
       // Route through a zero-gain node so worklet pulls audio without feedback.
-      silentGain = audioCtx.createGain();
+      silentGain = captureAudioCtx.createGain();
       silentGain.gain.value = 0;
-      source.connect(workletNode);
+      captureSource.connect(workletNode);
       workletNode.connect(silentGain);
-      silentGain.connect(audioCtx.destination);
+      silentGain.connect(captureAudioCtx.destination);
     } else {
-      scriptNode = audioCtx.createScriptProcessor(2048, 1, 1);
+      scriptNode = captureAudioCtx.createScriptProcessor(2048, 1, 1);
       scriptNode.onaudioprocess = (event: AudioProcessingEvent) => {
         pushSamples(event.inputBuffer.getChannelData(0));
       };
-      silentGain = audioCtx.createGain();
+      silentGain = captureAudioCtx.createGain();
       silentGain.gain.value = 0;
-      source.connect(scriptNode);
+      captureSource.connect(scriptNode);
       scriptNode.connect(silentGain);
-      silentGain.connect(audioCtx.destination);
+      silentGain.connect(captureAudioCtx.destination);
     }
   } catch (err) {
     stream.getTracks().forEach((track) => track.stop());
     if (workletBlobUrl) URL.revokeObjectURL(workletBlobUrl);
-    await audioCtx.close().catch(() => undefined);
+    await captureAudioCtx.close().catch(() => undefined);
     const wrapped = err instanceof Error ? err : new Error('Failed to start microphone worklet.');
     callbacks.onError?.(wrapped);
     throw wrapped;
@@ -223,7 +238,7 @@ export async function startMicPcmCapture(callbacks: {
           scriptNode.disconnect();
         }
         if (silentGain) silentGain.disconnect();
-        source.disconnect();
+        captureSource.disconnect();
       } catch {
         // Ignore disconnect errors on already-torn-down nodes
       }
@@ -232,7 +247,7 @@ export async function startMicPcmCapture(callbacks: {
         workletBlobUrl = null;
       }
       stream.getTracks().forEach((track) => track.stop());
-      await audioCtx.close().catch(() => undefined);
+      await captureAudioCtx.close().catch(() => undefined);
     },
   };
 }
