@@ -4,6 +4,7 @@ import {
   classifySourceLayer,
   computeAuthorityRank,
   extractCandidateRefs,
+  normalizeHebrewHalachaRefs,
   normalizeTradition,
   retrieveVerifiedTorahSources,
   sortSourcesByAuthority,
@@ -246,5 +247,120 @@ describe('Stage 2 — citation stripping, 5-way classification, conflicts & laye
     expect(prompt).toContain('conflicts');
     expect(prompt).toContain('clarificationQuestion');
     expect(prompt).toContain('layer=original | rank=60');
+  });
+});
+
+describe('Hebrew halacha citation normalization & Kaf HaChayim structure', () => {
+  it('preserves explicit siman-only Hebrew citations without inventing ":1"', () => {
+    const simanOnlyCases: ReadonlyArray<[string, string]> = [
+      ['שולחן ערוך, אורח חיים, סימן רס״ג', 'Shulchan Arukh, Orach Chayim 263'],
+      ['שולחן ערוך אורח חיים סימן תקע״ה', 'Shulchan Arukh, Orach Chayim 575'],
+      ['שו״ע או״ח סי׳ רס״ג', 'Shulchan Arukh, Orach Chayim 263'],
+      ['שולחן ערוך יורה דעה סימן פ״ז', 'Shulchan Arukh, Yoreh Deah 87'],
+      ['שולחן ערוך אבן העזר סימן ס״א', 'Shulchan Arukh, Even HaEzer 61'],
+      ['שולחן ערוך חושן משפט סימן א׳', 'Shulchan Arukh, Choshen Mishpat 1'],
+      ['שולחן ערוך, אורח חיים, סימן 263', 'Shulchan Arukh, Orach Chayim 263'],
+    ];
+
+    for (const [input, expected] of simanOnlyCases) {
+      const normalized = normalizeHebrewHalachaRefs(input);
+      expect(normalized, `Unexpected normalization for "${input}"`).toBe(expected);
+      expect(normalized, `Must not invent ":1" for "${input}"`).not.toMatch(/:\d+/);
+      expect(extractCandidateRefs(input), `Unexpected candidates for "${input}"`).toEqual([
+        expected,
+      ]);
+    }
+  });
+
+  it('parses explicit siman + seif citations accurately', () => {
+    const simanSeifCases: ReadonlyArray<[string, string]> = [
+      ['שולחן ערוך, אורח חיים, סימן רס״ג סעיף א׳', 'Shulchan Arukh, Orach Chayim 263:1'],
+      ['שולחן ערוך, אורח חיים, סימן רס״ג סעיף ג׳', 'Shulchan Arukh, Orach Chayim 263:3'],
+      ['שולחן ערוך, אורח חיים, סימן תקע״ה סעיף א׳', 'Shulchan Arukh, Orach Chayim 575:1'],
+      ['שולחן ערוך אורח חיים רס״ג:ג׳', 'Shulchan Arukh, Orach Chayim 263:3'],
+      ['שולחן ערוך, אורח חיים, סימן 263 סעיף 4', 'Shulchan Arukh, Orach Chayim 263:4'],
+      ['שולחן ערוך אורח חיים רנ״ג:ה׳', 'Shulchan Arukh, Orach Chayim 253:5'],
+    ];
+
+    for (const [input, expected] of simanSeifCases) {
+      expect(normalizeHebrewHalachaRefs(input), `Failed for "${input}"`).toBe(expected);
+      expect(extractCandidateRefs(input), `Candidates failed for "${input}"`).toEqual([expected]);
+    }
+  });
+
+  it('handles Hebrew punctuation, quotes, prefixes, and spacing variants', () => {
+    expect(normalizeHebrewHalachaRefs('שולחן ערוך,  אורח חיים ,  סימן  רס"ג ,  סעיף  ב\'')).toBe(
+      'Shulchan Arukh, Orach Chayim 263:2',
+    );
+    expect(normalizeHebrewHalachaRefs('שו"ע או"ח סי\' רס"ג סע\' ג\'')).toBe(
+      'Shulchan Arukh, Orach Chayim 263:3',
+    );
+    expect(normalizeHebrewHalachaRefs('שולחן ערוך אורח חיים רס״ג : ד׳')).toBe(
+      'Shulchan Arukh, Orach Chayim 263:4',
+    );
+    expect(extractCandidateRefs('מה הדין בשולחן ערוך, אורח חיים, סימן רס״ג?')).toEqual([
+      'Shulchan Arukh, Orach Chayim 263',
+    ]);
+    expect(extractCandidateRefs('עיין שולחן ערוך, אורח חיים, סימן רס״ג.')).toEqual([
+      'Shulchan Arukh, Orach Chayim 263',
+    ]);
+  });
+
+  it('leaves incomplete, out-of-range, or ambiguous citations unresolved without fabricating refs', () => {
+    const unresolvedCases = [
+      'שולחן ערוך, אורח חיים, סימן',
+      'שולחן ערוך, אורח חיים, סימן רס״ג סעיף',
+      'שולחן ערוך, אורח חיים, סימן רס״ג:',
+      'שולחן ערוך, אורח חיים, סימן רס״ג: ',
+      'שולחן ערוך, אורח חיים, סימן רס״ג סעיף קטן ה׳',
+      'שולחן ערוך, אורח חיים, סימן רס״ג סעיף א׳–ב׳',
+      'שולחן ערוך, אורח חיים, סימן רס״ג–רס״ד',
+      'שולחן ערוך, אורח חיים, סימן ???',
+      'שולחן ערוך, אורח חיים',
+      'שולחן ערוך, אורח חיים, סימן תת״ן',
+      'כף החיים, אורח חיים, סימן רס״ג אות',
+    ];
+
+    for (const input of unresolvedCases) {
+      expect(normalizeHebrewHalachaRefs(input), `Should stay unresolved: "${input}"`).toBe(input);
+      expect(extractCandidateRefs(input), `Must not fabricate ref for: "${input}"`).toEqual([]);
+    }
+
+    // Tolerant Hebrew Bavli fallback must not capture halacha fragments either
+    expect(extractCandidateRefs('סימן רס״ג א')).toEqual([]);
+    expect(extractCandidateRefs('סעיף רס״ג א')).toEqual([]);
+  });
+
+  it('uses verified 2-segment Sefaria Kaf HaChayim format (siman:ot), never siman:1:ot', () => {
+    // Verified against Sefaria /api/v2/index/Kaf_HaChayim_on_Shulchan_Arukh,_Orach_Chayim:
+    // schema.sectionNames = ['Siman', 'Seif Katan', 'Paragraph'] (depth 3).
+    // "263:10" returns אות י׳ text; "263:1:10" returns empty text.
+    const khWithOt = 'כף החיים, אורח חיים, סימן רס״ג אות י׳';
+    expect(normalizeHebrewHalachaRefs(khWithOt)).toBe(
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
+    );
+    expect(normalizeHebrewHalachaRefs(khWithOt)).not.toContain('263:1:10');
+    expect(extractCandidateRefs(khWithOt)).toEqual([
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
+    ]);
+
+    expect(normalizeHebrewHalachaRefs('כף החיים על שולחן ערוך, אורח חיים, סימן רס״ג, אות י׳')).toBe(
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
+    );
+    expect(normalizeHebrewHalachaRefs('כף החיים או״ח סי׳ רס״ג:י׳')).toBe(
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
+    );
+    // Siman-only Kaf HaChayim must not invent ":1"
+    expect(normalizeHebrewHalachaRefs('כף החיים, אורח חיים, סימן רס״ג')).toBe(
+      'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263',
+    );
+
+    const paired263 = buildPairedTraditionRefs(
+      ['Shulchan Arukh, Orach Chayim 263:1'],
+      'Shabbat candles OC 263:1',
+      'halacha',
+    );
+    expect(paired263).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10');
+    expect(paired263).not.toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:10');
   });
 });

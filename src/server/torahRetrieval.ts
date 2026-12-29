@@ -257,8 +257,8 @@ const HEBREW_GEMATRIA_VALUES: Readonly<Record<string, number>> = {
   ק: 100, ר: 200, ש: 300, ת: 400,
 };
 
-function convertHebrewNumeral(raw: string): number | null {
-  const cleaned = raw.replace(/["״׳'\s]/g, '');
+function convertHebrewNumeral(raw: string, max = 250): number | null {
+  const cleaned = raw.replace(/["״׳'”’\s]/g, '');
   if (!cleaned || cleaned.length > 4) return null;
   let total = 0;
   for (const ch of cleaned) {
@@ -266,12 +266,129 @@ function convertHebrewNumeral(raw: string): number | null {
     if (!val) return null;
     total += val;
   }
-  return total > 0 && total <= 250 ? total : null;
+  return total > 0 && total <= max ? total : null;
 }
 
-/** Normalizes Georgian/Hebrew canonical tractate & Tanakh citations (preserving unknown words untouched). */
-function normalizeMultilingualRefs(raw: string): string {
+const HALACHA_NON_NUMERAL_WORDS = new Set([
+  'סימן', 'סי', 'סעיף', 'סע', 'אות', 'סק', 'אורח', 'חיים', 'יורה', 'דעה',
+  'אבן', 'העזר', 'חושן', 'משפט', 'שולחן', 'ערוך', 'שו', 'כף', 'משנה', 'ברורה',
+  'וכו', 'על', 'של', 'בהגה', 'שם', 'דף', 'פרק', 'הלכה', 'הלכות', 'כל', 'גם',
+  'לא', 'זה', 'זאת', 'הוא', 'היא', 'מה', 'אל', 'אם', 'או', 'רק', 'עד', 'בין',
+  'אחר', 'קודם', 'שבת', 'דין', 'כאן', 'קטן',
+]);
+
+function parseHalachaNumber(raw: string, max: number): number | null {
+  const cleaned = raw.replace(/["״׳'”’\s]/g, '');
+  if (!cleaned || HALACHA_NON_NUMERAL_WORDS.has(cleaned)) return null;
+  if (/^\d{1,4}$/.test(cleaned)) {
+    const num = Number(cleaned);
+    return Number.isInteger(num) && num >= 1 && num <= max ? num : null;
+  }
+  return convertHebrewNumeral(cleaned, max);
+}
+
+const HEBREW_HALACHA_SECTIONS: ReadonlyArray<{
+  patternSource: string;
+  canonical: 'Orach Chayim' | 'Yoreh Deah' | 'Even HaEzer' | 'Choshen Mishpat';
+  maxSiman: number;
+}> = [
+  { patternSource: 'אורח\\s+חיים|או["״׳\'”’]?ח', canonical: 'Orach Chayim', maxSiman: 697 },
+  { patternSource: 'יורה\\s+דעה|יו["״׳\'”’]?ד', canonical: 'Yoreh Deah', maxSiman: 403 },
+  { patternSource: 'אבן\\s+העזר|אה["״׳\'”’]?ע', canonical: 'Even HaEzer', maxSiman: 178 },
+  { patternSource: 'חושן\\s+משפט|חו["״׳\'”’]?מ', canonical: 'Choshen Mishpat', maxSiman: 427 },
+];
+
+/**
+ * Normalizes Hebrew Shulchan Arukh and Kaf HaChayim citations conservatively:
+ * - Preserves siman-only citations (e.g. "שולחן ערוך, אורח חיים, סימן רס״ג" -> "Shulchan Arukh, Orach Chayim 263") without inventing ":1".
+ * - Emits "siman:seif" only when an explicit seif is present and cleanly parsed.
+ * - Uses Sefaria's verified 2-segment Kaf HaChayim format ("siman:ot", schema: [Siman, Seif Katan, Paragraph]), never "siman:1:ot".
+ * - Leaves incomplete, ranged, or ambiguous citations unresolved (unchanged).
+ */
+export function normalizeHebrewHalachaRefs(raw: string): string {
+  const numTok = '[\\u0590-\\u05FF"״׳\'”’\\d]{1,6}';
+  const sep = '(?:\\s*,\\s*|\\s+)';
+  const simanLabel = '(?:סימן|סי["״׳\'”’]?)(?![\\u0590-\\u05FF])(?:\\s*[:,]?\\s*|\\s+)';
+  const tailRe = (subLabelSource: string) =>
+    `(?:(\\s*:\\s*)(${numTok})?(?![\\u0590-\\u05FF\\d])|${sep}(${subLabelSource})(?:\\s+(${numTok})(?![\\u0590-\\u05FF\\d]))?)?(\\s*[-–—]\\s*[\\u0590-\\u05FF\\d])?`;
+
+  const applyRule = (
+    input: string,
+    workPrefixSource: string,
+    canonicalPrefix: string,
+    subLabelSource: string,
+    section: (typeof HEBREW_HALACHA_SECTIONS)[number],
+    rejectSmallSeif: boolean,
+  ): string => {
+    const re = new RegExp(
+      `(?<![\\u0590-\\u05FF])([ובלכמה]?)${workPrefixSource}${sep}(?:${section.patternSource})${sep}(?:${simanLabel})?(${numTok})(?![\\u0590-\\u05FF\\d])${tailRe(subLabelSource)}`,
+      'g',
+    );
+    return input.replace(
+      re,
+      (
+        full,
+        leadPrefix: string,
+        simanRaw: string,
+        colonSep: string | undefined,
+        colonNumRaw: string | undefined,
+        subLabel: string | undefined,
+        subNumRaw: string | undefined,
+        rangeTail: string | undefined,
+      ) => {
+        const siman = parseHalachaNumber(simanRaw, section.maxSiman);
+        if (siman === null) return full;
+        // Leave ranges (e.g. "סימן רס״ג–רס״ד" or "סעיף א׳–ב׳") unresolved rather than truncating to a single section.
+        if (rangeTail) return full;
+
+        const outLead = leadPrefix ? `${leadPrefix} ` : '';
+
+        // Explicit colon form (e.g. "רס״ג:א׳" or "רס״ג : ג׳")
+        if (colonSep !== undefined) {
+          if (!colonNumRaw) return full;
+          const subNum = parseHalachaNumber(colonNumRaw, 99);
+          if (subNum === null) return full;
+          return `${outLead}${canonicalPrefix} ${section.canonical} ${siman}:${subNum}`;
+        }
+
+        // Explicit sub-section keyword (e.g. "סעיף א׳" / "אות י׳")
+        if (subLabel !== undefined) {
+          if (rejectSmallSeif && /^סעיף\s+קטן/.test(subLabel)) return full;
+          if (!subNumRaw) return full;
+          const subNum = parseHalachaNumber(subNumRaw, 99);
+          if (subNum === null) return full;
+          return `${outLead}${canonicalPrefix} ${section.canonical} ${siman}:${subNum}`;
+        }
+
+        return `${outLead}${canonicalPrefix} ${section.canonical} ${siman}`;
+      },
+    );
+  };
+
   let out = raw;
+  const kafWorkPrefix = 'כף\\s+החיים(?:\\s+על\\s+(?:שולחן\\s+ערוך|שו["״׳\'”’]?ע))?';
+  const saWorkPrefix = '(?:שולחן\\s+ערוך|שו["״׳\'”’]?ע)';
+  const kafSubLabel = 'אות|ס["״׳\'”’]?ק|סעיף\\s+קטן';
+  const saSubLabel = 'סעיף\\s+קטן|סעיף|סע["״׳\'”’]?|ס["׳’]';
+
+  for (const section of HEBREW_HALACHA_SECTIONS) {
+    // Run Kaf HaChayim before Shulchan Arukh so "כף החיים על שולחן ערוך ..." keeps its commentator prefix.
+    out = applyRule(
+      out,
+      kafWorkPrefix,
+      'Kaf HaChayim on Shulchan Arukh,',
+      kafSubLabel,
+      section,
+      false,
+    );
+    out = applyRule(out, saWorkPrefix, 'Shulchan Arukh,', saSubLabel, section, true);
+  }
+  return out;
+}
+
+/** Normalizes Georgian/Hebrew canonical tractate, halacha & Tanakh citations (preserving unknown words untouched). */
+function normalizeMultilingualRefs(raw: string): string {
+  let out = normalizeHebrewHalachaRefs(raw);
   // Normalize Georgian/Hebrew "Mishnah" marker before a known tractate
   out = out.replace(/(?:მიშნათ|მიშნა|משנה)\s+/gi, 'Mishnah ');
   out = out.replace(/(?:თალმუდი|თალმუდ|გემარა|גמרא|תלמוד)\s+/gi, '');
@@ -361,21 +478,24 @@ export function extractCandidateRefs(query: string): string[] {
     { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,2}:\\d{1,2}\\b`, 'gi'), prefix: 'Mishnah ' },
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
+    // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim (must run before bare Shulchan Arukh so "Kaf HaChayim on Shulchan Arukh ..." is not shadowed)
+    { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
     { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     { re: /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Rambam / Mishneh Torah
     { re: /\b(Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}(?::\d{1,2})?)\b/gi },
-    // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim, Pirkei Avot
-    { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
-    { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
-    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    // Pirkei Avot
     { re: /\b(Pirkei Avot\s+\d{1,2}(?::\d{1,2})?)\b/gi },
     // Major Responsa
     { re: /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
-    // Hebrew Bavli ref (e.g. ברכות ב׳ א׳)
-    { re: /([\u0590-\u05FF]+\s+[\u0590-\u05FF"״׳']{1,4}\s+[אב])(?![\u0590-\u05FF])/g },
+    // Hebrew Bavli ref (e.g. ברכות ב׳ א׳) — exclude halacha/question words and detached Hebrew prefixes before English canonical refs
+    {
+      re: /(?<![\u0590-\u05FF])(?!(?:מה|הדין|דין|סימן|סי|סעיף|סע|אות|שולחן|ערוך|אורח|חיים|יורה|דעה|אבן|העזר|חושן|משפט|כף|משנה|ברורה)(?![\u0590-\u05FF]))([\u0590-\u05FF]+\s+[\u0590-\u05FF"״׳']{1,4}\s+[אב])(?![\u0590-\u05FF])(?!\s+[A-Za-z])/g,
+    },
   ];
   for (const { re, prefix } of patterns) {
     let m: RegExpExecArray | null;
