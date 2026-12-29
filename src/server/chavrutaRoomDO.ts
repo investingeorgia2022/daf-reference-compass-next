@@ -1499,7 +1499,7 @@ export class ChavrutaRoomDurableObject {
       }
 
       case 'rtc:offer': {
-        if (!canParticipantShareScreen(actor, state.settings)) {
+        if (!canParticipantShareScreen(actor, state.settings) || !actor.screenSharing) {
           this.sendToSocket(ws, { type: 'force:stop_screen' });
           return;
         }
@@ -1516,8 +1516,9 @@ export class ChavrutaRoomDurableObject {
       }
 
       case 'rtc:answer': {
+        const targetParticipant = state.participants[ev.targetId];
         const targetWs = this.sockets.get(ev.targetId);
-        if (!targetWs || ev.targetId === actor.id) return;
+        if (!targetWs || !targetParticipant?.screenSharing || ev.targetId === actor.id) return;
         this.sendToSocket(targetWs, {
           type: 'rtc:answer',
           fromId: actor.id,
@@ -1529,8 +1530,9 @@ export class ChavrutaRoomDurableObject {
       }
 
       case 'rtc:ice': {
+        const targetParticipant = state.participants[ev.targetId];
         const targetWs = this.sockets.get(ev.targetId);
-        if (!targetWs || ev.targetId === actor.id) return;
+        if (!targetWs || (!actor.screenSharing && !targetParticipant?.screenSharing) || ev.targetId === actor.id) return;
         this.sendToSocket(targetWs, {
           type: 'rtc:ice',
           fromId: actor.id,
