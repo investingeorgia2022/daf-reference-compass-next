@@ -1112,7 +1112,10 @@ function mapSefariaResult(
   corpusHint: Exclude<TorahCorpusKind, 'all'>,
   options?: { scope?: TorahTopicScope; searchPhrase?: string; isDirectRef?: boolean },
 ): RetrievedTorahSource | null {
-  if (!result.found) return null;
+  // A candidate that only partially matched Sefaria search is not a verified source.
+  // Real Sefaria lookups always provide a status; undefined remains accepted for
+  // legacy injected retrieval adapters and existing deterministic test fixtures.
+  if (!result.found || (result.verificationStatus && result.verificationStatus !== 'verified')) return null;
   const ref = (result.ref || fallbackRef || '').trim();
   if (!ref) return null;
   const heText = result.textHe?.trim() ? result.textHe.slice(0, 2600) : undefined;
