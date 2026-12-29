@@ -567,7 +567,11 @@ describe('Chavruta Live ↔ Torah Intelligence Engine integration', () => {
       ),
     ).rejects.toThrow('simulated canonical research write failure');
 
-    expect(wsHost.sent.some((event) => event['type'] === 'error' && event['code'] === 'room_store_unavailable')).toBe(true);
+    expect(
+      wsHost.sent.some(
+        (event) => event['type'] === 'error' && event['code'] === 'room_store_unavailable',
+      ),
+    ).toBe(true);
     expect(wsHost.sent.some((event) => event['type'] === 'research:state')).toBe(false);
     const persisted = await store.getRoomById(room.id);
     expect(persisted?.room.researchSession).toBeUndefined();
@@ -603,7 +607,9 @@ describe('Chavruta Live ↔ Torah Intelligence Engine integration', () => {
     const stateEvent = wsHost.sent.findLast((event) => event['type'] === 'research:state');
     expect(stateEvent).toBeTruthy();
     const session = stateEvent?.['session'] as ChavrutaResearchSession;
-    expect(session.participantArguments.map((argument) => argument.id)).toContain('arg_snapshot_failure');
+    expect(session.participantArguments.map((argument) => argument.id)).toContain(
+      'arg_snapshot_failure',
+    );
     const persisted = await store.getRoomById(room.id);
     expect(persisted?.room.researchSession?.participantArguments.map((argument) => argument.id)).toContain(
       'arg_snapshot_failure',
