@@ -361,13 +361,15 @@ function parseDoClientEvent(raw: string): RoomClientEvent | null {
       const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
       const sdp = typeof obj['sdp'] === 'string' ? obj['sdp'] : '';
       if (!targetId || !sdp || sdp.length > MAX_RTC_SDP_LEN || obj['kind'] !== 'screen') return null;
-      return { type: 'rtc:offer', targetId, sdp, kind: 'screen' };
+      const negotiationId = typeof obj['negotiationId'] === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(obj['negotiationId']) ? obj['negotiationId'] : undefined;
+      return { type: 'rtc:offer', targetId, ...(negotiationId ? { negotiationId } : {}), sdp, kind: 'screen' };
     }
     case 'rtc:answer': {
       const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
       const sdp = typeof obj['sdp'] === 'string' ? obj['sdp'] : '';
       if (!targetId || !sdp || sdp.length > MAX_RTC_SDP_LEN || obj['kind'] !== 'screen') return null;
-      return { type: 'rtc:answer', targetId, sdp, kind: 'screen' };
+      const negotiationId = typeof obj['negotiationId'] === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(obj['negotiationId']) ? obj['negotiationId'] : undefined;
+      return { type: 'rtc:answer', targetId, ...(negotiationId ? { negotiationId } : {}), sdp, kind: 'screen' };
     }
     case 'rtc:ice': {
       const targetId = typeof obj['targetId'] === 'string' ? obj['targetId'].trim().slice(0, 80) : '';
@@ -385,10 +387,12 @@ function parseDoClientEvent(raw: string): RoomClientEvent | null {
             : undefined;
       const peerSide =
         obj['peerSide'] === 'incoming' || obj['peerSide'] === 'outgoing' ? obj['peerSide'] : undefined;
+      const negotiationId = typeof obj['negotiationId'] === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(obj['negotiationId']) ? obj['negotiationId'] : undefined;
       return {
         type: 'rtc:ice',
         targetId,
         ...(peerSide ? { peerSide } : {}),
+        ...(negotiationId ? { negotiationId } : {}),
         candidate,
         ...(sdpMid !== undefined ? { sdpMid } : {}),
         ...(sdpMLineIndex !== undefined ? { sdpMLineIndex } : {}),
@@ -1497,6 +1501,7 @@ export class ChavrutaRoomDurableObject {
         this.sendToSocket(targetWs, {
           type: 'rtc:offer',
           fromId: actor.id,
+          ...(ev.negotiationId ? { negotiationId: ev.negotiationId } : {}),
           sdp: ev.sdp,
           kind: 'screen',
         });
@@ -1509,6 +1514,7 @@ export class ChavrutaRoomDurableObject {
         this.sendToSocket(targetWs, {
           type: 'rtc:answer',
           fromId: actor.id,
+          ...(ev.negotiationId ? { negotiationId: ev.negotiationId } : {}),
           sdp: ev.sdp,
           kind: 'screen',
         });
@@ -1522,6 +1528,7 @@ export class ChavrutaRoomDurableObject {
           type: 'rtc:ice',
           fromId: actor.id,
           ...(ev.peerSide ? { peerSide: ev.peerSide } : {}),
+          ...(ev.negotiationId ? { negotiationId: ev.negotiationId } : {}),
           candidate: ev.candidate,
           ...(ev.sdpMid !== undefined ? { sdpMid: ev.sdpMid } : {}),
           ...(ev.sdpMLineIndex !== undefined ? { sdpMLineIndex: ev.sdpMLineIndex } : {}),
