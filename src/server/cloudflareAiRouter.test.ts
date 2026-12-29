@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion } from './cloudflareAiRouter';
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
-import { resolveTorahProvider } from './torahAiStream';
+import { resolveTorahProvider, streamTorahAiResponse } from './torahAiStream';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
@@ -70,6 +70,45 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
       { AI: binding, OPENAI_API_KEY: 'must-not-be-used', ALLOW_BYOK: 'false' },
     );
     expect(provider.provider).toBe('cloudflare');
+  });
+
+  it('fails over from Gemini quota exhaustion to the free Workers AI binding', async () => {
+    const binding = { run: vi.fn(async () => ({ response: 'Fallback answer.' })) };
+    const chunks: string[] = [];
+    const providers: string[] = [];
+    const geminiUser = {
+      key: 'test-gemini-key',
+      mode: 'auto' as const,
+      fixedModel: 'gemini-flash-latest',
+      complexModel: '',
+    };
+    for await (const chunk of streamTorahAiResponse({
+      provider: {
+        provider: 'gemini',
+        apiKey: 'test-gemini-key',
+        source: 'system',
+        model: 'gemini-flash-lite-latest',
+        geminiUser,
+      },
+      fallbackProvider: {
+        provider: 'cloudflare',
+        apiKey: '',
+        source: 'system',
+        model: CLOUDFLARE_TORAH_MODEL,
+        cloudflareAi: binding,
+      },
+      systemPrompt: 'Only use verified sources.',
+      history: [],
+      question: 'Explain the halachic dispute.',
+      fetchImpl: async () => new Response('quota', { status: 429 }),
+      onProviderSelected: (provider) => providers.push(provider),
+      timeouts: { firstChunkMs: 1000, idleMs: 1000, maxDurationMs: 2000 },
+    })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.join('')).toBe('Fallback answer.');
+    expect(providers).toContain('cloudflare');
+    expect(binding.run).toHaveBeenCalledTimes(1);
   });
 
 });
