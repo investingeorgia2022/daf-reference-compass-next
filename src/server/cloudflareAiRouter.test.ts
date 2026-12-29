@@ -111,4 +111,17 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     expect(binding.run).toHaveBeenCalledTimes(1);
   });
 
+  it('selects the Gemini Pro tier for deep source-based questions', () => {
+    const provider = resolveTorahProvider(
+      new Request('https://daf.linguavision.net/api/torah/ask'),
+      'gemini',
+      { GEMINI_API_KEY: 'test-gemini-key', ALLOW_BYOK: 'false' },
+      undefined,
+      'deep',
+    );
+    expect(provider.provider).toBe('gemini');
+    expect(provider.model).toBe('gemini-pro-latest');
+    expect(provider.qualityTier).toBe('deep');
+  });
+
 });
