@@ -163,7 +163,6 @@ export function resolveTorahProvider(
   const allowByok = isAllowByokEnabled(runtimeEnv);
   const sysGemini = readTorahEnv('GEMINI_API_KEY', runtimeEnv);
   const sysOpenAi = readTorahEnv('OPENAI_API_KEY', runtimeEnv);
-  const cloudflareAi = resolveCloudflareAiBinding(runtimeEnv);
 
   const geminiResolved = resolveGeminiKey(request, sysGemini, allowByok);
   const openAiResolved = resolveOpenAiKey(request, sysOpenAi, allowByok);
