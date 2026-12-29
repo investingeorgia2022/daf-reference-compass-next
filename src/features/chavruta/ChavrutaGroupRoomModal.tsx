@@ -499,8 +499,9 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const stopPrejoinPreviewAndSettle = useCallback(async () => {
     const hadLiveTrack = stopPrejoinPreview();
     if (hadLiveTrack) {
-      // Allow mobile OS camera hardware to release before LiveKit calls getUserMedia.
-      await new Promise((resolve) => setTimeout(resolve, 220));
+      // Mobile browsers may keep the camera device busy briefly after stopping
+      // the lobby preview. Give the OS time to release it before LiveKit reacquires it.
+      await new Promise((resolve) => setTimeout(resolve, 700));
     }
   }, [stopPrejoinPreview]);
 
