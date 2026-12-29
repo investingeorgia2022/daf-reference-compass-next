@@ -534,6 +534,49 @@ describe('Chavruta Live ↔ Torah Intelligence Engine integration', () => {
     expect(failed.history).toHaveLength(4);
   });
 
+  it('7a. Durable Object does not mutate or broadcast research when the canonical store rejects persistence', async () => {
+    class RejectResearchUpdateStore extends InMemoryRoomStore {
+      override async updateRoom(
+        roomId: string,
+        patch: import('../server/chavrutaRoomStore').RoomPatch,
+      ): Promise<void> {
+        if (patch.researchSession) {
+          throw new Error('simulated canonical research write failure');
+        }
+        return super.updateRoom(roomId, patch);
+      }
+    }
+
+    const store = new RejectResearchUpdateStore();
+    const { room, now } = await seedRoom(store);
+    const doState = createFakeDoState();
+    const roomDo = new ChavrutaRoomDurableObject(doState, {}, { store, now: () => now });
+    const wsHost = new FakeSocket();
+    wsHost.serializeAttachment({ participantId: 'host_1', roomId: room.id, connectedAt: now });
+    doState.sockets.push(wsHost);
+    await (roomDo as unknown as { ensureLoaded: (id: string) => Promise<void> }).ensureLoaded(room.id);
+
+    await expect(
+      roomDo.webSocketMessage(
+        wsHost,
+        JSON.stringify({
+          type: 'research:add_argument',
+          id: 'arg_store_failure',
+          text: 'A source must be checked before reaching a ruling.',
+        }),
+      ),
+    ).rejects.toThrow('simulated canonical research write failure');
+
+    expect(wsHost.sent.some((event) => event['type'] === 'error' && event['code'] === 'room_store_unavailable')).toBe(true);
+    expect(wsHost.sent.some((event) => event['type'] === 'research:state')).toBe(false);
+    const persisted = await store.getRoomById(room.id);
+    expect(persisted?.room.researchSession).toBeUndefined();
+    const localSnapshot = doState.backing.get(DO_STORAGE_STATE_KEY) as
+      | { researchSession?: ChavrutaResearchSession }
+      | undefined;
+    expect(localSnapshot?.researchSession).toBeUndefined();
+  });
+
   it('7b. SupabaseRoomStore preserves both _creatorTokenHash and _researchSession on partial updates', async () => {
     const dbRow: Record<string, unknown> = {
       id: 'room_sb_1',
