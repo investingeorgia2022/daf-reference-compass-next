@@ -177,7 +177,7 @@ export function resolveTorahProvider(
   preference: TorahProviderPreference,
   runtimeEnv?: unknown,
   openAiModelOverride?: string,
-  qualityTier: AiTier = 'balanced',
+  qualityTier: AiTier = 'lite',
 ): ResolvedTorahProvider {
   const allowByok = isAllowByokEnabled(runtimeEnv);
   const sysGemini = readTorahEnv('GEMINI_API_KEY', runtimeEnv);
