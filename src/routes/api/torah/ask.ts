@@ -58,7 +58,7 @@ function isDeepTorahRequest(mode: string, question: string): boolean {
   if (mode === 'deep_study' || mode === 'compare_opinions' || mode === 'structured_study') return true;
   return (
     question.length > 180 ||
-    /deep|comprehensive|exhaustive|in-depth|compare|all opinions|exact sources|without hallucinations|ღრმა|ამომწურავი|სიღრმისეული|წყარო|შედარ|ჰალახ/i.test(
+    /deep|comprehensive|exhaustive|in-depth|compare|all opinions|exact sources|without hallucinations|ღრმა|ამომწურავი|სიღრმისეული|წყარო|შედარ|ჰალახ|עמוק|מעמיק|מקיף|מקורות|השוואה|ללא הזיות/i.test(
       question,
     )
   );
@@ -360,7 +360,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   const platformSettings = await loadPlatformSettings(runtimeEnv);
   // The public free chat never routes to paid OpenAI, even if an old admin setting selects it.
   const resolvedPref = 'gemini';
-  const qualityTier: 'balanced' | 'deep' = isDeepTorahRequest(mode, question) ? 'deep' : 'balanced';
+  const qualityTier: 'lite' | 'deep' = isDeepTorahRequest(mode, question) ? 'deep' : 'lite';
   let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel, qualityTier);
   // Honor admin provider disable flags. If both configured providers are unavailable,
   // use the bound Workers AI model (no user key, no paid-provider fallback).
