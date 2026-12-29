@@ -153,18 +153,9 @@ export function isQuoteSupportedBySource(
     .map(normalizeForQuoteMatch);
   if (haystacks.length === 0) return false;
 
-  if (haystacks.some((h) => h.includes(cleanQuote))) return true;
-
-  const quoteTokens = cleanQuote.split(' ').filter((w) => w.length >= 2);
-  if (quoteTokens.length < 3) return false;
-  return haystacks.some((h) => {
-    const hTokens = new Set(h.split(' '));
-    let matched = 0;
-    for (const tok of quoteTokens) {
-      if (hTokens.has(tok)) matched += 1;
-    }
-    return matched / quoteTokens.length >= 0.85;
-  });
+  // Direct quotations must appear as a contiguous passage in the retrieved text.
+  // Token-overlap matching can incorrectly accept reordered or stitched-together words.
+  return haystacks.some((h) => h.includes(cleanQuote));
 }
 
 const INT_TO_HE_ONES = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'];
