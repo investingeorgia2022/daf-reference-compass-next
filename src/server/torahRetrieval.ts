@@ -303,9 +303,12 @@ function normalizeHebrewHalachaRefs(raw: string): string {
   const sa = /(?:שולחן\s+ערוך|שו["״]ע)\s+(?:אורח\s+חיים|או"ח|אורח\s+חיי?ם)\s+סימן\s*([\u0590-\u05FF"״׳']{1,5})(?:\s+סעיף\s*([\u0590-\u05FF"״׳']{1,5}))?/gi;
   for (const m of raw.matchAll(sa)) {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
-    const seifNo = m[2] ? convertHebrewNumeral(m[2]) : 1;
-    if (simanNo !== null && simanNo <= 999 && seifNo !== null && seifNo <= 99) {
-      add(`Shulchan Arukh, Orach Chayim ${simanNo}:${seifNo}`);
+    const seifNo = m[2] ? convertHebrewNumeral(m[2]) : null;
+    if (simanNo !== null && simanNo <= 999 && (seifNo === null || seifNo <= 99)) {
+      // A siman-only citation must remain at siman level; do not invent seif 1.
+      add(seifNo === null
+        ? `Shulchan Arukh, Orach Chayim ${simanNo}`
+        : `Shulchan Arukh, Orach Chayim ${simanNo}:${seifNo}`);
     }
   }
 
@@ -497,15 +500,15 @@ export function extractCandidateRefs(query: string): string[] {
   return candidates.slice(0, 6);
 }
 
-/** Normalizes bare Shulchan Arukh section refs (e.g. "Orach Chayim 263") so Sefaria /api/texts/ resolves them. */
+/** Canonicalizes bare Shulchan Arukh section refs without inventing a first seif. */
 function normalizeBareShulchanArukhRef(ref: string): string {
   const bare = ref.trim();
   if (/^(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}$/i.test(bare)) {
-    return `Shulchan Arukh, ${bare}:1`;
+    return `Shulchan Arukh, ${bare}`;
   }
   const saNoSeif = bare.match(/^(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4})$/i);
   if (saNoSeif) {
-    return `${saNoSeif[1]!.replace(/^Shulchan Aru?kh,?\s+/i, 'Shulchan Arukh, ')}:1`;
+    return saNoSeif[1]!.replace(/^Shulchan Aru?kh,?\s+/i, 'Shulchan Arukh, ');
   }
   return bare;
 }
