@@ -530,7 +530,8 @@ export function normalizeTorahTopicScope(raw?: string | null): TorahTopicScope {
 }
 
 export function normalizeProviderPreference(raw?: string | null): TorahProviderPreference {
-  if (raw === 'gemini' || raw === 'openai') return raw;
+  // Public Torah AI chat is free-first; paid OpenAI is intentionally not selectable.
+  if (raw === 'gemini') return 'gemini';
   return 'auto';
 }
 
