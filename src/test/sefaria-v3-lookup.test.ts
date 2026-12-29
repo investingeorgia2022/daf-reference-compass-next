@@ -40,6 +40,50 @@ describe("Sefaria texts API v3 lookup", () => {
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain("version=english");
   });
 
+  it("falls back to V1 when the V3 request has a transient network failure", async () => {
+    const fetchImpl = vi.fn()
+      .mockRejectedValueOnce(new Error("temporary network failure"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ref: "Mishnah Shabbat 2:1",
+        he: ["במה מדליקין ובמה אין מדליקין."],
+        text: ["With what may one light?"],
+        versionTitle: "Legacy English edition",
+        heVersionTitle: "Legacy Hebrew edition",
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+
+    const result = await lookupSefariaSourceServer(
+      { ref: "Mishnah Shabbat 2:1" },
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    expect(result.found).toBe(true);
+    expect(result.textHe).toContain("במה מדליקין");
+    expect(result.textEn).toContain("With what may one light");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain("/api/v3/texts/");
+    expect(String(fetchImpl.mock.calls[1]?.[0])).toContain("/api/texts/");
+  });
+
+  it("falls back to V1 when V3 responds with a retryable HTTP error", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ref: "Mishnah Shabbat 2:1",
+        he: ["במה מדליקין ובמה אין מדליקין."],
+        text: ["With what may one light?"],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+
+    const result = await lookupSefariaSourceServer(
+      { ref: "Mishnah Shabbat 2:1" },
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    expect(result.found).toBe(true);
+    expect(result.textHe).toContain("במה מדליקין");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(String(fetchImpl.mock.calls[1]?.[0])).toContain("/api/texts/");
+  });
+
   it("falls back to the legacy endpoint only when v3 has no usable text", async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({
