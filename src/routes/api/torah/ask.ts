@@ -349,7 +349,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
 
   const platformSettings = await loadPlatformSettings(runtimeEnv);
   // The public free chat never routes to paid OpenAI, even if an old admin setting selects it.
-  const resolvedPref = providerPref === 'gemini' ? 'gemini' : 'gemini';
+  const resolvedPref = 'gemini';
   let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel);
   // Honor admin provider disable flags. If both configured providers are unavailable,
   // use the bound Workers AI model (no user key, no paid-provider fallback).
@@ -361,8 +361,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     const candidate =
       fallback !== 'none' &&
       fallback !== provider.provider &&
-      ((fallback === 'gemini' && platformSettings.geminiEnabled) ||
-        (fallback === 'openai' && platformSettings.openaiEnabled))
+      (fallback === 'gemini' && platformSettings.geminiEnabled)
         ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel)
         : null;
     provider =
