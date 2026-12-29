@@ -446,6 +446,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const syncedDafRef = useRef<SyncedDafState | null>(syncedDaf);
   const playbackRef = useRef<PcmPlaybackQueue | null>(null);
   const rabbiMicRef = useRef<MicCaptureController | null>(null);
+  const rabbiMicStartGenerationRef = useRef(0);
+  const rabbiMicStartingRef = useRef(false);
   const rabbiPublisherRef = useRef<RabbiLiveKitPublisher | null>(null);
   const rabbiLiveKitTrackActiveRef = useRef<boolean>(false);
   const audioLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
@@ -568,6 +570,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   visualRef.current = visual;
 
   const stopRabbiMic = useCallback(async () => {
+    // Invalidate any getUserMedia request still waiting on the browser permission prompt.
+    rabbiMicStartGenerationRef.current += 1;
+    rabbiMicStartingRef.current = false;
     setIsSpeakingToRabbi(false);
     const active = rabbiMicRef.current;
     rabbiMicRef.current = null;
@@ -2451,7 +2456,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const toggleSpeakToRabbi = useCallback(async () => {
     ensurePlaybackQueue().unlock();
     const s = getRoomStrings(uiLangRef.current);
-    if (isSpeakingToRabbi) {
+    if (isSpeakingToRabbi || rabbiMicStartingRef.current) {
       await stopRabbiMic();
       return;
     }
@@ -2459,22 +2464,54 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       setErrorMessage(s.errStartRabbiFirst);
       return;
     }
-    if (rabbi.floorParticipantId !== selfId) {
-      sendEvent({ type: 'rabbi:claim_floor' });
-    }
+
+    const roomIdAtStart = activeRoomIdRef.current;
+    if (!roomIdAtStart || manualLeaveRef.current) return;
+    const generation = ++rabbiMicStartGenerationRef.current;
+    rabbiMicStartingRef.current = true;
     try {
       const controller = await startMicPcmCapture({
         onPcmChunk: (base64Pcm) => {
-          sendEvent({ type: 'rabbi:audio', data: base64Pcm });
+          if (
+            generation === rabbiMicStartGenerationRef.current &&
+            activeRoomIdRef.current === roomIdAtStart &&
+            !manualLeaveRef.current
+          ) {
+            sendEvent({ type: 'rabbi:audio', data: base64Pcm });
+          }
         },
         onError: (err) => {
-          setMediaNotice(err.message);
+          if (generation === rabbiMicStartGenerationRef.current) {
+            setMediaNotice(err.message);
+          }
         },
       });
+
+      // The user may have left the room, cancelled, or lost the Rabbi session
+      // while the browser was waiting for microphone permission.
+      if (
+        generation !== rabbiMicStartGenerationRef.current ||
+        activeRoomIdRef.current !== roomIdAtStart ||
+        manualLeaveRef.current ||
+        rabbiStatusRef.current !== 'connected'
+      ) {
+        await controller.stop();
+        return;
+      }
+
+      if (rabbi.floorParticipantId !== selfId) {
+        sendEvent({ type: 'rabbi:claim_floor' });
+      }
       rabbiMicRef.current = controller;
       setIsSpeakingToRabbi(true);
     } catch {
-      setMediaNotice(s.errRabbiMicFailed);
+      if (generation === rabbiMicStartGenerationRef.current) {
+        setMediaNotice(s.errRabbiMicFailed);
+      }
+    } finally {
+      if (generation === rabbiMicStartGenerationRef.current) {
+        rabbiMicStartingRef.current = false;
+      }
     }
   }, [
     ensurePlaybackQueue,
