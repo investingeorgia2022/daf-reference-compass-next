@@ -458,6 +458,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           studyLevel,
           revealAnswer,
           lessonTopic,
+          qualityTier,
           retrievedSources: retrieval.sources,
         });
 
