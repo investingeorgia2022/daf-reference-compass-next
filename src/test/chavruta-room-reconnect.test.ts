@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getChavrutaLiveKitReconnectDelay,
   isCurrentChavrutaRoomSocket,
+  resolveChavrutaDeviceSelection,
 } from '../features/chavruta/useChavrutaRoom';
 
 describe('Chavruta room WebSocket reconnect race', () => {
@@ -29,5 +30,39 @@ describe('Chavruta LiveKit reconnect backoff', () => {
     expect(getChavrutaLiveKitReconnectDelay(-10)).toBe(1_000);
     expect(getChavrutaLiveKitReconnectDelay(Number.NaN)).toBe(1_000);
     expect(getChavrutaLiveKitReconnectDelay(Number.POSITIVE_INFINITY)).toBe(1_000);
+  });
+});
+
+describe('Chavruta media device hotplug recovery', () => {
+  it('keeps a selected input while it remains available', () => {
+    expect(
+      resolveChavrutaDeviceSelection(
+        [{ deviceId: 'usb-mic' }, { deviceId: 'built-in-mic' }],
+        'usb-mic'
+      )
+    ).toBe('usb-mic');
+  });
+
+  it('falls back to the browser default when a selected input disappears', () => {
+    expect(
+      resolveChavrutaDeviceSelection(
+        [{ deviceId: 'default' }, { deviceId: 'built-in-mic' }],
+        'usb-mic'
+      )
+    ).toBe('default');
+  });
+
+  it('falls back to the first available input when no default is exposed', () => {
+    expect(
+      resolveChavrutaDeviceSelection([{ deviceId: 'built-in-camera' }], 'usb-camera')
+    ).toBe('built-in-camera');
+  });
+
+  it('does not force a selection when the user uses the browser default', () => {
+    expect(resolveChavrutaDeviceSelection([{ deviceId: 'default' }], '')).toBe('');
+  });
+
+  it('clears a selection when no inputs remain', () => {
+    expect(resolveChavrutaDeviceSelection([], 'disconnected-device')).toBe('');
   });
 });
