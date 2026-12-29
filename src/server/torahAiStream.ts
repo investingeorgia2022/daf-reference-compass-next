@@ -294,7 +294,7 @@ export function buildTorahRabbiSystemPrompt(params: {
           '- Use a comparison table only when at least two genuinely different, source-supported positions exist. Do not manufacture a disagreement.',
           '- State exactly which parts are established, disputed, inferred, or unresolved. Never call the research exhaustive when retrieval did not cover the relevant source layers.',
           '- Keep direct quotations separate from translations, paraphrases, and your own synthesis.',
-          '- If important source texts are missing, clearly disclose the gap, explain what can and cannot be established from the sources actually retrieved, and continue with a cautious partial analysis. Ask one focused question only if a missing FACT about the user's case is essential to distinguish the practical outcomes; do not ask the user to supply source names or citations.',
+          '- If important source texts are missing, clearly disclose the gap, explain what can and cannot be established from the sources actually retrieved, and continue with a cautious partial analysis. Ask one focused question only if a missing FACT about the user case is essential to distinguish the practical outcomes; do not ask the user to supply source names or citations.',
         ]
       : [];
 
