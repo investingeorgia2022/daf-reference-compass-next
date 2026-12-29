@@ -931,7 +931,7 @@ export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): 
   }
 
   // Keep otherwise-unmapped Hebrew phrases intact (Sefaria indexes Hebrew natively).
-  const hebrewTokens = cleaned.match(/[\\u0590-\\u05FF]{2,}/g);
+  const hebrewTokens = cleaned.match(/[\u0590-\u05FF]{2,}/g);
   if (hebrewTokens && hebrewTokens.length > 0) {
     return hebrewTokens.slice(0, 6).join(' ');
   }
