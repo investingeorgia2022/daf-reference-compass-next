@@ -68,13 +68,13 @@ describe("Sefaria texts API v3 lookup", () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
-        ref: "Mishnah Shabbat 2:1",
+        ref: "Mishnah Shabbat 2:2",
         he: ["במה מדליקין ובמה אין מדליקין."],
         text: ["With what may one light?"],
       }), { status: 200, headers: { "Content-Type": "application/json" } }));
 
     const result = await lookupSefariaSourceServer(
-      { ref: "Mishnah Shabbat 2:1" },
+      { ref: "Mishnah Shabbat 2:2" },
       fetchImpl as unknown as typeof fetch,
     );
 
@@ -87,11 +87,11 @@ describe("Sefaria texts API v3 lookup", () => {
   it("falls back to the legacy endpoint only when v3 has no usable text", async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({
-        ref: "Mishnah Shabbat 2:1",
+        ref: "Mishnah Shabbat 2:3",
         versions: [],
       }), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
-        ref: "Mishnah Shabbat 2:1",
+        ref: "Mishnah Shabbat 2:3",
         he: ["במה מדליקין ובמה אין מדליקין."],
         text: ["With what may one light?"],
         versionTitle: "Legacy English edition",
@@ -99,7 +99,7 @@ describe("Sefaria texts API v3 lookup", () => {
       }), { status: 200, headers: { "Content-Type": "application/json" } }));
 
     const result = await lookupSefariaSourceServer(
-      { ref: "Mishnah Shabbat 2:1" },
+      { ref: "Mishnah Shabbat 2:3" },
       fetchImpl as unknown as typeof fetch,
     );
 
