@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion } from './cloudflareAiRouter';
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
-import { buildTorahRabbiSystemPrompt, resolveTorahProvider, streamTorahAiResponse } from './torahAiStream';
+import { buildTorahRabbiSystemPrompt, isRetryableProviderFailure, resolveTorahProvider, streamTorahAiResponse, TorahProviderError } from './torahAiStream';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
@@ -133,6 +133,11 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     });
     expect(prompt).toContain('DEEP, SOURCE-EXHAUSTIVE HALACHIC ANALYSIS MODE');
     expect(prompt).toContain('Never add an authority or citation from model memory');
+  });
+
+  it('fails over for an invalid server key but never for an invalid user-owned key', () => {
+    expect(isRetryableProviderFailure(new TorahProviderError('bad server key', 401, 'invalid_key'))).toBe(true);
+    expect(isRetryableProviderFailure(new TorahProviderError('bad user key', 401, 'byok_invalid_key'))).toBe(false);
   });
 
 });
