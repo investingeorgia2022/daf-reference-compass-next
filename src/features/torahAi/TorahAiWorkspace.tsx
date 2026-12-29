@@ -1691,9 +1691,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                     : 'border-[#C69E4B]/20 bg-[#0E141F] text-[#DFC27C]'
                 }`}
               >
-                <option value="auto">{s.providerAuto}</option>
-                <option value="gemini">Gemini</option>
-                <option value="openai">OpenAI</option>
+                <option value="auto">Auto · Free</option>
               </select>
 
               <button
