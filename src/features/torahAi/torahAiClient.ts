@@ -1,4 +1,5 @@
 import { geminiHeaders } from '@/talmud/utils/geminiSettings';
+import { openAiHeaders } from '@/talmud/utils/openaiSettings';
 import type {
   RetrievedTorahSource,
   TorahAiLang,
@@ -88,6 +89,7 @@ export async function askTorahStream(params: AskTorahParams): Promise<void> {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     ...geminiHeaders(),
+    ...openAiHeaders(),
   };
   if (params.accessToken) {
     headers['Authorization'] = `Bearer ${params.accessToken}`;
