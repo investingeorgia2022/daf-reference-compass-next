@@ -3308,12 +3308,16 @@ class ChavrutaRoomHub {
             });
           },
           onPersist: async (next) => {
-            room.researchSession = next;
-            room.updatedAt = Math.max(room.updatedAt, next.updatedAt);
+            const updatedAt = Math.max(room.updatedAt, next.updatedAt);
+            // Persist first: if the store rejects the write, keep the in-memory
+            // session unchanged so connected participants cannot observe an
+            // update that was never durably committed.
             await this.getStore(env).updateRoom(room.id, {
               researchSession: next,
-              updatedAt: room.updatedAt,
+              updatedAt,
             });
+            room.researchSession = next;
+            room.updatedAt = updatedAt;
           },
           onError: (code, message) => {
             sendJson(actor.socket, { type: 'error', code, message });
