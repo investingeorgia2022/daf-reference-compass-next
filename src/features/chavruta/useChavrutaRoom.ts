@@ -1746,12 +1746,49 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             setErrorMessage((cur) => (cur === event.message ? null : cur));
           }, 5000);
           break;
-        case 'kicked':
+        case 'kicked': {
+          // A kick is terminal for this client: leave the room UI immediately and
+          // release every media/socket resource instead of waiting for onclose.
           manualLeaveRef.current = true;
+          activeRoomIdRef.current = null;
+          credentialsRef.current = null;
+          setCredentials(null);
           setConnectionStatus('kicked');
           setErrorMessage(event.reason || 'მასპინძელმა გამოგაძევათ ოთახიდან.');
+          if (reconnectTimerRef.current !== null) {
+            window.clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = null;
+          }
+          if (pingTimerRef.current !== null) {
+            window.clearInterval(pingTimerRef.current);
+            pingTimerRef.current = null;
+          }
+          const kickedSocket = wsRef.current;
+          wsRef.current = null;
+          try {
+            if (kickedSocket && kickedSocket.readyState < WebSocket.CLOSING) {
+              kickedSocket.close(1000, 'removed_by_host');
+            }
+          } catch {
+            // The server may already have closed the socket.
+          }
+          setParticipants([]);
+          setChat([]);
+          setSelfId(null);
+          setIsMicOn(false);
+          isMicOnRef.current = false;
+          setIsCameraOn(false);
+          isCameraOnRef.current = false;
+          void (async () => {
+            await stopScreenShareInternal(false);
+            stopWebRtcScreenPeers();
+            await stopRabbiMic();
+            await teardownLiveKit();
+            stopLocalPreviewStream();
+          })();
           onKickedRef.current?.(event.reason);
           break;
+        }
         case 'pong':
           break;
       }
@@ -1762,8 +1799,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       ensurePlaybackQueue,
       sendEvent,
       sendWebRtcOfferForScreen,
+      stopLocalPreviewStream,
       stopRabbiMic,
       stopScreenShareInternal,
+      stopWebRtcScreenPeers,
+      teardownLiveKit,
     ]
   );
 
