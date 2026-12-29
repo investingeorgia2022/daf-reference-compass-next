@@ -1129,6 +1129,7 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
       token: fixtures.guestToken,
     });
 
+    await hostConn.send({ type: 'screen:start' });
     await hostConn.send({
       type: 'rtc:offer',
       targetId: fixtures.guest.id,
@@ -1180,6 +1181,60 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
       sdpMLineIndex: 0,
       kind: 'screen',
     });
+  });
+
+  it('does not relay screen-share SDP or ICE when neither participant owns an active share', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('InactiveScreenShareRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get(`do_${normalizeDurableObjectRoomKey('InactiveScreenShareRoom')}`)!;
+    const hostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'InactiveScreenShareRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'InactiveScreenShareRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    await guestConn.send({
+      type: 'rtc:offer',
+      targetId: fixtures.host.id,
+      negotiationId: 'inactive-offer',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+    await guestConn.send({
+      type: 'rtc:answer',
+      targetId: fixtures.host.id,
+      negotiationId: 'inactive-answer',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+    await guestConn.send({
+      type: 'rtc:ice',
+      targetId: fixtures.host.id,
+      peerSide: 'outgoing',
+      negotiationId: 'inactive-ice',
+      candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host',
+      kind: 'screen',
+    });
+
+    expect(hostConn.clientWs.sent).not.toContainEqual(expect.objectContaining({ type: 'rtc:offer' }));
+    expect(hostConn.clientWs.sent).not.toContainEqual(expect.objectContaining({ type: 'rtc:answer' }));
+    expect(hostConn.clientWs.sent).not.toContainEqual(expect.objectContaining({ type: 'rtc:ice' }));
+    expect(guestConn.clientWs.sent).toContainEqual({ type: 'force:stop_screen' });
   });
 
   it('persists the previous screen-share owner as stopped when another participant takes over', async () => {
