@@ -920,11 +920,15 @@ export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): 
     return explicitRefs[0]!;
   }
 
-  // Resolve known Georgian concepts before extracting Hebrew tokens. Mixed Georgian/Hebrew
-  // questions (for example, a Georgian bottle question containing טבילה) must reach
-  // the relevant canonical topic rather than searching only the isolated Hebrew word.
-  const mapped = matchGeorgianConceptQuery(cleaned);
-  if (mapped) return mapped;
+  // Apply concept mappings only when the learner's query contains Georgian script.
+  // Hebrew-only questions should remain native Hebrew search phrases: broad mappings
+  // such as שבת must not replace a specific query about shehiyah/chazarah or candle lighting.
+  // Mixed Georgian/Hebrew questions still use the Georgian concept mapping so a term such
+  // as טבילה inside a Georgian sentence reaches its canonical halachic topic.
+  if (hasGeorgianScript(cleaned)) {
+    const mapped = matchGeorgianConceptQuery(cleaned);
+    if (mapped) return mapped;
+  }
 
   // Keep otherwise-unmapped Hebrew phrases intact (Sefaria indexes Hebrew natively).
   const hebrewTokens = cleaned.match(/[\\u0590-\\u05FF]{2,}/g);
