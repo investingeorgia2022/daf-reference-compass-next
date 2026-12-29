@@ -280,9 +280,13 @@ function convertHebrewNumeral(raw: string): number | null {
   const cleaned = raw.replace(/["״׳'\s]/g, '');
   if (!cleaned || cleaned.length > 4) return null;
   let total = 0;
+  let previousValue = Number.POSITIVE_INFINITY;
   for (const ch of cleaned) {
     const val = HEBREW_GEMATRIA_VALUES[ch];
-    if (!val) return null;
+    if (!val || val > previousValue) return null;
+    // Hebrew numerals are conventionally written in descending value order.
+    // This rejects ordinary words such as "אחד" (one) being mistaken for 13.
+    previousValue = val;
     total += val;
   }
   return total > 0 && total <= 999 ? total : null;
