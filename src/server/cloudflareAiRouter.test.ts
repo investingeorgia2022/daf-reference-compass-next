@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion } from './cloudflareAiRouter';
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
+import { resolveTorahProvider } from './torahAiStream';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
@@ -50,4 +51,25 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
       messages: [{ role: 'user', content: 'Hi' }],
     })).rejects.toThrow('Cloudflare AI returned an empty response.');
   });
+  it('selects Cloudflare Workers AI when Gemini is unavailable', () => {
+    const binding = { run: vi.fn(async () => ({ response: 'free fallback' })) };
+    const provider = resolveTorahProvider(
+      new Request('https://daf.linguavision.net/api/torah/ask'),
+      'gemini',
+      { AI: binding, ALLOW_BYOK: 'false' },
+    );
+    expect(provider.provider).toBe('cloudflare');
+    expect(provider.cloudflareAi).toBe(binding);
+  });
+
+  it('never selects a configured paid OpenAI key in free automatic mode', () => {
+    const binding = { run: vi.fn(async () => ({ response: 'free fallback' })) };
+    const provider = resolveTorahProvider(
+      new Request('https://daf.linguavision.net/api/torah/ask'),
+      'gemini',
+      { AI: binding, OPENAI_API_KEY: 'must-not-be-used', ALLOW_BYOK: 'false' },
+    );
+    expect(provider.provider).toBe('cloudflare');
+  });
+
 });
