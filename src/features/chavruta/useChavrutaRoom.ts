@@ -1821,11 +1821,15 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             try {
               await pc.setRemoteDescription({ type: 'offer', sdp: event.sdp });
               if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
-              const queued = pendingIceRef.current.get(event.fromId) ?? [];
-              pendingIceRef.current.delete(event.fromId);
-              for (const cand of queued) {
+              const queued = pendingIceRef.current.get(event.fromId);
+              if (queued && pendingIceRef.current.get(event.fromId) === queued) {
+                pendingIceRef.current.delete(event.fromId);
+              }
+              for (const cand of queued ?? []) {
+                if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
                 await pc.addIceCandidate(cand).catch(() => undefined);
               }
+              if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               const answer = await pc.createAnswer();
               if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               await pc.setLocalDescription(answer);
@@ -1849,9 +1853,12 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             .setRemoteDescription({ type: 'answer', sdp: event.sdp })
             .then(async () => {
               if (outgoingScreenPeersRef.current.get(event.fromId) !== pc) return;
-              const queued = pendingIceRef.current.get(event.fromId) ?? [];
-              pendingIceRef.current.delete(event.fromId);
-              for (const cand of queued) {
+              const queued = pendingIceRef.current.get(event.fromId);
+              if (queued && pendingIceRef.current.get(event.fromId) === queued) {
+                pendingIceRef.current.delete(event.fromId);
+              }
+              for (const cand of queued ?? []) {
+                if (outgoingScreenPeersRef.current.get(event.fromId) !== pc) return;
                 await pc.addIceCandidate(cand).catch(() => undefined);
               }
             })
@@ -2147,6 +2154,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       initialVideoOn: boolean,
       enterOpts?: { reclaimToken?: string }
     ) => {
+      // A room switch must not carry peer connections or queued ICE from the prior room.
+      stopWebRtcScreenPeers();
       manualLeaveRef.current = false;
       activeRoomIdRef.current = joinData.room.id;
       reconnectAttemptRef.current = 0;
