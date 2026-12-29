@@ -1463,6 +1463,58 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     expect(afterCurrentPing?.participants.some((p) => p.id === fixtures.guest.id)).toBe(true);
   });
 
+  it('does not broadcast a second participant_left when a delayed close follows alarm cleanup', async () => {
+    let currentNow = Date.now();
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('LateCloseAfterAlarmRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({
+      store,
+      env,
+      now: () => currentNow,
+      stalePresenceMs: 1_000,
+    });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get('do_latecloseafteralarmroom')!;
+    const hostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'LateCloseAfterAlarmRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'LateCloseAfterAlarmRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    currentNow += 2_000;
+    await hostConn.send({ type: 'ping' });
+    await getRecord().instance.alarm();
+
+    const afterAlarm = await store.getRoomById('LateCloseAfterAlarmRoom');
+    expect(afterAlarm?.participants.some((p) => p.id === fixtures.guest.id)).toBe(false);
+    const leftEventsAfterAlarm = hostConn.clientWs.sent.filter(
+      (event) => event.type === 'participant_left' && event.participantId === fixtures.guest.id
+    );
+    expect(leftEventsAfterAlarm).toHaveLength(1);
+
+    // Cloudflare can deliver the socket close callback after alarm() has already
+    // removed the participant and cleared the active socket maps.
+    await getRecord().instance.webSocketClose(guestConn.serverWs, 1001, 'late_alarm_close');
+
+    const leftEventsAfterLateClose = hostConn.clientWs.sent.filter(
+      (event) => event.type === 'participant_left' && event.participantId === fixtures.guest.id
+    );
+    expect(leftEventsAfterLateClose).toHaveLength(1);
+  });
+
   it('cleans up participant on hibernation webSocketClose wrapper mismatch and reconciles on ping', async () => {
     let currentNow = Date.now();
     const store = new FakeChavrutaRoomStore();
