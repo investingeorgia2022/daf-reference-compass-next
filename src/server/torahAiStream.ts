@@ -19,6 +19,7 @@ import {
 } from './geminiRouter';
 import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
 import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
+import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion, type CloudflareAiBinding } from './cloudflareAiRouter';
 
 export const FIRST_CHUNK_TIMEOUT_MS = 12_000;
 export const STREAM_IDLE_TIMEOUT_MS = 20_000;
@@ -143,6 +144,7 @@ export interface ResolvedTorahProvider {
   source: 'byok' | 'system' | 'none';
   model: string;
   geminiUser?: UserGemini;
+  cloudflareAi?: CloudflareAiBinding;
 }
 
 export function resolveTorahProvider(
@@ -154,6 +156,7 @@ export function resolveTorahProvider(
   const allowByok = isAllowByokEnabled(runtimeEnv);
   const sysGemini = readTorahEnv('GEMINI_API_KEY', runtimeEnv);
   const sysOpenAi = readTorahEnv('OPENAI_API_KEY', runtimeEnv);
+  const cloudflareAi = resolveCloudflareAiBinding(runtimeEnv);
 
   const geminiResolved = resolveGeminiKey(request, sysGemini, allowByok);
   const openAiResolved = resolveOpenAiKey(request, sysOpenAi, allowByok);
@@ -202,7 +205,9 @@ export function resolveTorahProvider(
   // Auto: prefer BYOK key over system key, then Gemini primary, then OpenAI fallback
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
   if (openAiResolved.source === 'byok' && openAiResolved.apiKey) return tryOpenAi()!;
-  return tryGemini() ?? tryOpenAi() ?? { provider: 'none', apiKey: '', source: 'none', model: '' };
+  return tryGemini() ?? tryOpenAi() ?? (cloudflareAi
+    ? { provider: 'cloudflare', apiKey: '', source: 'system', model: CLOUDFLARE_TORAH_MODEL, cloudflareAi }
+    : { provider: 'none', apiKey: '', source: 'none', model: '' });
 }
 
 function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
@@ -651,6 +656,46 @@ async function* streamFromOpenAi(
   }
 }
 
+/** Uses the bound Cloudflare Workers AI model as a no-secret, quota-bounded fallback. */
+async function* streamFromCloudflare(
+  provider: ResolvedTorahProvider,
+  systemPrompt: string,
+  history: TorahHistoryTurn[],
+  question: string,
+  onModelSelected: (model: string) => void,
+  externalSignal?: AbortSignal,
+): AsyncGenerator<string, void, void> {
+  if (!provider.cloudflareAi) {
+    throw new TorahProviderError('Cloudflare Workers AI binding is unavailable.', 503, 'provider_unavailable');
+  }
+  if (externalSignal?.aborted) return;
+  try {
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...history.slice(-10).map((turn) => ({
+        role: turn.role === 'assistant' ? 'assistant' : 'user',
+        content: turn.content.slice(0, 3500),
+      })),
+      { role: 'user', content: question.slice(0, 4000) },
+    ];
+    const result = await runCloudflareAiCompletion({
+      binding: provider.cloudflareAi,
+      model: provider.model || CLOUDFLARE_TORAH_MODEL,
+      messages,
+    });
+    if (externalSignal?.aborted) return;
+    onModelSelected(result.model);
+    yield result.text;
+  } catch {
+    if (externalSignal?.aborted) return;
+    throw new TorahProviderError(
+      'Cloudflare Workers AI is temporarily unavailable or its free daily allocation is exhausted. Please retry later.',
+      503,
+      'provider_error',
+    );
+  }
+}
+
 /**
  * Returns true only for transient/retryable upstream provider failures where
  * falling over to a healthy secondary provider is safe.
@@ -691,6 +736,17 @@ async function* streamSingleProvider(params: {
       params.onModelSelected,
       params.signal,
       params.timeouts,
+    );
+    return;
+  }
+  if (params.provider.provider === 'cloudflare') {
+    yield* streamFromCloudflare(
+      params.provider,
+      params.systemPrompt,
+      params.history,
+      params.question,
+      params.onModelSelected,
+      params.signal,
     );
     return;
   }
@@ -736,7 +792,7 @@ export async function* streamTorahAiResponse(params: {
   const canFailover = Boolean(
     fallback &&
       fallback.provider !== 'none' &&
-      fallback.apiKey &&
+      (fallback.apiKey || fallback.cloudflareAi) &&
       fallback.provider !== primaryProvider.provider &&
       primaryProvider.source !== 'byok',
   );
