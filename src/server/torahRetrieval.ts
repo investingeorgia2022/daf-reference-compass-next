@@ -1250,7 +1250,9 @@ export async function retrieveVerifiedTorahSources(params: {
   //   (a) canonical direct refs fetched via /api/texts/<ref>
   //   (b) plain topic keywords sent to /api/search-wrapper (avoiding concatenated "Orach Chayim 263 Shabbat candles" 0-hit bug).
   const conceptMapped =
-    candidateRefs.length === 0 && !validOverride ? matchGeorgianConceptQuery(query) : null;
+    candidateRefs.length === 0 && !validOverride && hasGeorgianScript(query)
+      ? matchGeorgianConceptQuery(query)
+      : null;
   const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
 
   const baseRefs = candidateRefs.length > 0 ? candidateRefs : conceptSplit?.refs ?? [];
