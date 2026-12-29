@@ -1304,6 +1304,45 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     expect(hostConn.clientWs.sent).toContainEqual({ type: 'force:stop_screen' });
   });
 
+  it('removes a disconnected screen-share owner and notifies the remaining room', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('ScreenShareDisconnectRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get(`do_${normalizeDurableObjectRoomKey('ScreenShareDisconnectRoom')}`)!;
+    const hostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'ScreenShareDisconnectRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'ScreenShareDisconnectRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    await guestConn.send({ type: 'screen:start' });
+    const activeRoom = await store.getRoomById('ScreenShareDisconnectRoom');
+    expect(activeRoom?.participants.find((p) => p.id === fixtures.guest.id)?.screenSharing).toBe(true);
+
+    await getRecord().instance.webSocketClose(guestConn.serverWs, 1001, 'network_disconnect');
+
+    const afterDisconnect = await store.getRoomById('ScreenShareDisconnectRoom');
+    expect(afterDisconnect?.participants.some((p) => p.id === fixtures.guest.id)).toBe(false);
+    expect(hostConn.clientWs.sent).toContainEqual({
+      type: 'participant_left',
+      participantId: fixtures.guest.id,
+    });
+  });
+
   it('persists the previous screen-share owner as stopped when another participant takes over', async () => {
     const store = new FakeChavrutaRoomStore();
     const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
