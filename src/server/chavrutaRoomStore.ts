@@ -186,6 +186,10 @@ export function registerChavrutaRuntimeEnv(env: unknown): void {
   if (isDurableObjectNamespaceLike(src['CHAVRUTA_ROOMS'])) {
     g[RUNTIME_ROOMS_BINDING_KEY] = src['CHAVRUTA_ROOMS'];
   }
+  const aiBinding = src['AI'];
+  if (aiBinding && typeof aiBinding === 'object' && typeof (aiBinding as { run?: unknown }).run === 'function') {
+    existing['AI'] = aiBinding as unknown as string;
+  }
 }
 
 /**
@@ -244,6 +248,10 @@ export function readCloudflareRequestEnv(request?: Request | null): Record<strin
     }
     if (isDurableObjectNamespaceLike(src['CHAVRUTA_ROOMS'])) {
       merged['CHAVRUTA_ROOMS'] = src['CHAVRUTA_ROOMS'];
+    }
+    const aiBinding = src['AI'];
+    if (aiBinding && typeof aiBinding === 'object' && typeof (aiBinding as { run?: unknown }).run === 'function') {
+      merged['AI'] = aiBinding;
     }
   };
 
