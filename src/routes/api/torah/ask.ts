@@ -167,7 +167,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
       query: params.query,
       scope: params.scope,
       signal: params.signal,
-      timeoutMs: 3_500,
+      timeoutMs: params.provider.provider === 'cloudflare' ? 6_000 : 3_500,
     });
   } catch {
     translatedQuery = null;
@@ -187,7 +187,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
         query: params.query,
         scope: params.scope,
         signal: params.signal,
-        timeoutMs: 3_500,
+        timeoutMs: params.provider.provider === 'cloudflare' ? 6_000 : 3_500,
       });
     } catch {
       translatedQuery = null;
