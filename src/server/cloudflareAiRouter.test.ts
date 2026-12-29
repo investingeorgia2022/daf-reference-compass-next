@@ -3,7 +3,7 @@ import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiComp
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
 import { runTorahRetrievalWithTranslationFallback } from '../routes/api/torah/ask';
 import { buildTorahRabbiSystemPrompt, isRetryableProviderFailure, resolveTorahProvider, streamTorahAiResponse, translateTorahSearchQuery, TorahProviderError } from './torahAiStream';
-import { buildSefariaSearchQuery, matchGeorgianConceptQuery } from './torahRetrieval';
+import { buildSefariaSearchQuery, matchGeorgianConceptQuery, splitConceptQuery } from './torahRetrieval';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
@@ -126,9 +126,20 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     expect(provider.qualityTier).toBe('deep');
   });
 
-  it('maps Georgian bottle and utensil immersion questions to the keilim source area', () => {
-    expect(matchGeorgianConceptQuery('საჭიროა თუ არა ღვინის ბოთლის ტבילה ხელახლა გამოყენებამდე?')).toContain('Yoreh Deah 120');
-    expect(buildSefariaSearchQuery('საჭიროა თუ არა ღვინის ბოთლის טבילה ხელახლა გამოყენებამდე?', 'halacha')).toBe('Yoreh Deah 120 tevilat keilim utensils');
+  it('maps Georgian tevilah questions to both the baseline law and the directly relevant responsum', () => {
+    const question = 'საჭიროა თუ არა ღვინის ბოთლის טבילה ხელახლა გამოყენებამდე?';
+    const mapped = matchGeorgianConceptQuery(question);
+    expect(mapped).toContain('Shulchan Arukh, Yoreh Deah 120');
+    expect(mapped).toContain('Igrot Moshe, Yoreh Deah 2:40');
+    expect(buildSefariaSearchQuery(question, 'halacha')).toBe(mapped);
+    expect(splitConceptQuery(mapped!)).toEqual({
+      refs: ['Shulchan Arukh, Yoreh Deah 120', 'Igrot Moshe, Yoreh Deah 2:40'],
+      keywords: 'tevilat keilim disposable glass bottle reuse',
+    });
+  });
+
+  it('does not route a generic bottle question to tevilat keilim', () => {
+    expect(matchGeorgianConceptQuery('როგორ შევინახო ღვინო მინის ბოთლში?')).not.toContain('Yoreh Deah 120');
   });
 
   it('activates the structured, source-exhaustive answer format for deep questions', () => {
