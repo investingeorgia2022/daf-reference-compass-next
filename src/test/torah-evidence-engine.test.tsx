@@ -7,6 +7,7 @@ import { TorahSourceCard } from '../features/torahAi/TorahSourceCard';
 import { classifyAndSegmentSourcePassage } from '../features/torahAi/torahOpinionAttribution';
 import { buildRetrievalQuery } from '../routes/api/torah/ask';
 import { buildTorahRabbiSystemPrompt } from '../server/torahAiStream';
+import { buildKnownHebrewConceptSearchQuery } from '../server/torahHebrewSearchPipeline';
 import { validateAndBuildTorahAnswer } from '../server/torahCitationValidator';
 import {
   classifyHalachicCase,
@@ -63,13 +64,17 @@ describe('Georgian Mtavruli script detection & Sefaria retrieval', () => {
     expect(catalogHasGeorgianScript('Ღვინის ბოთლი')).toBe(true);
     expect(hasGeorgianScript('Ტვილათ ქელიმი')).toBe(true);
     expect(hasGeorgianScript('English only')).toBe(false);
-    expect(matchGeorgianConceptQuery('Ღვინის ბოთლის ტვილა')).toBe('טבילת כלים יורה דעה קכ');
+    const mapped = matchGeorgianConceptQuery('Ღვინის ბოთლის ტვილა');
+    expect(mapped).toBe('Yoreh Deah 120 tevilat keilim');
+    expect(buildKnownHebrewConceptSearchQuery(mapped)).toBe('טבילת כלים כלי זכוכית בקבוק יין אריזה');
   });
 
   it('maps standalone Georgian Case B fruit-storage prompt to Yoreh Deah 120', () => {
     const q =
       'თუ ვიყენებ ჭურჭელს მხოლოდ ხილის დასადებად და არ ვიყენებ ამ ჭურჭელს მაგიდაზე მისატანად, მხოლოდ მასზე ხილს ვდებ ცალკე';
-    expect(matchGeorgianConceptQuery(q)).toBe('טבילת כלים יורה דעה קכ');
+    const mapped = matchGeorgianConceptQuery(q);
+    expect(mapped).toBe('Yoreh Deah 120 tevilat keilim');
+    expect(buildKnownHebrewConceptSearchQuery(mapped)).toBe('טבילת כלים כלי זכוכית בקבוק יין אריזה');
   });
 });
 
