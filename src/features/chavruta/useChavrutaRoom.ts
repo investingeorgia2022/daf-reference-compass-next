@@ -1627,7 +1627,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             }
             incomingScreenPeersRef.current.delete(event.participantId);
           }
-          pendingIceRef.current.delete(event.participantId);
+          pendingIceRef.current.delete(screenIceQueueKey(event.participantId, 'incoming'));
+          pendingIceRef.current.delete(screenIceQueueKey(event.participantId, 'outgoing'));
+          incomingScreenNegotiationsRef.current.delete(event.participantId);
+          outgoingScreenNegotiationsRef.current.delete(event.participantId);
           setRemoteScreenShares((prev) => {
             if (!prev.has(event.participantId)) return prev;
             const next = new Map(prev);
@@ -1855,7 +1858,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               }
               for (const entry of queued ?? []) {
                 if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
-                if (entry.negotiationId && event.negotiationId && entry.negotiationId !== event.negotiationId) continue;
+                if (entry.negotiationId && entry.negotiationId !== event.negotiationId) continue;
                 await pc.addIceCandidate(entry.candidate).catch(() => undefined);
               }
               if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
@@ -1891,7 +1894,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               }
               for (const entry of queued ?? []) {
                 if (outgoingScreenPeersRef.current.get(event.fromId) !== pc) return;
-                if (entry.negotiationId && activeNegotiationId && entry.negotiationId !== activeNegotiationId) continue;
+                if (entry.negotiationId && entry.negotiationId !== activeNegotiationId) continue;
                 await pc.addIceCandidate(entry.candidate).catch(() => undefined);
               }
             })
@@ -2980,6 +2983,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         }
       }
       incomingScreenPeersRef.current.clear();
+      incomingScreenNegotiationsRef.current.clear();
+      outgoingScreenNegotiationsRef.current.clear();
       pendingIceRef.current.clear();
       if (localPreviewStreamRef.current) {
         for (const t of localPreviewStreamRef.current.getTracks()) t.stop();
