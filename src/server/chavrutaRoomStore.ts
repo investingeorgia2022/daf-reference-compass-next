@@ -166,7 +166,7 @@ function isDurableObjectNamespaceLike(candidate: unknown): boolean {
 /**
  * Syncs whitelisted Cloudflare Worker `env` bindings onto a global fallback map
  * so server API routes and WS upgrade handlers share the exact same runtime configuration,
- * while preserving the non-string `CHAVRUTA_ROOMS` Durable Object binding separately.
+ * while preserving the non-string `CHAVRUTA_ROOMS` binding separately.
  */
 export function registerChavrutaRuntimeEnv(env: unknown): void {
   if (!env || typeof env !== 'object') return;
@@ -244,6 +244,10 @@ export function readCloudflareRequestEnv(request?: Request | null): Record<strin
     }
     if (isDurableObjectNamespaceLike(src['CHAVRUTA_ROOMS'])) {
       merged['CHAVRUTA_ROOMS'] = src['CHAVRUTA_ROOMS'];
+    }
+    const aiBinding = src['AI'];
+    if (aiBinding && typeof aiBinding === 'object' && typeof (aiBinding as { run?: unknown }).run === 'function') {
+      merged['AI'] = aiBinding;
     }
   };
 

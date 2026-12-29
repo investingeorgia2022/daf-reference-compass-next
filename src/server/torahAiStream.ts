@@ -9,6 +9,7 @@ import type {
   TorahTopicScope,
 } from '../features/torahAi/torahAiTypes';
 import { readTorahEnv } from './torahAiAuth';
+import type { AiTier } from './geminiRouter';
 import {
   FALLBACK_MODEL,
   isAllowByokEnabled,
@@ -19,6 +20,12 @@ import {
 } from './geminiRouter';
 import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
 import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
+import {
+  CLOUDFLARE_TORAH_MODEL,
+  resolveCloudflareAiBinding,
+  runCloudflareAiCompletion,
+  type CloudflareAiBinding,
+} from './cloudflareAiRouter';
 
 export const FIRST_CHUNK_TIMEOUT_MS = 12_000;
 export const STREAM_IDLE_TIMEOUT_MS = 20_000;
@@ -30,11 +37,12 @@ export interface StreamTimeoutOptions {
   maxDurationMs?: number | undefined;
 }
 
-/** Resolves the Gemini model chain for Torah AI Rabbi (fast responsive Flash-Lite first in auto mode; honors BYOK fixedModel). */
+/** Resolves a tier-aware Gemini chain; deep Torah analysis tries Pro before free Flash fallbacks. */
 export function resolveTorahGeminiChain(
   user: Pick<UserGemini, 'mode' | 'fixedModel' | 'complexModel'>,
+  tier: AiTier = 'lite',
 ): string[] {
-  return modelChain(user, 'lite');
+  return modelChain(user, tier);
 }
 
 interface StreamDeadline {
@@ -143,6 +151,25 @@ export interface ResolvedTorahProvider {
   source: 'byok' | 'system' | 'none';
   model: string;
   geminiUser?: UserGemini;
+  cloudflareAi?: CloudflareAiBinding;
+  qualityTier?: AiTier;
+}
+
+export function resolveCloudflareTorahProvider(
+  runtimeEnv?: unknown,
+  qualityTier: AiTier = 'lite',
+): ResolvedTorahProvider | null {
+  const cloudflareAi = resolveCloudflareAiBinding(runtimeEnv);
+  return cloudflareAi
+    ? {
+        provider: 'cloudflare',
+        apiKey: '',
+        source: 'system',
+        model: CLOUDFLARE_TORAH_MODEL,
+        cloudflareAi,
+        qualityTier,
+      }
+    : null;
 }
 
 export function resolveTorahProvider(
@@ -150,6 +177,7 @@ export function resolveTorahProvider(
   preference: TorahProviderPreference,
   runtimeEnv?: unknown,
   openAiModelOverride?: string,
+  qualityTier: AiTier = 'lite',
 ): ResolvedTorahProvider {
   const allowByok = isAllowByokEnabled(runtimeEnv);
   const sysGemini = readTorahEnv('GEMINI_API_KEY', runtimeEnv);
@@ -185,8 +213,9 @@ export function resolveTorahProvider(
           provider: 'gemini',
           apiKey: geminiResolved.apiKey,
           source: geminiResolved.source,
-          model: resolveTorahGeminiChain(geminiUser)[0] || FALLBACK_MODEL,
+          model: resolveTorahGeminiChain(geminiUser, qualityTier)[0] || FALLBACK_MODEL,
           geminiUser: { ...geminiUser, key: geminiResolved.apiKey },
+          qualityTier,
         }
       : null;
 
@@ -199,10 +228,12 @@ export function resolveTorahProvider(
     if (picked) return picked;
   }
 
-  // Auto: prefer BYOK key over system key, then Gemini primary, then OpenAI fallback
+  // Optional BYOK remains supported for legacy callers, but system OpenAI keys are never selected automatically.
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
   if (openAiResolved.source === 'byok' && openAiResolved.apiKey) return tryOpenAi()!;
-  return tryGemini() ?? tryOpenAi() ?? { provider: 'none', apiKey: '', source: 'none', model: '' };
+  return tryGemini() ?? resolveCloudflareTorahProvider(runtimeEnv, qualityTier) ?? {
+    provider: 'none', apiKey: '', source: 'none', model: ''
+  };
 }
 
 function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
@@ -233,6 +264,7 @@ export function buildTorahRabbiSystemPrompt(params: {
   studyLevel?: TorahStudyLevel | undefined;
   revealAnswer?: boolean | undefined;
   lessonTopic?: string | undefined;
+  qualityTier?: AiTier | undefined;
 }): string {
   const mode = params.mode ?? 'qa';
   const studyLevel = params.studyLevel ?? 'intermediate';
@@ -249,6 +281,22 @@ export function buildTorahRabbiSystemPrompt(params: {
     params.lang === 'ka'
       ? '- Write natural literary Georgian. When transliterating Hebrew/Aramaic terms, use exact phonetic Georgian letters (פ/פּ=ფ, ט=ტ, ק=კ, ח/כ/ך=ხ, ע=ყ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ) and keep key original Hebrew quotes inside Hebrew script.'
       : '';
+
+  const deepAnalysisInstructions: string[] =
+    params.qualityTier === 'deep'
+      ? [
+          '',
+          'DEEP, SOURCE-EXHAUSTIVE HALACHIC ANALYSIS MODE:',
+          '- Treat the question as a serious research request. Give a thorough, carefully reasoned answer in the primary response language, not a short summary.',
+          '- When supported by retrieved texts, organize the answer with clear numbered sections: (1) precise framing of the question, (2) foundational halachic principles, (3) the key conceptual distinction, (4) primary sources, (5) Rishonim/Acharonim and responsa, (6) comparison of named authorities and traditions, (7) case-by-case practical outcomes, (8) blessings and other secondary questions when relevant, and (9) a concise practical conclusion.',
+          '- Explain the reasoning connecting each source to the conclusion. Do not merely list citations.',
+          '- Attribute every named position to the exact retrieved work and author; cite the supporting [S#] in the same paragraph. Never add an authority or citation from model memory.',
+          '- Use a comparison table only when at least two genuinely different, source-supported positions exist. Do not manufacture a disagreement.',
+          '- State exactly which parts are established, disputed, inferred, or unresolved. Never call the research exhaustive when retrieval did not cover the relevant source layers.',
+          '- Keep direct quotations separate from translations, paraphrases, and your own synthesis.',
+          '- If important source texts are missing, clearly disclose the gap, explain what can and cannot be established from the sources actually retrieved, and continue with a cautious partial analysis. Ask one focused question only if a missing FACT about the user case is essential to distinguish the practical outcomes; do not ask the user to supply source names or citations.',
+        ]
+      : [];
 
   const modeInstructions: string[] = [];
   if (mode === 'teacher') {
@@ -324,16 +372,19 @@ export function buildTorahRabbiSystemPrompt(params: {
     '5. When relevant to halacha or custom, present Sephardic (e.g. Shulchan Arukh, Beit Yosef, Yalkut Yosef, Yabia Omer) and Ashkenazic (e.g. Rema, Mishnah Berurah, Aruch HaShulchan, Igrot Moshe) positions SEPARATELY, plus any Shared/common positions and Disputed positions. Every opinion entry MUST include verified [S#] IDs and basis ("explicit" when directly stated in the source, "inferred" when deduced). Never assume all Sephardic or Ashkenazic communities follow one uniform practice.',
     '6. Explicitly distinguish three layers in both prose and metadata: (a) Original primary source text, (b) Later interpretation / commentary / responsa, and (c) Your AI explanation/synthesis.',
     '7. When authorities disagree or sources conflict, NEVER flatten the dispute into one universal answer — explain the disagreement and identify each authority involved.',
-    '8. If no verified passages were retrieved or the evidence is insufficient, honestly state in natural learner-facing language that no matching verified source was found and provide a helpful clarifying question asking for the exact tractate, siman, or tradition.',
+    '8. If no verified passages were retrieved or the evidence is insufficient, honestly state that no matching verified source was found. NEVER invent citations or present model memory as verified research. Do NOT ask the learner to choose a tractate, siman, code, commentator, rabbi, or tradition; YOU must select and search the relevant source layers. For a substantive halachic question, provide a useful provisional framework and clearly label what remains unverified. Ask at most ONE concise clarification only when a concrete fact about the case (for example, the material, original purpose, ownership, or intended use) is necessary to determine which halachic rule applies. If the fact is not essential to explain the general principles, answer first and mention the conditional branches.',
     '9. Distinguish direct quotations (exact substring copied verbatim from the verified passages) from paraphrases.',
     '10. Keep a warm, respectful Beit Midrash tone. You are an AI study companion, never a final Posek for practical binding rulings.',
+    '10a. RESEARCH BEFORE CLARIFICATION: A substantive Torah/Halacha question is not a greeting and must not receive a generic welcome message or a source-selection questionnaire. The server has already run source retrieval before this prompt is built. Use the retrieved texts immediately. Do not ask the learner which authorities or books to consult: independently identify the relevant primary sources, later commentaries, and responsa from the available retrieval corpus. If retrieval returned no sources, say that plainly and still explain the relevant conceptual distinctions cautiously without fabricated citations.',
+    '10b. CLARIFICATION DISCIPLINE: Do not block all analysis because one case detail is unknown. Explain the general rule and the conditional outcomes first whenever possible. Ask at most one narrowly scoped question, and only when its answer changes the halachic analysis; never ask generic intake questions or ask the user to provide source references.',
     '11. NEVER echo internal prompt tokens, placeholders, field names, or debugging instructions in prose or uncertaintyNote (for example: never write RETRIEVED_SOURCES, NONE, sourceId, canonicalRef, retrievalOrigin, verificationStatus, uncertaintyNote, clarificationQuestion, rulingBreakdown, deepStudyLayers, teacherEvaluation, structuredLesson, or TORAH_META). Always write notices naturally in the learner\'s primary language.',
     '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Eliyah Rabbah 263:1, אות ג׳ [7/10 candles] to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, אות י׳ to Shulchan Arukh or Mishnah Berurah). Always cite the exact סעיף / ס״ק / אות matching RETRIEVED_SOURCES verbatim (e.g., Shulchan Arukh OC 263:1; Mishnah Berurah 263:1, ס״ק ה׳ [Mishnah Berurah 263:5]; Eliyah Rabbah 263:1, אות ג׳ [263:3]; Kaf HaChayim 263:1, אות י׳ [263:10]). IMPORTANT: Mishnah Berurah 263:5 (ס״ק ה׳ on Shulchan Arukh OC 263:1) really does describe two braided wax candles as מנהג הגון and warns against attaching them close together during lighting because of heat and dripping wax. Attribute that precise custom and warning to Mishnah Berurah only when that exact retrieved passage is present; do not confuse its numbered commentary 263:5 with Shulchan Arukh OC 263:5. Kaf HaChayim OC 263:1, אות ה׳ separately discusses the bundled-candle / מדורה concern and its synagogue-versus-home distinction. These are related but distinct source passages; cite each only for the claims its own text supports.',
     '13. AUTHOR IDENTITY & WORK CATALOG: Use the author field supplied with each retrieved source as the authority for author attribution. For recognized canonical works, Kaf HaChayim is Rabbi Yaakov Chaim Sofer (רבי יעקב חיים סופר), Mishnah Berurah is Rabbi Yisrael Meir Kagan (רבי ישראל מאיר הכהן), Eliyah Rabbah is Rabbi Eliyahu Shapiro (רבי אליהו שפירא), Rema is Rabbi Moses Isserles (רבי משה איסרליש), and the base Shulchan Arukh is Rabbi Joseph Karo (רבי יוסף קארו). Never identify Kaf HaChayim as Rabbi Chaim Palagi; never infer an author from a different work or a cited authority mentioned inside the commentary. If the retrieved source does not provide a verified author, say the author is not confirmed rather than guessing.',
     '14. KAF HACHAYIM OC 263:11-13 NUANCE: When these notes are retrieved, keep them distinct and cite their exact note numbers: אות י״א [263:11] explains how the added amount scales when the usual number was 2, 3, or more, and warns that the extra candle needs sufficient additional oil rather than dividing the same oil so all candles burn out sooner; אות י״ב records an interpretation that increasing the size of a candle or adding oil may suffice without another candle, and notes a leniency for a poor woman; אות י״ג cites providing a poor woman enough oil as preferable where possible, while also recording the prevailing custom to add a candle according to Mahari״l and noting that Mahari״l did not explicitly require another candle. Present these as Kaf HaChayim\'s commentary and cited views, not as an uncontested universal ruling. Do not collapse אות י׳-י״ג into one citation or attribute these details to Shulchan Arukh, Rema, or Mishnah Berurah.',
     '15. FORGOTTEN-CANDLE STATUS: Keep the basic obligation to have Shabbat lights (Shulchan Arukh OC 263:2) separate from the Rema\'s added practice after forgetting (OC 263:1, citing Maharil). Describe the latter as the Rema\'s recorded minhag/practice with normative halachic weight, not as the universal baseline din of Shabbat lighting. Do not say that every woman is universally obligated in three candles without qualification: preserve the passage\'s scope, the person\'s prior custom, and Kaf HaChayim\'s stated exceptions for circumstances beyond control or poverty. When a retrieved source combines Mechaber text and Rema gloss, do not let the source-work label "din" erase the Rema gloss\'s minhag character; explain the two layers separately and cite the same verified source for the precise clause.',
     '15. AUTHOR VS QUOTED AUTHORITY: Distinguish the author of each retrieved work (the source author) from any rabbi whose opinion that work quotes, cites, disputes, or transmits. A cited name inside a passage is not automatically the author of the retrieved work and is not automatically the commentator\'s own conclusion.',
-    '16. TRANSMITTED OPINIONS & COMMUNITY SCOPE: When a passage uses formulations such as בשם (in the name of), בשם פלוני, כתב פלוני, דעת פלוני, יש אומרים, or otherwise reports another authority\'s view, attribute the reported position only to the named authority when the passage explicitly identifies that authority; describe the retrieved author as reporting, quoting, or discussing that view. Do not turn a transmitted view into the retrieved author\'s independent ruling. If the named authority or relationship is unclear, state that the passage reports a view but its attribution is uncertain. Do not infer a Sephardic/Ashkenazic community-wide practice from one individual authority or one isolated passage; state only the scope the source actually supports.',    ...modeInstructions,
+    '16. TRANSMITTED OPINIONS & COMMUNITY SCOPE: When a passage uses formulations such as בשם (in the name of), בשם פלוני, כתב פלוני, דעת פלוני, יש אומרים, or otherwise reports another authority\'s view, attribute the reported position only to the named authority when the passage explicitly identifies that authority; describe the retrieved author as reporting, quoting, or discussing that view. Do not turn a transmitted view into the retrieved author\'s independent ruling. If the named authority or relationship is unclear, state that the passage reports a view but its attribution is uncertain. Do not infer a Sephardic/Ashkenazic community-wide practice from one individual authority or one isolated passage; state only the scope the source actually supports.',    ...deepAnalysisInstructions,
+    ...modeInstructions,
     '',
     'OUTPUT FORMAT (IMPORTANT FOR STREAMING):',
     '- First stream your clear, well-structured answer in prose with inline [S1], [S2] markers where backed by RETRIEVED_SOURCES. Do NOT print JSON during the prose section.',
@@ -421,7 +472,7 @@ async function* streamFromGemini(
   timeouts?: StreamTimeoutOptions,
 ): AsyncGenerator<string, void, void> {
   const user = provider.geminiUser!;
-  const chain = resolveTorahGeminiChain(user);
+  const chain = resolveTorahGeminiChain(user, provider.qualityTier ?? 'lite');
   const contents = buildConversationContents(history, question);
   let lastError: TorahProviderError | null = null;
 
@@ -443,7 +494,7 @@ async function* streamFromGemini(
             contents,
             generationConfig: {
               temperature: 0.2,
-              maxOutputTokens: 2800,
+              maxOutputTokens: provider.qualityTier === 'deep' ? 4200 : 2800,
             },
           }),
           signal: deadline.signal,
@@ -456,7 +507,7 @@ async function* streamFromGemini(
             ? 'Your Gemini API key was rejected or lacks permission.'
             : 'Server Gemini API key is invalid or unauthorized.',
           res.status,
-          provider.source === 'byok' ? 'byok_invalid_key' : 'invalid_key',
+          provider.source === 'byok' ? 'byok_invalid_key' : 'server_invalid_key',
         );
       }
       if (res.status === 429) {
@@ -651,6 +702,63 @@ async function* streamFromOpenAi(
   }
 }
 
+/** Uses the bound Cloudflare Workers AI model as a no-secret, quota-bounded fallback. */
+async function* streamFromCloudflare(
+  provider: ResolvedTorahProvider,
+  systemPrompt: string,
+  history: TorahHistoryTurn[],
+  question: string,
+  onModelSelected: (model: string) => void,
+  externalSignal?: AbortSignal,
+  timeouts?: StreamTimeoutOptions,
+): AsyncGenerator<string, void, void> {
+  if (!provider.cloudflareAi) {
+    throw new TorahProviderError('Cloudflare Workers AI binding is unavailable.', 503, 'provider_unavailable');
+  }
+  if (externalSignal?.aborted) return;
+  const deadline = createStreamDeadline(externalSignal, {
+    firstChunkMs: timeouts?.firstChunkMs ?? 45_000,
+    idleMs: timeouts?.idleMs ?? 45_000,
+    maxDurationMs: timeouts?.maxDurationMs ?? 60_000,
+  });
+  try {
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...history.slice(-10).map((turn) => ({
+        role: turn.role === 'assistant' ? 'assistant' : 'user',
+        content: turn.content.slice(0, 3500),
+      })),
+      { role: 'user', content: question.slice(0, 4000) },
+    ];
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+      deadline.signal.addEventListener('abort', () => reject(new Error('Cloudflare AI deadline exceeded.')), {
+        once: true,
+      });
+    });
+    const result = await Promise.race([
+      runCloudflareAiCompletion({
+        binding: provider.cloudflareAi,
+        model: provider.model || CLOUDFLARE_TORAH_MODEL,
+        messages,
+        maxTokens: provider.qualityTier === 'deep' ? 4200 : 2800,
+      }),
+      abortPromise,
+    ]);
+    if (externalSignal?.aborted) return;
+    onModelSelected(result.model);
+    yield result.text;
+  } catch {
+    if (externalSignal?.aborted) return;
+    throw new TorahProviderError(
+      'Cloudflare Workers AI is temporarily unavailable or its free daily allocation is exhausted. Please retry later.',
+      503,
+      'provider_error',
+    );
+  } finally {
+    deadline.dispose();
+  }
+}
+
 /**
  * Returns true only for transient/retryable upstream provider failures where
  * falling over to a healthy secondary provider is safe.
@@ -659,9 +767,9 @@ async function* streamFromOpenAi(
  */
 export function isRetryableProviderFailure(err: unknown): boolean {
   if (!(err instanceof TorahProviderError)) return false;
-  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded' || err.code === 'invalid_key') {
-    return false;
-  }
+  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded' || err.code === 'invalid_key') return false;
+  // A rejected server-owned Gemini key may safely fail over to the free Workers AI binding.
+  if (err.code === 'server_invalid_key') return true;
   if (err.status === 429 || err.status === 503 || err.status === 504) return true;
   return (
     err.code === 'rate_limited' ||
@@ -694,6 +802,18 @@ async function* streamSingleProvider(params: {
     );
     return;
   }
+  if (params.provider.provider === 'cloudflare') {
+    yield* streamFromCloudflare(
+      params.provider,
+      params.systemPrompt,
+      params.history,
+      params.question,
+      params.onModelSelected,
+      params.signal,
+      params.timeouts,
+    );
+    return;
+  }
   if (params.provider.provider === 'openai') {
     yield* streamFromOpenAi(
       params.provider,
@@ -708,7 +828,7 @@ async function* streamSingleProvider(params: {
     return;
   }
   throw new TorahProviderError(
-    'No AI provider key is configured on the server. Add GEMINI_API_KEY (or OPENAI_API_KEY) or enter your own API key in Settings.',
+    'No free AI provider is currently configured. Configure the Gemini server key or the Cloudflare Workers AI binding.',
     503,
     'missing_key',
   );
@@ -736,7 +856,7 @@ export async function* streamTorahAiResponse(params: {
   const canFailover = Boolean(
     fallback &&
       fallback.provider !== 'none' &&
-      fallback.apiKey &&
+      (fallback.apiKey || fallback.cloudflareAi) &&
       fallback.provider !== primaryProvider.provider &&
       primaryProvider.source !== 'byok',
   );
@@ -761,7 +881,15 @@ export async function* streamTorahAiResponse(params: {
     return;
   } catch (err) {
     if (params.signal?.aborted) return;
-    if (!canFailover || emittedAnyChunk || !isRetryableProviderFailure(err) || !fallback) {
+    const serverAuthFailure =
+      err instanceof TorahProviderError && err.code === 'server_invalid_key';
+    if (
+      !canFailover ||
+      emittedAnyChunk ||
+      !isRetryableProviderFailure(err) ||
+      !fallback ||
+      (serverAuthFailure && fallback.provider !== 'cloudflare')
+    ) {
       throw err;
     }
   }
@@ -832,7 +960,7 @@ export async function translateTorahSearchQuery(params: {
   timeoutMs?: number | undefined;
   fetchImpl?: typeof fetch;
 }): Promise<string | null> {
-  if (params.provider.provider === 'none' || !params.provider.apiKey) return null;
+  if (params.provider.provider === 'none' || (!params.provider.apiKey && !params.provider.cloudflareAi)) return null;
   const safeQuery = params.query.trim().slice(0, 260);
   if (safeQuery.length < 2) return null;
 
@@ -878,6 +1006,32 @@ export async function translateTorahSearchQuery(params: {
       };
       const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join(' ') ?? '';
       return sanitizeTranslatedSearchQuery(text);
+    }
+
+    if (params.provider.provider === 'cloudflare' && params.provider.cloudflareAi) {
+      let rejectOnAbort: (() => void) | undefined;
+      const aborted = new Promise<never>((_resolve, reject) => {
+        rejectOnAbort = () => reject(new Error('Cloudflare translation timed out.'));
+        if (controller.signal.aborted) rejectOnAbort();
+        else controller.signal.addEventListener('abort', rejectOnAbort, { once: true });
+      });
+      try {
+        const completion = await Promise.race([
+          runCloudflareAiCompletion({
+            binding: params.provider.cloudflareAi,
+            model: params.provider.model || CLOUDFLARE_TORAH_MODEL,
+            messages: [
+              { role: 'system', content: systemText },
+              { role: 'user', content: userText },
+            ],
+            maxTokens: 64,
+          }),
+          aborted,
+        ]);
+        return sanitizeTranslatedSearchQuery(completion.text);
+      } finally {
+        if (rejectOnAbort) controller.signal.removeEventListener('abort', rejectOnAbort);
+      }
     }
 
     if (params.provider.provider === 'openai') {

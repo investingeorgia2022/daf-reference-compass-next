@@ -9,6 +9,7 @@ on:
       - main
       - "fix/torah-source-status-and-attribution"
       - "fix/chavruta-live-lookup-recovery"
+      - "feat/free-torah-ai-cloudflare-fallback"
 
 permissions:
   contents: read

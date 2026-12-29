@@ -821,6 +821,14 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
     query: 'Orach Chayim 53 bar mitzvah',
   },
   {
+    // Trigger only on an immersion/tevilah concept; generic bottle or utensil questions
+    // must not be routed automatically to Yoreh Deah 120.
+    pattern: /ტבילათ კეილიმ|ტבילათ კელიმ|ტבילა|ტביל|טבילת כלים|טבילה|טבילת|tevilat keilim|tevilas keilim|tevilah|immersion of utensils/i,
+    // Retrieve the baseline law and Rav Moshe's directly relevant responsum, then search
+    // the dispute over disposable glass bottles that are emptied and deliberately reused.
+    query: 'Shulchan Arukh, Yoreh Deah 120; Igrot Moshe, Yoreh Deah 2:40; tevilat keilim disposable glass bottle reuse',
+  },
+  {
     pattern: /მიკვე|მიქვე|ტვილა|mikveh/i,
     query: 'Yoreh Deah 201 mikveh',
   },
@@ -916,15 +924,21 @@ export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): 
     return explicitRefs[0]!;
   }
 
-  // Keep Hebrew phrases intact when present (Sefaria indexes Hebrew natively with highest precision).
+  // Apply concept mappings only when the learner's query contains Georgian script.
+  // Hebrew-only questions should remain native Hebrew search phrases: broad mappings
+  // such as שבת must not replace a specific query about shehiyah/chazarah or candle lighting.
+  // Mixed Georgian/Hebrew questions still use the Georgian concept mapping so a term such
+  // as טבילה inside a Georgian sentence reaches its canonical halachic topic.
+  if (hasGeorgianScript(cleaned)) {
+    const mapped = matchGeorgianConceptQuery(cleaned);
+    if (mapped) return mapped;
+  }
+
+  // Keep otherwise-unmapped Hebrew phrases intact (Sefaria indexes Hebrew natively).
   const hebrewTokens = cleaned.match(/[\u0590-\u05FF]{2,}/g);
   if (hebrewTokens && hebrewTokens.length > 0) {
     return hebrewTokens.slice(0, 6).join(' ');
   }
-
-  // Known Georgian/English Torah concept hints → canonical Sefaria search anchors
-  const mapped = matchGeorgianConceptQuery(cleaned);
-  if (mapped) return mapped;
 
   const stop = new Set([
     'what', 'how', 'does', 'the', 'and', 'for', 'with', 'about', 'from', 'into',
@@ -1240,7 +1254,9 @@ export async function retrieveVerifiedTorahSources(params: {
   //   (a) canonical direct refs fetched via /api/texts/<ref>
   //   (b) plain topic keywords sent to /api/search-wrapper (avoiding concatenated "Orach Chayim 263 Shabbat candles" 0-hit bug).
   const conceptMapped =
-    candidateRefs.length === 0 && !validOverride ? matchGeorgianConceptQuery(query) : null;
+    candidateRefs.length === 0 && !validOverride && hasGeorgianScript(query)
+      ? matchGeorgianConceptQuery(query)
+      : null;
   const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
 
   const baseRefs = candidateRefs.length > 0 ? candidateRefs : conceptSplit?.refs ?? [];

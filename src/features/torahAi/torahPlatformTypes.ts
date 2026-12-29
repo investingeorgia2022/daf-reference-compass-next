@@ -156,7 +156,7 @@ export interface TorahUsageEventSummary {
   id: string;
   requestId: string;
   mode: TorahStudyMode | string;
-  provider: 'gemini' | 'openai' | 'none';
+  provider: 'gemini' | 'openai' | 'cloudflare' | 'none';
   model: string | null;
   status: 'ok' | 'error' | 'timeout' | 'quota_blocked';
   latencyMs: number | null;

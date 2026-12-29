@@ -33,7 +33,7 @@ export type TorahVerificationStatus = 'verified' | 'partial' | 'insufficient';
 
 export type TorahProviderPreference = 'auto' | 'gemini' | 'openai';
 
-export type TorahActiveProvider = 'gemini' | 'openai' | 'none';
+export type TorahActiveProvider = 'gemini' | 'openai' | 'cloudflare' | 'none';
 
 export const TORAH_STUDY_MODES = [
   'qa',
@@ -530,6 +530,7 @@ export function normalizeTorahTopicScope(raw?: string | null): TorahTopicScope {
 }
 
 export function normalizeProviderPreference(raw?: string | null): TorahProviderPreference {
+  // Keep legacy provider hints for explicit BYOK callers; the public chat UI exposes only free auto mode.
   if (raw === 'gemini' || raw === 'openai') return raw;
   return 'auto';
 }
