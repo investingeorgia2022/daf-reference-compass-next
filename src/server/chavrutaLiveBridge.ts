@@ -328,48 +328,49 @@ export async function lookupSefariaSourceServer(
       if (v3Res.ok) {
         const v3Data = (await v3Res.json()) as Record<string, unknown>;
         if (v3Data && typeof v3Data === "object" && !v3Data["error"]) {
-        const versions = Array.isArray(v3Data["versions"]) ? v3Data["versions"] : [];
-        let textHe = "";
-        let textEn = "";
-        let heVersionTitle: string | undefined;
-        let versionTitle: string | undefined;
+          const versions = Array.isArray(v3Data["versions"]) ? v3Data["versions"] : [];
+          let textHe = "";
+          let textEn = "";
+          let heVersionTitle: string | undefined;
+          let versionTitle: string | undefined;
 
-        for (const rawVersion of versions) {
-          if (!rawVersion || typeof rawVersion !== "object") continue;
-          const version = rawVersion as Record<string, unknown>;
-          const languageValue = String(version["actualLanguage"] ?? version["language"] ?? "").toLowerCase();
-          const flattened = flattenSefariaTextField(version["text"], maxChars);
-          if (!flattened) continue;
-          const title = typeof version["versionTitle"] === "string" ? version["versionTitle"].trim() : "";
-          if (!textHe && (languageValue === "he" || languageValue === "hebrew")) {
-            textHe = flattened;
-            if (title) heVersionTitle = title;
-          } else if (!textEn && (languageValue === "en" || languageValue === "english")) {
-            textEn = flattened;
-            if (title) versionTitle = title;
+          for (const rawVersion of versions) {
+            if (!rawVersion || typeof rawVersion !== "object") continue;
+            const version = rawVersion as Record<string, unknown>;
+            const languageValue = String(version["actualLanguage"] ?? version["language"] ?? "").toLowerCase();
+            const flattened = flattenSefariaTextField(version["text"], maxChars);
+            if (!flattened) continue;
+            const title = typeof version["versionTitle"] === "string" ? version["versionTitle"].trim() : "";
+            if (!textHe && (languageValue === "he" || languageValue === "hebrew")) {
+              textHe = flattened;
+              if (title) heVersionTitle = title;
+            } else if (!textEn && (languageValue === "en" || languageValue === "english")) {
+              textEn = flattened;
+              if (title) versionTitle = title;
+            }
           }
-        }
 
-        if (textHe || textEn) {
-          const resolvedRef = typeof v3Data["ref"] === "string" && v3Data["ref"].trim()
-            ? v3Data["ref"].trim()
-            : refStr;
-          const language: SefariaLookupResult["language"] =
-            textHe && textEn ? "bilingual" : textHe ? "he" : "en";
-          return {
-            found: true,
-            ref: resolvedRef,
-            url: buildSefariaUrl(resolvedRef),
-            ...(typeof v3Data["heRef"] === "string" ? { heRef: v3Data["heRef"] } : {}),
-            ...(textHe ? { textHe } : {}),
-            ...(textEn ? { textEn } : {}),
-            ...(versionTitle ? { versionTitle } : {}),
-            ...(heVersionTitle ? { heVersionTitle } : {}),
-            language,
-            retrievedAt,
-            verificationStatus: "verified",
-            decision: "verified_match",
-          };
+          if (textHe || textEn) {
+            const resolvedRef = typeof v3Data["ref"] === "string" && v3Data["ref"].trim()
+              ? v3Data["ref"].trim()
+              : refStr;
+            const language: SefariaLookupResult["language"] =
+              textHe && textEn ? "bilingual" : textHe ? "he" : "en";
+            return {
+              found: true,
+              ref: resolvedRef,
+              url: buildSefariaUrl(resolvedRef),
+              ...(typeof v3Data["heRef"] === "string" ? { heRef: v3Data["heRef"] } : {}),
+              ...(textHe ? { textHe } : {}),
+              ...(textEn ? { textEn } : {}),
+              ...(versionTitle ? { versionTitle } : {}),
+              ...(heVersionTitle ? { heVersionTitle } : {}),
+              language,
+              retrievedAt,
+              verificationStatus: "verified",
+              decision: "verified_match",
+            };
+          }
         }
       }
     } catch (error) {
