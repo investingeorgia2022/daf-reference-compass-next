@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - "fix/torah-source-status-and-attribution"
+      - "fix/chavruta-live-lookup-recovery"
 
 permissions:
   contents: read
