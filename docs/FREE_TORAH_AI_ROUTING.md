@@ -14,7 +14,7 @@ The Worker config declares the AI binding:
 "ai": { "binding": "AI" }
 ```
 
-The selected model is @cf/openai/gpt-oss-20b, called through env.AI.run(). No user-facing API key is needed. The binding is resolved only server-side and is never exposed to the browser.
+The selected model is @cf/openai/gpt-oss-20b, called through env.AI.run(). No user-facing API key is needed. The binding is resolved only server-side and is never exposed to the browser. For complex halachic questions, deep-study, structured-study, and opinion-comparison modes, the router first tries Gemini Pro on the free tier, expands retrieval to 12 verified passages, and allows a larger answer budget; it then falls back through Gemini Flash models and finally Workers AI.
 
 ## Cost boundary
 
