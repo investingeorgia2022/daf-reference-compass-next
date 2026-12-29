@@ -438,7 +438,7 @@ describe('Torah AI OpenAI BYOK request wiring', () => {
       model: 'gpt-4.1',
     });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('data: {"type":"done"}\n\n',
+      new Response('data: {"type":"done"}\n\n', {
         status: 200,
         headers: { 'Content-Type': 'text/event-stream' },
       }),
