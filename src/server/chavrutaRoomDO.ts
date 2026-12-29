@@ -1890,6 +1890,9 @@ export class ChavrutaRoomDurableObject {
         typeof currentConnectedAt === 'number' &&
         att.connectedAt === currentConnectedAt);
     if (currentWs && !matchesCurrent) return;
+    // An alarm or explicit removal may clear the socket before Cloudflare delivers
+    // its delayed close callback. Do not emit a second participant_left event.
+    if (!currentWs && this.recentlyRemovedIds.has(participantId)) return;
     this.sockets.delete(participantId);
     this.socketConnectedAt.delete(participantId);
     await this.removeParticipant(this.roomState, participantId);
