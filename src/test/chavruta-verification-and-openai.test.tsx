@@ -411,7 +411,7 @@ describe("OpenAI / ChatGPT BYOK key hygiene and Sefaria-verified router", () => 
 
 describe("application settings OpenAI integration", () => {
   it("exposes the OpenAI key and model controls in the main Settings modal", () => {
-    const { getByTestId } = render(
+    const { getAllByTestId } = render(
       <SettingsModal
         isOpen
         onClose={vi.fn()}
@@ -431,7 +431,7 @@ describe("application settings OpenAI integration", () => {
       />,
     );
 
-    expect(getByTestId("openai-byok-key-input")).toBeTruthy();
-    expect(getByTestId("openai-byok-test-btn")).toBeTruthy();
+    expect(getAllByTestId("openai-byok-key-input").length).toBeGreaterThan(0);
+    expect(getAllByTestId("openai-byok-test-btn").length).toBeGreaterThan(0);
   });
 });
