@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion } from './cloudflareAiRouter';
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
-import { resolveTorahProvider, streamTorahAiResponse } from './torahAiStream';
+import { buildTorahRabbiSystemPrompt, resolveTorahProvider, streamTorahAiResponse } from './torahAiStream';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
@@ -122,6 +122,17 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     expect(provider.provider).toBe('gemini');
     expect(provider.model).toBe('gemini-pro-latest');
     expect(provider.qualityTier).toBe('deep');
+  });
+
+  it('activates the structured, source-exhaustive answer format for deep questions', () => {
+    const prompt = buildTorahRabbiSystemPrompt({
+      lang: 'ka',
+      scope: 'halacha',
+      retrievedSources: [],
+      qualityTier: 'deep',
+    });
+    expect(prompt).toContain('DEEP, SOURCE-EXHAUSTIVE HALACHIC ANALYSIS MODE');
+    expect(prompt).toContain('Never add an authority or citation from model memory');
   });
 
 });
