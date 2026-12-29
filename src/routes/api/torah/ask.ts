@@ -385,31 +385,10 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     );
   }
 
-  let runtimeFallbackProvider: ResolvedTorahProvider | undefined;
-  const fallbackName = platformSettings.fallbackProvider;
-  if (
-    providerPref === 'auto' &&
-    provider.source !== 'byok' &&
-    fallbackName !== 'none' &&
-    fallbackName !== provider.provider &&
-    ((fallbackName === 'gemini' && platformSettings.geminiEnabled) ||
-      false)
-  ) {
-    const candidate = resolveTorahProvider(request, fallbackName, runtimeEnv, platformSettings.openaiModel);
-    if (
-      candidate.provider !== 'none' &&
-      candidate.provider !== provider.provider &&
-      (candidate.apiKey || candidate.cloudflareAi)
-    ) {
-      runtimeFallbackProvider = candidate;
-    }
-  }
-  if (!runtimeFallbackProvider && providerPref === 'auto' && provider.source !== 'byok') {
-    const cloudflareFallback = resolveCloudflareTorahProvider(runtimeEnv);
-    if (cloudflareFallback && cloudflareFallback.provider !== provider.provider) {
-      runtimeFallbackProvider = cloudflareFallback;
-    }
-  }
+  const runtimeFallbackProvider =
+    providerPref === 'auto' && provider.source !== 'byok'
+      ? resolveCloudflareTorahProvider(runtimeEnv) ?? undefined
+      : undefined;
 
   // Use a Gemini key for semantic embeddings when available
   const embeddingKey = provider.provider === 'gemini' ? provider.apiKey : undefined;
