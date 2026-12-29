@@ -242,7 +242,7 @@ describe('Stage 11.8.5 — Latency & streaming resilience', () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       requestedUrls.push(String(input));
       return new Response(
-        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Shabbat candles' }] } }] }),
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'הדלקת נרות שבת' }] } }] }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }) as unknown as typeof fetch;
@@ -265,7 +265,7 @@ describe('Stage 11.8.5 — Latency & streaming resilience', () => {
       fetchImpl,
     });
 
-    expect(translated).toBe('Shabbat candles');
+    expect(translated).toBe('הדלקת נרות שבת');
     expect(requestedUrls[0]).toContain('gemini-flash-lite-latest:generateContent');
   });
 
@@ -348,12 +348,14 @@ describe('Stage 11.8.5 — Latency & streaming resilience', () => {
     await retrieveVerifiedTorahSources({
       query: 'Shabbat 2:1',
       scope: 'halacha',
+      searchTermsOverride: 'משנה שבת ב:א',
       geminiApiKey: 'test-key',
       deps: { pgvectorQuery: noopPg, sefariaLookup: noopSefaria },
     });
     await retrieveVerifiedTorahSources({
       query: 'Shabbat 2:2',
       scope: 'halacha',
+      searchTermsOverride: 'משנה שבת ב:ב',
       geminiApiKey: 'test-key',
       deps: { pgvectorQuery: noopPg, sefariaLookup: noopSefaria },
     });
