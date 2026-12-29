@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion } from './cloudflareAiRouter';
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
+import { runTorahRetrievalWithTranslationFallback } from '../routes/api/torah/ask';
 import { buildTorahRabbiSystemPrompt, isRetryableProviderFailure, resolveTorahProvider, streamTorahAiResponse, translateTorahSearchQuery, TorahProviderError } from './torahAiStream';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
@@ -160,6 +161,42 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
       max_tokens: 64,
       stream: false,
     }));
+  });
+
+  it('retries Georgian Sefaria query translation through Cloudflare when Gemini translation is unavailable', async () => {
+    const emptyRetrieval = { sources: [], pgvectorCount: 0, sefariaCount: 0 };
+    const retrieve = vi.fn(async () => emptyRetrieval);
+    const translate = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('tevilah glass bottle utensils');
+    const fallbackBinding = { run: vi.fn(async () => ({ response: 'unused in mocked translation' })) };
+
+    await runTorahRetrievalWithTranslationFallback({
+      query: 'საჭიროა თუ არა მინის ბოთლის ტבילה ხელახლა გამოყენებამდე?',
+      scope: 'halacha',
+      provider: {
+        provider: 'gemini',
+        apiKey: 'test-gemini-key',
+        source: 'system',
+        model: 'gemini-flash-lite-latest',
+      },
+      fallbackProvider: {
+        provider: 'cloudflare',
+        apiKey: '',
+        source: 'system',
+        model: CLOUDFLARE_TORAH_MODEL,
+        cloudflareAi: fallbackBinding,
+      },
+      deps: {
+        retrieve: retrieve as never,
+        translate: translate as never,
+      },
+    });
+
+    expect(translate).toHaveBeenCalledTimes(2);
+    expect(translate.mock.calls[0][0].provider.provider).toBe('gemini');
+    expect(translate.mock.calls[1][0].provider.provider).toBe('cloudflare');
+    expect(retrieve).toHaveBeenCalledTimes(2);
   });
 
 
