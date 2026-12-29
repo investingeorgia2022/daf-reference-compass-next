@@ -22,6 +22,7 @@ import {
   splitConceptQuery,
 } from '../server/torahRetrieval';
 import { getTorahAiStrings } from '../features/torahAi/torahAiI18n';
+import { buildKnownHebrewConceptSearchQuery } from '../server/torahHebrewSearchPipeline';
 import { TorahSourceCard } from '../features/torahAi/TorahSourceCard';
 import type {
   RetrievedTorahSource,
@@ -64,14 +65,20 @@ describe('Tevilat Keilim retrieval mapping & primary pairing (YD 120 vs YD 201)'
     ];
     for (const q of queries) {
       const mapped = matchGeorgianConceptQuery(q);
-      expect(mapped, q).toBe('טבילת כלים יורה דעה קכ');
-      expect(mapped, q).not.toContain('מקוואות');
+      expect(mapped, q).toBe('Yoreh Deah 120 tevilat keilim');
+      expect(buildKnownHebrewConceptSearchQuery(mapped), q).toBe(
+        'טבילת כלים כלי זכוכית בקבוק יין אריזה',
+      );
     }
   });
 
   it('keeps actual mikveh queries mapped to Yoreh Deah 201', () => {
-    expect(matchGeorgianConceptQuery('მიკვეს კანონები')).toBe('הלכות מקוואות יורה דעה');
-    expect(matchGeorgianConceptQuery('mikveh pool requirements')).toBe('הלכות מקוואות יורה דעה');
+    const georgianMapped = matchGeorgianConceptQuery('მიკვეს კანონები');
+    const englishMapped = matchGeorgianConceptQuery('mikveh pool requirements');
+    expect(georgianMapped).toBe('Yoreh Deah 201 mikveh');
+    expect(englishMapped).toBe('Yoreh Deah 201 mikveh');
+    expect(buildKnownHebrewConceptSearchQuery(georgianMapped)).toBe('מקווה דיני מקווה טבילה');
+    expect(buildKnownHebrewConceptSearchQuery(englishMapped)).toBe('מקווה דיני מקווה טבילה');
   });
 
   it('pairs Yoreh Deah 120 with all 6 verified Sefaria primary and nosei keilim refs', () => {
