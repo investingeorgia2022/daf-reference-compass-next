@@ -1845,6 +1845,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       wsRef.current = socket;
 
       socket.onopen = () => {
+        if (!isCurrentChavrutaRoomSocket(wsRef.current, socket)) {
+          try {
+            socket.close(1000, 'superseded');
+          } catch {
+            // Ignore a socket that is already closed.
+          }
+          return;
+        }
         wsEverOpenedRef.current = true;
         reconnectAttemptRef.current = 0;
         autoRejoinAttemptedRef.current = false;
@@ -1866,6 +1874,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       };
 
       socket.onmessage = (evt) => {
+        // Never let queued messages from a superseded connection overwrite current room state.
+        if (!isCurrentChavrutaRoomSocket(wsRef.current, socket)) return;
         if (typeof evt.data !== 'string') return;
         let parsed: RoomServerEvent;
         try {
