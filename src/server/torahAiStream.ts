@@ -211,8 +211,8 @@ export function resolveTorahProvider(
 
   // Auto: prefer BYOK key over system key, then Gemini primary, then OpenAI fallback
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
-  if (openAiResolved.source === 'byok' && openAiResolved.apiKey) return tryOpenAi()!;
-  return tryGemini() ?? tryOpenAi() ?? resolveCloudflareTorahProvider(runtimeEnv) ?? {
+  // Automatic mode is strictly zero-cost: never select the paid OpenAI API.
+  return tryGemini() ?? resolveCloudflareTorahProvider(runtimeEnv) ?? {
     provider: 'none', apiKey: '', source: 'none', model: ''
   };
 }
