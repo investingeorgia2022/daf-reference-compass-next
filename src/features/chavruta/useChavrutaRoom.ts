@@ -2200,7 +2200,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         }
       }
     },
-    [connectLiveKit, ensurePlaybackQueue, openSocket, refreshMediaDevices]
+    [connectLiveKit, ensurePlaybackQueue, openSocket, refreshMediaDevices, stopWebRtcScreenPeers]
   );
 
   const leaveRoom = useCallback(async () => {
