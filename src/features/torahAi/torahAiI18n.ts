@@ -1,7 +1,9 @@
 import type {
   TorahAiLang,
   TorahPositionBasis,
+  TorahPracticalOutcome,
   TorahRulingKind,
+  TorahSourceVerificationLevel,
   TorahStudyLevel,
   TorahStudyMode,
   TorahTopicScope,
@@ -54,6 +56,15 @@ export interface TorahAiStrings {
   openExternalSefaria: string;
   originCorpus: string;
   originSefaria: string;
+  originOfflineRef: string;
+  verificationLevelLabels: Record<TorahSourceVerificationLevel, string>;
+  analogyExtensionLabel: string;
+  printVerificationRequired: string;
+  pendingVerificationLabel: string;
+  editorialSummaryLabel: string;
+  showSummary: string;
+  hideSummary: string;
+  practicalOutcomeLabels: Record<TorahPracticalOutcome, string>;
   chapterShort: string;
   simanPrefix: string;
   showHebrew: string;
@@ -90,7 +101,7 @@ export interface TorahAiStrings {
   followUpsTitle: string;
   uncertaintyTitle: string;
   retrievingSources: string;
-  sourcesRetrieved: (pg: number, sf: number) => string;
+  sourcesRetrieved: (pg: number, sf: number, off?: number) => string;
   emptyHistory: string;
   emptySaved: string;
   emptyProgress: string;
@@ -305,6 +316,25 @@ const KA_STRINGS: TorahAiStrings = {
   openExternalSefaria: 'გარე საიტზე გახსნა (sefaria.org)',
   originCorpus: 'შიდა ბაზა',
   originSefaria: 'სეფარია',
+  originOfflineRef: 'ოფლაინ მითითება',
+  verificationLevelLabels: {
+    verified_primary_text: 'დადასტურებული პირველწყარო',
+    verified_editorial_summary: 'დადასტურებული რედაქციული შეჯამება',
+    unverified_reference: 'დაუდასტურებელი მითითება',
+  },
+  analogyExtensionLabel: 'ანალოგიით გაფართოება',
+  printVerificationRequired: 'საჭიროა ბეჭდურ გამოცემაში გადამოწმება',
+  pendingVerificationLabel: 'გადასამოწმებელია',
+  editorialSummaryLabel: 'რედაქციული შეჯამება (არა პირდაპირი ციტატა)',
+  showSummary: 'შეჯამების ნახვა',
+  hideSummary: 'შეჯამების დამალვა',
+  practicalOutcomeLabels: {
+    required_with_bracha: 'სავალდებულოა კურთხევით',
+    stringent_without_bracha: 'სიმკაცრის წესით — კურთხევის გარეშე',
+    exempt: 'თავისუფალია',
+    needs_clarification: 'საჭიროებს დამატებით ფაქტების დაზუსტებას',
+    unresolved: 'გადაუწყვეტელი — არასაკმარისი დადასტურებული მტკიცებულება',
+  },
   chapterShort: 'თავი',
   simanPrefix: 'სიმანი',
   showHebrew: 'ებრაული ორიგინალი',
@@ -324,11 +354,11 @@ const KA_STRINGS: TorahAiStrings = {
   opinionWork: 'ნაშრომი',
   opinionLocation: 'ადგილი',
   excerptFromPrimarySource: 'ნაწყვეტი დაკავშირებული პირველწყაროდან',
-  excerptMechaberLabel: 'მეხაბერის (შულხან არუხი) ტექსტი',
-  excerptRemaLabel: 'რემ״ა-ს (הגה) დამატება',
-  passageMechaberLabel: 'შეიცავს მეხაბერის (შულხან არუხი) ტექსტს',
-  passageRemaLabel: 'შეიცავს რემ״ა-ს (הגה) კომენტარს',
-  passageMixedLabel: 'შერეული მონაკვეთი: მეხაბერი და რემ״ა (הגה)',
+  excerptMechaberLabel: 'მეხაბერის (შულხან ყარუხი) ტექსტი',
+  excerptRemaLabel: 'რემას (შენიშვნა) დამატება',
+  passageMechaberLabel: 'შეიცავს მეხაბერის (შულხან ყარუხი) ტექსტს',
+  passageRemaLabel: 'შეიცავს რემას (შენიშვნა) კომენტარს',
+  passageMixedLabel: 'შერეული მონაკვეთი: მეხაბერი და რემა (შენიშვნა)',
   attributionUncertainLabel: 'ავტორობის მიკუთვნება დაუზუსტებელია — გადაამოწმეთ წყაროში',
   unverifiedOpinionLabel: 'დაუდასტურებელი შეჯამება — დამხმარე წყარო არ არის მიბმული',
   rulingClassification: 'ჰალახური კლასიფიკაცია',
@@ -344,14 +374,17 @@ const KA_STRINGS: TorahAiStrings = {
   followUpsTitle: 'შემდეგი კითხვები',
   uncertaintyTitle: 'წყაროს გადამოწმების შენიშვნა',
   retrievingSources: 'ვამოწმებ გადამოწმებულ წყაროებს...',
-  sourcesRetrieved: (pg, sf) =>
-    pg > 0 && sf > 0
-      ? `ნაპოვნია ${pg} ბაზიდან · ${sf} სეფარიიდან`
-      : pg > 0
-        ? `ნაპოვნია ${pg} წყარო ბაზიდან`
-        : sf > 0
-          ? `ნაპოვნია ${sf} წყარო სეფარიიდან`
-          : 'პირდაპირი წყარო ვერ მოიძებნა',
+  sourcesRetrieved: (pg, sf, off = 0) => {
+    const parts: string[] = [];
+    if (pg > 0) parts.push(`${pg} ბაზიდან`);
+    if (sf > 0) parts.push(`${sf} სეფარიიდან`);
+    if (off > 0) parts.push(`${off} დაუდასტურებელი ოფლაინ მითითება`);
+    if (parts.length === 0) return 'პირდაპირი წყარო ვერ მოიძებნა';
+    if (pg === 0 && sf === 0 && off > 0) {
+      return `პირდაპირი პირველწყარო ვერ მოიძებნა · ${off} დაუდასტურებელი ოფლაინ მითითება`;
+    }
+    return `ნაპოვნია ${parts.join(' · ')}`;
+  },
   emptyHistory: 'შენახული საუბრები ჯერ არ არის.',
   emptySaved: 'შენახული წყაროები ჯერ არ არის.',
   emptyProgress: 'გაკვეთილების პროგრესი ჯერ არ არის შენახული.',
@@ -610,6 +643,25 @@ const HE_STRINGS: TorahAiStrings = {
   openExternalSefaria: 'פתיחה באתר החיצוני (sefaria.org)',
   originCorpus: 'מאגר פנימי',
   originSefaria: 'ספריא',
+  originOfflineRef: 'הפניה לא מקוונת',
+  verificationLevelLabels: {
+    verified_primary_text: 'טקסט ראשוני מאומת',
+    verified_editorial_summary: 'תקציר עריכתי מאומת',
+    unverified_reference: 'הפניה לא מאומתת',
+  },
+  analogyExtensionLabel: 'הרחבה בדרך היקש',
+  printVerificationRequired: 'נדרש אימות במהדורה מודפסת',
+  pendingVerificationLabel: 'ממתין לאימות',
+  editorialSummaryLabel: 'תקציר עריכתי (לא ציטוט ישיר)',
+  showSummary: 'הצגת תקציר',
+  hideSummary: 'הסתרת תקציר',
+  practicalOutcomeLabels: {
+    required_with_bracha: 'חייב בברכה',
+    stringent_without_bracha: 'להחמיר ללא ברכה',
+    exempt: 'פטור',
+    needs_clarification: 'נדרשת הבהרת עובדות',
+    unresolved: 'לא הוכרע — אין ראיה ראשונית מספקת',
+  },
   chapterShort: 'פרק',
   simanPrefix: 'סימן',
   showHebrew: 'טקסט עברי מקורי',
@@ -649,14 +701,17 @@ const HE_STRINGS: TorahAiStrings = {
   followUpsTitle: 'שאלות המשך',
   uncertaintyTitle: 'הערת אימות מקורות',
   retrievingSources: 'מחפש ומאמת מקורות...',
-  sourcesRetrieved: (pg, sf) =>
-    pg > 0 && sf > 0
-      ? `נמצאו ${pg} מהמאגר · ${sf} מספריא`
-      : pg > 0
-        ? `נמצאו ${pg} מקורות מהמאגר`
-        : sf > 0
-          ? `נמצאו ${sf} מקורות מספריא`
-          : 'לא נמצא מקור ישיר',
+  sourcesRetrieved: (pg, sf, off = 0) => {
+    const parts: string[] = [];
+    if (pg > 0) parts.push(`${pg} מהמאגר`);
+    if (sf > 0) parts.push(`${sf} מספריא`);
+    if (off > 0) parts.push(`${off} הפניות לא מקוונות לא מאומתות`);
+    if (parts.length === 0) return 'לא נמצא מקור ישיר';
+    if (pg === 0 && sf === 0 && off > 0) {
+      return `לא נמצא מקור ראשוני ישיר · ${off} הפניות לא מקוונות לא מאומתות`;
+    }
+    return `נמצאו ${parts.join(' · ')}`;
+  },
   emptyHistory: 'אין עדיין שיחות שמורות.',
   emptySaved: 'אין עדיין מקורות שמורים.',
   emptyProgress: 'אין עדיין התקדמות שמורה.',
@@ -915,6 +970,25 @@ const EN_STRINGS: TorahAiStrings = {
   openExternalSefaria: 'Open on external website (sefaria.org)',
   originCorpus: 'Corpus',
   originSefaria: 'Sefaria',
+  originOfflineRef: 'Offline reference',
+  verificationLevelLabels: {
+    verified_primary_text: 'Verified Primary Text',
+    verified_editorial_summary: 'Verified Editorial Summary',
+    unverified_reference: 'Unverified Reference',
+  },
+  analogyExtensionLabel: 'Analogy extension',
+  printVerificationRequired: 'Requires print edition verification',
+  pendingVerificationLabel: 'Pending verification',
+  editorialSummaryLabel: 'Editorial summary (not verbatim quote)',
+  showSummary: 'Show summary',
+  hideSummary: 'Hide summary',
+  practicalOutcomeLabels: {
+    required_with_bracha: 'Required with blessing',
+    stringent_without_bracha: 'Stringent practice without blessing',
+    exempt: 'Exempt',
+    needs_clarification: 'Needs factual clarification',
+    unresolved: 'Unresolved — insufficient verified evidence',
+  },
   chapterShort: 'Ch.',
   simanPrefix: 'Siman',
   showHebrew: 'Original Hebrew',
@@ -954,14 +1028,17 @@ const EN_STRINGS: TorahAiStrings = {
   followUpsTitle: 'Follow-up Questions',
   uncertaintyTitle: 'Source Verification Note',
   retrievingSources: 'Searching verified sources...',
-  sourcesRetrieved: (pg, sf) =>
-    pg > 0 && sf > 0
-      ? `${pg} from corpus · ${sf} from Sefaria`
-      : pg > 0
-        ? `${pg} from corpus`
-        : sf > 0
-          ? `${sf} from Sefaria`
-          : 'No direct verified source found',
+  sourcesRetrieved: (pg, sf, off = 0) => {
+    const parts: string[] = [];
+    if (pg > 0) parts.push(`${pg} from corpus`);
+    if (sf > 0) parts.push(`${sf} from Sefaria`);
+    if (off > 0) parts.push(`${off} unverified offline lead(s)`);
+    if (parts.length === 0) return 'No direct verified source found';
+    if (pg === 0 && sf === 0 && off > 0) {
+      return `No direct primary source found · ${off} unverified offline lead(s)`;
+    }
+    return `${parts.join(' · ')}`;
+  },
   emptyHistory: 'No saved sessions yet.',
   emptySaved: 'No saved references yet.',
   emptyProgress: 'No saved lesson progress yet.',

@@ -6,6 +6,11 @@ import type {
   DafFocusCategory,
 } from './contextTextTypes';
 import type { VisualArtifact, VisualKind, VisualMode } from './visualTypes';
+import type {
+  ChavrutaAiRole,
+  ChavrutaResearchSession,
+  ChavrutaResearchStatus,
+} from './chavrutaResearchTypes';
 
 export const CHAVRUTA_ROOM_MAX_PARTICIPANTS = 20;
 export const CHAVRUTA_ROOM_WS_PATH = '/api/chavruta/room-ws';
@@ -128,6 +133,7 @@ export interface RoomSnapshot {
   rabbi: RoomRabbiState;
   attachedContexts?: AttachedContextSource[];
   activeVisual?: VisualArtifact | null;
+  researchSession?: ChavrutaResearchSession;
   livekitConfigured: boolean;
   createdAt: number;
 }
@@ -202,6 +208,12 @@ export type RoomClientEvent =
   | { type: 'context:remove'; id: string }
   | { type: 'visual:show'; artifact: VisualArtifact }
   | { type: 'visual:close' }
+  | { type: 'research:set_role'; role: ChavrutaAiRole }
+  | { type: 'research:submit_question'; id: string; text: string; userApiKey?: string }
+  | { type: 'research:add_argument'; id: string; text: string; citedRefs?: string[] }
+  | { type: 'research:evaluate_argument'; argumentId: string }
+  | { type: 'research:generate_report' }
+  | { type: 'research:reset' }
   | { type: 'host:delete_room' }
   | { type: 'room:leave' }
   | { type: 'sync:participants' }
@@ -254,6 +266,13 @@ export type RoomServerEvent =
     }
   | { type: 'visual:state'; artifact: VisualArtifact | null }
   | { type: 'context:state'; sources: AttachedContextSource[] }
+  | { type: 'research:state'; session: ChavrutaResearchSession }
+  | {
+      type: 'research:status';
+      status: ChavrutaResearchStatus;
+      errorMessage?: string | null;
+      version?: number;
+    }
   | { type: 'rtc:offer'; fromId: string; sdp: string; kind: 'screen' }
   | { type: 'rtc:answer'; fromId: string; sdp: string; kind: 'screen' }
   | {

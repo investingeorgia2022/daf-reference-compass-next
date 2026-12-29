@@ -247,7 +247,8 @@ describe('Stage 8 — Internal-token leak prevention & strict citation validatio
     expect(out.verificationStatus).toBe('insufficient');
     expect(out.citations).toHaveLength(0);
     expect(out.answer).not.toMatch(/RETRIEVED_SOURCES|NONE/i);
-    expect(out.uncertaintyNote).toContain('Sefaria');
+    expect(out.uncertaintyNote).toContain('სეფარიაში');
+    expect(out.uncertaintyNote).not.toContain('Sefaria');
   });
 });
 

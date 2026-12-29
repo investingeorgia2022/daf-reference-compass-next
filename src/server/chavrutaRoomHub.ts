@@ -73,6 +73,17 @@ import {
   type PersistedRoomRecord,
   type PersistedRoomWithParticipants,
 } from './chavrutaRoomStore';
+import {
+  sanitizeResearchSession,
+  type ChavrutaResearchSession,
+} from '../features/chavruta/chavrutaResearchTypes';
+import {
+  formatResearchSessionForRabbiPrompt,
+  handleChavrutaResearchEvent,
+  isResearchClientEventType,
+  parseResearchClientEvent,
+} from './chavrutaResearchController';
+import type { EngineExecutionDeps } from './torahIntelligenceEngine';
 
 const ALLOWED_RABBI_STATES = new Set<string>(RABBI_STATES);
 const MAX_CHAT_HISTORY = 120;
@@ -133,6 +144,7 @@ interface InternalRoom {
   activeVisual: VisualArtifact | null;
   rabbiState: RoomRabbiState;
   rabbiHandle: InternalRabbiHandle | null;
+  researchSession?: ChavrutaResearchSession | undefined;
   creatorTokenHash?: string | undefined;
   createdAt: number;
   updatedAt: number;
@@ -182,6 +194,7 @@ function toPersistedRoom(room: InternalRoom): PersistedRoomRecord {
     syncedDaf: { ...room.syncedDaf },
     chat: room.chat.slice(-MAX_CHAT_HISTORY).map((m) => ({ ...m })),
     rabbiState: { ...room.rabbiState },
+    ...(room.researchSession ? { researchSession: room.researchSession } : {}),
     ...(room.creatorTokenHash ? { creatorTokenHash: room.creatorTokenHash } : {}),
     createdAt: room.createdAt,
     updatedAt: room.updatedAt,
@@ -381,6 +394,7 @@ function toSnapshot(room: InternalRoom): RoomSnapshot {
     rabbi: { ...room.rabbiState },
     attachedContexts: room.attachedContexts.slice(0, CHAVRUTA_MAX_CONTEXT_SOURCES),
     activeVisual: room.activeVisual,
+    ...(room.researchSession ? { researchSession: room.researchSession } : {}),
     livekitConfigured: isLiveKitConfigured(),
     createdAt: room.createdAt,
   };
@@ -624,6 +638,9 @@ function parseClientEvent(raw: string): RoomClientEvent | null {
     case 'visual:close':
       return { type: 'visual:close' };
     default:
+      if (isResearchClientEventType(type)) {
+        return parseResearchClientEvent(obj);
+      }
       return null;
   }
 }
@@ -640,6 +657,7 @@ export interface ChavrutaRoomHubOptions {
   roomTtlMs?: number;
   emptyRoomTtlMs?: number;
   now?: () => number;
+  researchEngineDeps?: EngineExecutionDeps;
 }
 
 class ChavrutaRoomHub {
@@ -649,12 +667,14 @@ class ChavrutaRoomHub {
   private readonly roomTtlMs: number;
   private readonly emptyRoomTtlMs: number;
   private readonly nowFn: () => number;
+  private readonly researchEngineDeps: EngineExecutionDeps | undefined;
 
   constructor(options: ChavrutaRoomHubOptions = {}) {
     this.explicitStore = options.store;
     this.roomTtlMs = options.roomTtlMs ?? CHAVRUTA_ROOM_DEFAULT_TTL_MS;
     this.emptyRoomTtlMs = options.emptyRoomTtlMs ?? CHAVRUTA_ROOM_EMPTY_TTL_MS;
     this.nowFn = options.now ?? (() => Date.now());
+    this.researchEngineDeps = options.researchEngineDeps;
   }
 
   private getStore(env?: unknown): ChavrutaRoomStore {
@@ -770,6 +790,9 @@ class ChavrutaRoomHub {
         syncedRefLabel: bundle.room.rabbiState?.syncedRefLabel ?? null,
       },
       rabbiHandle: null,
+      ...(bundle.room.researchSession
+        ? { researchSession: sanitizeResearchSession(bundle.room.researchSession) }
+        : {}),
       ...(bundle.room.creatorTokenHash ? { creatorTokenHash: bundle.room.creatorTokenHash } : {}),
       createdAt: bundle.room.createdAt,
       updatedAt: bundle.room.updatedAt,
@@ -2319,6 +2342,15 @@ class ChavrutaRoomHub {
                 text: formatAttachedSourcesForPrompt(room.attachedContexts),
               });
             }
+            {
+              const researchCtx = formatResearchSessionForRabbiPrompt(room.researchSession);
+              if (researchCtx) {
+                handle.sendToBridge({
+                  type: 'silent_context',
+                  text: researchCtx,
+                });
+              }
+            }
             break;
           case 'lookup_daf_source': {
             const callId = typeof msg['id'] === 'string' ? msg['id'].trim() : '';
@@ -3210,6 +3242,61 @@ class ChavrutaRoomHub {
         if (!isModerator(actor)) return;
         room.activeVisual = null;
         broadcast(room, { type: 'visual:state', artifact: null });
+        break;
+      }
+
+      case 'research:set_role':
+      case 'research:submit_question':
+      case 'research:add_argument':
+      case 'research:evaluate_argument':
+      case 'research:generate_report':
+      case 'research:reset': {
+        void handleChavrutaResearchEvent({
+          event: ev,
+          session: room.researchSession,
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+          settings: room.settings,
+          lang: room.lang,
+          studyLevel: room.studyLevel,
+          folioLabel: room.syncedDaf.folioLabel,
+          env,
+          engineDeps: this.researchEngineDeps,
+          now: this.nowFn,
+          onState: (next) => {
+            room.researchSession = next;
+            broadcast(room, { type: 'research:state', session: next });
+            if (room.rabbiHandle) {
+              const ctx = formatResearchSessionForRabbiPrompt(next);
+              if (ctx) {
+                room.rabbiHandle.sendToBridge({ type: 'silent_context', text: ctx });
+              }
+            }
+          },
+          onStatus: (status, question, errorMessage) => {
+            broadcast(room, {
+              type: 'research:status',
+              status,
+              ...(question ? { question } : {}),
+              ...(errorMessage ? { errorMessage } : {}),
+            });
+          },
+          onPersist: async (next) => {
+            room.researchSession = next;
+            room.updatedAt = Math.max(room.updatedAt, next.updatedAt);
+            await this.getStore(env).updateRoom(room.id, {
+              researchSession: next,
+              updatedAt: room.updatedAt,
+            });
+          },
+          onError: (code, message) => {
+            sendJson(actor.socket, { type: 'error', code, message });
+          },
+        }).catch((err) => {
+          console.error(
+            '[chavruta-room-hub] research event failed:',
+            err instanceof Error ? err.name : 'unknown',
+          );
+        });
         break;
       }
 

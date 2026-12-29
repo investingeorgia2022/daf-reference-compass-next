@@ -30,7 +30,7 @@ const REMA_REF_PATTERN =
   /\b(?:rema|ramah|isserles|darkei\s+moshe)\b|רמ["״']?א|דרכי\s+משה/i;
 
 const NON_SA_COMMENTARY_PATTERN =
-  /\b(?:mishnah\s+berurah|bi'?ur\s+halachah|eliy?ah?u?\s+rabbah|kaf\s+hachay?im|be'?er\s+hetev|taz|magen\s+avraham|shach|pitchei\s+teshuvah|aruch\s+hashulchan|shulchan\s+arukh\s+harav|tur|beit\s+yosef|mishneh\s+torah|yabia\s+omer|igrot\s+moshe)\b|משנה\s+ברורה|ביאור\s+הלכה|אליהו?\s+רבה|כף\s+החיים|ט["״]ז|מגן\s+אברהם|ש["״]ך|ערוך\s+השולחן|יביע\s+אומר|אגרות\s+משה/i;
+  /\b(?:mishnah\s+berurah|bi'?ur\s+halachah|eliy?ah?u?\s+rabbah|kaf\s+hachay?im|be'?er\s+hetev|taz|turei\s+zahav|magen\s+avraham|shach|siftei\s+kohen|pitchei\s+teshuvah|aruch\s+hashulchan|shulchan\s+arukh\s+harav|tur|beit\s+yosef|mishneh\s+torah|yabia\s+omer|yalkut\s+yosef|igrot\s+moshe|iggerot\s+moshe|or\s*le?tzion|ohr\s*le?tzion|minchat\s+shlomo|avnei\s+nezer|chelkat\s+yaakov|tzitz\s+eliezer|ben\s+ish\s+chai|chazon\s+ish|halichot\s+olam|responsa|abba\s+shaul|ovadia\s+yosef|feinstein)\b|משנה\s+ברורה|ביאור\s+הלכה|אליהו?\s+רבה|כף\s+החיים|ט["״]ז|טורי\s+זהב|מגן\s+אברהם|ש["״]ך|שפתי\s+כהן|ערוך\s+השולחן|יביע\s+אומר|ילקוט\s+יוסף|אגרות\s+משה|אור\s+לציון|מנחת\s+שלמה|אבני\s+נזר|חלקת\s+יעקב|ציץ\s+אליעזר|בן\s+איש\s+חי|חזון\s+איש|הליכות\s+עולם|שו["״]ת|אבא\s+שאול|עובדיה\s+יוסף|פיינשטיין/i;
 
 // Matches Rema's gloss introducer in Hebrew text (with optional nikud or geresh/gershayim).
 // We strip nikud before matching, so the core pattern stays compact and reliable.
@@ -77,7 +77,15 @@ export function classifyAndSegmentSourcePassage(params: {
   book?: string | undefined;
   heText?: string | undefined;
   enText?: string | undefined;
+  retrievalOrigin?: string | undefined;
+  verificationLevel?: string | undefined;
 }): SegmentedPassage {
+  if (
+    params.retrievalOrigin === 'offline_reference' ||
+    params.verificationLevel === 'unverified_reference'
+  ) {
+    return { composition: 'other', isShulchanAruchFamily: false };
+  }
   const refHay = [params.canonicalRef, params.book, params.author].filter(Boolean).join(' ');
   const isCommentaryNotSA = NON_SA_COMMENTARY_PATTERN.test(refHay);
   const isRemaRef = REMA_REF_PATTERN.test(refHay) && !isCommentaryNotSA;
@@ -201,6 +209,8 @@ export function resolveOpinionEntryAttribution(params: {
     book?: string | undefined;
     tradition: TorahTradition;
     heText?: string | undefined;
+    retrievalOrigin?: string | undefined;
+    verificationLevel?: string | undefined;
   };
   maxExcerptLen?: number | undefined;
 }): EntryAttributionResolution {
@@ -210,6 +220,8 @@ export function resolveOpinionEntryAttribution(params: {
     author: params.citation.author,
     book: params.citation.book,
     heText: params.citation.heText,
+    retrievalOrigin: params.citation.retrievalOrigin,
+    verificationLevel: params.citation.verificationLevel,
   });
   const claimed = detectClaimedAuthorityRole(params.authority);
   const fullHe = params.citation.heText?.trim();

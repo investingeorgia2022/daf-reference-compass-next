@@ -38,12 +38,20 @@ function inferLegacyComposition(
   let hasMech = false;
   let hasRema = false;
   for (const src of sources) {
+    if (
+      src.retrievalOrigin === 'offline_reference' ||
+      src.verificationLevel === 'unverified_reference'
+    ) {
+      continue;
+    }
     const seg = classifyAndSegmentSourcePassage({
       canonicalRef: src.canonicalRef,
       author: src.author,
       book: src.book,
       heText: src.heText,
       enText: src.enText,
+      retrievalOrigin: src.retrievalOrigin,
+      verificationLevel: src.verificationLevel,
     });
     if (seg.composition === 'mixed_mechaber_rema') hasMixed = true;
     else if (seg.composition === 'mechaber_only') hasMech = true;
@@ -88,6 +96,20 @@ const EntryCard: React.FC<{
       })
     : '';
 
+  const isOfflinePrimary = Boolean(
+    primaryCit &&
+      (primaryCit.retrievalOrigin === 'offline_reference' ||
+        primaryCit.verificationLevel === 'unverified_reference'),
+  );
+  const displayAuthority =
+    (uiLang === 'ka' && primaryCit?.authorByLang?.ka) || entry.authority;
+  const displayWorkTitle =
+    (uiLang === 'ka' && primaryCit?.displayTitleByLang?.ka) || entry.workTitle;
+  const heSubtitle =
+    uiLang !== 'he'
+      ? entry.heWorkTitle || primaryCit?.heRef || entry.heAuthority || primaryCit?.heAuthor
+      : undefined;
+
   return (
     <div
       data-testid={isUncertain ? 'torah-opinion-entry-uncertain' : 'torah-opinion-entry'}
@@ -96,7 +118,7 @@ const EntryCard: React.FC<{
       }`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-semibold text-foreground">{entry.authority}</p>
+        <p className="font-semibold text-foreground">{displayAuthority}</p>
         <span
           data-testid={`torah-opinion-basis-${entry.basis}`}
           className={`text-[10.5px] font-medium ${
@@ -109,9 +131,14 @@ const EntryCard: React.FC<{
         </span>
       </div>
       <p className="mt-0.5 text-[11px] text-muted-foreground">
-        {entry.workTitle}
-        {entry.location ? ` · ${entry.location}` : ''}
+        {displayWorkTitle}
+        {!isOfflinePrimary && entry.location ? ` · ${entry.location}` : ''}
       </p>
+      {heSubtitle && (
+        <p dir="rtl" className="mt-0.5 font-serif text-[11px] text-muted-foreground/80">
+          {heSubtitle}
+        </p>
+      )}
 
       {compositionLabel && (
         <p
@@ -224,9 +251,10 @@ const EntryCard: React.FC<{
                 className="text-[var(--study-accent)] hover:underline cursor-pointer"
               >
                 [{src.index}]{' '}
-                {localizeRefDisplay(src.canonicalRef, uiLang, src.heRef, {
-                  isTalmud: Boolean(src.localTalmud),
-                })}
+                {src.displayTitleByLang?.[uiLang] ||
+                  localizeRefDisplay(src.canonicalRef, uiLang, src.heRef, {
+                    isTalmud: Boolean(src.localTalmud),
+                  })}
               </button>
             </React.Fragment>
           ))}
@@ -308,16 +336,19 @@ const LegacySummaryCard: React.FC<{
                 className="text-[var(--study-accent)] hover:underline cursor-pointer"
               >
                 [{src.index}]{' '}
-                {localizeRefDisplay(
-                  src.canonicalRef,
-                  /[\u0590-\u05FF]/.test(strings.openSefaria)
+                {(() => {
+                  const lang: 'ka' | 'he' | 'en' = /[\u0590-\u05FF]/.test(strings.openSefaria)
                     ? 'he'
                     : /[\u10A0-\u10FF]/.test(strings.openSefaria)
                       ? 'ka'
-                      : 'en',
-                  src.heRef,
-                  { isTalmud: Boolean(src.localTalmud) },
-                )}
+                      : 'en';
+                  return (
+                    src.displayTitleByLang?.[lang] ||
+                    localizeRefDisplay(src.canonicalRef, lang, src.heRef, {
+                      isTalmud: Boolean(src.localTalmud),
+                    })
+                  );
+                })()}
               </button>
             </React.Fragment>
           ))}

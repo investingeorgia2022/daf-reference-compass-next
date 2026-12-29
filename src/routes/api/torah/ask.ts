@@ -5,6 +5,7 @@ import {
   normalizeTorahStudyLevel,
   normalizeTorahStudyMode,
   normalizeTorahTopicScope,
+  type TorahAiLang,
   type TorahHistoryTurn,
   type TorahSseEvent,
   type TorahTopicScope,
@@ -18,24 +19,24 @@ import {
   tryVerifyTorahBearerUser,
 } from '@/server/torahAiAuth';
 import {
-  buildTorahRabbiSystemPrompt,
   resolveTorahProvider,
   streamTorahAiResponse,
   TorahProviderError,
-  translateTorahSearchQuery,
   type ResolvedTorahProvider,
 } from '@/server/torahAiStream';
 import {
   containsLeakedInternalToken,
   safeStreamProseLength,
-  validateAndBuildTorahAnswer,
 } from '@/server/torahCitationValidator';
+import { type RetrievalOutput } from '@/server/torahRetrieval';
 import {
-  extractCandidateRefs,
-  hasGeorgianScript,
-  retrieveVerifiedTorahSources,
-  type RetrievalOutput,
-} from '@/server/torahRetrieval';
+  buildEngineRetrievalQuery,
+  buildEngineSystemPrompt,
+  retrieveEngineSourcesWithFallback,
+  validateEngineAnswer,
+  verifyEngineSources,
+  type EngineRetrievalFallbackDeps,
+} from '@/server/torahIntelligenceEngine';
 import {
   consumeGuestTeacherAnswer,
   redactTeacherEvaluationForClient,
@@ -81,44 +82,28 @@ function isMissingColumnError(err: unknown): boolean {
 }
 
 /**
- * Keeps Smart Chavruta Teacher evaluation turns anchored to the source discussed
- * in the previous turn when the student replies with plain prose lacking an explicit ref.
+ * Keeps follow-up turns across ALL study modes (qa, compare_opinions, deep_study,
+ * teacher, structured_study) anchored to relevant prior user turns while stopping
+ * cleanly at unrelated topic boundaries.
  */
-function buildRetrievalQuery(
+export function buildRetrievalQuery(
   question: string,
   mode: string,
   history: TorahHistoryTurn[],
 ): string {
-  if ((mode !== 'teacher' && mode !== 'structured_study') || history.length === 0) return question;
-  const hasExplicitRef =
-    /\b(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Mishneh Torah|Mishnah|Tur)\b/i.test(
-      question,
-    );
-  if (hasExplicitRef) return question;
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const turn = history[i];
-    if (turn?.role === 'user' && turn.content.trim().length > 0) {
-      return `${turn.content.slice(0, 220)} ${question}`.slice(0, 500);
-    }
-  }
-  return question;
+  return buildEngineRetrievalQuery(question, mode, history);
 }
 
-export interface TranslationFallbackDeps {
-  retrieve?: typeof retrieveVerifiedTorahSources;
-  translate?: typeof translateTorahSearchQuery;
-}
+export type TranslationFallbackDeps = EngineRetrievalFallbackDeps;
 
 /**
- * Runs retrieval first via the glossary/direct-ref/pgvector path. Only when the
- * query is in Georgian without an explicit canonical reference AND the initial
- * pass returns 0 verified sources AND an AI provider is available, requests one
- * concise Hebrew/English search phrase strictly for a second Sefaria search.
- * The translated phrase is NEVER treated as evidence or a citation.
+ * Delegates directly to the shared Torah Intelligence Engine retrieval pipeline
+ * so Torah AI Rabbi and Chavruta Live obey identical retrieval and fallback rules.
  */
 export async function runTorahRetrievalWithTranslationFallback(params: {
   query: string;
   scope: TorahTopicScope;
+  lang?: TorahAiLang | undefined;
   maxSources?: number | undefined;
   provider: ResolvedTorahProvider;
   geminiApiKey?: string | undefined;
@@ -126,55 +111,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
   signal?: AbortSignal | undefined;
   deps?: TranslationFallbackDeps | undefined;
 }): Promise<RetrievalOutput> {
-  const retrieveFn = params.deps?.retrieve ?? retrieveVerifiedTorahSources;
-  const translateFn = params.deps?.translate ?? translateTorahSearchQuery;
-
-  const initial = await retrieveFn({
-    query: params.query,
-    scope: params.scope,
-    maxSources: params.maxSources ?? 8,
-    geminiApiKey: params.geminiApiKey,
-    runtimeEnv: params.runtimeEnv,
-  });
-
-  if (
-    initial.sources.length > 0 ||
-    params.signal?.aborted ||
-    params.provider.provider === 'none' ||
-    !params.provider.apiKey ||
-    !hasGeorgianScript(params.query) ||
-    extractCandidateRefs(params.query).length > 0
-  ) {
-    return initial;
-  }
-
-  let translatedQuery: string | null = null;
-  try {
-    translatedQuery = await translateFn({
-      provider: params.provider,
-      query: params.query,
-      scope: params.scope,
-      signal: params.signal,
-      timeoutMs: 3_500,
-    });
-  } catch {
-    translatedQuery = null;
-  }
-
-  if (!translatedQuery || params.signal?.aborted) {
-    return initial;
-  }
-
-  const retry = await retrieveFn({
-    query: params.query,
-    scope: params.scope,
-    maxSources: params.maxSources ?? 8,
-    searchTermsOverride: translatedQuery,
-    geminiApiKey: params.geminiApiKey,
-    runtimeEnv: params.runtimeEnv,
-  });
-
-  return retry.sources.length > 0 ? retry : initial;
+  return retrieveEngineSourcesWithFallback(params);
 }
 
 function sanitizeHistory(raw: unknown): TorahHistoryTurn[] {
@@ -427,6 +364,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         const retrieval = await runTorahRetrievalWithTranslationFallback({
           query: retrievalQuery,
           scope,
+          lang,
           maxSources: 8,
           provider,
           geminiApiKey: embeddingKey,
@@ -435,28 +373,33 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         });
         if (streamAbort.signal.aborted) return;
 
+        const verifiedSources = verifyEngineSources(retrieval.sources);
         send({
           type: 'retrieval',
           pgvectorCount: retrieval.pgvectorCount,
           sefariaCount: retrieval.sefariaCount,
-          totalRetrieved: retrieval.sources.length,
-          sources: retrieval.sources.map((s) => ({
+          offlineReferenceCount: retrieval.offlineReferenceCount ?? 0,
+          totalRetrieved: verifiedSources.length,
+          sources: verifiedSources.map((s) => ({
             sourceId: s.sourceId,
             canonicalRef: s.canonicalRef,
             heRef: s.heRef,
             corpus: s.corpus,
             retrievalOrigin: s.retrievalOrigin,
+            verificationLevel: s.verificationLevel,
           })),
         });
 
-        const systemPrompt = buildTorahRabbiSystemPrompt({
+        const systemPrompt = buildEngineSystemPrompt({
           lang,
           scope,
           mode,
           studyLevel,
           revealAnswer,
           lessonTopic,
-          retrievedSources: retrieval.sources,
+          question,
+          history,
+          retrievedSources: verifiedSources,
         });
 
         let activeProvider = provider.provider;
@@ -513,13 +456,15 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         }
         if (streamAbort.signal.aborted) return;
 
-        const validated = validateAndBuildTorahAnswer({
+        const validated = validateEngineAnswer({
           rawOutput: fullRawOutput,
-          retrievedSources: retrieval.sources,
+          retrievedSources: verifiedSources,
           lang,
           mode,
           studyLevel,
           revealAnswer,
+          question,
+          history,
           provider: activeProvider,
           model: selectedModel,
           pgvectorCount: retrieval.pgvectorCount,

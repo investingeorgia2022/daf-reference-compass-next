@@ -381,15 +381,26 @@ describe('Torah Citation Grounding — נרות שבת (OC 263:1)', () => {
   });
 
   it('includes anti-misattribution rule in the Torah AI Rabbi system prompt', () => {
-    const prompt = buildTorahRabbiSystemPrompt({
+    const kaPrompt = buildTorahRabbiSystemPrompt({
       lang: 'ka',
       scope: 'halacha',
       retrievedSources: ALL_FOUR_SOURCES,
     });
-    expect(prompt).toContain('STRICT WORK & SUB-SECTION ATTRIBUTION');
-    expect(prompt).toContain('NEVER attribute Eliyah Rabbah');
-    expect(prompt).toContain('ס״ק ה׳');
-    expect(prompt).toContain('אות ג׳');
-    expect(prompt).toContain('אות י׳');
+    expect(kaPrompt).toContain('STRICT WORK & SUB-SECTION ATTRIBUTION');
+    expect(kaPrompt).toContain('NEVER attribute Elia Rabbah');
+    expect(kaPrompt).not.toContain('ס״ק ה׳');
+    expect(kaPrompt).not.toContain('אות ג׳');
+    expect(kaPrompt).not.toContain('אות י׳');
+
+    const hePrompt = buildTorahRabbiSystemPrompt({
+      lang: 'he',
+      scope: 'halacha',
+      retrievedSources: ALL_FOUR_SOURCES,
+    });
+    expect(hePrompt).toContain('STRICT WORK & SUB-SECTION ATTRIBUTION');
+    expect(hePrompt).toContain('NEVER attribute Eliyah Rabbah');
+    expect(hePrompt).toContain('ס״ק ה׳');
+    expect(hePrompt).toContain('אות ג׳');
+    expect(hePrompt).toContain('אות י׳');
   });
 });

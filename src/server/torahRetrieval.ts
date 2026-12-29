@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type {
   RetrievedTorahSource,
+  TorahAiLang,
   TorahCorpusKind,
   TorahRulingKind,
   TorahSourceLayer,
@@ -14,6 +15,7 @@ import {
   parseRefMetadata,
   sanitizeSefariaUrl,
 } from './torahCitationValidator';
+import { matchOfflineResponsaReferences } from './torahOfflineReferences';
 
 const MAX_RETRIEVED_SOURCES = 8;
 const PGVECTOR_TIMEOUT_MS = 4_500;
@@ -58,6 +60,7 @@ export interface RetrievalOutput {
   sources: RetrievedTorahSource[];
   pgvectorCount: number;
   sefariaCount: number;
+  offlineReferenceCount?: number | undefined;
   usedFallback: boolean;
 }
 
@@ -80,14 +83,14 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
   const clean = (raw || '').toLowerCase();
   if (clean === 'sephardic' || clean === 'ashkenazi') return clean;
   if (
-    /rema|ramah|mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|אליהו?\s+רבה|ערוך השולחן|אגרות משה|מגן אברהם|חזון איש/i.test(
+    /rema|ramah|mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|iggerot moshe|minchat shlomo|avnei nezer|chelkat yaakov|siftei kohen|turei zahav|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|אליהו?\s+רבה|ערוך השולחן|אגרות משה|מנחת שלמה|אבני נזר|חלקת יעקב|שפתי כהן|טורי זהב|מגן אברהם|חזון איש/i.test(
       ref,
     )
   ) {
     return 'ashkenazi';
   }
   if (
-    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|כף החיים|בן איש חי/i.test(
+    /beit yosef|shulchan aru?kh(?! harav)|yalkut yosef|yabia omer|or le?tzion|ohr le?tzion|kaf ha-?chay?im|ben ish chai|ovadia|sephard|ספרד|שולחן ערוך(?! הרב)|בית יוסף|ילקוט יוסף|יביע אומר|אור לציון|כף החיים|בן איש חי/i.test(
       ref,
     )
   ) {
@@ -112,7 +115,7 @@ export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingK
   if (/machloket|disput|מחלוקת/i.test(ref)) return 'disputed';
   if (/segul|סגול/i.test(ref)) return 'segulah';
   if (/minhag|מנהג/i.test(ref)) return 'minhag';
-  if (/shulchan aru?kh|mishnah berurah|eliy?ah?u?\s+rabbah|elia\s+rabbah|kaf ha-?chay?im|mishneh torah|rambam|tur|arukh hashulchan|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(ref)) {
+  if (/shulchan aru?kh|mishnah berurah|eliy?ah?u?\s+rabbah|elia\s+rabbah|kaf ha-?chay?im|siftei kohen|turei zahav|mishneh torah|rambam|tur|arukh hashulchan|igrot moshe|iggerot moshe|yabia omer|or le?tzion|ohr le?tzion|minchat shlomo|avnei nezer|chelkat yaakov|yalkut yosef|tzitz eliezer/i.test(ref)) {
     return 'din';
   }
   if (/zohar|tikunei|etz chayim|kabbal/i.test(ref)) return 'commentary';
@@ -143,7 +146,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
   ) {
     return 30;
   }
-  if (/\b(Mishneh Torah|Rambam|Rif|Alfasi)\b|משנה תורה|רמב״ם|רי״ף/i.test(clean)) {
+  if (/\b(Mishneh Torah|Rambam|Rif|Alfasi|Forbidden Foods|Ma'?akhalot Asurot)\b|משנה תורה|רמב״ם|רי״ף/i.test(clean)) {
     return 40;
   }
   if (/\b(Tur|Arba'?ah Turim)\b|טור\s/i.test(clean)) {
@@ -152,20 +155,20 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
   // Check Responsa (80) and Commentaries/Nosei Keilim (70) BEFORE bare section names (Orach Chayim / Yoreh Deah / ...)
   // so "Igrot Moshe, Orach Chayim 1:96" and "Yabia Omer, Orach Chayim 6:22" are never misranked as Shulchan Arukh (60).
   if (
-    /\b(Igrot Moshe|Yabia Omer|Yalkut Yosef|Tzitz Eliezer|Teshuvot|Responsa|Shu"?t|Radvaz|Chatam Sofer|Noda BiYehudah|Minchat Yitzchak|Shevet HaLevi)\b|שו״ת|אגרות משה|יביע אומר|ילקוט יוסף|ציץ אליעזר|חתם סופר|נודע ביהודה/i.test(
+    /\b(Igrot Moshe|Iggerot Moshe|Yabia Omer|Or Le?Tzion|Ohr Le?Tzion|Minchat Shlomo|Avnei Nezer|Chelkat Yaakov|Yalkut Yosef|Tzitz Eliezer|Teshuvot|Responsa|Shu"?t|Radvaz|Chatam Sofer|Noda BiYehudah|Minchat Yitzchak|Shevet HaLevi)\b|שו״ת|אגרות משה|יביע אומר|אור לציון|מנחת שלמה|אבני נזר|חלקת יעקב|ילקוט יוסף|ציץ אליעזר|חתם סופר|נודע ביהודה/i.test(
       clean,
     )
   ) {
     return 80;
   }
   if (
-    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Eliy?ah?u?\s+Rabbah|Elia\s+Rabbah|Aruch HaShulchan|Magen Avraham|Taz|Shach|Kaf Ha-?Chay?im|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|אליהו?\s+רבה|ערוך השולחן|מגן אברהם|כף החיים|חזון איש/i.test(
+    /\b(Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Beit Yosef|Mishnah Berurah|Biur Halacha|Eliy?ah?u?\s+Rabbah|Elia\s+Rabbah|Aruch HaShulchan|Magen Avraham|Taz|Shach|Siftei Kohen|Turei Zahav|Kaf Ha-?Chay?im|Shulchan Arukh HaRav|Chazon Ish|Meiri)\b|רש״י|תוספות|רמב״ן|רשב״א|רא״ש|בית יוסף|משנה ברורה|אליהו?\s+רבה|ערוך השולחן|מגן אברהם|שפתי כהן|טורי זהב|כף החיים|חזון איש/i.test(
       clean,
     )
   ) {
     return 70;
   }
-  if (/\b(Shulchan Aru?kh|Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Rema)\b|שולחן ערוך|רמ״א/i.test(clean)) {
+  if (/\b(Shulchan Aru?kh|Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat|Rema)\b|שולחן ערוך|רמ״א/i.test(clean)) {
     return 60;
   }
   if (/\b(Zohar|Tikunei|Etz Chayim|Ben Ish Chai)\b|זוהר|קבלה/i.test(clean) || corpus === 'kabbalah') {
@@ -478,20 +481,21 @@ export function extractCandidateRefs(query: string): string[] {
     { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,2}:\\d{1,2}\\b`, 'gi'), prefix: 'Mishnah ' },
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
-    // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim (must run before bare Shulchan Arukh so "Kaf HaChayim on Shulchan Arukh ..." is not shadowed)
+    // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim, Shach, Taz (must run before bare Shulchan Arukh)
     { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
-    { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
-    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
+    { re: /\b((?:Siftei Kohen|Turei Zahav)\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Shulchan Arukh, Tur, Beit Yosef, Rema, Aruch HaShulchan
-    { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
-    { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
-    { re: /\b((?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b((?:Tur|Beit Yosef|Rema|Aruch HaShulchan)\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b((?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Rambam / Mishneh Torah
     { re: /\b(Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}(?::\d{1,2})?)\b/gi },
     // Pirkei Avot
     { re: /\b(Pirkei Avot\s+\d{1,2}(?::\d{1,2})?)\b/gi },
     // Major Responsa
-    { re: /\b((?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
+    { re: /\b((?:Igrot Moshe|Iggerot Moshe|Yabia Omer|Or Le?Tzion|Ohr Le?Tzion|Minchat Shlomo|Avnei Nezer|Chelkat Yaakov|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?)\b/gi },
     // Hebrew Bavli ref (e.g. ברכות ב׳ א׳) — exclude halacha/question words and detached Hebrew prefixes before English canonical refs
     {
       re: /(?<![\u0590-\u05FF])(?!(?:מה|הדין|דין|סימן|סי|סעיף|סע|אות|שולחן|ערוך|אורח|חיים|יורה|דעה|אבן|העזר|חושן|משפט|כף|משנה|ברורה)(?![\u0590-\u05FF]))([\u0590-\u05FF]+\s+[\u0590-\u05FF"״׳']{1,4}\s+[אב])(?![\u0590-\u05FF])(?!\s+[A-Za-z])/g,
@@ -526,10 +530,10 @@ export function extractCandidateRefs(query: string): string[] {
 /** Normalizes bare Shulchan Arukh section refs (e.g. "Orach Chayim 263") so Sefaria /api/texts/ resolves them. */
 function normalizeBareShulchanArukhRef(ref: string): string {
   const bare = ref.trim();
-  if (/^(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}$/i.test(bare)) {
+  if (/^(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}$/i.test(bare)) {
     return `Shulchan Arukh, ${bare}:1`;
   }
-  const saNoSeif = bare.match(/^(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4})$/i);
+  const saNoSeif = bare.match(/^(Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4})$/i);
   if (saNoSeif) {
     return `${saNoSeif[1]!.replace(/^Shulchan Aru?kh,?\s+/i, 'Shulchan Arukh, ')}:1`;
   }
@@ -556,21 +560,43 @@ export function splitConceptQuery(mapped: string): { refs: string[]; keywords: s
 export function buildPairedTraditionRefs(existingRefs: string[], query: string, scope: TorahTopicScope): string[] {
   const isHalachic =
     scope === 'halacha' ||
-    /shulchan aru?kh|orach chayim|yoreh deah|even haezer|choshen mishpat|sephard|ashkenaz|rema|mishnah berurah|ჰალახ|სეფარდ|აშკენაზ|მინჰაგ|დინი|הלכה|ספרד|אשכנז|רמ״א/i.test(
+    /shulchan aru?kh|orach chayim|yoreh de'?ah|even haezer|choshen mishpat|sephard|ashkenaz|rema|mishnah berurah|tevilat|טבילת|ტებილ|ტბილ|ტვილ|ჰალახ|სეფარდ|აშკენაზ|მინჰაგ|დინი|הלכה|ספרד|אשכנז|רמ״א/i.test(
       query,
     );
   if (!isHalachic) return [];
 
   const paired: string[] = [];
-  const lowerSet = new Set(existingRefs.map((r) => r.toLowerCase()));
+  const normalizeRefKey = (r: string) => r.toLowerCase().replace(/'/g, '');
+  const lowerSet = new Set(existingRefs.map(normalizeRefKey));
 
-  let hasSiman263 = false;
+  let maxPaired = 2;
   for (const ref of existingRefs) {
+    const ydMatch = ref.match(/Yoreh De'?ah\s+(\d{1,4})/i);
+    if (ydMatch && ydMatch[1] === '120') {
+      maxPaired = 6;
+      const exactYd120Refs = [
+        'Numbers 31:22-23',
+        'Avodah Zarah 75b',
+        'Mishneh Torah, Forbidden Foods 17:3',
+        "Shulchan Arukh, Yoreh De'ah 120:1",
+        "Siftei Kohen on Shulchan Arukh, Yoreh De'ah 120",
+        "Turei Zahav on Shulchan Arukh, Yoreh De'ah 120",
+      ];
+      for (const exactRef of exactYd120Refs) {
+        const key = normalizeRefKey(exactRef);
+        if (!lowerSet.has(key)) {
+          paired.push(exactRef);
+          lowerSet.add(key);
+        }
+      }
+      continue;
+    }
+
     const ocMatch = ref.match(/Orach Chayim\s+(\d{1,4})/i);
     if (ocMatch) {
       const siman = ocMatch[1];
       if (siman === '263') {
-        hasSiman263 = true;
+        maxPaired = Math.max(maxPaired, 4);
         // Exact verified nosei keilim for Shabbat candles (OC 263:1):
         // - Mishnah Berurah 263:1, ס״ק ה׳ -> Sefaria "Mishnah Berurah 263:5"
         // - Eliyah Rabbah 263:1, אות ג׳ -> Sefaria "Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3"
@@ -582,39 +608,36 @@ export function buildPairedTraditionRefs(existingRefs: string[], query: string, 
           'Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10',
         ];
         for (const exactRef of exact263Refs) {
-          const exactLower = exactRef.toLowerCase();
-          if (
-            !lowerSet.has(exactLower) &&
-            !existingRefs.some((r) => r.toLowerCase() === exactLower)
-          ) {
+          const exactKey = normalizeRefKey(exactRef);
+          if (!lowerSet.has(exactKey)) {
             paired.push(exactRef);
-            lowerSet.add(exactLower);
+            lowerSet.add(exactKey);
           }
         }
         continue;
       }
       const mbRef = `Mishnah Berurah ${siman}`;
       const saRef = `Shulchan Arukh, Orach Chayim ${siman}:1`;
-      if (!lowerSet.has(mbRef.toLowerCase()) && !existingRefs.some((r) => /mishnah berurah/i.test(r))) {
+      if (!lowerSet.has(normalizeRefKey(mbRef)) && !existingRefs.some((r) => /mishnah berurah/i.test(r))) {
         paired.push(mbRef);
-        lowerSet.add(mbRef.toLowerCase());
+        lowerSet.add(normalizeRefKey(mbRef));
       }
-      if (!lowerSet.has(saRef.toLowerCase()) && !existingRefs.some((r) => /shulchan aru?kh/i.test(r))) {
+      if (!lowerSet.has(normalizeRefKey(saRef)) && !existingRefs.some((r) => /shulchan aru?kh/i.test(r))) {
         paired.push(saRef);
-        lowerSet.add(saRef.toLowerCase());
+        lowerSet.add(normalizeRefKey(saRef));
       }
     }
     const mbMatch = ref.match(/Mishnah Berurah\s+(\d{1,4})/i);
     if (mbMatch) {
       const siman = mbMatch[1];
       const saRef = `Shulchan Arukh, Orach Chayim ${siman}:1`;
-      if (!lowerSet.has(saRef.toLowerCase()) && !existingRefs.some((r) => /shulchan aru?kh/i.test(r))) {
+      if (!lowerSet.has(normalizeRefKey(saRef)) && !existingRefs.some((r) => /shulchan aru?kh/i.test(r))) {
         paired.push(saRef);
-        lowerSet.add(saRef.toLowerCase());
+        lowerSet.add(normalizeRefKey(saRef));
       }
     }
   }
-  return paired.slice(0, hasSiman263 ? 4 : 2);
+  return paired.slice(0, maxPaired);
 }
 
 /** Sorts retrieved sources so authoritative primary texts precede secondary/later commentaries while honoring relevance. */
@@ -630,9 +653,9 @@ export function sortSourcesByAuthority(sources: RetrievedTorahSource[]): Retriev
   });
 }
 
-/** Returns true when text contains Georgian (Mkhedruli/Asomtavruli) characters. */
+/** Returns true when text contains Georgian (Mkhedruli, Asomtavruli, or Mtavruli) characters. */
 export function hasGeorgianScript(text: string): boolean {
-  return /[\u10A0-\u10FF]/.test(text);
+  return /[\u10A0-\u10FF\u1C90-\u1CBF]/.test(text);
 }
 
 const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string }> = [
@@ -681,10 +704,6 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
   {
     pattern: /კრიათ შემა|ქრიათ შემა|შემა ისრაელ|\bშემა\b|shema|קריאת שמע/i,
     query: 'Berakhot 2a Shema evening',
-  },
-  {
-    pattern: /სეგულ|segul|მინჰაგ|minhag|დინი|\bdin\b/i,
-    query: 'Shulchan Arukh minhag din custom',
   },
   {
     pattern: /კაბალ|kabbal|ზოჰარ|zohar/i,
@@ -785,7 +804,7 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
     query: 'Orach Chayim 417 Rosh Chodesh',
   },
   {
-    pattern: /სფირათ ჰაომერ|სეფირათ|ომერ|sefirat haomer/i,
+    pattern: /სფირათ ჰაომერ|სეფირათ|(?<!იაბია\s)ომერ|sefirat haomer/i,
     query: 'Orach Chayim 489 Sefirat HaOmer',
   },
   {
@@ -834,8 +853,14 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
     pattern: /ბარ მიცვ|ბათ მიცვ|bar mitzvah|bat mitzvah/i,
     query: 'Orach Chayim 53 bar mitzvah',
   },
+  // Tevilat Keilim (YD 120) MUST run before mikveh (YD 201)
   {
-    pattern: /მიკვე|მიქვე|ტვილა|mikveh/i,
+    pattern:
+      /(?:ტებილათ|ტბილათ|ტვილათ)\s+(?:ქე?ილიმ|კე?ილიმ)|(?:ტებილ|ტბილ|ტვილ).*ჭურჭე?ლ|ჭურჭე?ლ.*(?:ტებილ|ტბილ|ტვილ|მიკვე|მიქვე|ჩაშვებ|შესვლა|ხილ|შესანახ|სათავს|კარად|მაგიდ|სუფრ)|(?:ხილ|საკვებ|შესანახ|სათავს|კარად|მაგიდ|სუფრ).{0,30}ჭურჭე?ლ|(?:მინის|ღვინის|საკვების).*(?:ბოთლ|ქილ|კონტეინერ|ჭურჭე?ლ)|ბოთლ.*(?:ტებილ|ტბილ|ტვილ|მიკვე|მიქვე|ხელახალ|შენახვ)|ქილ.*(?:ტებილ|ტბილ|ტვილ|მიკვე|მიქვე|შენახვ)|შეფუთვ.*(?:ტებილ|ტბილ|ტვილ|ჭურჭე?ლ)|storage.*glass|glass.*storage|tevilat\s+keilim|tevilas\s+keilim|immers(?:e|ing|ion)\s+(?:glass|vessel|bottle|jar|container|dish|utensil)|(?:glass|wine)\s+(?:bottle|jar|vessel|container|bowl|dish|cup|plate|pitcher)|(?:food|glass|wine|kitchen)?\s*storage\s+container|packaging\s+(?:and\s+)?reuse|reus(?:e|ing)\s+(?:a\s+)?(?:glass|bottle|jar|container)|טבילת\s+כלים|להטביל\s+כלים|בקבוק\s+יין|כלי\s+זכוכית|צנצנת/i,
+    query: 'Yoreh Deah 120 tevilat keilim',
+  },
+  {
+    pattern: /მიკვე|მიქვე|ტვილა(?!.*(?:ჭურჭ|ბოთლ|ქილ|მინ|ღვინ|ხილ|შეფუთ|storage|glass|bottle|jar|keilim))|mikveh/i,
     query: 'Yoreh Deah 201 mikveh',
   },
   {
@@ -857,6 +882,12 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
   {
     pattern: /გიურ|კონვერს|giyur|conversion/i,
     query: 'Yoreh Deah 268 conversion giyur',
+  },
+  // Generic din/minhag/segulah fallback MUST stay after all specific halachic topics
+  // so questions ending with "რა არის დინი?" route to their exact siman (e.g. YD 120).
+  {
+    pattern: /სეგულ|segul|მინჰაგ|minhag|დინი|\bdin\b/i,
+    query: 'Shulchan Arukh minhag din custom',
   },
   // Canonical works & Torah sections
   {
@@ -1084,6 +1115,10 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
     kaText,
     sourceUrl: sanitizeSefariaUrl(row.source_url, ref),
     retrievalOrigin: 'pgvector',
+    verificationLevel: 'verified_primary_text',
+    evidenceStatus: classifySourceLayer(ref, corpus) === 'interpretation' ? 'VERIFIED_SECONDARY' : 'VERIFIED_PRIMARY',
+    attributionVerified: true,
+    conclusionVerified: false,
     score: typeof row.score === 'number' ? row.score : 0.7,
     localTalmud: parsedMeta.localTalmud,
   };
@@ -1135,7 +1170,7 @@ function mapSefariaResult(
   if (!heText && !enText) return null;
   const parsedMeta = parseRefMetadata(ref);
   const inferredCorpus: Exclude<TorahCorpusKind, 'all'> =
-    /shulchan aru?kh|orach chayim|yoreh deah|even haezer|choshen mishpat|mishnah berurah|eliy?ah?u?\s+rabbah|elia\s+rabbah|mishneh torah|rambam|tur|arukh hashulchan|kaf ha-?chay?im|igrot moshe|yabia omer|yalkut yosef|tzitz eliezer/i.test(
+    /shulchan aru?kh|orach chayim|yoreh de'?ah|even haezer|choshen mishpat|mishnah berurah|eliy?ah?u?\s+rabbah|elia\s+rabbah|siftei kohen|turei zahav|mishneh torah|rambam|tur|arukh hashulchan|kaf ha-?chay?im|igrot moshe|iggerot moshe|yabia omer|or le?tzion|ohr le?tzion|minchat shlomo|avnei nezer|chelkat yaakov|yalkut yosef|tzitz eliezer/i.test(
       ref,
     )
       ? 'halacha'
@@ -1163,6 +1198,10 @@ function mapSefariaResult(
     enText,
     sourceUrl: sanitizeSefariaUrl(undefined, ref),
     retrievalOrigin: 'sefaria',
+    verificationLevel: 'verified_primary_text',
+    evidenceStatus: classifySourceLayer(ref, inferredCorpus) === 'interpretation' ? 'VERIFIED_SECONDARY' : 'VERIFIED_PRIMARY',
+    attributionVerified: true,
+    conclusionVerified: false,
     score: computeSefariaRelevanceScore({
       canonicalRef: ref,
       heText,
@@ -1185,6 +1224,7 @@ function mapSefariaResult(
 export async function retrieveVerifiedTorahSources(params: {
   query: string;
   scope: TorahTopicScope;
+  lang?: TorahAiLang | undefined;
   maxSources?: number | undefined;
   searchTermsOverride?: string | undefined;
   geminiApiKey?: string | undefined;
@@ -1194,7 +1234,7 @@ export async function retrieveVerifiedTorahSources(params: {
   const limit = Math.min(Math.max(params.maxSources ?? MAX_RETRIEVED_SOURCES, 1), 10);
   const query = params.query.trim().slice(0, 500);
   if (!query) {
-    return { sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false };
+    return { sources: [], pgvectorCount: 0, sefariaCount: 0, offlineReferenceCount: 0, usedFallback: false };
   }
 
   const embedFn = params.deps?.embedQuery
@@ -1294,8 +1334,11 @@ export async function retrieveVerifiedTorahSources(params: {
     const lookups: Array<Promise<{ ref: string; res: SefariaLookupResult; isDirectRef: boolean }>> = [];
     let effectiveSearchPhrase = '';
 
+    const seenDirectKeys = new Set<string>();
     for (const ref of allDirectRefs) {
-      if (seenRefs.has(ref.toLowerCase())) continue;
+      const key = ref.toLowerCase().replace(/'/g, '');
+      if (seenRefs.has(ref.toLowerCase()) || seenDirectKeys.has(key)) continue;
+      seenDirectKeys.add(key);
       lookups.push(
         runDirectRefWithRetry(ref).then((res) => ({ ref, res, isDirectRef: true })),
       );
@@ -1331,10 +1374,14 @@ export async function retrieveVerifiedTorahSources(params: {
           searchPhrase: effectiveSearchPhrase,
           isDirectRef,
         });
-        if (mapped && !seenRefs.has(mapped.canonicalRef.toLowerCase())) {
-          seenRefs.add(mapped.canonicalRef.toLowerCase());
-          combined.push(mapped);
-          sefariaCount += 1;
+        if (mapped) {
+          const canonKey = mapped.canonicalRef.toLowerCase().replace(/'/g, '');
+          const alreadyHas = Array.from(seenRefs).some((r) => r.replace(/'/g, '') === canonKey);
+          if (!alreadyHas) {
+            seenRefs.add(mapped.canonicalRef.toLowerCase());
+            combined.push(mapped);
+            sefariaCount += 1;
+          }
         }
       }
       if (Array.isArray(res.sources)) {
@@ -1378,8 +1425,21 @@ export async function retrieveVerifiedTorahSources(params: {
     }
   }
 
-  // Sort by authoritative primary-source hierarchy, then re-index sourceIds sequentially (S1, S2, ...)
-  const ranked = sortSourcesByAuthority(combined).slice(0, limit).map((src, i) => ({
+  // Keep verified primary sources ranked first, then append matching offline responsa leads
+  // without crowding out primary texts from pgvector or live Sefaria.
+  const primaryRanked = sortSourcesByAuthority(combined).slice(0, limit);
+  const primaryRefSet = new Set(primaryRanked.map((s) => s.canonicalRef.toLowerCase()));
+  const offlineCandidates = matchOfflineResponsaReferences(
+    query,
+    params.scope,
+    params.lang ?? 'ka',
+  ).filter((ref) => !primaryRefSet.has(ref.canonicalRef.toLowerCase()));
+
+  const maxTotal = Math.min(10, Math.max(limit, primaryRanked.length + offlineCandidates.length));
+  const merged = [...primaryRanked, ...offlineCandidates].slice(0, maxTotal);
+  const offlineReferenceCount = merged.filter((s) => s.retrievalOrigin === 'offline_reference').length;
+
+  const ranked = merged.map((src, i) => ({
     ...src,
     sourceId: `S${i + 1}`,
   }));
@@ -1388,6 +1448,7 @@ export async function retrieveVerifiedTorahSources(params: {
     sources: ranked,
     pgvectorCount,
     sefariaCount,
+    offlineReferenceCount,
     usedFallback: pgvectorCount === 0 && sefariaCount > 0,
   };
 }

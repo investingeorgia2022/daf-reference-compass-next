@@ -60,6 +60,17 @@ import {
   type ChavrutaRoomStore,
   type PersistedRoomWithParticipants,
 } from './chavrutaRoomStore';
+import {
+  sanitizeResearchSession,
+  type ChavrutaResearchSession,
+} from '../features/chavruta/chavrutaResearchTypes';
+import {
+  formatResearchSessionForRabbiPrompt,
+  handleChavrutaResearchEvent,
+  isResearchClientEventType,
+  parseResearchClientEvent,
+} from './chavrutaResearchController';
+import type { EngineExecutionDeps } from './torahIntelligenceEngine';
 
 export const DO_STORAGE_STATE_KEY = 'chavruta_room_state_v1';
 export const DO_HEARTBEAT_SWEEP_MS = 30_000;
@@ -143,6 +154,7 @@ interface StoredRoomState {
   attachedContexts: AttachedContextSource[];
   activeVisual: VisualArtifact | null;
   rabbiState: RoomRabbiState;
+  researchSession?: ChavrutaResearchSession | undefined;
   creatorTokenHash?: string | undefined;
   recentlyRemovedIds?: Record<string, number> | undefined;
   createdAt: number;
@@ -180,6 +192,7 @@ export interface ChavrutaRoomDoOptions {
   roomTtlMs?: number;
   emptyRoomTtlMs?: number;
   webSocketPairFactory?: () => { 0: DurableObjectWebSocketLike; 1: DurableObjectWebSocketLike };
+  researchEngineDeps?: EngineExecutionDeps;
 }
 
 export type DoInternalControlPayload =
@@ -518,6 +531,9 @@ function parseDoClientEvent(raw: string): RoomClientEvent | null {
     case 'visual:close':
       return { type: 'visual:close' };
     default:
+      if (isResearchClientEventType(type)) {
+        return parseResearchClientEvent(obj);
+      }
       return null;
   }
 }
@@ -537,6 +553,7 @@ export class ChavrutaRoomDurableObject {
   private readonly roomTtlMs: number;
   private readonly emptyRoomTtlMs: number;
   private readonly wsPairFactory: (() => { 0: DurableObjectWebSocketLike; 1: DurableObjectWebSocketLike }) | undefined;
+  private readonly researchEngineDeps: EngineExecutionDeps | undefined;
 
   private roomState: StoredRoomState | null = null;
   private readonly sockets = new Map<string, DurableObjectWebSocketLike>();
@@ -560,6 +577,7 @@ export class ChavrutaRoomDurableObject {
     this.roomTtlMs = options.roomTtlMs ?? CHAVRUTA_ROOM_DEFAULT_TTL_MS;
     this.emptyRoomTtlMs = options.emptyRoomTtlMs ?? CHAVRUTA_ROOM_EMPTY_TTL_MS;
     this.wsPairFactory = options.webSocketPairFactory;
+    this.researchEngineDeps = options.researchEngineDeps;
     registerChavrutaRuntimeEnv(env);
   }
 
@@ -709,6 +727,18 @@ export class ChavrutaRoomDurableObject {
         ...(existing?.rabbiState ?? persisted.room.rabbiState),
         publisherParticipantId: existing?.rabbiState.publisherParticipantId ?? null,
       },
+      ...(() => {
+        const localRs = sanitizeResearchSession(existing?.researchSession);
+        const persistedRs = sanitizeResearchSession(persisted.room.researchSession);
+        const chosen =
+          localRs && persistedRs
+            ? localRs.version > persistedRs.version ||
+              (localRs.version === persistedRs.version && localRs.updatedAt >= persistedRs.updatedAt)
+              ? localRs
+              : persistedRs
+            : localRs ?? persistedRs;
+        return chosen ? { researchSession: chosen } : {};
+      })(),
       ...(persisted.room.creatorTokenHash || existing?.creatorTokenHash
         ? { creatorTokenHash: persisted.room.creatorTokenHash ?? existing?.creatorTokenHash }
         : {}),
@@ -799,6 +829,7 @@ export class ChavrutaRoomDurableObject {
       },
       attachedContexts: state.attachedContexts.slice(0, CHAVRUTA_MAX_CONTEXT_SOURCES),
       activeVisual: state.activeVisual,
+      ...(state.researchSession ? { researchSession: state.researchSession } : {}),
       livekitConfigured: isLiveKitConfiguredInEnv(this.env),
       createdAt: state.createdAt,
     };
@@ -1736,6 +1767,57 @@ export class ChavrutaRoomDurableObject {
         await this.saveRoomState();
         return;
 
+      case 'research:set_role':
+      case 'research:submit_question':
+      case 'research:add_argument':
+      case 'research:evaluate_argument':
+      case 'research:generate_report':
+      case 'research:reset': {
+        await handleChavrutaResearchEvent({
+          event: ev,
+          session: state.researchSession,
+          actor: { id: actor.id, name: actor.name, role: actor.role },
+          settings: state.settings,
+          lang: state.lang,
+          studyLevel: state.studyLevel,
+          folioLabel: state.syncedDaf.folioLabel,
+          env: this.env,
+          engineDeps: this.researchEngineDeps,
+          now: this.nowFn,
+          onState: (next) => {
+            state.researchSession = next;
+            this.broadcast({ type: 'research:state', session: next });
+            if (this.rabbiHandle) {
+              const ctx = formatResearchSessionForRabbiPrompt(next);
+              if (ctx) {
+                this.rabbiHandle.sendToBridge({ type: 'silent_context', text: ctx });
+              }
+            }
+          },
+          onStatus: (status, question, errorMessage) => {
+            this.broadcast({
+              type: 'research:status',
+              status,
+              ...(question ? { question } : {}),
+              ...(errorMessage ? { errorMessage } : {}),
+            });
+          },
+          onPersist: async (next) => {
+            state.researchSession = next;
+            state.updatedAt = Math.max(state.updatedAt, next.updatedAt);
+            await this.saveRoomState();
+            await this.getStore().updateRoom(state.id, {
+              researchSession: next,
+              updatedAt: state.updatedAt,
+            });
+          },
+          onError: (code, message) => {
+            this.sendToSocket(ws, { type: 'error', code, message });
+          },
+        });
+        return;
+      }
+
       case 'host:grant_floor':
         if (!isModeratorRole(actor.role)) return;
         this.setRabbiFloor(state, ev.targetId);
@@ -2199,6 +2281,15 @@ export class ChavrutaRoomDurableObject {
                 type: 'silent_context',
                 text: formatAttachedSourcesForPrompt(cur.attachedContexts),
               });
+            }
+            {
+              const researchCtx = formatResearchSessionForRabbiPrompt(cur.researchSession);
+              if (researchCtx) {
+                handle.sendToBridge({
+                  type: 'silent_context',
+                  text: researchCtx,
+                });
+              }
             }
             break;
           case 'lookup_daf_source': {

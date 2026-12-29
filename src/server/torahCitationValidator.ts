@@ -8,6 +8,13 @@ import {
   type TorahAttributionStatus,
   type TorahPassageComposition,
 } from '../features/torahAi/torahOpinionAttribution';
+import {
+  classifyHalachicCase,
+  resolveEvidenceStatus,
+  runClaimLevelValidation,
+  sanitizeGeorgianText,
+  UNRESOLVED_CONCLUSIONS,
+} from './torahEvidenceEngine';
 import type {
   RetrievedTorahSource,
   TorahActiveProvider,
@@ -15,13 +22,16 @@ import type {
   TorahDailyHalachaItem,
   TorahDeepStudyLayer,
   TorahDeepStudyLayerKind,
+  TorahHistoryTurn,
   TorahLayerSummary,
   TorahOpinionConflict,
   TorahOpinionEntry,
   TorahPositionBasis,
+  TorahPracticalOutcome,
   TorahQuoteType,
   TorahRulingBreakdown,
   TorahRulingKind,
+  TorahSourceOrigin,
   TorahStructuredAnswer,
   TorahStructuredLesson,
   TorahStructuredLessonCommentary,
@@ -54,7 +64,7 @@ const DEFAULT_UNCERTAINTY: Record<TorahAiLang, string> = {
 };
 
 const NO_SOURCE_UNCERTAINTY: Record<TorahAiLang, string> = {
-  ka: 'მოცემულ კითხვაზე გადამოწმებულ ბაზასა და Sefaria-ში შესაბამისი ტექსტი ვერ მოიძებნა, ამიტომ ციტატების გამოგონების თავიდან ასაცილებლად პასუხი შეზღუდულია.',
+  ka: 'მოცემულ კითხვაზე გადამოწმებულ ბაზასა და სეფარიაში შესაბამისი ტექსტი ვერ მოიძებნა, ამიტომ ციტატების გამოგონების თავიდან ასაცილებლად პასუხი შეზღუდულია.',
   he: 'לא נמצא טקסט תואם במאגר המאומת או בספריא, ולכן לא הובאו ציטוטים כדי למנוע ייחוס לא מדויק.',
   en: 'No matching verified passage was found in the corpus or live Sefaria, so citations are intentionally omitted rather than invented.',
 };
@@ -119,10 +129,17 @@ export function sanitizeLeakedInternalTokens(
 }
 
 const PROSE_CANONICAL_REF_PATTERN =
-  /(?:(?<![A-Za-z])(?:(?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}(?:[ab]|:\d{1,3})?|(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|(?:Shulchan Aru?kh|Tur|Beit Yosef|Aruch HaShulchan|Arukh HaShulchan),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|סעיף\s+קטן|seif\s+katan)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|(?:Igrot Moshe|Yabia Omer|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh Deah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3}))(?=$|[\s.,;:!?()[\]{}—–-])/gi;
+  /(?:(?<![A-Za-z])(?:(?:Rashi|Tosafot|Ramban|Rashba|Rosh|Ritva|Ran|Meiri|Ibn Ezra|Sforno|Radak|Maharsha)\s+on\s+(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}(?:[ab]|:\d{1,3})?|(?:Jerusalem Talmud|Yerushalmi)\s+[A-Za-z']+\s+\d{1,3}(?:[ab]|:\d{1,3})|Mishnah\s+(?!Berurah\b)[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah)\s+\d{1,3}[ab]|(?:Siftei Kohen|Turei Zahav)\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|(?:Shulchan Aru?kh|Tur|Beit Yosef|Aruch HaShulchan|Arukh HaShulchan),?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat)\s+\d{1,4}(?::\d{1,3})?|Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|סעיף\s+קטן|seif\s+katan)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF\d]{1,3}["״׳']?)?|(?:Igrot Moshe|Iggerot Moshe|Yabia Omer|Or Le?Tzion|Ohr Le?Tzion|Minchat Shlomo|Avnei Nezer|Chelkat Yaakov|Tzitz Eliezer|Yalkut Yosef),?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat|Part\s+\d+)\s+\d{1,4}(?::\d{1,3})?|Mishneh Torah,?\s+[A-Za-z' ]+\s+\d{1,2}:\d{1,2}|(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel)\s+\d{1,3}:\d{1,3}))(?=$|[\s.,;:!?()[\]{}—–-])/gi;
 
 /** Validates external URLs strictly against HTTPS Sefaria URLs (prevents javascript:/data: injection). */
-export function sanitizeSefariaUrl(raw: string | undefined | null, fallbackRef: string): string {
+export function sanitizeSefariaUrl(
+  raw: string | undefined | null,
+  fallbackRef: string,
+  origin?: TorahSourceOrigin,
+): string {
+  if (origin === 'offline_reference') {
+    return '';
+  }
   const candidate = (raw || '').trim();
   if (candidate) {
     try {
@@ -355,7 +372,7 @@ function inferUsedSourceIdsFromProse(prose: string, retrieved: RetrievedTorahSou
 }
 
 function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]): boolean {
-  const normalizedRef = normalizeForQuoteMatch(refText);
+  const normalizedRef = normalizeForQuoteMatch(refText).replace(/\bde\s+ah\b/g, 'deah');
   const claimedFamily = detectCanonicalWorkFamily(refText);
   const claimedSimanMatch = refText.match(/\b(\d{1,4})(?::\d{1,3})?\b/);
   const claimedSiman = claimedSimanMatch?.[1];
@@ -382,7 +399,7 @@ function isProseRefGrounded(refText: string, retrieved: RetrievedTorahSource[]):
       [src.canonicalRef, src.heRef, src.book, src.daf, src.siman, src.seif ? `${src.siman}:${src.seif}` : '', src.enText, src.heText]
         .filter(Boolean)
         .join(' '),
-    );
+    ).replace(/\bde\s+ah\b/g, 'deah');
     if (hay.includes(normalizedRef)) return true;
     const bareSection = normalizedRef.replace(/^shulchan aruk?h\s+/, '');
     if (bareSection.length >= 6 && hay.includes(bareSection)) return true;
@@ -502,21 +519,28 @@ function validateOpinionEntries(
         book: primaryCit.book,
         tradition: primaryCit.tradition,
         heText: primaryCit.heText,
+        retrievalOrigin: primaryCit.retrievalOrigin,
+        verificationLevel: primaryCit.verificationLevel,
       },
       maxExcerptLen: 420,
     });
+    const isOfflinePrimary =
+      primaryCit.retrievalOrigin === 'offline_reference' ||
+      primaryCit.verificationLevel === 'unverified_reference';
     out.push({
       authority,
+      heAuthority: primaryCit.heAuthor,
       workTitle,
+      heWorkTitle: primaryCit.heRef,
       location,
-      originalText: attribution.originalText,
-      mechaberExcerpt: attribution.mechaberExcerpt,
-      remaExcerpt: attribution.remaExcerpt,
+      originalText: isOfflinePrimary ? undefined : attribution.originalText,
+      mechaberExcerpt: isOfflinePrimary ? undefined : attribution.mechaberExcerpt,
+      remaExcerpt: isOfflinePrimary ? undefined : attribution.remaExcerpt,
       explanation,
       basis,
-      attributionStatus: attribution.attributionStatus,
-      passageComposition: attribution.passageComposition,
-      excerptAuthority: attribution.excerptAuthority,
+      attributionStatus: isOfflinePrimary ? 'unverified' : attribution.attributionStatus,
+      passageComposition: isOfflinePrimary ? 'other' : attribution.passageComposition,
+      excerptAuthority: isOfflinePrimary ? 'other' : attribution.excerptAuthority,
       sourceIds,
     });
     if (out.length >= 4) break;
@@ -557,6 +581,8 @@ function resolveLegacyTraditionStatus(
       book: cit.book,
       heText: cit.heText,
       enText: cit.enText,
+      retrievalOrigin: cit.retrievalOrigin,
+      verificationLevel: cit.verificationLevel,
     });
     if (seg.composition === 'mixed_mechaber_rema') {
       hasMixed = true;
@@ -776,6 +802,8 @@ export function validateAndBuildTorahAnswer(params: {
   mode?: TorahStudyMode | undefined;
   studyLevel?: TorahStudyLevel | undefined;
   revealAnswer?: boolean | undefined;
+  question?: string | undefined;
+  history?: TorahHistoryTurn[] | undefined;
 }): TorahStructuredAnswer {
   const { prose, metaJsonRaw } = splitStreamedAnswerAndMeta(params.rawOutput);
   const meta = parseMetaObject(metaJsonRaw);
@@ -846,7 +874,13 @@ export function validateAndBuildTorahAnswer(params: {
         droppedUnverifiedRefs.push(mismatchTag);
       }
     }
+    const isOfflineRef = matched.retrievalOrigin === 'offline_reference';
+    const effectiveLevel =
+      matched.verificationLevel ??
+      (isOfflineRef ? 'unverified_reference' : 'verified_primary_text');
+    const isUnverifiedRef = isOfflineRef || effectiveLevel === 'unverified_reference';
     const quoteSupported =
+      !isUnverifiedRef &&
       !quoteCrossMismatch &&
       requestedQuoteType === 'direct' &&
       isQuoteSupportedBySource(quotedText, matched);
@@ -868,7 +902,11 @@ export function validateAndBuildTorahAnswer(params: {
       siman: matched.siman,
       seif: matched.seif,
       seifKatan: matched.seifKatan,
-      author: matched.author,
+      author: matched.authorByLang?.[params.lang] || matched.author,
+      heAuthor: matched.heAuthor,
+      authorByLang: matched.authorByLang,
+      displayTitleByLang: matched.displayTitleByLang,
+      volume: matched.volume,
       corpus: matched.corpus,
       tradition: matched.tradition,
       rulingKind,
@@ -876,13 +914,34 @@ export function validateAndBuildTorahAnswer(params: {
       authorityRank: matched.authorityRank,
       quoteType: finalQuoteType,
       quotedText: quoteSupported ? quotedText : undefined,
-      heText: matched.heText,
+      heText: isUnverifiedRef ? undefined : matched.heText,
       enText: matched.enText,
       kaText: matched.kaText,
-      excerpt: matched.heText?.slice(0, 320) || matched.enText?.slice(0, 320) || matched.kaText?.slice(0, 320),
-      verified: true,
+      excerpt:
+        (isUnverifiedRef ? undefined : matched.heText?.slice(0, 320)) ||
+        matched.kaText?.slice(0, 320) ||
+        matched.enText?.slice(0, 320),
+      verified: !isUnverifiedRef,
       retrievalOrigin: matched.retrievalOrigin,
-      sourceUrl: sanitizeSefariaUrl(matched.sourceUrl, matched.canonicalRef),
+      verificationLevel: effectiveLevel,
+      evidenceStatus:
+        matched.evidenceStatus ??
+        resolveEvidenceStatus({
+          retrievalOrigin: matched.retrievalOrigin,
+          verificationLevel: effectiveLevel,
+          isAnalogyExtension: matched.isAnalogyExtension,
+          directCaseMatch: matched.directCaseMatch,
+          sourceLayer: matched.sourceLayer,
+        }),
+      directCaseMatch: isUnverifiedRef || matched.isAnalogyExtension ? false : matched.directCaseMatch,
+      attributionVerified: isUnverifiedRef ? false : (matched.attributionVerified ?? true),
+      conclusionVerified: isUnverifiedRef || matched.isAnalogyExtension ? false : matched.conclusionVerified,
+      verificationNote: matched.verificationNote,
+      verificationProvenance: matched.verificationProvenance,
+      verificationDate: matched.verificationDate,
+      pendingVerification: matched.pendingVerification,
+      isAnalogyExtension: matched.isAnalogyExtension,
+      sourceUrl: sanitizeSefariaUrl(matched.sourceUrl, matched.canonicalRef, matched.retrievalOrigin),
       localTalmud: matched.localTalmud,
     });
   }
@@ -895,6 +954,11 @@ export function validateAndBuildTorahAnswer(params: {
       const matched = sourceById.get(id);
       if (!matched || seenIds.has(matched.sourceId)) continue;
       seenIds.add(matched.sourceId);
+      const isOfflineRef = matched.retrievalOrigin === 'offline_reference';
+      const effectiveLevel =
+        matched.verificationLevel ??
+        (isOfflineRef ? 'unverified_reference' : 'verified_primary_text');
+      const isUnverifiedRef = isOfflineRef || effectiveLevel === 'unverified_reference';
       verifiedCitations.push({
         sourceId: matched.sourceId,
         index: verifiedCitations.length + 1,
@@ -906,20 +970,46 @@ export function validateAndBuildTorahAnswer(params: {
         siman: matched.siman,
         seif: matched.seif,
         seifKatan: matched.seifKatan,
-        author: matched.author,
+        author: matched.authorByLang?.[params.lang] || matched.author,
+        heAuthor: matched.heAuthor,
+        authorByLang: matched.authorByLang,
+        displayTitleByLang: matched.displayTitleByLang,
+        volume: matched.volume,
         corpus: matched.corpus,
         tradition: matched.tradition,
         rulingKind: matched.rulingKind,
         sourceLayer: matched.sourceLayer,
         authorityRank: matched.authorityRank,
         quoteType: 'paraphrase',
-        heText: matched.heText,
+        quotedText: undefined,
+        heText: isUnverifiedRef ? undefined : matched.heText,
         enText: matched.enText,
         kaText: matched.kaText,
-        excerpt: matched.heText?.slice(0, 320) || matched.enText?.slice(0, 320) || matched.kaText?.slice(0, 320),
-        verified: true,
+        excerpt:
+          (isUnverifiedRef ? undefined : matched.heText?.slice(0, 320)) ||
+          matched.kaText?.slice(0, 320) ||
+          matched.enText?.slice(0, 320),
+        verified: !isUnverifiedRef,
         retrievalOrigin: matched.retrievalOrigin,
-        sourceUrl: sanitizeSefariaUrl(matched.sourceUrl, matched.canonicalRef),
+        verificationLevel: effectiveLevel,
+        evidenceStatus:
+          matched.evidenceStatus ??
+          resolveEvidenceStatus({
+            retrievalOrigin: matched.retrievalOrigin,
+            verificationLevel: effectiveLevel,
+            isAnalogyExtension: matched.isAnalogyExtension,
+            directCaseMatch: matched.directCaseMatch,
+            sourceLayer: matched.sourceLayer,
+          }),
+        directCaseMatch: isUnverifiedRef || matched.isAnalogyExtension ? false : matched.directCaseMatch,
+        attributionVerified: isUnverifiedRef ? false : (matched.attributionVerified ?? true),
+        conclusionVerified: isUnverifiedRef || matched.isAnalogyExtension ? false : matched.conclusionVerified,
+        verificationNote: matched.verificationNote,
+        verificationProvenance: matched.verificationProvenance,
+        verificationDate: matched.verificationDate,
+        pendingVerification: matched.pendingVerification,
+        isAnalogyExtension: matched.isAnalogyExtension,
+        sourceUrl: sanitizeSefariaUrl(matched.sourceUrl, matched.canonicalRef, matched.retrievalOrigin),
         localTalmud: matched.localTalmud,
       });
     }
@@ -1091,6 +1181,12 @@ export function validateAndBuildTorahAnswer(params: {
     'clarification',
   );
 
+  const hasNonPrimaryOrOfflineCitation = verifiedCitations.some(
+    (c) =>
+      c.retrievalOrigin === 'offline_reference' ||
+      (c.verificationLevel !== undefined && c.verificationLevel !== 'verified_primary_text'),
+  );
+
   if (params.retrievedSources.length === 0 || verifiedCitations.length === 0) {
     verificationStatus = 'insufficient';
     const noteKind = params.retrievedSources.length === 0 ? 'no_source' : 'partial';
@@ -1102,6 +1198,7 @@ export function validateAndBuildTorahAnswer(params: {
         : DEFAULT_UNCERTAINTY[params.lang]);
     clarificationQuestion = clarificationQuestion || DEFAULT_CLARIFICATION[params.lang];
   } else if (
+    hasNonPrimaryOrOfflineCitation ||
     droppedUnverifiedRefs.length > 0 ||
     meta['confidence'] === 'low' ||
     meta['confidence'] === 'medium'
@@ -1148,29 +1245,256 @@ export function validateAndBuildTorahAnswer(params: {
       ? validateStructuredLesson(meta['structuredLesson'], verifiedIds, citById)
       : undefined;
 
+  const ALLOWED_OUTCOMES = new Set<TorahPracticalOutcome>([
+    'required_with_bracha',
+    'stringent_without_bracha',
+    'exempt',
+    'needs_clarification',
+    'unresolved',
+  ]);
+  const rawOutcome = typeof meta['practicalOutcome'] === 'string' ? meta['practicalOutcome'].trim() : '';
+  const requestedOutcome = ALLOWED_OUTCOMES.has(rawOutcome as TorahPracticalOutcome)
+    ? (rawOutcome as TorahPracticalOutcome)
+    : undefined;
+
+  const isKa = params.lang === 'ka';
+  const sanitizeKaField = (val: string | undefined, allowEmpty = true, fallback = ''): string | undefined => {
+    if (!val) return allowEmpty ? undefined : fallback;
+    if (!isKa) return val;
+    const cleaned = sanitizeGeorgianText(val, { allowEmpty, fallback });
+    return cleaned || (allowEmpty ? undefined : fallback);
+  };
+
+  // Run deterministic halachic case classification & claim-level evidence validation across ALL modes.
+  const caseClassification = classifyHalachicCase({
+    question: params.question ?? '',
+    history: params.history,
+    lang: params.lang,
+  });
+
+  const claimCheck = runClaimLevelValidation({
+    prose: sanitizedAnswer,
+    citations: verifiedCitations,
+    retrievedSources: params.retrievedSources,
+    caseClassification,
+    requestedOutcome,
+    lang: params.lang,
+  });
+
+  const finalAnswerProse = isKa
+    ? sanitizeGeorgianText(claimCheck.prose, {
+        isProse: true,
+        fallback: claimCheck.forcedUnresolved
+          ? UNRESOLVED_CONCLUSIONS.ka
+          : NO_SOURCE_UNCERTAINTY.ka,
+      })
+    : claimCheck.prose || NO_SOURCE_UNCERTAINTY[params.lang];
+
+  const finalUncertaintyNote = isKa
+    ? sanitizeKaField(
+        claimCheck.forcedUnresolved ? claimCheck.unresolvedReason || uncertaintyNote : uncertaintyNote,
+        true,
+        DEFAULT_UNCERTAINTY.ka,
+      ) ?? (verificationStatus === 'verified' ? '' : DEFAULT_UNCERTAINTY.ka)
+    : (claimCheck.forcedUnresolved ? claimCheck.unresolvedReason || uncertaintyNote : uncertaintyNote);
+
+  const finalClarification = isKa
+    ? sanitizeKaField(
+        clarificationQuestion || caseClassification.primaryClarificationQuestion,
+        true,
+        DEFAULT_CLARIFICATION.ka,
+      )
+    : clarificationQuestion || caseClassification.primaryClarificationQuestion;
+
+  const cleanedMissingSet = new Set<string>();
+  if (Array.isArray(meta['missingFacts'])) {
+    for (const f of meta['missingFacts'] as unknown[]) {
+      if (typeof f !== 'string' || f.trim().length <= 1 || containsLeakedInternalToken(f)) continue;
+      const cleaned = isKa ? sanitizeGeorgianText(f, { allowEmpty: true }) : f.trim();
+      if (cleaned) cleanedMissingSet.add(cleaned.slice(0, 180));
+    }
+  }
+  for (const cf of caseClassification.missingFacts) {
+    if (cleanedMissingSet.size >= 8) break;
+    cleanedMissingSet.add(cf.slice(0, 180));
+  }
+  const missingFacts = Array.from(cleanedMissingSet).slice(0, 8);
+
+  const pendingVerificationSet = new Set<string>();
+  for (const cit of verifiedCitations) {
+    for (const item of cit.pendingVerification ?? []) {
+      const clean = isKa ? sanitizeGeorgianText(item, { allowEmpty: true }) : item.trim();
+      if (clean && !containsLeakedInternalToken(clean)) pendingVerificationSet.add(clean.slice(0, 220));
+    }
+  }
+  if (Array.isArray(meta['pendingVerifications'])) {
+    for (const item of meta['pendingVerifications'] as unknown[]) {
+      if (typeof item === 'string' && item.trim().length > 1 && !containsLeakedInternalToken(item)) {
+        const clean = isKa ? sanitizeGeorgianText(item, { allowEmpty: true }) : item.trim();
+        if (clean) pendingVerificationSet.add(clean.slice(0, 220));
+      }
+    }
+  }
+  const pendingVerifications = Array.from(pendingVerificationSet).slice(0, 12);
+
+  // Sanitize all user-facing metadata objects strictly to Georgian when lang === 'ka'
+  const cleanEntryForLang = (entry: TorahOpinionEntry): TorahOpinionEntry => {
+    if (!isKa) return entry;
+    const primaryCit = citById.get((entry.sourceIds[0] || '').toUpperCase());
+    return {
+      ...entry,
+      authority:
+        sanitizeGeorgianText(entry.authority, { allowEmpty: true }) ||
+        primaryCit?.authorByLang?.ka ||
+        primaryCit?.author ||
+        entry.authority,
+      workTitle:
+        sanitizeGeorgianText(entry.workTitle, { allowEmpty: true }) ||
+        primaryCit?.displayTitleByLang?.ka ||
+        entry.workTitle,
+      location: sanitizeGeorgianText(entry.location, { allowEmpty: true }) || entry.location,
+      explanation: sanitizeGeorgianText(entry.explanation, { allowEmpty: true }) || entry.explanation,
+    };
+  };
+
+  const finalOpinions: TorahTraditionComparison = {
+    ...opinions,
+    sephardic: sanitizeKaField(opinions.sephardic),
+    ashkenazi: sanitizeKaField(opinions.ashkenazi),
+    notes: sanitizeKaField(opinions.notes),
+    sephardicEntries: opinions.sephardicEntries?.map(cleanEntryForLang),
+    ashkenaziEntries: opinions.ashkenaziEntries?.map(cleanEntryForLang),
+    sharedEntries: opinions.sharedEntries?.map(cleanEntryForLang),
+    disputedEntries: opinions.disputedEntries?.map(cleanEntryForLang),
+  };
+
+  const finalRulingBreakdown: TorahRulingBreakdown = isKa
+    ? {
+        din: sanitizeKaField(rulingBreakdown.din),
+        minhag: sanitizeKaField(rulingBreakdown.minhag),
+        segulah: sanitizeKaField(rulingBreakdown.segulah),
+        practice: sanitizeKaField(rulingBreakdown.practice),
+        disputed: sanitizeKaField(rulingBreakdown.disputed),
+        historical: sanitizeKaField(rulingBreakdown.historical),
+      }
+    : rulingBreakdown;
+
+  const finalConflicts = isKa
+    ? conflicts
+        .map((c) => ({
+          ...c,
+          topic: sanitizeGeorgianText(c.topic, { allowEmpty: true }),
+          summary: sanitizeGeorgianText(c.summary, { allowEmpty: true }),
+          authorities: c.authorities
+            .map((a) => sanitizeGeorgianText(a, { allowEmpty: true }))
+            .filter(Boolean),
+        }))
+        .filter((c) => c.topic && c.summary)
+    : conflicts;
+
+  const finalLayerSummary =
+    layerSummary && isKa
+      ? (() => {
+          const orig = sanitizeKaField(layerSummary.original);
+          const interp = sanitizeKaField(layerSummary.interpretation);
+          const ai = sanitizeKaField(layerSummary.aiExplanation);
+          return orig || interp || ai ? { original: orig, interpretation: interp, aiExplanation: ai } : undefined;
+        })()
+      : layerSummary;
+
+  const finalFollowUps = isKa
+    ? followUps
+        .map((f) => sanitizeGeorgianText(f, { allowEmpty: true }))
+        .filter(Boolean)
+    : followUps;
+
+  const finalDailyHalachot = isKa
+    ? dailyHalachot.map((item) => ({
+        ...item,
+        title: sanitizeGeorgianText(item.title, { allowEmpty: true }) || item.title,
+        explanation: sanitizeGeorgianText(item.explanation, { allowEmpty: true }) || item.explanation,
+        practicalImplications: sanitizeKaField(item.practicalImplications),
+        comprehensionQuestion: sanitizeKaField(item.comprehensionQuestion),
+      }))
+    : dailyHalachot;
+
+  const finalDeepStudyLayers = isKa
+    ? deepStudyLayers.map((item) => ({
+        ...item,
+        title: sanitizeGeorgianText(item.title, { allowEmpty: true }) || item.title,
+        summary: sanitizeGeorgianText(item.summary, { allowEmpty: true }) || item.summary,
+      }))
+    : deepStudyLayers;
+
+  const finalStructuredLesson =
+    structuredLesson && isKa
+      ? {
+          ...structuredLesson,
+          topic: sanitizeGeorgianText(structuredLesson.topic, { allowEmpty: true }) || structuredLesson.topic,
+          georgianTranslation: sanitizeKaField(structuredLesson.georgianTranslation),
+          difficultTerms: structuredLesson.difficultTerms
+            .map((t) => ({
+              term: sanitizeGeorgianText(t.term, { allowEmpty: true }) || t.term,
+              explanation: sanitizeGeorgianText(t.explanation, { allowEmpty: true }),
+            }))
+            .filter((t) => t.explanation),
+          commentaries: structuredLesson.commentaries
+            .map((c) => ({
+              ...c,
+              authority: sanitizeGeorgianText(c.authority, { allowEmpty: true }) || c.authority,
+              summary: sanitizeGeorgianText(c.summary, { allowEmpty: true }) || c.summary,
+            })),
+          interpretationComparison: sanitizeKaField(structuredLesson.interpretationComparison),
+          comprehensionQuestion: sanitizeKaField(structuredLesson.comprehensionQuestion),
+        }
+      : structuredLesson;
+
+  const finalTeacherEval =
+    teacherEvaluation && isKa
+      ? {
+          ...teacherEvaluation,
+          whatWasCorrect: sanitizeKaField(teacherEvaluation.whatWasCorrect),
+          whatWasIncomplete: sanitizeKaField(teacherEvaluation.whatWasIncomplete),
+          hint: sanitizeKaField(teacherEvaluation.hint),
+          fullAnswer: sanitizeKaField(teacherEvaluation.fullAnswer),
+          followUpQuestion: sanitizeKaField(teacherEvaluation.followUpQuestion),
+        }
+      : teacherEvaluation;
+
+  const offlineReferenceCount = params.retrievedSources.filter(
+    (s) => s.retrievalOrigin === 'offline_reference',
+  ).length;
+
   return {
-    answer: sanitizedAnswer || NO_SOURCE_UNCERTAINTY[params.lang],
+    answer: finalAnswerProse || NO_SOURCE_UNCERTAINTY[params.lang],
     mode: activeMode,
     studyLevel: activeLevel,
-    verificationStatus,
-    confidenceLabel,
-    uncertaintyNote,
-    clarificationQuestion,
+    verificationStatus: claimCheck.forcedUnresolved && verificationStatus === 'verified' ? 'partial' : verificationStatus,
+    confidenceLabel: claimCheck.forcedUnresolved && confidenceLabel === 'high' ? 'medium' : confidenceLabel,
+    uncertaintyNote: finalUncertaintyNote,
+    clarificationQuestion: finalClarification,
     citations: verifiedCitations,
-    opinions,
-    rulingBreakdown,
-    conflicts: conflicts.length > 0 ? conflicts : undefined,
-    layerSummary,
-    teacherEvaluation,
-    dailyHalachot: dailyHalachot.length > 0 ? dailyHalachot : undefined,
-    deepStudyLayers: deepStudyLayers.length > 0 ? deepStudyLayers : undefined,
-    structuredLesson,
-    followUps,
+    opinions: finalOpinions,
+    rulingBreakdown: finalRulingBreakdown,
+    conflicts: finalConflicts.length > 0 ? finalConflicts : undefined,
+    layerSummary: finalLayerSummary,
+    teacherEvaluation: finalTeacherEval,
+    dailyHalachot: finalDailyHalachot.length > 0 ? finalDailyHalachot : undefined,
+    deepStudyLayers: finalDeepStudyLayers.length > 0 ? finalDeepStudyLayers : undefined,
+    structuredLesson: finalStructuredLesson,
+    practicalOutcome: claimCheck.practicalOutcome,
+    unresolvedReason: claimCheck.unresolvedReason,
+    caseClassification: caseClassification.domain === 'tevilat_keilim' ? caseClassification : undefined,
+    claimValidations: claimCheck.claimValidations.length > 0 ? claimCheck.claimValidations : undefined,
+    missingFacts: missingFacts.length > 0 ? missingFacts : undefined,
+    pendingVerifications: pendingVerifications.length > 0 ? pendingVerifications : undefined,
+    followUps: finalFollowUps,
     provider: params.provider,
     model: params.model,
     retrievalMeta: {
       pgvectorCount: params.pgvectorCount,
       sefariaCount: params.sefariaCount,
+      offlineReferenceCount,
       totalRetrieved: params.retrievedSources.length,
       droppedUnverifiedRefs,
       droppedProseRefs: droppedProseRefs.length > 0 ? droppedProseRefs : undefined,

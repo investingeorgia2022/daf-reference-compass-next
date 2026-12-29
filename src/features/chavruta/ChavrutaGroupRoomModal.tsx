@@ -27,6 +27,7 @@ import {
   MoreHorizontal,
   Plus,
   RefreshCw,
+  Scale,
   Send,
   Settings,
   Share2,
@@ -82,6 +83,8 @@ import { useAvatarSync } from './useAvatarSync';
 import { loadGeminiSettings } from '../../talmud/utils/geminiSettings';
 import { GeminiSettingsSection } from '../../talmud/components/GeminiSettingsSection';
 import { ChavrutaContextDrawer } from './ChavrutaContextDrawer';
+import { ChavrutaResearchBoardDrawer } from './ChavrutaResearchBoardDrawer';
+import { getChavrutaResearchStrings } from './chavrutaResearchI18n';
 import { ChavrutaStudyTab } from './ChavrutaStudyTab';
 import { ChavrutaVisualStudio } from './ChavrutaVisualStudio';
 import { getVisualKindLabel } from './visualTypes';
@@ -299,6 +302,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
   const [showDeviceSettings, setShowDeviceSettings] = useState<boolean>(false);
   const [showGeminiSettings, setShowGeminiSettings] = useState<boolean>(false);
   const [showContextDrawer, setShowContextDrawer] = useState<boolean>(false);
+  const [showResearchBoard, setShowResearchBoard] = useState<boolean>(false);
   const [mobileRoomTab, setMobileRoomTab] = useState<'video' | 'chat' | 'participants' | 'study'>('video');
   const [mobileActionsOpen, setMobileActionsOpen] = useState<boolean>(false);
   const [inviteLinkMode, setInviteLinkMode] = useState<'primary' | 'backup'>('primary');
@@ -420,6 +424,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       setShowGeminiSettings(false);
       setShowDeviceSettings(false);
       setShowContextDrawer(false);
+      setShowResearchBoard(false);
       return;
     }
     if (
@@ -1269,6 +1274,16 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
         ariaPressed: showContextDrawer,
         badge: room.attachedContexts.length > 0 ? room.attachedContexts.length : null,
         onClick: () => setShowContextDrawer(true),
+      },
+      {
+        id: 'research',
+        dataTestId: 'chavruta-room-research-btn',
+        icon: <Scale className="h-3 w-3 text-[#DEC078]" />,
+        label: getChavrutaResearchStrings(normalizeTorahAiLang(activeLang)).toggleLabel,
+        active: showResearchBoard || Boolean(room.researchSession?.sources.length),
+        ariaPressed: showResearchBoard,
+        badge: room.researchSession?.sources.length ? room.researchSession.sources.length : null,
+        onClick: () => setShowResearchBoard(true),
       },
       {
         id: 'visual',
@@ -3083,6 +3098,35 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
           onOpenGeminiSettings={() => {
             setShowContextDrawer(false);
             setShowGeminiSettings(true);
+          }}
+        />
+
+        <ChavrutaResearchBoardDrawer
+          open={showResearchBoard}
+          onClose={() => setShowResearchBoard(false)}
+          lang={normalizeTorahAiLang(activeLang)}
+          session={room.researchSession}
+          status={room.researchStatus}
+          isModerator={room.isModerator}
+          canAskRabbi={room.isModerator || Boolean(room.settings?.allowParticipantAskRabbi)}
+          onSetRole={(role) => {
+            room.setResearchRole(role);
+          }}
+          onSubmitQuestion={(text) => {
+            const userKey = loadGeminiSettings()?.apiKey?.trim() || undefined;
+            room.submitResearchQuestion(text, userKey);
+          }}
+          onAddArgument={(text, citedRefs) => {
+            room.addResearchArgument(text, citedRefs);
+          }}
+          onEvaluateArgument={(argumentId) => {
+            room.evaluateResearchArgument(argumentId);
+          }}
+          onGenerateReport={() => {
+            room.generateResearchReport();
+          }}
+          onReset={() => {
+            room.resetResearchSession();
           }}
         />
 

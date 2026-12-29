@@ -10,6 +10,10 @@ import type {
 } from '../features/chavruta/roomTypes';
 import type { ChavrutaLang } from '../features/chavruta/chavrutaPrompt';
 import type { ChavrutaStudyLevel } from '../features/chavruta/chavrutaTypes';
+import {
+  sanitizeResearchSession,
+  type ChavrutaResearchSession,
+} from '../features/chavruta/chavrutaResearchTypes';
 
 export const CHAVRUTA_ROOM_DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
 export const CHAVRUTA_ROOM_EMPTY_TTL_MS = 15 * 60 * 1000;
@@ -44,6 +48,7 @@ export interface PersistedRoomRecord {
   syncedDaf: SyncedDafState;
   chat: RoomChatMessage[];
   rabbiState: RoomRabbiState;
+  researchSession?: ChavrutaResearchSession | undefined;
   creatorTokenHash?: string | undefined;
   createdAt: number;
   updatedAt: number;
@@ -62,6 +67,7 @@ export interface RoomPatch {
   syncedDaf?: SyncedDafState;
   chat?: RoomChatMessage[];
   rabbiState?: RoomRabbiState;
+  researchSession?: ChavrutaResearchSession | undefined;
   creatorTokenHash?: string | undefined;
   updatedAt: number;
   expiresAt?: number;
@@ -354,6 +360,9 @@ function cloneRoom(room: PersistedRoomRecord): PersistedRoomRecord {
     syncedDaf: { ...room.syncedDaf },
     chat: room.chat.map((m) => ({ ...m })),
     rabbiState: { ...room.rabbiState },
+    ...(room.researchSession
+      ? { researchSession: JSON.parse(JSON.stringify(room.researchSession)) as ChavrutaResearchSession }
+      : {}),
     ...(room.creatorTokenHash ? { creatorTokenHash: room.creatorTokenHash } : {}),
   };
 }
@@ -447,6 +456,9 @@ export class InMemoryRoomStore implements ChavrutaRoomStore {
     if (patch.syncedDaf !== undefined) room.syncedDaf = { ...patch.syncedDaf };
     if (patch.chat !== undefined) room.chat = patch.chat.map((m) => ({ ...m }));
     if (patch.rabbiState !== undefined) room.rabbiState = { ...patch.rabbiState };
+    if (patch.researchSession !== undefined) {
+      room.researchSession = JSON.parse(JSON.stringify(patch.researchSession)) as ChavrutaResearchSession;
+    }
     if (patch.creatorTokenHash !== undefined) room.creatorTokenHash = patch.creatorTokenHash;
     room.updatedAt = patch.updatedAt;
     if (patch.expiresAt !== undefined) room.expiresAt = patch.expiresAt;
@@ -571,7 +583,10 @@ function rowToRoom(row: DbRoomRow): PersistedRoomRecord {
     typeof rawCreatorHash === 'string' && rawCreatorHash.trim().length > 0
       ? rawCreatorHash.trim()
       : undefined;
-  const cleanRabbiEntries = Object.entries(rawRabbi).filter(([k]) => k !== '_creatorTokenHash');
+  const researchSession = sanitizeResearchSession(rawRabbi['_researchSession']);
+  const cleanRabbiEntries = Object.entries(rawRabbi).filter(
+    ([k]) => k !== '_creatorTokenHash' && k !== '_researchSession'
+  );
   const cleanRabbiState = Object.fromEntries(cleanRabbiEntries) as unknown as RoomRabbiState;
 
   return {
@@ -591,6 +606,7 @@ function rowToRoom(row: DbRoomRow): PersistedRoomRecord {
     syncedDaf: row.synced_daf,
     chat: Array.isArray(row.chat) ? row.chat : [],
     rabbiState: cleanRabbiState,
+    ...(researchSession ? { researchSession } : {}),
     ...(creatorTokenHash ? { creatorTokenHash } : {}),
     createdAt: toNum(row.created_at),
     updatedAt: toNum(row.updated_at),
@@ -959,17 +975,19 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
     if (patch.creatorTokenHash) {
       this.creatorTokenHashes.set(roomId, patch.creatorTokenHash);
     }
-    if (patch.rabbiState !== undefined) {
+    if (patch.rabbiState !== undefined || patch.researchSession !== undefined) {
       let hashToKeep = patch.creatorTokenHash ?? this.creatorTokenHashes.get(roomId);
-      if (!hashToKeep) {
-        // Cold isolate guard: never silently wipe _creatorTokenHash when updating rabbiState
+      let existingRabbiRaw: Record<string, unknown> | undefined;
+      if (!hashToKeep || patch.rabbiState === undefined || patch.researchSession === undefined) {
+        // Cold isolate guard: never silently wipe _creatorTokenHash or _researchSession on partial JSONB patches.
         try {
           const existingRes = await this.request(
             `chavruta_rooms?id=eq.${encodeURIComponent(roomId)}&limit=1&select=rabbi_state`
           );
           const existingRows = (await existingRes.json()) as Array<{ rabbi_state?: Record<string, unknown> }>;
-          const rawExisting = existingRows[0]?.rabbi_state?.['_creatorTokenHash'];
-          if (typeof rawExisting === 'string' && rawExisting.trim().length > 0) {
+          existingRabbiRaw = existingRows[0]?.rabbi_state;
+          const rawExisting = existingRabbiRaw?.['_creatorTokenHash'];
+          if (!hashToKeep && typeof rawExisting === 'string' && rawExisting.trim().length > 0) {
             hashToKeep = rawExisting.trim();
             this.creatorTokenHashes.set(roomId, hashToKeep);
           }
@@ -977,9 +995,23 @@ export class SupabaseRoomStore implements ChavrutaRoomStore {
           // Proceed best-effort if pre-read fails; caller may still have explicit creatorTokenHash
         }
       }
-      body['rabbi_state'] = hashToKeep
-        ? { ...patch.rabbiState, _creatorTokenHash: hashToKeep }
-        : patch.rabbiState;
+      const baseRabbi =
+        patch.rabbiState !== undefined
+          ? { ...patch.rabbiState }
+          : Object.fromEntries(
+              Object.entries(existingRabbiRaw ?? {}).filter(
+                ([k]) => k !== '_creatorTokenHash' && k !== '_researchSession'
+              )
+            );
+      const researchToKeep =
+        patch.researchSession !== undefined
+          ? patch.researchSession
+          : existingRabbiRaw?.['_researchSession'];
+      body['rabbi_state'] = {
+        ...baseRabbi,
+        ...(hashToKeep ? { _creatorTokenHash: hashToKeep } : {}),
+        ...(researchToKeep ? { _researchSession: researchToKeep } : {}),
+      };
     }
     if (patch.expiresAt !== undefined) body['expires_at'] = patch.expiresAt;
     if (patch.closedAt !== undefined) body['closed_at'] = patch.closedAt;

@@ -40,6 +40,11 @@ import {
   type SyncedDafState,
 } from './roomTypes';
 import type { RabbiState } from './chavrutaTypes';
+import type {
+  ChavrutaAiRole,
+  ChavrutaResearchSession,
+  ChavrutaResearchStatus,
+} from './chavrutaResearchTypes';
 import {
   sanitizeVisualArtifact,
   validateVisualToolArgs,
@@ -416,6 +421,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>('');
   const [selectedVideoInputId, setSelectedVideoInputId] = useState<string>('');
   const [attachedContexts, setAttachedContexts] = useState<AttachedContextSource[]>([]);
+  const [researchSession, setResearchSession] = useState<ChavrutaResearchSession | null>(null);
+  const [researchStatus, setResearchStatus] = useState<ChavrutaResearchStatus>('idle');
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -1389,6 +1396,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setChat(snap.chat);
           setRabbi(snap.rabbi);
           setAttachedContexts(Array.isArray(snap.attachedContexts) ? snap.attachedContexts : []);
+          if (snap.researchSession) {
+            setResearchSession(snap.researchSession);
+            setResearchStatus(snap.researchSession.status);
+          }
           if (snap.activeVisual) {
             const safeVis = sanitizeVisualArtifact(snap.activeVisual);
             if (safeVis) {
@@ -1609,6 +1620,21 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           break;
         case 'context:state':
           setAttachedContexts(Array.isArray(event.sources) ? event.sources : []);
+          break;
+        case 'research:state':
+          setResearchSession((prev) => {
+            if (prev && event.session.version < prev.version) return prev;
+            return event.session;
+          });
+          setResearchStatus(event.session.status);
+          break;
+        case 'research:status':
+          setResearchStatus(event.status);
+          if (event.errorMessage) {
+            setResearchSession((prev) =>
+              prev ? { ...prev, status: event.status, errorMessage: event.errorMessage } : prev,
+            );
+          }
           break;
         case 'rtc:offer': {
           if (typeof RTCPeerConnection === 'undefined') break;
@@ -2837,6 +2863,37 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       sendEvent({ type: 'context:toggle', id, enabled }),
     removeContext: (id: string) =>
       sendEvent({ type: 'context:remove', id }),
+    researchSession,
+    researchStatus,
+    setResearchRole: (role: ChavrutaAiRole) =>
+      sendEvent({ type: 'research:set_role', role }),
+    submitResearchQuestion: (text: string, userApiKey?: string) => {
+      const clean = text.trim();
+      if (!clean) return false;
+      const cleanKey = userApiKey?.trim();
+      return sendEvent({
+        type: 'research:submit_question',
+        id: `rq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        text: clean,
+        ...(cleanKey ? { userApiKey: cleanKey } : {}),
+      });
+    },
+    addResearchArgument: (text: string, citedRefs?: string[]) => {
+      const clean = text.trim();
+      if (!clean) return false;
+      return sendEvent({
+        type: 'research:add_argument',
+        id: `ra_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        text: clean,
+        ...(citedRefs && citedRefs.length > 0 ? { citedRefs } : {}),
+      });
+    },
+    evaluateResearchArgument: (argumentId: string) =>
+      sendEvent({ type: 'research:evaluate_argument', argumentId }),
+    generateResearchReport: () =>
+      sendEvent({ type: 'research:generate_report' }),
+    resetResearchSession: () =>
+      sendEvent({ type: 'research:reset' }),
     visualHistory: visual.visualHistory,
     activeVisual: visual.activeVisual,
     visualOpen: visual.visualOpen,

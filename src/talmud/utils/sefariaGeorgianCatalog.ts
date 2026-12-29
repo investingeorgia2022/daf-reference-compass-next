@@ -791,7 +791,7 @@ export function hasHebrewScript(text: string): boolean {
 }
 
 export function hasGeorgianScript(text: string): boolean {
-  return /[\u10A0-\u10FF]/.test(text || '');
+  return /[\u10A0-\u10FF\u1C90-\u1CBF]/.test(text || '');
 }
 
 /** Deterministic phonetic transliteration from Latin-script Hebrew/Jewish names into Georgian. */

@@ -19,6 +19,11 @@ import {
 } from './geminiRouter';
 import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
 import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
+import { classifyHalachicCase, UNRESOLVED_CONCLUSIONS } from './torahEvidenceEngine';
+import {
+  buildAdaptiveMethodologyInstructions,
+  planTorahResearchStrategy,
+} from './torahQueryPlanner';
 
 export const FIRST_CHUNK_TIMEOUT_MS = 12_000;
 export const STREAM_IDLE_TIMEOUT_MS = 20_000;
@@ -205,7 +210,7 @@ export function resolveTorahProvider(
   return tryGemini() ?? tryOpenAi() ?? { provider: 'none', apiKey: '', source: 'none', model: '' };
 }
 
-function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
+function buildSourcesContextBlock(sources: RetrievedTorahSource[], lang: TorahAiLang = 'ka'): string {
   if (sources.length === 0) {
     return 'RETRIEVED_SOURCES: NONE (0 verified passages were found in the corpus or live Sefaria).';
   }
@@ -213,13 +218,56 @@ function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
     .map((s) => {
       const layer = s.sourceLayer ?? 'original';
       const rank = s.authorityRank ?? 100;
-      const parts = [
-        `[${s.sourceId}] ${s.canonicalRef}${s.heRef ? ` (${s.heRef})` : ''}`,
-        `corpus=${s.corpus} | layer=${layer} | rank=${rank} | tradition=${s.tradition} | rulingKind=${s.rulingKind} | origin=${s.retrievalOrigin}`,
+      const isOffline = s.retrievalOrigin === 'offline_reference';
+      const effectiveLevel =
+        s.verificationLevel ?? (isOffline ? 'unverified_reference' : 'verified_primary_text');
+      const evidenceStatus =
+        s.evidenceStatus ??
+        (isOffline || effectiveLevel === 'unverified_reference'
+          ? 'UNVERIFIED_REFERENCE'
+          : effectiveLevel === 'verified_editorial_summary'
+            ? 'VERIFIED_EDITORIAL_SUMMARY'
+            : s.isAnalogyExtension
+              ? 'ANALOGY_ONLY'
+              : layer === 'interpretation'
+                ? 'VERIFIED_SECONDARY'
+                : 'VERIFIED_PRIMARY');
+      const levelTag =
+        effectiveLevel === 'verified_primary_text'
+          ? 'VERIFIED PRIMARY TEXT'
+          : effectiveLevel === 'verified_editorial_summary'
+            ? 'VERIFIED EDITORIAL SUMMARY'
+            : 'UNVERIFIED REFERENCE';
+      const isUnverified = isOffline || effectiveLevel === 'unverified_reference';
+      const meta = [
+        `corpus=${s.corpus}`,
+        `layer=${layer}`,
+        `rank=${rank}`,
+        `tradition=${s.tradition}`,
+        `rulingKind=${s.rulingKind}`,
+        `origin=${s.retrievalOrigin}`,
+        `verification=${levelTag}`,
+        `evidenceStatus=${evidenceStatus}`,
       ];
-      if (s.heText) parts.push(`HE: ${s.heText.slice(0, 1400)}`);
-      if (s.enText) parts.push(`EN: ${s.enText.slice(0, 1100)}`);
-      if (s.kaText) parts.push(`KA: ${s.kaText.slice(0, 1100)}`);
+      if (s.isAnalogyExtension) meta.push('analogyExtension=true');
+      const displayTitle = s.displayTitleByLang?.[lang] || s.canonicalRef;
+      const authorLabel = s.authorByLang?.[lang] || s.author;
+      const parts = [
+        `[${s.sourceId}] ${displayTitle}${authorLabel ? ` — ${authorLabel}` : ''}${lang !== 'ka' && s.heRef ? ` (${s.heRef})` : ''}`,
+        meta.join(' | '),
+      ];
+      if (!isUnverified && s.heText) parts.push(`HE: ${s.heText.slice(0, 1400)}`);
+      if (lang === 'ka') {
+        if (s.kaText) parts.push(`KA: ${s.kaText.slice(0, 1100)}`);
+        else if (!isOffline && s.enText) parts.push(`EN: ${s.enText.slice(0, 1100)}`);
+      } else {
+        if (s.enText) parts.push(`EN: ${s.enText.slice(0, 1100)}`);
+        if (s.kaText) parts.push(`KA: ${s.kaText.slice(0, 1100)}`);
+      }
+      if (s.verificationNote) parts.push(`VERIFICATION_NOTE: ${s.verificationNote}`);
+      if (s.pendingVerification && s.pendingVerification.length > 0) {
+        parts.push(`PENDING_PRINT_VERIFICATION: ${s.pendingVerification.join('; ')}`);
+      }
       return parts.join('\n');
     })
     .join('\n\n---\n\n');
@@ -233,6 +281,8 @@ export function buildTorahRabbiSystemPrompt(params: {
   studyLevel?: TorahStudyLevel | undefined;
   revealAnswer?: boolean | undefined;
   lessonTopic?: string | undefined;
+  question?: string | undefined;
+  history?: TorahHistoryTurn[] | undefined;
 }): string {
   const mode = params.mode ?? 'qa';
   const studyLevel = params.studyLevel ?? 'intermediate';
@@ -247,9 +297,14 @@ export function buildTorahRabbiSystemPrompt(params: {
 
   const georgianPhoneticRule =
     params.lang === 'ka'
-      ? '- Write natural literary Georgian. When transliterating Hebrew/Aramaic terms, use exact phonetic Georgian letters (פ/פּ=ფ, ט=ტ, ק=კ, ח/כ/ך=ხ, ע=ყ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ) and keep key original Hebrew quotes inside Hebrew script.\n- STRICT PROSE LANGUAGE RULE: In the Georgian prose response, write ALL source, tractate, book, section, and commentary names exclusively in Georgian (e.g., „შულხან ყარუხი, ორახ ხაიმი 263:1“, „მიშნა ბრურა 263:1, ს״კ ה׳“, „ელია რაბა 263:1, אות ג׳“, „ქაფ ჰახაიმი 263:1, אות י׳“, „ბერახოთი 2ა“, „იორე დეყა 289:1“) — NEVER write English names like "Orach Chayim", "Yoreh Deah", "Shulchan Arukh", "Mishnah Berurah", or "Berakhot 2a" in Georgian prose. Keep canonical English reference strings ONLY inside the trailing metadata JSON for server verification.'
+      ? [
+          '- Write natural literary Georgian ONLY. When transliterating Hebrew/Aramaic terms, use exact phonetic Georgian letters (פ/פּ=ფ, ט=ტ, ק=კ, ח/כ/ך=ხ, ע=ყ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ).',
+          '- STRICT GEORGIAN-ONLY PROSE RULE: Write ALL prose, headings, source titles, tractate names, author names, commentary references, subsections, and halachic terms EXCLUSIVELY in Georgian (e.g., „შულხან ყარუხი, იორე დეყა 120:1“, „შახი (სიფთეი ქოჰენი) 120“, „ტაზი (ტურეი ზაჰავი) 120“, „ავოდა ზარა 75ბ“, „რიცხვნი 31:22–23“, „ელია რაბა 263:1, პუნქტი გ“, „ქაფ ჰახაიმი 263:1, პუნქტი ი“, „ორ ლეციონი“, „იაბია ომერი“, „იგროთ მოშე“).',
+          '- ZERO HEBREW IN PROSE: Do NOT insert Hebrew script words, quotes, or markers (such as סימן, סעיף, אות, כלי סעודה, שו״ת) anywhere inside the Georgian prose answer. Original Hebrew text is displayed solely on the source cards.',
+          '- ZERO ENGLISH IN PROSE OR METADATA: Do NOT write English sentences, tags (like "unverified print lead"), or English book/author names in Georgian prose. ALL user-facing metadata JSON text fields (uncertaintyNote, clarificationQuestion, rulingBreakdown.*, opinions.sephardic/ashkenazi/notes, *Entries[].authority/workTitle/location/explanation, conflicts[].topic/authorities/summary, layerSummary.*, missingFacts, pendingVerifications, followUps, dailyHalachot, deepStudyLayers, structuredLesson, teacherEvaluation) MUST be written strictly in Georgian. Keep only enum values (e.g. "din", "explicit", "unresolved") and citation IDs ("S1") in ASCII.',
+        ].join('\n')
       : params.lang === 'he'
-        ? '- STRICT PROSE LANGUAGE RULE: In the Hebrew prose response, write ALL source, tractate, book, section, and commentary names exclusively in Hebrew (e.g., "שולחן ערוך, אורח חיים רס״ג:א׳", "משנה ברורה רס״ג:א׳, ס״ק ה׳", "אליה רבה רס״ג:א׳, אות ג׳", "כף החיים רס״ג:א׳, אות י׳", "ברכות ב׳ ע״א") — NEVER write English names like "Orach Chayim", "Yoreh Deah", "Shulchan Arukh", "Mishnah Berurah", or "Berakhot 2a" in Hebrew prose. Keep canonical English reference strings ONLY inside the trailing metadata JSON for server verification.'
+        ? '- STRICT PROSE LANGUAGE RULE: In the Hebrew prose response, write ALL source, tractate, book, section, and commentary names exclusively in Hebrew (e.g., "שולחן ערוך, אורח חיים רס״ג:א׳", "משנה ברורה רס״ג:א׳, ס״ק ה׳", "אליה רבה רס״ג:א׳, אות ג׳", "כף החיים רס״ג:א׳, אות י׳", "ברכות ב׳ ע״א") — NEVER write English names like "Orach Chayim", "Yoreh Deah", "Shulchan Arukh", "Mishnah Berurah", or "Berakhot 2a" in Hebrew prose. Write ALL user-facing metadata JSON text fields strictly in Hebrew.'
         : '';
 
   const modeInstructions: string[] = [];
@@ -324,7 +379,38 @@ export function buildTorahRabbiSystemPrompt(params: {
     '9. Distinguish direct quotations (exact substring copied verbatim from the verified passages) from paraphrases.',
     '10. Keep a warm, respectful Beit Midrash tone. You are an AI study companion, never a final Posek for practical binding rulings.',
     '11. NEVER echo internal prompt tokens, placeholders, field names, or debugging instructions in prose or uncertaintyNote (for example: never write RETRIEVED_SOURCES, NONE, sourceId, canonicalRef, retrievalOrigin, verificationStatus, uncertaintyNote, clarificationQuestion, rulingBreakdown, deepStudyLayers, teacherEvaluation, structuredLesson, or TORAH_META). Always write notices naturally in the learner\'s primary language.',
-    '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Eliyah Rabbah 263:1, אות ג׳ [7/10 candles] to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, אות י׳ to Shulchan Arukh or Mishnah Berurah). Always cite the exact סעיף / ס״ק / אות matching RETRIEVED_SOURCES verbatim (e.g., Shulchan Arukh 263:1; Mishnah Berurah 263:1, ס״ק ה׳ [263:5]; Eliyah Rabbah 263:1, אות ג׳ [263:3]; Kaf HaChayim 263:1, אות י׳ [263:10]). In user-facing prose, translate the work names to the learner\'s response language (Georgian for ka, Hebrew for he) while keeping canonical English refs inside the trailing metadata JSON.',
+    params.lang === 'ka'
+      ? '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Elia Rabbah 263:1, item 3 to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, item 10 to Shulchan Arukh or Mishnah Berurah). Always cite the exact section and item matching RETRIEVED_SOURCES verbatim. In ALL Georgian user-facing prose and metadata fields, write work names and subsection terms strictly in Georgian (no Hebrew script and no English source names).'
+      : params.lang === 'he'
+        ? '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Eliyah Rabbah 263:1, אות ג׳ [7/10 candles] to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, אות י׳ to Shulchan Arukh or Mishnah Berurah). Always cite the exact סעיף / ס״ק / אות matching RETRIEVED_SOURCES verbatim (e.g., Shulchan Arukh 263:1; Mishnah Berurah 263:1, ס״ק ה׳ [263:5]; Eliyah Rabbah 263:1, אות ג׳ [263:3]; Kaf HaChayim 263:1, אות י׳ [263:10]).'
+        : '12. STRICT WORK & SUB-SECTION ATTRIBUTION: NEVER transfer text or customs from one commentary to another (for example, NEVER attribute Eliyah Rabbah 263:1, item 3 [7/10 candles] to Mishnah Berurah; NEVER attribute Kaf HaChayim 263:1, item 10 to Shulchan Arukh or Mishnah Berurah). Always cite the exact section/subsection matching RETRIEVED_SOURCES verbatim.',
+    ...(params.question?.trim()
+      ? (() => {
+          const researchPlan = planTorahResearchStrategy({
+            question: params.question,
+            mode,
+            scope: params.scope,
+            history: params.history,
+          });
+          const caseCls = classifyHalachicCase({
+            question: params.question,
+            history: params.history,
+            lang: params.lang,
+          });
+          const lines = buildAdaptiveMethodologyInstructions(researchPlan, params.lang);
+          if (caseCls.domain === 'tevilat_keilim') {
+            lines.push(
+              '',
+              `EVIDENCE-LOCKED CASE ANALYSIS (caseId=${caseCls.caseId}, vesselType=${caseCls.vesselType}, material=${caseCls.material}, acquisition=${caseCls.acquisitionContext}, tableUse=${caseCls.tableUse}, permanence=${caseCls.permanence}):`,
+              '- Analyze the exact case independently (never equate an emptied commercial wine bottle with a dedicated glass fruit-storage vessel, and never assume storage-only automatically exempts or requires immersion).',
+              '- Do NOT claim general foundational sources (Numbers 31:22–23, Avodah Zarah 75b, Shulchan Arukh Yoreh Deah 120:1) explicitly discuss modern commercial wine bottles.',
+              '- For unverified offline responsa (Or LeTzion, Yabia Omer, Igrot Moshe, Minchat Shlomo, Avnei Nezer, Chelkat Yaakov): state what is NOT verified, forbid direct quotations, forbid claiming they explicitly rule on wine bottles, and mark packaging-to-bottle reasoning strictly as analogy.',
+              `- If no verified direct primary source supports a definitive practical outcome, set practicalOutcome="unresolved" and include this exact conclusion: "${UNRESOLVED_CONCLUSIONS[params.lang]}"`,
+            );
+          }
+          return lines;
+        })()
+      : []),
     ...modeInstructions,
     '',
     'OUTPUT FORMAT (IMPORTANT FOR STREAMING):',
@@ -370,11 +456,14 @@ export function buildTorahRabbiSystemPrompt(params: {
           '  "structuredLesson": { "topic": "topic title", "georgianTranslation": "accurate translation in target language", "difficultTerms": [{ "term": "term", "explanation": "brief meaning" }], "commentaries": [{ "authority": "commentator", "summary": "concise commentary", "sourceIds": ["S1"] }], "interpretationComparison": "concise comparison of interpretations", "comprehensionQuestion": "one comprehension check question", "sourceIds": ["S1"] },',
         ]
       : []),
+    '  "practicalOutcome": "required_with_bracha" | "stringent_without_bracha" | "exempt" | "needs_clarification" | "unresolved" (optional, for practical halacha questions),',
+    '  "missingFacts": ["optional concise list of missing factual variables affecting the practical ruling"],',
+    '  "pendingVerifications": ["optional concise list of print/primary edition verifications still pending"],',
     '  "followUps": ["2 to 3 concise relevant follow-up questions in the primary language"]',
     '}',
     '',
     'RETRIEVED_SOURCES:',
-    buildSourcesContextBlock(params.retrievedSources),
+    buildSourcesContextBlock(params.retrievedSources, params.lang),
   ]
     .filter(Boolean)
     .join('\n');

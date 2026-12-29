@@ -31,6 +31,70 @@ export type TorahQuoteType = 'direct' | 'paraphrase';
 
 export type TorahVerificationStatus = 'verified' | 'partial' | 'insufficient';
 
+export type TorahSourceOrigin = 'pgvector' | 'sefaria' | 'offline_reference';
+
+export type TorahSourceVerificationLevel =
+  | 'verified_primary_text'
+  | 'verified_editorial_summary'
+  | 'unverified_reference';
+
+export type TorahEvidenceStatus =
+  | 'VERIFIED_PRIMARY'
+  | 'VERIFIED_SECONDARY'
+  | 'VERIFIED_EDITORIAL_SUMMARY'
+  | 'UNVERIFIED_REFERENCE'
+  | 'ANALOGY_ONLY'
+  | 'UNSUPPORTED';
+
+export type TorahPracticalOutcome =
+  | 'required_with_bracha'
+  | 'stringent_without_bracha'
+  | 'exempt'
+  | 'needs_clarification'
+  | 'unresolved';
+
+export type TorahVesselCaseType =
+  | 'disposable_packaging'
+  | 'reusable_commercial_bottle'
+  | 'purpose_built_household_vessel'
+  | 'dedicated_storage_vessel'
+  | 'serving_vessel'
+  | 'direct_eating_vessel'
+  | 'storage_only_vessel'
+  | 'repurposed_packaging'
+  | 'non_vessel_general';
+
+export interface TorahHalachicCaseClassification {
+  domain: 'tevilat_keilim' | 'general_halacha';
+  caseId?: 'case_a_wine_bottle' | 'case_b_fruit_storage' | 'mixed_cases' | 'other' | undefined;
+  vesselType: TorahVesselCaseType;
+  material: 'glass' | 'metal' | 'plastic' | 'ceramic' | 'unknown';
+  acquisitionContext: 'purchased_with_product' | 'purchased_as_vessel' | 'unknown';
+  intendedUse: 'storage_only' | 'serving' | 'direct_eating' | 'water_reuse' | 'unknown';
+  permanence: 'temporary' | 'permanent' | 'unknown';
+  tableUse: 'not_brought_to_table' | 'brought_to_table' | 'unknown';
+  traditionRequested: 'sephardic' | 'ashkenazi' | 'unspecified';
+  materialDistinctions: string[];
+  confirmedFacts: string[];
+  missingFacts: string[];
+  primaryClarificationQuestion?: string | undefined;
+}
+
+export interface TorahClaimValidationItem {
+  claimText: string;
+  sourceId?: string | undefined;
+  verificationLevel: TorahSourceVerificationLevel | 'unsupported';
+  evidenceStatus: TorahEvidenceStatus;
+  originalTextAvailable: boolean;
+  directCaseMatch: boolean;
+  attributionVerified: boolean;
+  conclusionVerified: boolean;
+  isAnalogy: boolean;
+  supportsPracticalOutcome: boolean;
+  action: 'kept' | 'qualified_as_analogy' | 'downgraded_unverified' | 'stripped_unsupported';
+  reason?: string | undefined;
+}
+
 export type TorahProviderPreference = 'auto' | 'gemini' | 'openai';
 
 export type TorahActiveProvider = 'gemini' | 'openai' | 'none';
@@ -80,6 +144,10 @@ export interface RetrievedTorahSource {
   /** Exact commentary subsection marker (e.g. "ס״ק ה׳", "אות ג׳", "אות י׳"). */
   seifKatan?: string | undefined;
   author?: string | undefined;
+  heAuthor?: string | undefined;
+  authorByLang?: Record<TorahAiLang, string> | undefined;
+  displayTitleByLang?: Record<TorahAiLang, string> | undefined;
+  volume?: string | undefined;
   tradition: TorahTradition;
   rulingKind: TorahRulingKind;
   sourceLayer?: TorahSourceLayer | undefined;
@@ -88,7 +156,17 @@ export interface RetrievedTorahSource {
   enText?: string | undefined;
   kaText?: string | undefined;
   sourceUrl: string;
-  retrievalOrigin: 'pgvector' | 'sefaria';
+  retrievalOrigin: TorahSourceOrigin;
+  verificationLevel?: TorahSourceVerificationLevel | undefined;
+  evidenceStatus?: TorahEvidenceStatus | undefined;
+  directCaseMatch?: boolean | undefined;
+  attributionVerified?: boolean | undefined;
+  conclusionVerified?: boolean | undefined;
+  verificationNote?: string | undefined;
+  verificationProvenance?: string | undefined;
+  verificationDate?: string | undefined;
+  pendingVerification?: string[] | undefined;
+  isAnalogyExtension?: boolean | undefined;
   score: number;
   localTalmud?: {
     tractateId: string;
@@ -109,6 +187,10 @@ export interface VerifiedTorahCitation {
   /** Exact commentary subsection marker (e.g. "ס״ק ה׳", "אות ג׳", "אות י׳"). */
   seifKatan?: string | undefined;
   author?: string | undefined;
+  heAuthor?: string | undefined;
+  authorByLang?: Record<TorahAiLang, string> | undefined;
+  displayTitleByLang?: Record<TorahAiLang, string> | undefined;
+  volume?: string | undefined;
   corpus: Exclude<TorahCorpusKind, 'all'>;
   tradition: TorahTradition;
   rulingKind: TorahRulingKind;
@@ -121,7 +203,17 @@ export interface VerifiedTorahCitation {
   kaText?: string | undefined;
   excerpt?: string | undefined;
   verified: boolean;
-  retrievalOrigin: 'pgvector' | 'sefaria';
+  retrievalOrigin: TorahSourceOrigin;
+  verificationLevel?: TorahSourceVerificationLevel | undefined;
+  evidenceStatus?: TorahEvidenceStatus | undefined;
+  directCaseMatch?: boolean | undefined;
+  attributionVerified?: boolean | undefined;
+  conclusionVerified?: boolean | undefined;
+  verificationNote?: string | undefined;
+  verificationProvenance?: string | undefined;
+  verificationDate?: string | undefined;
+  pendingVerification?: string[] | undefined;
+  isAnalogyExtension?: boolean | undefined;
   sourceUrl: string;
   localTalmud?: {
     tractateId: string;
@@ -131,7 +223,9 @@ export interface VerifiedTorahCitation {
 
 export interface TorahOpinionEntry {
   authority: string;
+  heAuthority?: string | undefined;
   workTitle: string;
+  heWorkTitle?: string | undefined;
   location: string;
   originalText?: string | undefined;
   mechaberExcerpt?: string | undefined;
@@ -284,12 +378,19 @@ export interface TorahStructuredAnswer {
   dailyHalachot?: TorahDailyHalachaItem[] | undefined;
   deepStudyLayers?: TorahDeepStudyLayer[] | undefined;
   structuredLesson?: TorahStructuredLesson | undefined;
+  practicalOutcome?: TorahPracticalOutcome | undefined;
+  unresolvedReason?: string | undefined;
+  caseClassification?: TorahHalachicCaseClassification | undefined;
+  claimValidations?: TorahClaimValidationItem[] | undefined;
+  missingFacts?: string[] | undefined;
+  pendingVerifications?: string[] | undefined;
   followUps: string[];
   provider: TorahActiveProvider;
   model: string;
   retrievalMeta: {
     pgvectorCount: number;
     sefariaCount: number;
+    offlineReferenceCount?: number | undefined;
     totalRetrieved: number;
     droppedUnverifiedRefs: string[];
     droppedProseRefs?: string[] | undefined;
@@ -317,6 +418,12 @@ export interface TorahAiMessageRecord {
   dailyHalachot?: TorahDailyHalachaItem[] | undefined;
   deepStudyLayers?: TorahDeepStudyLayer[] | undefined;
   structuredLesson?: TorahStructuredLesson | undefined;
+  practicalOutcome?: TorahPracticalOutcome | undefined;
+  unresolvedReason?: string | undefined;
+  caseClassification?: TorahHalachicCaseClassification | undefined;
+  claimValidations?: TorahClaimValidationItem[] | undefined;
+  missingFacts?: string[] | undefined;
+  pendingVerifications?: string[] | undefined;
   followUps: string[];
   provider?: string | undefined;
   model?: string | undefined;
@@ -458,13 +565,15 @@ export interface TorahSseRetrievalEvent {
   type: 'retrieval';
   pgvectorCount: number;
   sefariaCount: number;
+  offlineReferenceCount?: number | undefined;
   totalRetrieved: number;
   sources: Array<{
     sourceId: string;
     canonicalRef: string;
     heRef?: string | undefined;
     corpus: string;
-    retrievalOrigin: 'pgvector' | 'sefaria';
+    retrievalOrigin: TorahSourceOrigin;
+    verificationLevel?: TorahSourceVerificationLevel | undefined;
   }>;
 }
 

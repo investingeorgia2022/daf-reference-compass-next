@@ -38,18 +38,39 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
   speakingSourceKey,
   loadingSourceKey,
 }) => {
-  const hasOriginalHe = Boolean(citation.heText && citation.heText.trim().length > 0);
+  const isOfflineRef = citation.retrievalOrigin === 'offline_reference';
+  const effectiveVerificationLevel =
+    citation.verificationLevel ??
+    (isOfflineRef ? 'unverified_reference' : 'verified_primary_text');
+  const hasOriginalHe = Boolean(!isOfflineRef && citation.heText && citation.heText.trim().length > 0);
+  const summaryText =
+    isOfflineRef
+      ? lang === 'en'
+        ? citation.enText || citation.kaText
+        : citation.kaText || citation.enText
+      : undefined;
+  const hasExpandableBody = hasOriginalHe || Boolean(summaryText) || Boolean(citation.enText);
   const [expanded, setExpanded] = useState(hasOriginalHe);
   const audioKey = `source-he-${citation.sourceId}-${citation.canonicalRef}`;
   const isSpeaking = speakingSourceKey === audioKey;
   const isAudioLoading = loadingSourceKey === audioKey;
 
-  const localizedBook = citation.book
-    ? localizeRefDisplay(citation.book, lang, citation.heRef)
-    : '';
-  const localizedRef = localizeRefDisplay(citation.canonicalRef, lang, citation.heRef, {
-    isTalmud: Boolean(citation.localTalmud),
-  });
+  const cleanedCanonicalRef = citation.canonicalRef
+    .replace(
+      /\s*\([^)]*(?:unverified\s+print\s+lead|siman\s+unverified|needs\s+print\s+verification|pending\s+print\s+verification|טרם\s+אומת\s+מול\s+דפוס|סימן\s+טרם\s+אומת)[^)]*\)/gi,
+      '',
+    )
+    .replace(/\s*—\s*Tevilat Keilim.*$/i, '')
+    .trim();
+  const localizedBook =
+    citation.displayTitleByLang?.[lang] ||
+    (citation.book ? localizeRefDisplay(citation.book, lang, citation.heRef) : '');
+  const localizedRef =
+    citation.displayTitleByLang?.[lang] ||
+    localizeRefDisplay(cleanedCanonicalRef, lang, citation.heRef, {
+      isTalmud: Boolean(citation.localTalmud),
+    });
+  const localizedAuthor = citation.authorByLang?.[lang] || citation.author;
 
   const locationParts: string[] = [];
   if (localizedBook) locationParts.push(localizedBook);
@@ -71,7 +92,21 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
         ? strings.ashkenazi
         : null;
 
-  const href = safeHttpsSefariaUrl(citation.sourceUrl);
+  const originLabel =
+    citation.retrievalOrigin === 'pgvector'
+      ? strings.originCorpus
+      : citation.retrievalOrigin === 'offline_reference'
+        ? strings.originOfflineRef
+        : strings.originSefaria;
+
+  const verificationToneClass =
+    effectiveVerificationLevel === 'verified_primary_text'
+      ? 'text-emerald-300 [[data-torah-theme=\'light\']_&]:text-emerald-700'
+      : effectiveVerificationLevel === 'verified_editorial_summary'
+        ? 'text-sky-300 [[data-torah-theme=\'light\']_&]:text-sky-700'
+        : 'text-amber-300 [[data-torah-theme=\'light\']_&]:text-amber-800';
+
+  const href = isOfflineRef ? '' : safeHttpsSefariaUrl(citation.sourceUrl);
 
   return (
     <article
@@ -106,11 +141,25 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
           </>
         )}
         <span aria-hidden="true">·</span>
-        <span>
-          {citation.retrievalOrigin === 'pgvector'
-            ? strings.originCorpus
-            : strings.originSefaria}
+        <span>{originLabel}</span>
+        <span aria-hidden="true">·</span>
+        <span
+          data-testid={`torah-source-verification-${citation.sourceId}`}
+          className={`font-medium ${verificationToneClass}`}
+        >
+          {strings.verificationLevelLabels[effectiveVerificationLevel]}
         </span>
+        {citation.isAnalogyExtension && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span
+              data-testid={`torah-source-analogy-${citation.sourceId}`}
+              className="text-amber-200/90 [[data-torah-theme='light']_&]:text-amber-700"
+            >
+              {strings.analogyExtensionLabel}
+            </span>
+          </>
+        )}
       </div>
 
       {/* Primary canonical citation title */}
@@ -134,7 +183,12 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
           className="mt-0.5 text-[11px] text-[#777D89] tabular-nums [[data-torah-theme='light']_&]:text-stone-500"
         >
           {locationParts.join(' · ')}
-          {citation.author ? ` · ${citation.author}` : ''}
+          {localizedAuthor ? ` · ${localizedAuthor}` : ''}
+          {citation.heAuthor && lang !== 'he' ? (
+            <span dir="rtl" className="ml-1.5 font-serif opacity-80">
+              ({citation.heAuthor})
+            </span>
+          ) : null}
         </p>
       )}
 
@@ -169,8 +223,37 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
         </div>
       )}
 
-      {/* English excerpt fallback when expanded and Hebrew absent */}
-      {!hasOriginalHe && expanded && citation.enText && (
+      {/* Verification caveat / pending print checks for non-primary or offline references */}
+      {(citation.verificationNote || (citation.pendingVerification && citation.pendingVerification.length > 0)) && (
+        <div
+          data-testid={`torah-source-verification-note-${citation.sourceId}`}
+          className="mt-2 rounded-lg border border-amber-400/25 bg-amber-950/25 px-3 py-2 text-[11.5px] leading-relaxed text-amber-100/90 [[data-torah-theme='light']_&]:border-amber-300/70 [[data-torah-theme='light']_&]:bg-amber-50 [[data-torah-theme='light']_&]:text-amber-900"
+        >
+          {citation.verificationNote && <p>{citation.verificationNote}</p>}
+          {citation.pendingVerification && citation.pendingVerification.length > 0 && (
+            <p className="mt-1 text-[11px] opacity-90">
+              {strings.pendingVerificationLabel}: {citation.pendingVerification.join(' · ')}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Editorial summary block for offline references (never labeled as verbatim Hebrew quote) */}
+      {isOfflineRef && expanded && summaryText && (
+        <div
+          dir={lang === 'he' ? 'rtl' : 'ltr'}
+          data-testid={`torah-source-summary-${citation.sourceId}`}
+          className="mt-2.5 rounded-lg border border-[#C69E4B]/22 bg-[#07090D]/80 p-3 text-[13px] leading-relaxed text-[#F6EFE0]/92 whitespace-pre-wrap [[data-torah-theme='light']_&]:bg-stone-50 [[data-torah-theme='light']_&]:text-stone-900"
+        >
+          <p className="mb-1 text-[11px] font-medium text-[#DFC27C] [[data-torah-theme='light']_&]:text-amber-800">
+            {strings.editorialSummaryLabel}
+          </p>
+          <p>{summaryText}</p>
+        </div>
+      )}
+
+      {/* English excerpt fallback when expanded and Hebrew absent (online sources only) */}
+      {!isOfflineRef && !hasOriginalHe && expanded && citation.enText && (
         <div
           dir="ltr"
           className="mt-2.5 rounded-lg border border-[#C69E4B]/22 bg-[#07090D]/80 p-3 text-[13.5px] leading-relaxed text-[#F6EFE0] whitespace-pre-wrap [[data-torah-theme='light']_&]:bg-stone-50 [[data-torah-theme='light']_&]:text-stone-900"
@@ -181,7 +264,7 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
 
       {/* Action bar (single-line accessible controls) */}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-        {(hasOriginalHe || citation.enText) && (
+        {hasExpandableBody && (
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -189,7 +272,15 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
             className="inline-flex min-h-[36px] items-center gap-1 font-medium text-foreground/85 hover:text-[var(--study-accent)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            <span>{expanded ? strings.hideHebrew : strings.showHebrew}</span>
+            <span>
+              {isOfflineRef
+                ? expanded
+                  ? strings.hideSummary
+                  : strings.showSummary
+                : expanded
+                  ? strings.hideHebrew
+                  : strings.showHebrew}
+            </span>
           </button>
         )}
 
@@ -242,20 +333,29 @@ export const TorahSourceCard: React.FC<TorahSourceCardProps> = ({
           </button>
         )}
 
-        <SefariaInAppLink
-          sefariaRef={citation.canonicalRef}
-          sourceUrl={href}
-          label={strings.openSefaria}
-          titleKa={localizedRef}
-          titleHe={citation.heRef}
-          contextSnippetHe={citation.heText}
-          externalAriaLabel={strings.openExternalSefaria}
-          externalTitle={strings.openExternalSefaria}
-          dataTestId={`torah-source-sefaria-inapp-${citation.sourceId}`}
-          externalDataTestId={`torah-source-sefaria-link-${citation.sourceId}`}
-          showPrimaryIcon={false}
-          buttonClassName="min-h-[36px] text-xs font-medium text-muted-foreground hover:text-foreground"
-        />
+        {isOfflineRef || !href ? (
+          <span
+            data-testid={`torah-source-print-verify-${citation.sourceId}`}
+            className="inline-flex min-h-[36px] items-center text-[11px] font-medium text-amber-300/90 [[data-torah-theme='light']_&]:text-amber-800"
+          >
+            {strings.printVerificationRequired}
+          </span>
+        ) : (
+          <SefariaInAppLink
+            sefariaRef={citation.canonicalRef}
+            sourceUrl={href}
+            label={strings.openSefaria}
+            titleKa={localizedRef}
+            titleHe={citation.heRef}
+            contextSnippetHe={citation.heText}
+            externalAriaLabel={strings.openExternalSefaria}
+            externalTitle={strings.openExternalSefaria}
+            dataTestId={`torah-source-sefaria-inapp-${citation.sourceId}`}
+            externalDataTestId={`torah-source-sefaria-link-${citation.sourceId}`}
+            showPrimaryIcon={false}
+            buttonClassName="min-h-[36px] text-xs font-medium text-muted-foreground hover:text-foreground"
+          />
+        )}
 
         <button
           type="button"

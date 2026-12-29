@@ -339,7 +339,8 @@ describe('Internal-token leak prevention & prompt hardening', () => {
 
     const kaSanitized = sanitizeLeakedInternalTokens(leaked, 'ka', 'no_source');
     expect(kaSanitized).not.toMatch(/RETRIEVED_SOURCES|NONE/i);
-    expect(kaSanitized).toContain('Sefaria');
+    expect(kaSanitized).toContain('სეფარიაში');
+    expect(kaSanitized).not.toMatch(/[A-Za-z]/);
 
     const heSanitized = sanitizeLeakedInternalTokens(leaked, 'he', 'no_source');
     expect(heSanitized).not.toMatch(/RETRIEVED_SOURCES|NONE/i);

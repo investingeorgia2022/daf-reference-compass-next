@@ -660,13 +660,18 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           signal: controller.signal,
           onEvent: (event) => {
             if (event.type === 'retrieval') {
-              setRetrievalStatus(s.sourcesRetrieved(event.pgvectorCount, event.sefariaCount));
+              const statusText = s.sourcesRetrieved(
+                event.pgvectorCount,
+                event.sefariaCount,
+                event.offlineReferenceCount ?? 0,
+              );
+              setRetrievalStatus(statusText);
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
                         ...m,
-                        retrievalNotice: s.sourcesRetrieved(event.pgvectorCount, event.sefariaCount),
+                        retrievalNotice: statusText,
                       }
                     : m,
                 ),
@@ -701,6 +706,12 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                         dailyHalachot: p.dailyHalachot,
                         deepStudyLayers: p.deepStudyLayers,
                         structuredLesson: p.structuredLesson,
+                        practicalOutcome: p.practicalOutcome,
+                        unresolvedReason: p.unresolvedReason,
+                        caseClassification: p.caseClassification,
+                        claimValidations: p.claimValidations,
+                        missingFacts: p.missingFacts,
+                        pendingVerifications: p.pendingVerifications,
                         mode: p.mode ?? effectiveMode,
                         studyLevel: p.studyLevel ?? studyLevel,
                         lessonKey:
