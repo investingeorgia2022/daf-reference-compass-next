@@ -1103,6 +1103,43 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     expect(notified).toBe(true);
   });
 
+  it('ignores queued messages from a superseded socket after participant reconnects', async () => {
+    const currentNow = Date.now();
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('StaleSocketRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get('do_stalesocketroom')!;
+
+    const oldConnection = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'StaleSocketRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+    const replacementConnection = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'StaleSocketRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    // A queued leave from the replaced socket must not evict the active participant.
+    await oldConnection.send({ type: 'room:leave' });
+    const afterStaleLeave = await store.getRoomById('StaleSocketRoom');
+    expect(afterStaleLeave?.participants.some((p) => p.id === fixtures.guest.id)).toBe(true);
+
+    await replacementConnection.send({ type: 'ping' });
+    const afterCurrentPing = await store.getRoomById('StaleSocketRoom');
+    expect(afterCurrentPing?.participants.some((p) => p.id === fixtures.guest.id)).toBe(true);
+  });
+
   it('cleans up participant on hibernation webSocketClose wrapper mismatch and reconciles on ping', async () => {
     let currentNow = Date.now();
     const store = new FakeChavrutaRoomStore();
