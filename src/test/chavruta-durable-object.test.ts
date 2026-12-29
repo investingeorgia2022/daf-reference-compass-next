@@ -1182,6 +1182,40 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     });
   });
 
+  it('persists the previous screen-share owner as stopped when another participant takes over', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('ScreenShareHandoffRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get(`do_${normalizeDurableObjectRoomKey('ScreenShareHandoffRoom')}`)!;
+    const hostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'ScreenShareHandoffRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'ScreenShareHandoffRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    await guestConn.send({ type: 'screen:start' });
+    await hostConn.send({ type: 'screen:start' });
+
+    const persistedRoom = await store.getRoomById('ScreenShareHandoffRoom');
+    expect(persistedRoom?.participants.find((p) => p.id === fixtures.guest.id)?.screenSharing).toBe(false);
+    expect(persistedRoom?.participants.find((p) => p.id === fixtures.host.id)?.screenSharing).toBe(true);
+    expect(guestConn.clientWs.sent).toContainEqual({ type: 'force:stop_screen' });
+  });
+
   it('rejects screen-share offers from participants when room settings restrict sharing', async () => {
     const store = new FakeChavrutaRoomStore();
     const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
