@@ -523,7 +523,7 @@ interface IsolateUsageRecord {
   subjectKey: string;
   plan: TorahPlanTier;
   mode: string;
-  provider: 'gemini' | 'openai' | 'none';
+  provider: 'gemini' | 'openai' | 'cloudflare' | 'none';
   model: string | null;
   status: 'ok' | 'error' | 'timeout' | 'quota_blocked';
   latencyMs: number | null;
@@ -729,7 +729,7 @@ export async function recordPlatformUsageEvent(params: {
   subjectKey: string;
   plan: TorahPlanTier;
   mode: TorahStudyMode;
-  provider: 'gemini' | 'openai' | 'none';
+  provider: 'gemini' | 'openai' | 'cloudflare' | 'none';
   model?: string | null;
   status: 'ok' | 'error' | 'timeout' | 'quota_blocked';
   latencyMs?: number | null;
