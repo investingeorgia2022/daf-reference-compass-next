@@ -64,6 +64,14 @@ export type RoomConnectionStatus =
 
 export type RoomQualityLevel = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown';
 
+/** Ignore close events from superseded sockets after a reconnect has already opened. */
+export function isCurrentChavrutaRoomSocket(
+  activeSocket: WebSocket | null,
+  closingSocket: WebSocket
+): boolean {
+  return activeSocket === closingSocket;
+}
+
 export interface ActiveRoomCredentials {
   roomId: string;
   inviteCode: string;
@@ -1869,12 +1877,13 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       };
 
       socket.onclose = (evt) => {
-        if (wsRef.current === socket) {
-          wsRef.current = null;
-          if (pingTimerRef.current !== null) {
-            window.clearInterval(pingTimerRef.current);
-            pingTimerRef.current = null;
-          }
+        // A replaced socket may close after the new socket has already connected.
+        // Its close event must not schedule another reconnect or clear the new socket's heartbeat.
+        if (!isCurrentChavrutaRoomSocket(wsRef.current, socket)) return;
+        wsRef.current = null;
+        if (pingTimerRef.current !== null) {
+          window.clearInterval(pingTimerRef.current);
+          pingTimerRef.current = null;
         }
         if (
           manualLeaveRef.current ||
