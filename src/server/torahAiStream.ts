@@ -879,7 +879,15 @@ export async function* streamTorahAiResponse(params: {
     return;
   } catch (err) {
     if (params.signal?.aborted) return;
-    if (!canFailover || emittedAnyChunk || !isRetryableProviderFailure(err) || !fallback) {
+    const serverAuthFailure =
+      err instanceof TorahProviderError && err.code === 'server_invalid_key';
+    if (
+      !canFailover ||
+      emittedAnyChunk ||
+      !isRetryableProviderFailure(err) ||
+      !fallback ||
+      (serverAuthFailure && fallback.provider !== 'cloudflare')
+    ) {
       throw err;
     }
   }
