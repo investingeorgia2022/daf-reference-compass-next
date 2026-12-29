@@ -677,6 +677,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       }
 
       pc.onicecandidate = (evt) => {
+        if (outgoingScreenPeersRef.current.get(targetId) !== pc) return;
         if (!evt.candidate) return;
         sendEvent({
           type: 'rtc:ice',
@@ -689,6 +690,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       };
 
       pc.onconnectionstatechange = () => {
+        if (outgoingScreenPeersRef.current.get(targetId) !== pc) return;
         if (pc.connectionState === 'failed') {
           setMediaNotice(
             'პირდაპირი ეკრანის გაზიარება შეფერხდა ამ ქსელზე. სრული მხარდაჭერისთვის დაამატეთ LiveKit.'
@@ -698,13 +700,17 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
       try {
         const offer = await pc.createOffer();
+        if (outgoingScreenPeersRef.current.get(targetId) !== pc) return;
         await pc.setLocalDescription(offer);
+        if (outgoingScreenPeersRef.current.get(targetId) !== pc) return;
         if (offer.sdp) {
           sendEvent({ type: 'rtc:offer', targetId, sdp: offer.sdp, kind: 'screen' });
         }
       } catch {
         pc.close();
-        outgoingScreenPeersRef.current.delete(targetId);
+        if (outgoingScreenPeersRef.current.get(targetId) === pc) {
+          outgoingScreenPeersRef.current.delete(targetId);
+        }
       }
     },
     [sendEvent]
