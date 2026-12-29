@@ -1,8 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { normalizeTorahTopicScope } from '@/features/torahAi/torahAiTypes';
-import { ensureChavrutaRuntimeEnv, readChavrutaEnv } from '@/server/chavrutaRoomStore';
+import { ensureChavrutaRuntimeEnv } from '@/server/chavrutaRoomStore';
 import { checkTorahRateLimit, getClientIp } from '@/server/torahAiAuth';
-import { retrieveVerifiedTorahSources } from '@/server/torahRetrieval';
+import { resolveTorahProvider } from '@/server/torahAiStream';
+import { retrieveEngineSourcesWithFallback } from '@/server/torahIntelligenceEngine';
 
 function json(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -20,8 +21,8 @@ export async function handleTorahSourcesGet(request: Request): Promise<Response>
   const url = new URL(request.url);
   const query = (url.searchParams.get('q') || '').trim().slice(0, 240);
   const scope = normalizeTorahTopicScope(url.searchParams.get('scope'));
-  const rawLimit = Number(url.searchParams.get('limit') || '8');
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 10) : 8;
+  const rawLimit = Number(url.searchParams.get('limit') || '10');
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 10) : 10;
 
   if (!query) {
     return json({ error: 'missing_query', message: 'Provide a non-empty q parameter.' }, 400);
@@ -36,12 +37,14 @@ export async function handleTorahSourcesGet(request: Request): Promise<Response>
     );
   }
 
-  const geminiKey = readChavrutaEnv('GEMINI_API_KEY', runtimeEnv) || undefined;
-  const result = await retrieveVerifiedTorahSources({
+  const provider = resolveTorahProvider(request, 'auto', runtimeEnv);
+  const result = await retrieveEngineSourcesWithFallback({
     query,
     scope,
+    lang: 'ka',
     maxSources: limit,
-    geminiApiKey: geminiKey,
+    provider,
+    geminiApiKey: provider.provider === 'gemini' ? provider.apiKey : undefined,
     runtimeEnv,
   });
 

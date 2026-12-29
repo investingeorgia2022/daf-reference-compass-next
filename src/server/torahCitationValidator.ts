@@ -696,10 +696,12 @@ const ALLOWED_DEEP_STUDY_LAYERS = new Set<TorahDeepStudyLayerKind>([
   'tanakh',
   'mishnah',
   'talmud',
+  'geonim',
   'rishonim',
   'shulchan_aruch',
   'acharonim',
   'responsa',
+  'kabbalah',
 ]);
 
 function validateDeepStudyLayers(

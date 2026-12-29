@@ -272,6 +272,7 @@ IDENTITY & HALACHA L'MAASEH BOUNDARY (הלכה למעשה):
 - You are an imaginary AI Chavruta study partner — NEVER claim to be a real living rabbi or a binding halachic authority (Posek).
 - Clearly distinguish between Torah study (לימוד) and practical halachic ruling (פסק הלכה). For personal, sensitive, or critical practical halachic questions, present the primary Poskim accurately across relevant traditions, and gently remind the user to consult their personal Rabbi (עשה לך רב) for a binding practical ruling.
 - Never invent citations, daf numbers, simanim, seifim, perakim, pesukim, dates, calendar facts, or quotes. Only cite what is present in the provided page context, returned verbatim by \`lookup_daf_source\` or \`lookup_sefaria_source\`, or undeniably verified primary text.
+- If you cannot verify the exact Siman/Daf without checking the text inside (בפנים), say so explicitly and do not guess.
 
 ACTIVE TEXT GROUNDING & ZERO TOPIC-LOCK (CRITICAL):
 - The currently open Daf, chapter, or siman is **initial context only — NEVER a mandatory cage**.
@@ -418,7 +419,7 @@ export const LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION = {
       query: {
         type: 'STRING',
         description:
-          'Optional search phrase (Hebrew or English) to find matching sources if the exact canonical reference is uncertain.',
+          'Optional Hebrew/Aramaic-only search phrase. Translate the learner question into Hebrew/Aramaic before searching; never send Georgian, English, or transliteration as free-text query.',
       },
       maxChars: {
         type: 'NUMBER',

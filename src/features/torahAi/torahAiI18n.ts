@@ -161,10 +161,12 @@ export interface TorahAiStrings {
     tanakh: string;
     mishnah: string;
     talmud: string;
+    geonim: string;
     rishonim: string;
     shulchan_aruch: string;
     acharonim: string;
     responsa: string;
+    kabbalah: string;
   };
   compareTitle: string;
   compareSubtitle: string;
@@ -473,16 +475,18 @@ const KA_STRINGS: TorahAiStrings = {
   continueLearningResume: 'გაგრძელება',
   continueLearningIncomplete: 'დაუსრულებელი გაკვეთილი',
   deepStudyTitle: 'სიღრმისეული მრავალშრიანი სწავლა',
-  deepStudySubtitle: 'თემის კვლევა თანახიდან, მიშნიდან, ბავლი/იერუშალმიდან რიშონიმებამდე, შულხან არუხი & რემამდე, ახარონიმებამდე და რესპონსებამდე',
+  deepStudySubtitle: 'თემის კვლევა თანახიდან, მიშნიდან, ბავლი/იერუშალმიდან გეონიმებისა და რიშონიმების გავლით, შულხან არუხამდე, ახარონიმებამდე და რესპონსებამდე; კაბალა ცალკე განიხილება, როცა რელევანტურია',
   deepStudyLayersTitle: 'წყაროების შრეები',
   deepStudyLayerLabels: {
     tanakh: 'თანახი',
     mishnah: 'მიშნა',
     talmud: 'თალმუდი (ბავლი / იერუშალმი)',
+    geonim: 'გეონიმები',
     rishonim: 'რიშონიმები',
     shulchan_aruch: 'შულხან არუხი და რემა',
     acharonim: 'ახარონიმები',
     responsa: 'რესპონსები',
+    kabbalah: 'კაბალისტური წყაროები',
   },
   compareTitle: 'აზრთა შედარება (სეფარდული და აშკენაზური)',
   compareSubtitle: 'მხოლოდ გადამოწმებული წყაროებით დადასტურებული განსხვავებები და საერთო პოზიციები',
@@ -800,16 +804,18 @@ const HE_STRINGS: TorahAiStrings = {
   continueLearningResume: 'המשך',
   continueLearningIncomplete: 'שיעור בתהליך',
   deepStudyTitle: 'לימוד מעמיק רב-שכבתי',
-  deepStudySubtitle: 'עיון בסוגיה לאורך הדורות: תנ״ך, משנה, בבלי וירושלמי, ראשונים, שו״ע ורמ״א, אחרונים ושו״ת',
+  deepStudySubtitle: 'עיון בסוגיה לאורך הדורות: תנ״ך, משנה, בבלי וירושלמי, גאונים, ראשונים, שו״ע ורמ״א, אחרונים ושו״ת; מקורות קבלה נבחנים בנפרד כשיש לכך רלוונטיות',
   deepStudyLayersTitle: 'שכבות המקורות',
   deepStudyLayerLabels: {
     tanakh: 'תנ״ך',
     mishnah: 'משנה',
     talmud: 'תלמוד (בבלי / ירושלמי)',
+    geonim: 'גאונים',
     rishonim: 'ראשונים',
     shulchan_aruch: 'שולחן ערוך ורמ״א',
     acharonim: 'אחרונים',
     responsa: 'שו״ת',
+    kabbalah: 'מקורות הקבלה',
   },
   compareTitle: 'השוואת דעות (ספרדים ואשכנזים)',
   compareSubtitle: 'הצגת הבדלים ודעות משותפות רק כאשר מקורות מאומתים תומכים בכך',
@@ -1127,16 +1133,18 @@ const EN_STRINGS: TorahAiStrings = {
   continueLearningResume: 'Resume',
   continueLearningIncomplete: 'In-progress lesson',
   deepStudyTitle: 'Deep Multi-Layer Study',
-  deepStudySubtitle: 'Explore a topic across Tanakh, Mishnah, Bavli & Yerushalmi, Rishonim, Shulchan Aruch & Rema, Acharonim, and Responsa',
+  deepStudySubtitle: 'Explore a topic across Tanakh, Mishnah, Bavli & Yerushalmi, Geonim, Rishonim, Shulchan Aruch & Rema, Acharonim, and Responsa; treat Kabbalistic sources separately when relevant',
   deepStudyLayersTitle: 'Source Layers',
   deepStudyLayerLabels: {
     tanakh: 'Tanakh',
     mishnah: 'Mishnah',
     talmud: 'Talmud (Bavli / Yerushalmi)',
+    geonim: 'Geonim',
     rishonim: 'Rishonim',
     shulchan_aruch: 'Shulchan Aruch & Rema',
     acharonim: 'Acharonim',
     responsa: 'Responsa',
+    kabbalah: 'Kabbalistic sources',
   },
   compareTitle: 'Compare Opinions (Sephardic & Ashkenazi)',
   compareSubtitle: 'Distinguishes Sephardic and Ashkenazi approaches only when verified sources support it',

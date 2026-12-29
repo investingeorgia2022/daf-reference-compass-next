@@ -173,9 +173,9 @@ describe('torahCitationValidator', () => {
 });
 
 describe('torahRetrieval hybrid pgvector + Sefaria fallback', () => {
-  it('extracts canonical refs and Georgian/Hebrew concept search queries', () => {
+  it('extracts canonical refs separately and permits only Hebrew free-text search', () => {
     expect(extractCandidateRefs('Compare Berakhot 2a and Orach Chayim 253:1')).toContain('Berakhot 2a');
-    expect(buildSefariaSearchQuery('რა წესია მეზუზის დაკიდება?', 'halacha')).toContain('mezuzah');
+    expect(buildSefariaSearchQuery('რა წესია მეზუზის დაკიდება?', 'halacha')).toBe('');
     expect(buildSefariaSearchQuery('מה הדין של שהיה וחזרה בשבת', 'halacha')).toContain('שהיה');
   });
 
@@ -208,6 +208,7 @@ describe('torahRetrieval hybrid pgvector + Sefaria fallback', () => {
     const result = await retrieveVerifiedTorahSources({
       query: 'Berakhot 2a',
       scope: 'talmud',
+      searchTermsOverride: 'ברכות קריאת שמע',
       deps: {
         embedQuery: async () => null,
         pgvectorQuery: async () => [
@@ -254,8 +255,8 @@ describe('provider routing, rate limiting, and streaming error handling', () => 
     const encoder = new TextEncoder();
     const responseBody = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"OK"}}]}\\n\\n'));
-        controller.enqueue(encoder.encode('data: [DONE]\\n\\n'));
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"OK"}}]}\n\n'));
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
         controller.close();
       },
     });

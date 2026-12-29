@@ -359,13 +359,13 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       };
 
       try {
-        // 1. Retrieval-first pass (Supabase pgvector + live Sefaria fallback + Georgian translation fallback)
+        // 1. Retrieval-first pass (Hebrew-only pgvector + live Sefaria + offline-reference pipeline)
         const retrievalQuery = buildRetrievalQuery(question, mode, history);
         const retrieval = await runTorahRetrievalWithTranslationFallback({
           query: retrievalQuery,
           scope,
           lang,
-          maxSources: 8,
+          maxSources: 10,
           provider,
           geminiApiKey: embeddingKey,
           runtimeEnv,

@@ -19,6 +19,8 @@ import {
 } from './geminiRouter';
 import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
 import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
+import { sanitizeHebrewSearchText } from './torahHebrewSearchPipeline';
+import { buildDeepResearchMethodologyInstructions } from './torahDeepResearchMethodology';
 import { classifyHalachicCase, UNRESOLVED_CONCLUSIONS } from './torahEvidenceEngine';
 import {
   buildAdaptiveMethodologyInstructions,
@@ -398,6 +400,12 @@ export function buildTorahRabbiSystemPrompt(params: {
             lang: params.lang,
           });
           const lines = buildAdaptiveMethodologyInstructions(researchPlan, params.lang);
+          lines.push(...buildDeepResearchMethodologyInstructions({
+            plan: researchPlan,
+            lang: params.lang,
+            scope: params.scope,
+            mode,
+          }));
           if (caseCls.domain === 'tevilat_keilim') {
             lines.push(
               '',
@@ -448,7 +456,7 @@ export function buildTorahRabbiSystemPrompt(params: {
       : []),
     ...(mode === 'deep_study'
       ? [
-          '  "deepStudyLayers": [{ "layer": "tanakh" | "mishnah" | "talmud" | "rishonim" | "acharonim" | "responsa", "title": "concise layer title", "summary": "grounded summary for this era", "sourceIds": ["S1"] }],',
+          '  "deepStudyLayers": [{ "layer": "tanakh" | "mishnah" | "talmud" | "geonim" | "rishonim" | "shulchan_aruch" | "acharonim" | "responsa" | "kabbalah", "title": "concise layer title", "summary": "grounded summary for this era", "sourceIds": ["S1"] }],',
         ]
       : []),
     ...(mode === 'structured_study'
@@ -524,7 +532,7 @@ async function* streamFromGemini(
             contents,
             generationConfig: {
               temperature: 0.2,
-              maxOutputTokens: 2800,
+              maxOutputTokens: systemPrompt.includes('ACTIVE DEEP HALACHIC RESEARCH METHODOLOGY') ? 5600 : 2800,
             },
           }),
           signal: deadline.signal,
@@ -651,8 +659,8 @@ async function* streamFromOpenAi(
         model: provider.model,
         stream: true,
         ...(provider.model.startsWith('gpt-6')
-          ? { max_completion_tokens: 3200 }
-          : { temperature: 0.2, max_tokens: 2600 }),
+          ? { max_completion_tokens: systemPrompt.includes('ACTIVE DEEP HALACHIC RESEARCH METHODOLOGY') ? 6000 : 3200 }
+          : { temperature: 0.2, max_tokens: systemPrompt.includes('ACTIVE DEEP HALACHIC RESEARCH METHODOLOGY') ? 5200 : 2600 }),
         messages,
       }),
       signal: deadline.signal,
@@ -865,43 +873,17 @@ export async function* streamTorahAiResponse(params: {
 }
 
 const TRANSLATE_QUERY_TIMEOUT_MS = 3_500;
-const INTERNAL_QUERY_TOKEN_RE =
-  /\b(?:RETRIEVED_SOURCES|NONE|N\/A|NULL|UNDEFINED|UNKNOWN|ERROR|TORAH_META|JSON|QUERY)\b/i;
-
 /**
- * Strictly validates a model-produced Sefaria search query so only concise
- * Hebrew/English search keywords are allowed (never prose, JSON, Georgian-only
- * text, or internal tokens). Returns null if invalid.
+ * Strictly validates that a model-produced Sefaria search phrase is Hebrew/Aramaic only.
+ * English, Georgian, mixed-script, prose, JSON, and internal tokens fail closed.
  */
 export function sanitizeTranslatedSearchQuery(raw: string): string | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const firstLine = (raw.split(/\r?\n/)[0] ?? '').trim();
-  if (/[{}[\]]/.test(firstLine)) return null;
-  const cleaned = firstLine
-    .replace(/^["'`]+|["'`]+$/g, '')
-    .replace(/^(?:query|search|terms|result|output)\s*[:=-]\s*/i, '')
-    .replace(/^["'`]+|["'`]+$/g, '')
-    .replace(/[<>|_*#`]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (cleaned.length < 2 || cleaned.length > 120) return null;
-  if (INTERNAL_QUERY_TOKEN_RE.test(cleaned)) return null;
-  // Must not remain in Georgian script (Sefaria does not index Georgian)
-  if (/[\u10A0-\u10FF]/.test(cleaned)) return null;
-  // Must contain at least two Hebrew or Latin letters
-  if (!/(?:[\u0590-\u05FF]{2,}|[A-Za-z]{2,})/.test(cleaned)) return null;
-  // Reject multi-sentence prose or excessively long phrases
-  if (/[.?!;]/.test(cleaned)) return null;
-  const tokens = cleaned.split(' ').filter(Boolean);
-  if (tokens.length === 0 || tokens.length > 10) return null;
-
-  return tokens.join(' ').slice(0, 120);
+  return sanitizeHebrewSearchText(raw);
 }
 
 /**
- * Lightweight, non-streaming translation helper that converts a Georgian Torah/
- * Halacha question into ONE concise Hebrew or English Sefaria search phrase.
+ * Lightweight, non-streaming translation helper that converts a Torah/Halacha question
+ * in any language into ONE concise Hebrew/Aramaic Sefaria search phrase.
  * The result is used strictly as search keywords — never as a source or citation.
  * Fails closed to null on timeout, error, unavailable provider, or invalid output.
  */
@@ -925,7 +907,7 @@ export async function translateTorahSearchQuery(params: {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const systemText =
-    'Convert the user Torah or Halacha question into ONE concise Hebrew or English search query (2 to 6 keywords) for Sefaria text search. Output ONLY the search keywords on a single line with no punctuation, no quotes, no explanation, and no JSON. If unsure, output nothing.';
+    'Translate the user Torah or Halacha question from any language into ONE concise Hebrew/Aramaic search phrase (2 to 6 meaningful terms) for Sefaria. Output Hebrew/Aramaic script ONLY on one line. Never output English, Georgian, transliteration, prose, punctuation, quotes, or JSON. If unsure, output nothing.';
   const userText = `Scope: ${params.scope}\nQuestion: ${safeQuery}`;
 
   try {

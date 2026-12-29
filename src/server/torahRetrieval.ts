@@ -11,13 +11,16 @@ import type {
 import { lookupSefariaSourceServer, type SefariaLookupResult } from './chavrutaLiveBridge';
 import { readTorahEnv } from './torahAiAuth';
 import {
-  containsLeakedInternalToken,
   parseRefMetadata,
   sanitizeSefariaUrl,
 } from './torahCitationValidator';
 import { matchOfflineResponsaReferences } from './torahOfflineReferences';
+import {
+  buildKnownHebrewConceptSearchQuery,
+  sanitizeHebrewSearchText,
+} from './torahHebrewSearchPipeline';
 
-const MAX_RETRIEVED_SOURCES = 8;
+const MAX_RETRIEVED_SOURCES = 10;
 const PGVECTOR_TIMEOUT_MS = 4_500;
 const SEFARIA_TIMEOUT_MS = 5_500;
 
@@ -124,8 +127,8 @@ export function normalizeRulingKind(raw?: string | null, ref = ''): TorahRulingK
 
 /**
  * Assigns authoritative tier rank (lower = higher primary authority):
- * 10 Tanakh → 20 Mishnah/Tosefta → 30 Bavli/Yerushalmi → 40 Rambam/Rif →
- * 50 Tur → 60 Shulchan Arukh/Rema → 70 Major Commentaries/Nosei Keilim →
+ * 10 Tanakh → 20 Mishnah/Tosefta → 30 Bavli/Yerushalmi → 35 Geonim →
+ * 40 Rambam/Rif → 50 Tur → 60 Shulchan Arukh/Rema → 70 Major Commentaries/Nosei Keilim →
  * 80 Responsa → 90 Kabbalah/other → 100 fallback.
  */
 export function computeAuthorityRank(ref: string, corpus?: string): number {
@@ -145,6 +148,9 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
     )
   ) {
     return 30;
+  }
+  if (/\b(Geonim|Gaonim|Geonic|Rav Saadia Gaon|Rav Hai Gaon|Rav Sherira Gaon|Teshuvot HaGeonim|Halachot Gedolot|Sheiltot|Halachot Pesukot)\b|גאונים|תשובות הגאונים|הלכות גדולות|שאילתות/i.test(clean)) {
+    return 35;
   }
   if (/\b(Mishneh Torah|Rambam|Rif|Alfasi|Forbidden Foods|Ma'?akhalot Asurot)\b|משנה תורה|רמב״ם|רי״ף/i.test(clean)) {
     return 40;
@@ -185,7 +191,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
 /** Separates primary canonical source texts from later interpretations/commentaries/responsa. */
 export function classifySourceLayer(ref: string, corpus?: string): TorahSourceLayer {
   const rank = computeAuthorityRank(ref, corpus);
-  // Tanakh (10), Mishnah (20), Talmud (30), Rambam/Rif (40), Tur (50), Shulchan Arukh/Rema (60)
+  // Tanakh (10), Mishnah (20), Talmud (30), Geonim (35), Rambam/Rif (40), Tur (50), Shulchan Arukh/Rema (60)
   return rank <= 60 ? 'original' : 'interpretation';
 }
 
@@ -948,53 +954,10 @@ export function matchGeorgianConceptQuery(query: string): string | null {
 }
 
 /** Extracts focused Hebrew/English topic search terms for Sefaria Search fallback. */
-export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): string {
-  const cleaned = query
-    .replace(/[?!.,;:()[\]{}"'״׳]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  // If the query already contains an explicit canonical citation (EN/HE/KA), keep it intact
-  // without letting broad concept mappings hijack it or prepending "Shulchan Arukh ".
-  const explicitRefs = extractCandidateRefs(query);
-  if (explicitRefs.length > 0) {
-    return explicitRefs[0]!;
-  }
-
-  // Keep Hebrew phrases intact when present (Sefaria indexes Hebrew natively with highest precision).
-  const hebrewTokens = cleaned.match(/[\u0590-\u05FF]{2,}/g);
-  if (hebrewTokens && hebrewTokens.length > 0) {
-    return hebrewTokens.slice(0, 6).join(' ');
-  }
-
-  // Known Georgian/English Torah concept hints → canonical Sefaria search anchors
-  const mapped = matchGeorgianConceptQuery(cleaned);
-  if (mapped) return mapped;
-
-  const stop = new Set([
-    'what', 'how', 'does', 'the', 'and', 'for', 'with', 'about', 'from', 'into',
-    'between', 'compare', 'difference', 'rule', 'rules', 'say', 'says', 'please',
-    'რა', 'როგორ', 'რატომ', 'არის', 'და', 'ან', 'თუ', 'რომ', 'შესახებ', 'ამბობს',
-    'განსხვავება', 'შორის', 'განმარტავს', 'მიხედვით', 'წესია', 'უნდა', 'შეიძლება',
-    'მითხარი', 'ამიხსენი', 'გთხოვ',
-  ]);
-  // Never send raw Georgian script to Sefaria (Sefaria does not index Georgian).
-  // Only keep Latin/English/Hebrew tokens; if none remain, return '' so the caller
-  // relies on pgvector or translates the Georgian query to Hebrew/English first.
-  const tokens = cleaned
-    .split(' ')
-    .filter((w) => w.length >= 3 && !hasGeorgianScript(w) && !stop.has(w.toLowerCase()))
-    .slice(0, 6);
-  if (tokens.length === 0) {
-    return '';
-  }
-  const scopePrefix =
-    scope === 'halacha'
-      ? 'Shulchan Arukh '
-      : scope === 'kabbalah'
-        ? 'Zohar '
-        : '';
-  return `${scopePrefix}${tokens.join(' ')}`.trim().slice(0, 140);
+export function buildSefariaSearchQuery(query: string, _scope: TorahTopicScope): string {
+  // Free-text Sefaria search accepts only Hebrew/Aramaic. Canonical refs are
+  // extracted and fetched through the separate direct-ref path.
+  return sanitizeHebrewSearchText(query) ?? '';
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -1246,13 +1209,26 @@ export async function retrieveVerifiedTorahSources(params: {
         defaultPgvectorQuery({ ...p, runtimeEnv: params.runtimeEnv });
   const sefariaFn = params.deps?.sefariaLookup ?? lookupSefariaSourceServer;
 
-  // Step 1: pgvector hybrid search (never throws; gracefully empty if table unseeded/unavailable)
-  const embedding = await withTimeout(embedFn(query), 2_200, null);
-  const pgRows = await withTimeout(
-    pgFn({ query, scope: params.scope, embedding, limit }),
-    PGVECTOR_TIMEOUT_MS,
-    [],
-  );
+  // The original query is retained only for canonical-reference extraction and intent
+  // classification. Semantic retrieval receives a validated Hebrew/Aramaic phrase only.
+  const candidateRefs = extractCandidateRefs(query);
+  const overrideClean = sanitizeHebrewSearchText(params.searchTermsOverride);
+  const directHebrewQuery = sanitizeHebrewSearchText(query);
+  const conceptMapped =
+    candidateRefs.length === 0 ? matchGeorgianConceptQuery(query) : null;
+  const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
+  const conceptHebrewQuery = buildKnownHebrewConceptSearchQuery(conceptMapped);
+  const searchQuery = overrideClean || directHebrewQuery || conceptHebrewQuery || '';
+
+  // Step 1: pgvector hybrid search. No non-Hebrew text or embedding is ever sent.
+  const embedding = searchQuery ? await withTimeout(embedFn(searchQuery), 2_200, null) : null;
+  const pgRows = searchQuery
+    ? await withTimeout(
+        pgFn({ query: searchQuery, scope: params.scope, embedding, limit }),
+        PGVECTOR_TIMEOUT_MS,
+        [],
+      )
+    : [];
 
   const combined: RetrievedTorahSource[] = [];
   const seenRefs = new Set<string>();
@@ -1270,28 +1246,7 @@ export async function retrieveVerifiedTorahSources(params: {
   }
 
   // Step 2: Live Sefaria fallback/supplement whenever explicit refs exist or pgvector returned < 4 results
-  const candidateRefs = extractCandidateRefs(query);
-  const overrideClean =
-    typeof params.searchTermsOverride === 'string'
-      ? params.searchTermsOverride
-          .replace(/[?!.,;:()[\]{}"'`]/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 140)
-      : '';
-  const validOverride =
-    overrideClean &&
-    !hasGeorgianScript(overrideClean) &&
-    !containsLeakedInternalToken(overrideClean)
-      ? overrideClean
-      : '';
-
-  // For Georgian/conceptual questions without an explicit ref, split the concept mapping into:
-  //   (a) canonical direct refs fetched via /api/texts/<ref>
-  //   (b) plain topic keywords sent to /api/search-wrapper (avoiding concatenated "Orach Chayim 263 Shabbat candles" 0-hit bug).
-  const conceptMapped =
-    candidateRefs.length === 0 && !validOverride ? matchGeorgianConceptQuery(query) : null;
-  const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
+  const validOverride = searchQuery;
 
   const baseRefs = candidateRefs.length > 0 ? candidateRefs : conceptSplit?.refs ?? [];
   const pairedRefs = buildPairedTraditionRefs(
@@ -1345,9 +1300,7 @@ export async function retrieveVerifiedTorahSources(params: {
     }
 
     if (lookups.length === 0 || combined.length === 0) {
-      const searchPhrase =
-        validOverride ||
-        (conceptSplit ? conceptSplit.keywords : buildSefariaSearchQuery(query, params.scope));
+      const searchPhrase = validOverride;
       effectiveSearchPhrase = searchPhrase;
       if (searchPhrase) {
         lookups.push(
@@ -1430,7 +1383,7 @@ export async function retrieveVerifiedTorahSources(params: {
   const primaryRanked = sortSourcesByAuthority(combined).slice(0, limit);
   const primaryRefSet = new Set(primaryRanked.map((s) => s.canonicalRef.toLowerCase()));
   const offlineCandidates = matchOfflineResponsaReferences(
-    query,
+    searchQuery,
     params.scope,
     params.lang ?? 'ka',
   ).filter((ref) => !primaryRefSet.has(ref.canonicalRef.toLowerCase()));

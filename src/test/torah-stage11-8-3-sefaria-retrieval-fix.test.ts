@@ -45,11 +45,10 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
 
     for (const q of variants) {
       expect(extractCandidateRefs(q), `Failed for variant: ${q}`).toEqual(['Mishnah Shabbat 2:1']);
-      expect(buildSefariaSearchQuery(q, 'halacha'), `Wrong search query for: ${q}`).toBe(
-        'Mishnah Shabbat 2:1',
-      );
-      expect(buildSefariaSearchQuery(q, 'all')).toBe('Mishnah Shabbat 2:1');
     }
+    // Canonical refs are fetched through the direct-ref path; free-text search stays Hebrew-only.
+    expect(buildSefariaSearchQuery('משנה שבת ב:א', 'halacha')).toBe('משנה שבת ב:א');
+    expect(buildSefariaSearchQuery('Mishnah Shabbat 2:1', 'all')).toBe('');
 
     // Hebrew prose without citation numbers must NOT be rewritten into a canonical ref
     expect(extractCandidateRefs('מה הדין של הדלקת נרות שבת קודש?')).toEqual([]);
@@ -161,7 +160,7 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
     expect(capturedRefs).toContain('Mishnah Berurah 263:5');
     expect(capturedRefs).toContain('Eliyah Rabbah on Shulchan Arukh, Orach Chayim 263:3');
     expect(capturedRefs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:10');
-    expect(capturedQueries).toEqual(['Shabbat candles']);
+    expect(capturedQueries).toEqual(['הדלקת נרות שבת']);
     expect(capturedQueries[0]).not.toContain('Orach Chayim 263');
 
     const mechaber = res.sources.find((s) => s.canonicalRef === 'Shulchan Arukh, Orach Chayim 263:1');

@@ -1,0 +1,77 @@
+name: Torah Deep Research Quality
+
+on:
+  push:
+    branches:
+      - feat/deep-halachic-research
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/server/torah*.ts"
+      - "src/routes/api/torah/**"
+      - "src/features/torahAi/**"
+      - "src/features/chavruta/chavrutaPrompt.ts"
+      - "src/server/chavrutaLiveBridge.ts"
+      - "src/server/openaiRouter.ts"
+      - "src/test/torah-*.test.ts"
+      - "src/test/torah-*.test.tsx"
+      - "src/test/chavruta-protocol-and-fixes.test.ts"
+      - ".github/workflows/torah-deep-research.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  torah-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run the complete test suite
+        run: bun run test
+
+      - name: Lint changed Torah files
+        run: >
+          bunx eslint --rule 'prettier/prettier: off'
+          src/server/torahHebrewSearchPipeline.ts
+          src/server/torahDeepResearchMethodology.ts
+          src/server/torahAiStream.ts
+          src/server/torahIntelligenceEngine.ts
+          src/server/torahRetrieval.ts
+          src/server/torahQueryPlanner.ts
+          src/server/torahCitationValidator.ts
+          src/server/chavrutaLiveBridge.ts
+          src/server/openaiRouter.ts
+          src/features/torahAi/torahAiTypes.ts
+          src/features/torahAi/torahAiI18n.ts
+          src/features/chavruta/chavrutaPrompt.ts
+          src/routes/api/torah/ask.ts
+          src/routes/api/torah/sources.ts
+          src/test/torah-hebrew-search-pipeline.test.ts
+          src/test/torah-deep-research-methodology.test.ts
+          src/test/torah-hebrew-only-retrieval.test.ts
+          src/test/torah-georgian-retrieval.test.ts
+          src/test/torah-stage8-retrieval.test.tsx
+          src/test/torah-stage11-8-3-sefaria-retrieval-fix.test.ts
+          src/test/torah-ai-server.test.ts
+          src/test/torah-stage10.test.ts
+          src/test/torah-stage11-8-5-latency.test.ts
+          src/test/chavruta-protocol-and-fixes.test.ts
+
+      - name: Build Cloudflare Workers bundle
+        run: bun run build:cf

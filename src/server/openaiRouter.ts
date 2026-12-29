@@ -78,7 +78,7 @@ const OPENAI_SEFARIA_TOOL = {
         },
         query: {
           type: "string",
-          description: "Optional Hebrew or English search phrase if the exact reference is uncertain.",
+          description: "Optional Hebrew/Aramaic-only search phrase. Translate the learner question into Hebrew/Aramaic before searching; never send Georgian, English, or transliteration as free-text query.",
         },
         maxChars: {
           type: "number",
