@@ -132,6 +132,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
   scope: TorahTopicScope;
   maxSources?: number | undefined;
   provider: ResolvedTorahProvider;
+  fallbackProvider?: ResolvedTorahProvider | undefined;
   geminiApiKey?: string | undefined;
   runtimeEnv?: unknown;
   signal?: AbortSignal | undefined;
@@ -170,6 +171,27 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
     });
   } catch {
     translatedQuery = null;
+  }
+
+  // If Gemini is quota-limited, preserve Georgian Sefaria retrieval by translating
+  // through the free Cloudflare binding before giving up on the search retry.
+  if (
+    !translatedQuery &&
+    !params.signal?.aborted &&
+    params.fallbackProvider?.provider === 'cloudflare' &&
+    params.fallbackProvider.cloudflareAi
+  ) {
+    try {
+      translatedQuery = await translateFn({
+        provider: params.fallbackProvider,
+        query: params.query,
+        scope: params.scope,
+        signal: params.signal,
+        timeoutMs: 3_500,
+      });
+    } catch {
+      translatedQuery = null;
+    }
   }
 
   if (!translatedQuery || params.signal?.aborted) {
@@ -431,6 +453,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           scope,
           maxSources: qualityTier === 'deep' ? 12 : 8,
           provider,
+          fallbackProvider: runtimeFallbackProvider,
           geminiApiKey: embeddingKey,
           runtimeEnv,
           signal: streamAbort.signal,
