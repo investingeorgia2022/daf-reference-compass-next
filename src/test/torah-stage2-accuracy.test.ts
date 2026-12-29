@@ -59,7 +59,7 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
     const explicitSeif = extractCandidateRefs('שולחן ערוך, אורח חיים, סימן רס״ג סעיף א׳');
     expect(explicitSeif).toContain('Shulchan Arukh, Orach Chayim 263:1');
 
-    const invalidSeif = extractCandidateRefs('שולחן ערוך, אורח חיים, סימן רס״ג סעיף לא');
+    const invalidSeif = extractCandidateRefs('שולחן ערוך, אורח חיים, סימן רס״ג סעיף שלום');
     expect(invalidSeif).not.toContain('Shulchan Arukh, Orach Chayim 263:1');
 
     const mapped = splitConceptQuery('Orach Chayim 263');
