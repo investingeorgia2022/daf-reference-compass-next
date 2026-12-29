@@ -63,7 +63,7 @@ const DEFAULT_QUOTAS: Record<TorahPlanTier, TorahTierQuotaLimits> = {
 export function getDefaultPlatformSettings(): TorahPlatformSettings {
   return {
     defaultProvider: 'gemini',
-    fallbackProvider: 'openai',
+    fallbackProvider: 'none',
     geminiEnabled: true,
     openaiEnabled: true,
     geminiModel: 'gemini-flash-latest',
