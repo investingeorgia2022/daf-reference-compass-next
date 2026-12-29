@@ -1830,6 +1830,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
                 sdpMid: iceEvent.candidate.sdpMid,
                 sdpMLineIndex: iceEvent.candidate.sdpMLineIndex,
                 kind: 'screen',
+                peerSide: 'outgoing',
               });
             };
             try {
