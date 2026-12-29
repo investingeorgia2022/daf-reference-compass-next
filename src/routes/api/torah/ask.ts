@@ -394,7 +394,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     fallbackName !== 'none' &&
     fallbackName !== provider.provider &&
     ((fallbackName === 'gemini' && platformSettings.geminiEnabled) ||
-      (fallbackName === 'openai' && platformSettings.openaiEnabled))
+      false)
   ) {
     const candidate = resolveTorahProvider(request, fallbackName, runtimeEnv, platformSettings.openaiModel);
     if (
