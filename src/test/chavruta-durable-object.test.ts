@@ -1112,7 +1112,7 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
 
     const cluster = createMockDoCluster({ store, env, now: () => currentNow });
     const isolateEnv = cluster.createIsolateEnv();
-    const getRecord = () => cluster.instances.get('do_directionalice-room')!;
+    const getRecord = () => cluster.instances.get(`do_${normalizeDurableObjectRoomKey('DirectionalIceRoom')}`)!;
 
     const hostConn = await connectClient({
       isolateEnv,
