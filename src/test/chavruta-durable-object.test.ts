@@ -1130,9 +1130,40 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     });
 
     await hostConn.send({
+      type: 'rtc:offer',
+      targetId: fixtures.guest.id,
+      negotiationId: 'negotiation-42',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+    expect(guestConn.clientWs.sent).toContainEqual({
+      type: 'rtc:offer',
+      fromId: fixtures.host.id,
+      negotiationId: 'negotiation-42',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+
+    await guestConn.send({
+      type: 'rtc:answer',
+      targetId: fixtures.host.id,
+      negotiationId: 'negotiation-42',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+    expect(hostConn.clientWs.sent).toContainEqual({
+      type: 'rtc:answer',
+      fromId: fixtures.guest.id,
+      negotiationId: 'negotiation-42',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+
+    await hostConn.send({
       type: 'rtc:ice',
       targetId: fixtures.guest.id,
       peerSide: 'outgoing',
+      negotiationId: 'negotiation-42',
       candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host',
       sdpMid: '0',
       sdpMLineIndex: 0,
@@ -1143,6 +1174,7 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
       type: 'rtc:ice',
       fromId: fixtures.host.id,
       peerSide: 'outgoing',
+      negotiationId: 'negotiation-42',
       candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host',
       sdpMid: '0',
       sdpMLineIndex: 0,
