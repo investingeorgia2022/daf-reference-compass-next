@@ -3327,6 +3327,11 @@ class ChavrutaRoomHub {
             '[chavruta-room-hub] research event failed:',
             err instanceof Error ? err.name : 'unknown',
           );
+          sendJson(actor.socket, {
+            type: 'error',
+            code: 'room_store_unavailable',
+            message: 'კვლევის შენახვა ვერ მოხერხდა. ცვლილება არ გამოქვეყნებულა; სცადეთ ხელახლა.',
+          });
         });
         break;
       }
