@@ -14,6 +14,7 @@ import { Route as ApiTalmudAiNavigateRouteImport } from './routes/api/talmud/ai-
 import { Route as ApiTalmudAnalyzeRouteImport } from './routes/api/talmud/analyze'
 import { Route as ApiTalmudAskGeminiRouteImport } from './routes/api/talmud/ask-gemini'
 import { Route as ApiTalmudChavrutaRouteImport } from './routes/api/talmud/chavruta'
+import { Route as ApiTalmudRoomsRouteImport } from './routes/api/talmud/rooms'
 import { Route as ApiTalmudMishnahGuideRouteImport } from './routes/api/talmud/mishnah-guide'
 import { Route as ApiTalmudSourceLookupRouteImport } from './routes/api/talmud/source-lookup'
 import { Route as ApiTalmudTranslateProfessionalRouteImport } from './routes/api/talmud/translate-professional'
@@ -44,6 +45,11 @@ const ApiTalmudAskGeminiRoute = ApiTalmudAskGeminiRouteImport.update({
 const ApiTalmudChavrutaRoute = ApiTalmudChavrutaRouteImport.update({
   id: '/api/talmud/chavruta',
   path: '/api/talmud/chavruta',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudRoomsRoute = ApiTalmudRoomsRouteImport.update({
+  id: '/api/talmud/rooms',
+  path: '/api/talmud/rooms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiTalmudMishnahGuideRoute = ApiTalmudMishnahGuideRouteImport.update({
@@ -85,6 +91,7 @@ export interface FileRoutesByFullPath {
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/rooms': typeof ApiTalmudRoomsRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
@@ -98,6 +105,7 @@ export interface FileRoutesByTo {
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/rooms': typeof ApiTalmudRoomsRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/rooms': typeof ApiTalmudRoomsRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
@@ -127,6 +136,7 @@ export interface FileRouteTypes {
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
     | '/api/talmud/chavruta'
+    | '/api/talmud/rooms'
     | '/api/talmud/mishnah-guide'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
     | '/api/talmud/chavruta'
+    | '/api/talmud/rooms'
     | '/api/talmud/mishnah-guide'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
@@ -153,6 +164,7 @@ export interface FileRouteTypes {
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
     | '/api/talmud/chavruta'
+    | '/api/talmud/rooms'
     | '/api/talmud/mishnah-guide'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
@@ -167,6 +179,7 @@ export interface RootRouteChildren {
   ApiTalmudAnalyzeRoute: typeof ApiTalmudAnalyzeRoute
   ApiTalmudAskGeminiRoute: typeof ApiTalmudAskGeminiRoute
   ApiTalmudChavrutaRoute: typeof ApiTalmudChavrutaRoute
+  ApiTalmudRoomsRoute: typeof ApiTalmudRoomsRoute
   ApiTalmudMishnahGuideRoute: typeof ApiTalmudMishnahGuideRoute
   ApiTalmudSourceLookupRoute: typeof ApiTalmudSourceLookupRoute
   ApiTalmudTranslateProfessionalRoute: typeof ApiTalmudTranslateProfessionalRoute
@@ -210,6 +223,13 @@ declare module '@tanstack/react-router' {
       path: '/api/talmud/chavruta'
       fullPath: '/api/talmud/chavruta'
       preLoaderRoute: typeof ApiTalmudChavrutaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/rooms': {
+      id: '/api/talmud/rooms'
+      path: '/api/talmud/rooms'
+      fullPath: '/api/talmud/rooms'
+      preLoaderRoute: typeof ApiTalmudRoomsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/talmud/mishnah-guide': {
