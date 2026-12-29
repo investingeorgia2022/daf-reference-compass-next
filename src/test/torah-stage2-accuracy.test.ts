@@ -4,6 +4,7 @@ import {
   classifySourceLayer,
   computeAuthorityRank,
   extractCandidateRefs,
+  splitConceptQuery,
   normalizeTradition,
   retrieveVerifiedTorahSources,
   sortSourcesByAuthority,
@@ -48,6 +49,24 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
     expect(refs.some((r) => /Jerusalem Talmud Berakhot 1:1/i.test(r))).toBe(true);
     expect(refs.some((r) => /Tur Orach Chayim 253/i.test(r))).toBe(true);
     expect(refs.some((r) => /Rashi on Berakhot 2a/i.test(r))).toBe(true);
+  });
+
+  it('preserves siman-only Shulchan Arukh citations without inventing seif 1', () => {
+    const simanOnly = extractCandidateRefs('שולחן ערוך, אורח חיים, סימן רס״ג');
+    expect(simanOnly).toContain('Shulchan Arukh, Orach Chayim 263');
+    expect(simanOnly).not.toContain('Shulchan Arukh, Orach Chayim 263:1');
+
+    const explicitSeif = extractCandidateRefs('שולחן ערוך, אורח חיים, סימן רס״ג סעיף א׳');
+    expect(explicitSeif).toContain('Shulchan Arukh, Orach Chayim 263:1');
+
+    const mapped = splitConceptQuery('Orach Chayim 263');
+    expect(mapped.refs).toContain('Shulchan Arukh, Orach Chayim 263');
+    expect(mapped.refs).not.toContain('Shulchan Arukh, Orach Chayim 263:1');
+  });
+
+  it('keeps Kaf HaChayim note numbering anchored to the cited Shulchan Arukh seif', () => {
+    const refs = extractCandidateRefs('כף החיים אורח חיים סימן רס״ג אות י׳');
+    expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:10');
   });
 
   it('orders authoritative primary texts ahead of commentaries, responsa, and Kabbalah', () => {
