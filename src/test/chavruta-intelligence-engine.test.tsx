@@ -577,6 +577,39 @@ describe('Chavruta Live ↔ Torah Intelligence Engine integration', () => {
     expect(localSnapshot?.researchSession).toBeUndefined();
   });
 
+  it('7a2. Durable Object broadcasts after canonical persistence even if its local snapshot write fails', async () => {
+    const store = new InMemoryRoomStore();
+    const { room, now } = await seedRoom(store);
+    const doState = createFakeDoState();
+    const roomDo = new ChavrutaRoomDurableObject(doState, {}, { store, now: () => now });
+    const wsHost = new FakeSocket();
+    wsHost.serializeAttachment({ participantId: 'host_1', roomId: room.id, connectedAt: now });
+    doState.sockets.push(wsHost);
+    await (roomDo as unknown as { ensureLoaded: (id: string) => Promise<void> }).ensureLoaded(room.id);
+
+    doState.storage.put = async () => {
+      throw new Error('simulated local snapshot write failure');
+    };
+
+    await roomDo.webSocketMessage(
+      wsHost,
+      JSON.stringify({
+        type: 'research:add_argument',
+        id: 'arg_snapshot_failure',
+        text: 'A source must be checked before reaching a ruling.',
+      }),
+    );
+
+    const stateEvent = wsHost.sent.findLast((event) => event['type'] === 'research:state');
+    expect(stateEvent).toBeTruthy();
+    const session = stateEvent?.['session'] as ChavrutaResearchSession;
+    expect(session.participantArguments.map((argument) => argument.id)).toContain('arg_snapshot_failure');
+    const persisted = await store.getRoomById(room.id);
+    expect(persisted?.room.researchSession?.participantArguments.map((argument) => argument.id)).toContain(
+      'arg_snapshot_failure',
+    );
+  });
+
   it('7b. SupabaseRoomStore preserves both _creatorTokenHash and _researchSession on partial updates', async () => {
     const dbRow: Record<string, unknown> = {
       id: 'room_sb_1',
