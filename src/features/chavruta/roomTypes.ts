@@ -175,6 +175,7 @@ export type RoomClientEvent =
   | {
       type: 'rtc:ice';
       targetId: string;
+      peerSide?: 'incoming' | 'outgoing';
       candidate: string;
       sdpMid?: string | null;
       sdpMLineIndex?: number | null;
