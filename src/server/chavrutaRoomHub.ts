@@ -3517,11 +3517,15 @@ class ChavrutaRoomHub {
         const target = room.participants.get(ev.targetId);
         if (!target || target.id === actor.id || target.role === 'host') return;
         sendJson(target.socket, { type: 'kicked', reason: 'Removed by room host.' });
-        try {
-          target.socket?.close(4403, 'removed_by_host');
-        } catch {
-          // ignore
-        }
+        // Give the browser time to process the terminal kick event before the
+        // close frame; immediate close can race the queued application message.
+        setTimeout(() => {
+          try {
+            target.socket?.close(4403, 'removed_by_host');
+          } catch {
+            // ignore
+          }
+        }, 120);
         this.handleDisconnect(room, target, env);
         break;
       }
