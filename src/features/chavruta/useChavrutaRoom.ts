@@ -1927,8 +1927,24 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             : peerSide === 'outgoing'
               ? outgoingScreenNegotiationsRef.current.get(event.fromId)
               : undefined;
-          if (event.negotiationId && expectedNegotiationId && expectedNegotiationId !== event.negotiationId) break;
-          if (event.negotiationId && !expectedNegotiationId && pc?.remoteDescription) break;
+          if (event.negotiationId && expectedNegotiationId && expectedNegotiationId !== event.negotiationId) {
+            // ICE for a replacement negotiation can arrive before its offer. Queue it
+            // instead of applying it to the currently active (older) peer connection.
+            const queueSide = peerSide ?? 'incoming';
+            const queueKey = screenIceQueueKey(event.fromId, queueSide);
+            const list = pendingIceRef.current.get(queueKey) ?? [];
+            if (list.length < 40) list.push({ candidate: cand, negotiationId: event.negotiationId });
+            pendingIceRef.current.set(queueKey, list);
+            break;
+          }
+          if (event.negotiationId && !expectedNegotiationId && pc?.remoteDescription) {
+            const queueSide = peerSide ?? 'incoming';
+            const queueKey = screenIceQueueKey(event.fromId, queueSide);
+            const list = pendingIceRef.current.get(queueKey) ?? [];
+            if (list.length < 40) list.push({ candidate: cand, negotiationId: event.negotiationId });
+            pendingIceRef.current.set(queueKey, list);
+            break;
+          }
           if (pc && pc.remoteDescription) {
             void pc.addIceCandidate(cand).catch(() => undefined);
           } else {
