@@ -152,7 +152,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
     initial.sources.length > 0 ||
     params.signal?.aborted ||
     params.provider.provider === 'none' ||
-    !params.provider.apiKey ||
+    (!params.provider.apiKey && !params.provider.cloudflareAi) ||
     !hasGeorgianScript(params.query) ||
     extractCandidateRefs(params.query).length > 0
   ) {
