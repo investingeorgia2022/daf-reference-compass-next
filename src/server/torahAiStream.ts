@@ -9,6 +9,7 @@ import type {
   TorahTopicScope,
 } from '../features/torahAi/torahAiTypes';
 import { readTorahEnv } from './torahAiAuth';
+import type { AiTier } from './geminiRouter';
 import {
   FALLBACK_MODEL,
   isAllowByokEnabled,
@@ -150,12 +151,13 @@ export interface ResolvedTorahProvider {
   model: string;
   geminiUser?: UserGemini;
   cloudflareAi?: CloudflareAiBinding;
+  qualityTier?: AiTier;
 }
 
-export function resolveCloudflareTorahProvider(runtimeEnv?: unknown): ResolvedTorahProvider | null {
+export function resolveCloudflareTorahProvider(runtimeEnv?: unknown, qualityTier: AiTier = 'balanced'): ResolvedTorahProvider | null {
   const cloudflareAi = resolveCloudflareAiBinding(runtimeEnv);
   return cloudflareAi
-    ? { provider: 'cloudflare', apiKey: '', source: 'system', model: CLOUDFLARE_TORAH_MODEL, cloudflareAi }
+    ? { provider: 'cloudflare', apiKey: '', source: 'system', model: CLOUDFLARE_TORAH_MODEL, cloudflareAi, qualityTier }
     : null;
 }
 
@@ -164,6 +166,7 @@ export function resolveTorahProvider(
   preference: TorahProviderPreference,
   runtimeEnv?: unknown,
   openAiModelOverride?: string,
+  qualityTier: AiTier = 'balanced',
 ): ResolvedTorahProvider {
   const allowByok = isAllowByokEnabled(runtimeEnv);
   const sysGemini = readTorahEnv('GEMINI_API_KEY', runtimeEnv);
@@ -199,8 +202,9 @@ export function resolveTorahProvider(
           provider: 'gemini',
           apiKey: geminiResolved.apiKey,
           source: geminiResolved.source,
-          model: resolveTorahGeminiChain(geminiUser)[0] || FALLBACK_MODEL,
+          model: resolveTorahGeminiChain(geminiUser, qualityTier)[0] || FALLBACK_MODEL,
           geminiUser: { ...geminiUser, key: geminiResolved.apiKey },
+          qualityTier,
         }
       : null;
 
@@ -216,7 +220,7 @@ export function resolveTorahProvider(
   // Auto: use Gemini when available; otherwise use the Cloudflare Workers AI free allocation.
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
   // Automatic mode is strictly zero-cost: never select the paid OpenAI API.
-  return tryGemini() ?? resolveCloudflareTorahProvider(runtimeEnv) ?? {
+  return tryGemini() ?? resolveCloudflareTorahProvider(runtimeEnv, qualityTier) ?? {
     provider: 'none', apiKey: '', source: 'none', model: ''
   };
 }
@@ -437,7 +441,7 @@ async function* streamFromGemini(
   timeouts?: StreamTimeoutOptions,
 ): AsyncGenerator<string, void, void> {
   const user = provider.geminiUser!;
-  const chain = resolveTorahGeminiChain(user);
+  const chain = resolveTorahGeminiChain(user, provider.qualityTier ?? 'lite');
   const contents = buildConversationContents(history, question);
   let lastError: TorahProviderError | null = null;
 
@@ -459,7 +463,7 @@ async function* streamFromGemini(
             contents,
             generationConfig: {
               temperature: 0.2,
-              maxOutputTokens: 2800,
+              maxOutputTokens: provider.qualityTier === 'deep' ? 4200 : 2800,
             },
           }),
           signal: deadline.signal,
@@ -705,6 +709,7 @@ async function* streamFromCloudflare(
         binding: provider.cloudflareAi,
         model: provider.model || CLOUDFLARE_TORAH_MODEL,
         messages,
+        maxTokens: provider.qualityTier === 'deep' ? 4200 : 2800,
       }),
       abortPromise,
     ]);
