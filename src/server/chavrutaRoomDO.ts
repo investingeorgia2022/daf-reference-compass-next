@@ -1270,10 +1270,21 @@ export class ChavrutaRoomDurableObject {
     const state = this.roomState;
     if (!state || this.isExpired(state)) return;
 
-    const participantId =
-      this.socketToParticipant.get(ws) ??
-      (ws.deserializeAttachment?.() as SocketAttachment | undefined)?.participantId;
+    const attachment = ws.deserializeAttachment?.() as SocketAttachment | undefined;
+    const participantId = this.socketToParticipant.get(ws) ?? attachment?.participantId;
     if (!participantId) return;
+
+    // A superseded socket can still deliver queued frames after a fast reconnect.
+    // Do not let those frames mutate presence or room state for the replacement socket.
+    const currentWs = this.sockets.get(participantId);
+    const currentConnectedAt = this.socketConnectedAt.get(participantId);
+    const matchesCurrent =
+      currentWs === ws ||
+      (typeof attachment?.connectedAt === 'number' &&
+        typeof currentConnectedAt === 'number' &&
+        attachment.connectedAt === currentConnectedAt);
+    if (currentWs && !matchesCurrent) return;
+
     const actor = state.participants[participantId];
     if (!actor) return;
 
