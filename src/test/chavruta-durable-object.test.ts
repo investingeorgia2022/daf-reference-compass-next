@@ -1103,6 +1103,53 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     expect(notified).toBe(true);
   });
 
+  it('relays directional screen-share ICE metadata to the intended participant', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('DirectionalIceRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get('do_directionalice-room')!;
+
+    const hostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'DirectionalIceRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'DirectionalIceRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    await hostConn.send({
+      type: 'rtc:ice',
+      targetId: fixtures.guest.id,
+      peerSide: 'outgoing',
+      candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host',
+      sdpMid: '0',
+      sdpMLineIndex: 0,
+      kind: 'screen',
+    });
+
+    expect(guestConn.clientWs.sent).toContainEqual({
+      type: 'rtc:ice',
+      fromId: fixtures.host.id,
+      peerSide: 'outgoing',
+      candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host',
+      sdpMid: '0',
+      sdpMLineIndex: 0,
+      kind: 'screen',
+    });
+  });
+
   it('ignores queued messages from a superseded socket after participant reconnects', async () => {
     let currentNow = Date.now();
     const store = new FakeChavrutaRoomStore();
