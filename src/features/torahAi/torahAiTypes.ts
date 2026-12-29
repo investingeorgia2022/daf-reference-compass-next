@@ -33,7 +33,7 @@ export type TorahVerificationStatus = 'verified' | 'partial' | 'insufficient';
 
 export type TorahProviderPreference = 'auto' | 'gemini' | 'openai';
 
-export type TorahActiveProvider = 'gemini' | 'openai' | 'none';
+export type TorahActiveProvider = 'gemini' | 'openai' | 'cloudflare' | 'none';
 
 export const TORAH_STUDY_MODES = [
   'qa',
