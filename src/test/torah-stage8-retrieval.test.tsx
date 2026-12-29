@@ -117,6 +117,32 @@ describe('Stage 8 — Georgian retrieval safety & no raw Georgian Sefaria fallba
     expect(fallbackResult.sources[0]?.canonicalRef).toBe('Berakhot 2a');
   });
 
+  it('rejects partially verified Sefaria candidates from the verified retrieval set', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Berakhot 2a',
+      scope: 'talmud',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async (args) =>
+          args.ref === 'Berakhot 2a'
+            ? {
+                found: true,
+                ref: 'Berakhot 2a',
+                textHe: 'מאימתי קורין את שמע בערבית',
+                textEn: 'From when do we recite Shema in the evening?',
+                verificationStatus: 'partially_verified',
+                decision: 'partial_match',
+              }
+            : { found: false, verificationStatus: 'unverified' },
+      },
+    });
+
+    expect(result.sefariaCount).toBe(0);
+    expect(result.sources).toHaveLength(0);
+    expect(result.usedFallback).toBe(false);
+  });
+
   it('scores direct and term-matching Sefaria hits higher than tangential hits', async () => {
     const res = await retrieveVerifiedTorahSources({
       query: 'Orach Chayim 253 warming food Shabbat',
