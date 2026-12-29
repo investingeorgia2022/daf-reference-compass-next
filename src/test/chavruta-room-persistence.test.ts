@@ -235,6 +235,12 @@ describe('Chavruta research persistence failure handling', () => {
     });
 
     expect(hostSocket.sent.some((event) => event.type === 'research:state')).toBe(false);
+    expect(hostSocket.sent).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        code: 'room_store_unavailable',
+      }),
+    );
     const persisted = await store.getRoomById(created.data.room.id);
     expect(persisted?.room.researchSession).toBeUndefined();
   });
