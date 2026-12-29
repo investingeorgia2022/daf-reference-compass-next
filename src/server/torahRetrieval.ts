@@ -821,8 +821,12 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
     query: 'Orach Chayim 53 bar mitzvah',
   },
   {
-    pattern: /ტבילათ კეილიმ|ტבילათ კელიმ|ტבילת כלים|טבילה|ტვილת კელიმ|tevilat keilim|tevilas keilim|immersion of utensils|ბოთლ|ჭურჭლ/i,
-    query: 'Yoreh Deah 120 tevilat keilim utensils',
+    // Trigger only on an immersion/tevilah concept; generic bottle or utensil questions
+    // must not be routed automatically to Yoreh Deah 120.
+    pattern: /ტבילათ კეილიმ|ტבילათ კელიმ|ტבילა|ტביל|טבילת כלים|טבילה|טבילת|tevilat keilim|tevilas keilim|tevilah|immersion of utensils/i,
+    // Retrieve the baseline law and Rav Moshe's directly relevant responsum, then search
+    // the dispute over disposable glass bottles that are emptied and deliberately reused.
+    query: 'Shulchan Arukh, Yoreh Deah 120; Igrot Moshe, Yoreh Deah 2:40; tevilat keilim disposable glass bottle reuse',
   },
   {
     pattern: /მიკვე|მიქვე|ტვილა|mikveh/i,
