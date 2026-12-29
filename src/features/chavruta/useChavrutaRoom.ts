@@ -432,6 +432,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const livekitRef = useRef<LiveKitRoom | null>(null);
   const livekitConnectedRef = useRef<boolean>(false);
   const livekitConnectingPromiseRef = useRef<Promise<void> | null>(null);
+  const livekitReconnectTimerRef = useRef<number | null>(null);
+  const livekitReconnectAttemptRef = useRef(0);
+  const livekitReconnectCallbackRef = useRef<((creds: ActiveRoomCredentials) => void) | null>(null);
   const uiLangRef = useRef<string | undefined>(options.uiLang);
   const localPreviewStreamRef = useRef<MediaStream | null>(null);
   const localScreenStreamRef = useRef<MediaStream | null>(null);
@@ -725,6 +728,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   }, []);
 
   const teardownLiveKit = useCallback(async () => {
+    if (livekitReconnectTimerRef.current !== null) {
+      window.clearTimeout(livekitReconnectTimerRef.current);
+      livekitReconnectTimerRef.current = null;
+    }
     const lk = livekitRef.current;
     livekitRef.current = null;
     livekitConnectedRef.current = false;
@@ -762,6 +769,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const connectLiveKit = useCallback(
     async (creds: ActiveRoomCredentials) => {
       if (!creds.media.configured) {
+        if (livekitReconnectTimerRef.current !== null) {
+          window.clearTimeout(livekitReconnectTimerRef.current);
+          livekitReconnectTimerRef.current = null;
+        }
+        livekitReconnectAttemptRef.current = 0;
         logLk('info', 'skip_unconfigured', { roomId: creds.roomId });
         setLivekitConnected(false);
         setLivekitConnecting(false);
@@ -784,6 +796,27 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       }
 
       const run = async () => {
+        const scheduleReconnect = () => {
+          if (
+            manualLeaveRef.current ||
+            activeRoomIdRef.current !== creds.roomId ||
+            livekitReconnectTimerRef.current !== null
+          ) return;
+          const attempt = livekitReconnectAttemptRef.current;
+          const delayMs = Math.min(1_000 * 2 ** attempt, 30_000);
+          livekitReconnectAttemptRef.current = Math.min(attempt + 1, 5);
+          logLk('warn', 'reconnect_scheduled', { roomId: creds.roomId, attempt: attempt + 1, delayMs });
+          livekitReconnectTimerRef.current = window.setTimeout(() => {
+            livekitReconnectTimerRef.current = null;
+            if (
+              !manualLeaveRef.current &&
+              activeRoomIdRef.current === creds.roomId &&
+              !livekitConnectedRef.current
+            ) {
+              livekitReconnectCallbackRef.current?.(creds);
+            }
+          }, delayMs);
+        };
         const s = getRoomStrings(uiLangRef.current);
         setLivekitConnecting(true);
         logLk('info', 'token_request', {
@@ -804,6 +837,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           });
           if (!tokenRes.unconfigured) {
             setMediaNotice(tokenRes.message);
+            scheduleReconnect();
           }
           return;
         }
@@ -1179,6 +1213,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             remoteCount: lk.remoteParticipants.size,
           });
           livekitConnectedRef.current = true;
+          livekitReconnectAttemptRef.current = 0;
+          if (livekitReconnectTimerRef.current !== null) {
+            window.clearTimeout(livekitReconnectTimerRef.current);
+            livekitReconnectTimerRef.current = null;
+          }
           setLivekitConnected(true);
           setLivekitConnecting(false);
           syncAllRemotePublications();
@@ -1221,6 +1260,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           logLk('info', 'connection_state', { state });
           if (state === ConnectionState.Connected) {
             livekitConnectedRef.current = true;
+            livekitReconnectAttemptRef.current = 0;
+            if (livekitReconnectTimerRef.current !== null) {
+              window.clearTimeout(livekitReconnectTimerRef.current);
+              livekitReconnectTimerRef.current = null;
+            }
             setLivekitConnected(true);
             setLivekitConnecting(false);
           } else if (state === ConnectionState.Reconnecting || state === ConnectionState.Connecting) {
@@ -1229,6 +1273,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             livekitConnectedRef.current = false;
             setLivekitConnected(false);
             setLivekitConnecting(false);
+            if (livekitRef.current === lk) scheduleReconnect();
           }
         });
         lk.on(RoomEvent.Disconnected, (reason) => {
@@ -1237,6 +1282,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setLivekitConnected(false);
           setLivekitConnecting(false);
           setLivekitQuality('lost');
+          if (livekitRef.current === lk) scheduleReconnect();
         });
 
         try {
@@ -1246,6 +1292,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             return;
           }
           livekitConnectedRef.current = true;
+          livekitReconnectAttemptRef.current = 0;
+          if (livekitReconnectTimerRef.current !== null) {
+            window.clearTimeout(livekitReconnectTimerRef.current);
+            livekitReconnectTimerRef.current = null;
+          }
           setLivekitConnected(true);
           setLivekitConnecting(false);
           setLivekitQuality(mapConnectionQuality(lk.localParticipant.connectionQuality));
@@ -1347,6 +1398,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setLivekitQuality('lost');
           await lk.disconnect().catch(() => undefined);
           setMediaNotice(classifyLiveKitConnectError(connErr, uiLangRef.current));
+          scheduleReconnect();
         }
       };
 
@@ -1360,6 +1412,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     },
     [refreshMediaDevices, sendEvent, teardownLiveKit]
   );
+  livekitReconnectCallbackRef.current = (creds) => {
+    void connectLiveKit(creds);
+  };
 
   const applyServerEvent = useCallback(
     (event: RoomServerEvent) => {
@@ -2715,6 +2770,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       manualLeaveRef.current = true;
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
+      }
+      if (livekitReconnectTimerRef.current !== null) {
+        window.clearTimeout(livekitReconnectTimerRef.current);
+        livekitReconnectTimerRef.current = null;
       }
       if (pingTimerRef.current !== null) {
         window.clearInterval(pingTimerRef.current);
