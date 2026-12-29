@@ -1246,7 +1246,7 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
 
     const cluster = createMockDoCluster({ store, env, now: () => currentNow });
     const isolateEnv = cluster.createIsolateEnv();
-    const getRecord = () => cluster.instances.get(\`do_\${normalizeDurableObjectRoomKey('StoppedScreenShareRoom')}\`)!;
+    const getRecord = () => cluster.instances.get('do_' + normalizeDurableObjectRoomKey('StoppedScreenShareRoom'))!;
     const hostConn = await connectClient({
       isolateEnv,
       recordLookup: getRecord,
