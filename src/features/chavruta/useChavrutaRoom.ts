@@ -452,7 +452,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const screenRabbiTimerRef = useRef<number | null>(null);
   const outgoingScreenPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const incomingScreenPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
-  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const pendingIceRef = useRef<Map<string, Array<{ candidate: RTCIceCandidateInit; negotiationId?: string }>>>(new Map());
+  const outgoingScreenNegotiationsRef = useRef<Map<string, string>>(new Map());
+  const incomingScreenNegotiationsRef = useRef<Map<string, string>>(new Map());
   const participantsRef = useRef<RoomParticipant[]>(participants);
   const selfIdRef = useRef<string | null>(selfId);
   const settingsRef = useRef<RoomSettings>(settings);
@@ -634,6 +636,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const stopWebRtcScreenPeers = useCallback(() => {
     closePeerMap(outgoingScreenPeersRef.current);
     closePeerMap(incomingScreenPeersRef.current);
+    outgoingScreenNegotiationsRef.current.clear();
+    incomingScreenNegotiationsRef.current.clear();
     pendingIceRef.current.clear();
   }, [closePeerMap]);
 
@@ -678,6 +682,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       }
       // Do not let candidates queued for a superseded outgoing negotiation leak into its replacement.
       pendingIceRef.current.delete(screenIceQueueKey(targetId, 'outgoing'));
+      const negotiationId = crypto.randomUUID();
+      outgoingScreenNegotiationsRef.current.set(targetId, negotiationId);
       const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
       outgoingScreenPeersRef.current.set(targetId, pc);
 
@@ -696,6 +702,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           sdpMLineIndex: evt.candidate.sdpMLineIndex,
           kind: 'screen',
           peerSide: 'incoming',
+          negotiationId,
         });
       };
 
@@ -714,7 +721,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         await pc.setLocalDescription(offer);
         if (outgoingScreenPeersRef.current.get(targetId) !== pc) return;
         if (offer.sdp) {
-          sendEvent({ type: 'rtc:offer', targetId, sdp: offer.sdp, kind: 'screen' });
+          sendEvent({ type: 'rtc:offer', targetId, negotiationId, sdp: offer.sdp, kind: 'screen' });
         }
       } catch {
         pc.close();
@@ -1655,6 +1662,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             }
             pendingIceRef.current.delete(screenIceQueueKey(event.participant.id, 'incoming'));
             pendingIceRef.current.delete(screenIceQueueKey(event.participant.id, 'outgoing'));
+            incomingScreenNegotiationsRef.current.delete(event.participant.id);
+            outgoingScreenNegotiationsRef.current.delete(event.participant.id);
             setRemoteScreenShares((prev) => {
               if (!prev.has(event.participant.id)) return prev;
               const next = new Map(prev);
@@ -1789,8 +1798,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         case 'rtc:offer': {
           if (typeof RTCPeerConnection === 'undefined') break;
           void (async () => {
-            // Keep early ICE candidates: setLocalDescription can emit them before the offer
-            // reaches the peer over the room WebSocket. They are drained after remoteDescription.
+            // Retain early candidates, but bind this peer to the offer's negotiation generation.
+            if (event.negotiationId) incomingScreenNegotiationsRef.current.set(event.fromId, event.negotiationId);
+            else incomingScreenNegotiationsRef.current.delete(event.fromId);
             const existing = incomingScreenPeersRef.current.get(event.fromId);
             if (existing) {
               try {
@@ -1831,6 +1841,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
                 sdpMLineIndex: iceEvent.candidate.sdpMLineIndex,
                 kind: 'screen',
                 peerSide: 'outgoing',
+                ...(event.negotiationId ? { negotiationId: event.negotiationId } : {}),
               });
             };
             try {
@@ -1841,9 +1852,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               if (queued && pendingIceRef.current.get(queueKey) === queued) {
                 pendingIceRef.current.delete(queueKey);
               }
-              for (const cand of queued ?? []) {
+              for (const entry of queued ?? []) {
                 if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
-                await pc.addIceCandidate(cand).catch(() => undefined);
+                if (entry.negotiationId && event.negotiationId && entry.negotiationId !== event.negotiationId) continue;
+                await pc.addIceCandidate(entry.candidate).catch(() => undefined);
               }
               if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               const answer = await pc.createAnswer();
@@ -1851,7 +1863,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               await pc.setLocalDescription(answer);
               if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               if (answer.sdp) {
-                sendEvent({ type: 'rtc:answer', targetId: event.fromId, sdp: answer.sdp, kind: 'screen' });
+                sendEvent({ type: 'rtc:answer', targetId: event.fromId, ...(event.negotiationId ? { negotiationId: event.negotiationId } : {}), sdp: answer.sdp, kind: 'screen' });
               }
             } catch {
               pc.close();
@@ -1865,6 +1877,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         case 'rtc:answer': {
           const pc = outgoingScreenPeersRef.current.get(event.fromId);
           if (!pc) break;
+          const activeNegotiationId = outgoingScreenNegotiationsRef.current.get(event.fromId);
+          if (event.negotiationId && activeNegotiationId !== event.negotiationId) break;
           void pc
             .setRemoteDescription({ type: 'answer', sdp: event.sdp })
             .then(async () => {
@@ -1874,9 +1888,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               if (queued && pendingIceRef.current.get(queueKey) === queued) {
                 pendingIceRef.current.delete(queueKey);
               }
-              for (const cand of queued ?? []) {
+              for (const entry of queued ?? []) {
                 if (outgoingScreenPeersRef.current.get(event.fromId) !== pc) return;
-                await pc.addIceCandidate(cand).catch(() => undefined);
+                if (entry.negotiationId && activeNegotiationId && entry.negotiationId !== activeNegotiationId) continue;
+                await pc.addIceCandidate(entry.candidate).catch(() => undefined);
               }
             })
             .catch(() => undefined);
@@ -1895,13 +1910,21 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             : peerSide === 'outgoing'
               ? outgoingScreenPeersRef.current.get(event.fromId)
               : incomingScreenPeersRef.current.get(event.fromId) ?? outgoingScreenPeersRef.current.get(event.fromId);
+          const expectedNegotiationId = peerSide === 'incoming'
+            ? incomingScreenNegotiationsRef.current.get(event.fromId)
+            : peerSide === 'outgoing'
+              ? outgoingScreenNegotiationsRef.current.get(event.fromId)
+              : undefined;
+          if (event.negotiationId && expectedNegotiationId !== event.negotiationId) {
+            if (expectedNegotiationId) break;
+          }
           if (pc && pc.remoteDescription) {
             void pc.addIceCandidate(cand).catch(() => undefined);
           } else {
             const queueSide = peerSide ?? 'incoming';
             const queueKey = screenIceQueueKey(event.fromId, queueSide);
             const list = pendingIceRef.current.get(queueKey) ?? [];
-            if (list.length < 40) list.push(cand);
+            if (list.length < 40) list.push({ candidate: cand, ...(event.negotiationId ? { negotiationId: event.negotiationId } : {}) });
             pendingIceRef.current.set(queueKey, list);
           }
           break;
