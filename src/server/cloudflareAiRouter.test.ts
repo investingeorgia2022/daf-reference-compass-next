@@ -136,8 +136,9 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
   });
 
   it('fails over for an invalid server key but never for an invalid user-owned key', () => {
-    expect(isRetryableProviderFailure(new TorahProviderError('bad server key', 401, 'invalid_key'))).toBe(true);
+    expect(isRetryableProviderFailure(new TorahProviderError('bad server key', 401, 'server_invalid_key'))).toBe(true);
     expect(isRetryableProviderFailure(new TorahProviderError('bad user key', 401, 'byok_invalid_key'))).toBe(false);
+    expect(isRetryableProviderFailure(new TorahProviderError('generic invalid key', 401, 'invalid_key'))).toBe(false);
   });
 
 });
