@@ -652,7 +652,6 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         await livekitRef.current.localParticipant.setScreenShareEnabled(false).catch(() => undefined);
       }
       for (const participantId of outgoingScreenPeersRef.current.keys()) {
-        pendingIceRef.current.delete(screenIceQueueKey(participantId, 'incoming'));
         pendingIceRef.current.delete(screenIceQueueKey(participantId, 'outgoing'));
       }
       closePeerMap(outgoingScreenPeersRef.current);
@@ -678,7 +677,6 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         }
       }
       // Do not let candidates queued for a superseded outgoing negotiation leak into its replacement.
-      pendingIceRef.current.delete(screenIceQueueKey(targetId, 'incoming'));
       pendingIceRef.current.delete(screenIceQueueKey(targetId, 'outgoing'));
       const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
       outgoingScreenPeersRef.current.set(targetId, pc);
@@ -1791,6 +1789,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         case 'rtc:offer': {
           if (typeof RTCPeerConnection === 'undefined') break;
           void (async () => {
+            pendingIceRef.current.delete(screenIceQueueKey(event.fromId, 'incoming'));
             const existing = incomingScreenPeersRef.current.get(event.fromId);
             if (existing) {
               try {
