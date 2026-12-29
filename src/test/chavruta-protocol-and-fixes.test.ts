@@ -298,7 +298,7 @@ describe('lookupSefariaSourceServer cache key, ambiguity, and timeout safety', (
       )
     ) as typeof fetch;
 
-    const res = await lookupSefariaSourceServer({ query: 'shabbat candle lighting blessing' });
+    const res = await lookupSefariaSourceServer({ query: 'הדלקת נרות שבת ברכה' });
     expect(res.found).toBe(false);
     expect(res.decision).toBe('ambiguous');
     expect(res.verificationStatus).toBe('unverified');

@@ -56,9 +56,9 @@ describe('Stage 8 — Georgian retrieval safety & no raw Georgian Sefaria fallba
     expect(sefariaLookup).not.toHaveBeenCalled();
   });
 
-  it('keeps Hebrew and English retrieval intact and preserves pgvector priority with Sefaria fallback', async () => {
+  it('keeps Hebrew-only semantic retrieval and preserves direct canonical-ref lookup', async () => {
     expect(buildSefariaSearchQuery('מה הדין של הדלקת נרות שבת?', 'halacha')).toBe('מה הדין של הדלקת נרות שבת');
-    expect(buildSefariaSearchQuery('laws of candle lighting', 'halacha')).toContain('Shulchan Arukh');
+    expect(buildSefariaSearchQuery('laws of candle lighting', 'halacha')).toBe('');
 
     // pgvector hit used directly; Sefaria still supplements when < 4 hits
     const pgHit = {
@@ -77,7 +77,7 @@ describe('Stage 8 — Georgian retrieval safety & no raw Georgian Sefaria fallba
     };
 
     const pgResult = await retrieveVerifiedTorahSources({
-      query: 'Shabbat candles',
+      query: 'נרות שבת',
       scope: 'halacha',
       deps: {
         embedQuery: async () => null,
@@ -119,8 +119,9 @@ describe('Stage 8 — Georgian retrieval safety & no raw Georgian Sefaria fallba
 
   it('scores direct and term-matching Sefaria hits higher than tangential hits', async () => {
     const res = await retrieveVerifiedTorahSources({
-      query: 'Orach Chayim 253 warming food Shabbat',
+      query: 'Shabbat Orach Chayim 253:1 warming food',
       scope: 'halacha',
+      searchTermsOverride: 'חימום אוכל שבת פלטה',
       deps: {
         embedQuery: async () => null,
         pgvectorQuery: async () => [],

@@ -60,6 +60,7 @@ import {
 } from "../features/chavruta/chavrutaProtocol";
 import { buildSefariaUrl } from "../features/chavruta/sourceNavigation";
 import { readChavrutaEnv } from "./chavrutaRoomStore";
+import { sanitizeHebrewSearchText } from "./torahHebrewSearchPipeline";
 
 export const CHAVRUTA_LIVE_WS_PATH = "/api/chavruta/live-ws";
 
@@ -287,21 +288,59 @@ function setSefariaCache(key: string, value: SefariaLookupResult): void {
 export async function lookupSefariaSourceServer(
   args: Record<string, unknown> | undefined,
   fetchImpl: typeof fetch = fetch,
+  translateQueryFn?: ((query: string) => Promise<string | null>) | undefined,
 ): Promise<SefariaLookupResult> {
   const refInput = sanitizeSefariaInput(args?.["ref"], 180);
-  const queryInput = sanitizeSefariaInput(args?.["query"], 200);
+  const rawQueryInput = sanitizeSefariaInput(args?.["query"], 200);
+  let queryInput = sanitizeHebrewSearchText(rawQueryInput);
+
+  if (rawQueryInput && !queryInput) {
+    try {
+      let translated: string | null = null;
+      if (translateQueryFn) {
+        translated = await translateQueryFn(rawQueryInput);
+      } else {
+        const geminiApiKey = readChavrutaEnv('GEMINI_API_KEY') || '';
+        if (geminiApiKey) {
+          const { translateTorahSearchQuery } = await import('./torahAiStream');
+          translated = await translateTorahSearchQuery({
+            provider: {
+              provider: 'gemini',
+              apiKey: geminiApiKey,
+              source: 'system',
+              model: 'gemini-flash-lite-latest',
+            },
+            query: rawQueryInput,
+            scope: 'all',
+            timeoutMs: 3_500,
+            fetchImpl,
+          });
+        }
+      }
+      queryInput = sanitizeHebrewSearchText(translated);
+    } catch {
+      queryInput = null;
+    }
+  }
   const versionInput = sanitizeSefariaInput(args?.["version"], 120);
   const langInput = sanitizeSefariaInput(args?.["lang"], 16).toLowerCase();
   const rawMax = typeof args?.["maxChars"] === "number" ? args["maxChars"] : 4000;
   const maxChars = Math.min(8000, Math.max(500, Math.round(rawMax || 4000)));
   const retrievedAt = new Date().toISOString();
 
+  if (!refInput && rawQueryInput && !queryInput) {
+    return {
+      found: false,
+      verificationStatus: 'unverified',
+      reason: 'non_hebrew_query_blocked',
+    };
+  }
   if (!refInput && !queryInput) {
     return { found: false, reason: "missing_ref_or_query" };
   }
 
   // Bounded cache key includes work/ref + query + lang + version + maxChars
-  const cacheKey = `${refInput.toLowerCase()}||${queryInput.toLowerCase()}||${langInput}||${versionInput.toLowerCase()}||${maxChars}`;
+  const cacheKey = `${(refInput ?? '').toLowerCase()}||${(queryInput ?? '').toLowerCase()}||${langInput}||${versionInput.toLowerCase()}||${maxChars}`;
   const cached = sefariaLookupCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     chavrutaTelemetry.recordSefariaOutcome("cache_hit");
@@ -356,7 +395,7 @@ export async function lookupSefariaSourceServer(
       }
     }
 
-    const searchPhrase = queryInput || refInput;
+    const searchPhrase = queryInput;
     if (!searchPhrase) {
       return { found: false, verificationStatus: "unverified", reason: "source_not_found" };
     }

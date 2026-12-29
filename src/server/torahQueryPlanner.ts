@@ -340,7 +340,7 @@ export function buildAdaptiveMethodologyInstructions(
     comparative:
       '- ACTIVE QUESTION ARCHETYPE: COMPARATIVE ANALYSIS — Present each authority, school, or tradition separately with verified [S#] backing. Explicitly separate shared agreements from genuine disputes (machloket) and mark whether each point is explicit or inferred.',
     deep_sugya:
-      '- ACTIVE QUESTION ARCHETYPE: DEEP MULTI-LAYER SUGYA RESEARCH — Execute full chronological layered research across ONLY the layers supported by RETRIEVED_SOURCES: Tanakh → Mishnah → Talmud (Bavli/Yerushalmi) → Rambam/Rif → Tur → Shulchan Arukh & Rema → Nosei Keilim (e.g. Shach, Taz, Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim) → Rishonim → Acharonim → Responsa → contemporary authorities. Explicitly note any layer lacking retrieved primary text.',
+      '- ACTIVE QUESTION ARCHETYPE: DEEP MULTI-LAYER SUGYA RESEARCH — Execute full chronological layered research across ONLY the layers supported by RETRIEVED_SOURCES: Tanakh → Mishnah/Tosefta → Talmud (Bavli/Yerushalmi) → Geonim → Rishonim → Tur/Beit Yosef → Shulchan Arukh & Rema → Nosei Keilim (e.g. Shach, Taz, Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim) → Acharonim → Responsa → contemporary Poskim. Explicitly note any layer lacking retrieved primary text.',
     textual_study:
       '- ACTIVE QUESTION ARCHETYPE: TEXTUAL / SOURCE STUDY — Ground the explanation tightly in the original passage from RETRIEVED_SOURCES: distinguish original wording, translation/meaning, key terms, commentators\' readings, and your synthesis.',
   };

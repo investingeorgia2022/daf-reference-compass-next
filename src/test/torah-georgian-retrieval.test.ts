@@ -59,10 +59,10 @@ describe('Georgian-to-Sefaria retrieval mappings & searchTermsOverride', () => {
     expect(hasGeorgianScript('Shabbat 2a')).toBe(false);
 
     // Core preserved mappings
-    expect(buildSefariaSearchQuery('რა წესია მეზუზის დაკიდება?', 'halacha')).toContain('mezuzah');
-    expect(buildSefariaSearchQuery('შაბათზე საჭმლის გათბობა', 'halacha')).toContain('Orach Chayim 253');
-    expect(buildSefariaSearchQuery('კრიათ შემა საღამოს', 'all')).toContain('Shema');
-    expect(buildSefariaSearchQuery('კაშრუთი ხორცი და რძე', 'halacha')).toContain('Yoreh Deah 87');
+    expect(buildSefariaSearchQuery('რა წესია მეზუზის დაკიდება?', 'halacha')).toBe('');
+    expect(buildSefariaSearchQuery('შაბათზე საჭმლის გათბობა', 'halacha')).toBe('');
+    expect(buildSefariaSearchQuery('კრიათ შემა საღამოს', 'all')).toBe('');
+    expect(buildSefariaSearchQuery('קביעת מזוזה', 'halacha')).toBe('קביעת מזוזה');
 
     // Spelling/transliteration variants across mitzvot & prayer
     expect(matchGeorgianConceptQuery('თეფილინის დადება')).toContain('tefillin');
@@ -129,7 +129,7 @@ describe('Georgian-to-Sefaria retrieval mappings & searchTermsOverride', () => {
     const directResult = await retrieveVerifiedTorahSources({
       query: 'რას ამბობს Berakhot 2a?',
       scope: 'talmud',
-      searchTermsOverride: 'completely different topic',
+      searchTermsOverride: 'נושא אחר לבדיקה',
       deps: {
         embedQuery: async () => null,
         pgvectorQuery: async () => [],
@@ -143,7 +143,7 @@ describe('Georgian-to-Sefaria retrieval mappings & searchTermsOverride', () => {
     const emptyResult = await retrieveVerifiedTorahSources({
       query: 'უცნობი თემა',
       scope: 'all',
-      searchTermsOverride: 'nonexistent search phrase',
+      searchTermsOverride: 'מונח שאינו קיים',
       deps: {
         embedQuery: async () => null,
         pgvectorQuery: async () => [],
@@ -152,7 +152,7 @@ describe('Georgian-to-Sefaria retrieval mappings & searchTermsOverride', () => {
     });
     expect(emptyResult.sources).toHaveLength(0);
 
-    // Georgian-only override is ignored in favor of buildSefariaSearchQuery
+    // Georgian-only override is rejected; the known topic anchor is mapped to Hebrew before search.
     const capturedQueries: string[] = [];
     await retrieveVerifiedTorahSources({
       query: 'მეზუზის დაკიდება',
@@ -167,15 +167,17 @@ describe('Georgian-to-Sefaria retrieval mappings & searchTermsOverride', () => {
         },
       },
     });
-    expect(capturedQueries[0]).toContain('mezuzah');
+    expect(capturedQueries[0]).toContain('מזוזה');
   });
 });
 
 describe('Query translation sanitization & fallback orchestrator', () => {
-  it('validates concise Hebrew/English terms and rejects invalid/internal/Georgian outputs', () => {
-    expect(sanitizeTranslatedSearchQuery('Orach Chayim 25 tefillin')).toBe('Orach Chayim 25 tefillin');
+  it('validates concise Hebrew/Aramaic terms and rejects English, mixed, internal, and Georgian outputs', () => {
+    expect(sanitizeTranslatedSearchQuery('תפילין מצוות תפילין')).toBe('תפילין מצוות תפילין');
     expect(sanitizeTranslatedSearchQuery('  "מצוות תפילין"  ')).toBe('מצוות תפילין');
-    expect(sanitizeTranslatedSearchQuery('query: Shabbat candles')).toBe('Shabbat candles');
+    expect(sanitizeTranslatedSearchQuery('query: תפילין מצוות')).toBe('תפילין מצוות');
+    expect(sanitizeTranslatedSearchQuery('Orach Chayim 25 tefillin')).toBeNull();
+    expect(sanitizeTranslatedSearchQuery('תפילין tefillin')).toBeNull();
     expect(sanitizeTranslatedSearchQuery('RETRIEVED_SOURCES is NONE')).toBeNull();
     expect(sanitizeTranslatedSearchQuery('NONE')).toBeNull();
     expect(sanitizeTranslatedSearchQuery('მხოლოდ ქართული')).toBeNull();
@@ -199,13 +201,13 @@ describe('Query translation sanitization & fallback orchestrator', () => {
       fetchImpl: vi.fn(async () =>
         new Response(
           JSON.stringify({
-            candidates: [{ content: { parts: [{ text: 'Shulchan Arukh Orach Chayim 25 tefillin' }] } }],
+            candidates: [{ content: { parts: [{ text: 'תפילין מצוות תפילין' }] } }],
           }),
           { status: 200 },
         ),
       ),
     });
-    expect(okRes).toBe('Shulchan Arukh Orach Chayim 25 tefillin');
+    expect(okRes).toBe('תפילין מצוות תפילין');
 
     const badOut = await translateTorahSearchQuery({
       provider: MOCK_PROVIDER,
@@ -239,16 +241,13 @@ describe('Query translation sanitization & fallback orchestrator', () => {
 
   it('runTorahRetrievalWithTranslationFallback covers all trigger & skip conditions', async () => {
     // 1. Triggers translation when Georgian, no explicit ref, 0 initial hits, provider available
-    const translateOk = vi.fn(async () => 'Orach Chayim 25 tefillin');
-    const retrieveRetry = vi
-      .fn()
-      .mockResolvedValueOnce({ sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false })
-      .mockResolvedValueOnce({
-        sources: [VERIFIED_SAMPLE],
-        pgvectorCount: 0,
-        sefariaCount: 1,
-        usedFallback: true,
-      });
+    const translateOk = vi.fn(async () => 'תפילין מצוות תפילין');
+    const retrieveRetry = vi.fn(async () => ({
+      sources: [VERIFIED_SAMPLE],
+      pgvectorCount: 0,
+      sefariaCount: 1,
+      usedFallback: true,
+    }));
 
     const rescued = await runTorahRetrievalWithTranslationFallback({
       query: 'რა იშვიათი წესია მკლავზე თასმის შეკვრისა?',
@@ -257,9 +256,9 @@ describe('Query translation sanitization & fallback orchestrator', () => {
       deps: { retrieve: retrieveRetry, translate: translateOk },
     });
     expect(translateOk).toHaveBeenCalledTimes(1);
-    expect(retrieveRetry).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ searchTermsOverride: 'Orach Chayim 25 tefillin' }),
+    expect(retrieveRetry).toHaveBeenCalledTimes(1);
+    expect(retrieveRetry).toHaveBeenCalledWith(
+      expect.objectContaining({ searchTermsOverride: 'תפילין מצוות תפילין' }),
     );
     expect(rescued.sources).toEqual([VERIFIED_SAMPLE]);
 
@@ -276,8 +275,8 @@ describe('Query translation sanitization & fallback orchestrator', () => {
     });
     expect(translateSkip1).not.toHaveBeenCalled();
 
-    // 3. Skips translation when initial pass already returned verified sources
-    const translateSkip2 = vi.fn(async () => 'tefillin');
+    // 3. Translation is prepared before retrieval, even when retrieval returns verified sources
+    const translateSkip2 = vi.fn(async () => 'תפילין');
     await runTorahRetrievalWithTranslationFallback({
       query: 'მეზუზა',
       scope: 'halacha',
@@ -292,10 +291,10 @@ describe('Query translation sanitization & fallback orchestrator', () => {
         translate: translateSkip2,
       },
     });
-    expect(translateSkip2).not.toHaveBeenCalled();
+    expect(translateSkip2).toHaveBeenCalledTimes(1);
 
-    // 4. Skips translation when explicit canonical reference exists
-    const translateSkip3 = vi.fn(async () => 'Berakhot 2a');
+    // 4. Explicit canonical refs are parsed separately while free-text is translated
+    const translateSkip3 = vi.fn(async () => 'ברכות קריאת שמע');
     await runTorahRetrievalWithTranslationFallback({
       query: 'რას ამბობს Berakhot 2a?',
       scope: 'talmud',
@@ -305,7 +304,7 @@ describe('Query translation sanitization & fallback orchestrator', () => {
         translate: translateSkip3,
       },
     });
-    expect(translateSkip3).not.toHaveBeenCalled();
+    expect(translateSkip3).toHaveBeenCalledTimes(1);
 
     // 5. Zero Sefaria hits even after translation returns honest empty result
     const emptyAfterRetry = await runTorahRetrievalWithTranslationFallback({
@@ -314,7 +313,7 @@ describe('Query translation sanitization & fallback orchestrator', () => {
       provider: MOCK_PROVIDER,
       deps: {
         retrieve: vi.fn(async () => ({ sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false })),
-        translate: vi.fn(async () => 'some valid english terms'),
+        translate: vi.fn(async () => 'מונחי חיפוש בעברית'),
       },
     });
     expect(emptyAfterRetry.sources).toHaveLength(0);

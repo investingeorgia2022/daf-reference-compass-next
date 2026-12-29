@@ -418,7 +418,7 @@ export const LOOKUP_SEFARIA_SOURCE_TOOL_DECLARATION = {
       query: {
         type: 'STRING',
         description:
-          'Optional search phrase (Hebrew or English) to find matching sources if the exact canonical reference is uncertain.',
+          'Optional Hebrew/Aramaic-only search phrase. Translate the learner question into Hebrew/Aramaic before searching; never send Georgian, English, or transliteration as free-text query.',
       },
       maxChars: {
         type: 'NUMBER',

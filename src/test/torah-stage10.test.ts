@@ -90,6 +90,7 @@ describe('Stage 10 — Embedding compatibility & safe fallback', () => {
     const badDimResult = await retrieveVerifiedTorahSources({
       query: 'Berakhot 2a',
       scope: 'talmud',
+      searchTermsOverride: 'ברכות קריאת שמע',
       geminiApiKey: 'test-key',
       deps: {
         pgvectorQuery: async (p) => {
@@ -116,6 +117,7 @@ describe('Stage 10 — Embedding compatibility & safe fallback', () => {
     await retrieveVerifiedTorahSources({
       query: 'Berakhot 2a',
       scope: 'talmud',
+      searchTermsOverride: 'ברכות קריאת שמע',
       geminiApiKey: 'test-key',
       deps: {
         pgvectorQuery: async (p) => {
@@ -140,6 +142,7 @@ describe('Stage 10 — Embedding compatibility & safe fallback', () => {
     const noKeyOut = await retrieveVerifiedTorahSources({
       query: 'Berakhot 2a',
       scope: 'talmud',
+      searchTermsOverride: 'ברכות קריאת שמע',
       deps: {
         pgvectorQuery: async (p) => {
           seenEmbeddings.push(p.embedding);
@@ -158,6 +161,7 @@ describe('Stage 10 — Embedding compatibility & safe fallback', () => {
     const http404Out = await retrieveVerifiedTorahSources({
       query: 'Berakhot 2a',
       scope: 'talmud',
+      searchTermsOverride: 'ברכות קריאת שמע',
       geminiApiKey: 'test-key',
       deps: {
         pgvectorQuery: async (p) => {

@@ -118,10 +118,12 @@ export type TorahDeepStudyLayerKind =
   | 'tanakh'
   | 'mishnah'
   | 'talmud'
+  | 'geonim'
   | 'rishonim'
   | 'shulchan_aruch'
   | 'acharonim'
-  | 'responsa';
+  | 'responsa'
+  | 'kabbalah';
 
 export type TorahStudyEventType =
   | 'lesson_completed'

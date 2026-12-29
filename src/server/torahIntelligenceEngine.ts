@@ -46,6 +46,7 @@ import {
   type RetrievalDeps,
   type RetrievalOutput,
 } from './torahRetrieval';
+import { sanitizeHebrewSearchText } from './torahHebrewSearchPipeline';
 
 /**
  * Shared Torah Intelligence Engine
@@ -105,7 +106,7 @@ export function buildEngineRetrievalQuery(
 }
 
 // ---------------------------------------------------------------------------
-// 4. Torah Source Retrieval (with Georgian search-phrase fallback)
+// 4. Torah Source Retrieval (strict Hebrew/Aramaic-only semantic search)
 // ---------------------------------------------------------------------------
 export interface EngineRetrievalFallbackDeps {
   retrieve?: typeof retrieveVerifiedTorahSources;
@@ -127,56 +128,50 @@ export async function retrieveEngineSourcesWithFallback(params: {
   const retrieveFn = params.deps?.retrieve ?? retrieveVerifiedTorahSources;
   const translateFn = params.deps?.translate ?? translateTorahSearchQuery;
 
-  const initial = await retrieveFn({
-    query: params.query,
-    scope: params.scope,
-    lang: params.lang,
-    maxSources: params.maxSources ?? 8,
-    geminiApiKey: params.geminiApiKey,
-    runtimeEnv: params.runtimeEnv,
-    deps: params.retrievalDeps,
-  });
+  // Never perform a first-pass semantic search with the user's original language.
+  // Exact canonical refs are parsed separately by retrieveVerifiedTorahSources.
+  let searchTermsOverride = sanitizeHebrewSearchText(params.query);
 
   if (
-    initial.sources.length > 0 ||
-    params.signal?.aborted ||
-    params.provider.provider === 'none' ||
-    !params.provider.apiKey ||
-    !hasGeorgianScript(params.query) ||
-    extractCandidateRefs(params.query).length > 0
+    !searchTermsOverride &&
+    !params.signal?.aborted &&
+    params.provider.provider !== 'none' &&
+    params.provider.apiKey
   ) {
-    return initial;
+    try {
+      const translated = await translateFn({
+        provider: params.provider,
+        query: params.query,
+        scope: params.scope,
+        signal: params.signal,
+        timeoutMs: 3_500,
+      });
+      searchTermsOverride = sanitizeHebrewSearchText(translated);
+    } catch {
+      searchTermsOverride = null;
+    }
   }
 
-  let translatedQuery: string | null = null;
-  try {
-    translatedQuery = await translateFn({
-      provider: params.provider,
-      query: params.query,
-      scope: params.scope,
-      signal: params.signal,
-      timeoutMs: 3_500,
-    });
-  } catch {
-    translatedQuery = null;
+  if (params.signal?.aborted) {
+    return {
+      sources: [],
+      pgvectorCount: 0,
+      sefariaCount: 0,
+      offlineReferenceCount: 0,
+      usedFallback: false,
+    };
   }
 
-  if (!translatedQuery || params.signal?.aborted) {
-    return initial;
-  }
-
-  const retry = await retrieveFn({
+  return retrieveFn({
     query: params.query,
     scope: params.scope,
     lang: params.lang,
-    maxSources: params.maxSources ?? 8,
-    searchTermsOverride: translatedQuery,
+    maxSources: Math.min(params.maxSources ?? 10, 10),
+    searchTermsOverride: searchTermsOverride ?? undefined,
     geminiApiKey: params.geminiApiKey,
     runtimeEnv: params.runtimeEnv,
     deps: params.retrievalDeps,
   });
-
-  return retry.sources.length > 0 ? retry : initial;
 }
 
 // ---------------------------------------------------------------------------
@@ -519,7 +514,7 @@ export async function executeTorahIntelligenceResearch(params: {
     query: retrievalQuery,
     scope,
     lang: params.lang,
-    maxSources: 8,
+    maxSources: 10,
     provider: params.provider,
     geminiApiKey: params.provider.provider === 'gemini' ? params.provider.apiKey : undefined,
     runtimeEnv: params.runtimeEnv,
