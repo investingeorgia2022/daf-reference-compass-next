@@ -19,7 +19,12 @@ import {
 } from './geminiRouter';
 import { OPENAI_MODEL_HEADER_NAME, resolveOpenAiKey, resolveOpenAiModel } from './openaiRouter';
 import { TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from './torahCitationValidator';
-import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion, type CloudflareAiBinding } from './cloudflareAiRouter';
+import {
+  CLOUDFLARE_TORAH_MODEL,
+  resolveCloudflareAiBinding,
+  runCloudflareAiCompletion,
+  type CloudflareAiBinding,
+} from './cloudflareAiRouter';
 
 export const FIRST_CHUNK_TIMEOUT_MS = 12_000;
 export const STREAM_IDLE_TIMEOUT_MS = 20_000;
