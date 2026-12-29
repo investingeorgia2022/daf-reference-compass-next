@@ -170,12 +170,13 @@ export type RoomClientEvent =
   | { type: 'media:state'; muted?: boolean; videoOn?: boolean }
   | { type: 'screen:start' }
   | { type: 'screen:stop' }
-  | { type: 'rtc:offer'; targetId: string; sdp: string; kind: 'screen' }
-  | { type: 'rtc:answer'; targetId: string; sdp: string; kind: 'screen' }
+  | { type: 'rtc:offer'; targetId: string; negotiationId?: string; sdp: string; kind: 'screen' }
+  | { type: 'rtc:answer'; targetId: string; negotiationId?: string; sdp: string; kind: 'screen' }
   | {
       type: 'rtc:ice';
       targetId: string;
       peerSide?: 'incoming' | 'outgoing';
+      negotiationId?: string;
       candidate: string;
       sdpMid?: string | null;
       sdpMLineIndex?: number | null;
@@ -255,12 +256,13 @@ export type RoomServerEvent =
     }
   | { type: 'visual:state'; artifact: VisualArtifact | null }
   | { type: 'context:state'; sources: AttachedContextSource[] }
-  | { type: 'rtc:offer'; fromId: string; sdp: string; kind: 'screen' }
-  | { type: 'rtc:answer'; fromId: string; sdp: string; kind: 'screen' }
+  | { type: 'rtc:offer'; fromId: string; negotiationId?: string; sdp: string; kind: 'screen' }
+  | { type: 'rtc:answer'; fromId: string; negotiationId?: string; sdp: string; kind: 'screen' }
   | {
       type: 'rtc:ice';
       fromId: string;
       peerSide?: 'incoming' | 'outgoing';
+      negotiationId?: string;
       candidate: string;
       sdpMid?: string | null;
       sdpMLineIndex?: number | null;
