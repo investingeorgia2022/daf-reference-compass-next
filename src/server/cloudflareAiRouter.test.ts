@@ -3,6 +3,7 @@ import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiComp
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
 import { runTorahRetrievalWithTranslationFallback } from '../routes/api/torah/ask';
 import { buildTorahRabbiSystemPrompt, isRetryableProviderFailure, resolveTorahProvider, streamTorahAiResponse, translateTorahSearchQuery, TorahProviderError } from './torahAiStream';
+import { matchGeorgianConceptQuery } from './torahRetrieval';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
@@ -123,6 +124,10 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     expect(provider.provider).toBe('gemini');
     expect(provider.model).toBe('gemini-pro-latest');
     expect(provider.qualityTier).toBe('deep');
+  });
+
+  it('maps Georgian bottle and utensil immersion questions to the keilim source area', () => {
+    expect(matchGeorgianConceptQuery('საჭიროა თუ არა ღვინის ბოთლის ტבילה ხელახლა გამოყენებამდე?')).toContain('Yoreh Deah 120');
   });
 
   it('activates the structured, source-exhaustive answer format for deep questions', () => {
