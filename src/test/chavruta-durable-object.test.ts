@@ -1237,6 +1237,73 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     expect(guestConn.clientWs.sent).toContainEqual({ type: 'force:stop_screen' });
   });
 
+  it('blocks late screen-share signaling after the active sharer stops sharing', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('StoppedScreenShareRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get(\`do_\${normalizeDurableObjectRoomKey('StoppedScreenShareRoom')}\`)!;
+    const hostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'StoppedScreenShareRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'StoppedScreenShareRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    await hostConn.send({ type: 'screen:start' });
+    await hostConn.send({
+      type: 'rtc:offer',
+      targetId: fixtures.guest.id,
+      negotiationId: 'before-stop',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+    expect(guestConn.clientWs.sent).toContainEqual(expect.objectContaining({
+      type: 'rtc:offer',
+      fromId: fixtures.host.id,
+      negotiationId: 'before-stop',
+    }));
+
+    const relayedBeforeStop = guestConn.clientWs.sent.filter(
+      (event) => event.type === 'rtc:offer' || event.type === 'rtc:ice'
+    ).length;
+    await hostConn.send({ type: 'screen:stop' });
+    await hostConn.send({
+      type: 'rtc:offer',
+      targetId: fixtures.guest.id,
+      negotiationId: 'after-stop',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+    await hostConn.send({
+      type: 'rtc:ice',
+      targetId: fixtures.guest.id,
+      peerSide: 'incoming',
+      negotiationId: 'after-stop',
+      candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host',
+      kind: 'screen',
+    });
+
+    expect(
+      guestConn.clientWs.sent.filter(
+        (event) => event.type === 'rtc:offer' || event.type === 'rtc:ice'
+      )
+    ).toHaveLength(relayedBeforeStop);
+    expect(hostConn.clientWs.sent).toContainEqual({ type: 'force:stop_screen' });
+  });
+
   it('persists the previous screen-share owner as stopped when another participant takes over', async () => {
     const store = new FakeChavrutaRoomStore();
     const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
