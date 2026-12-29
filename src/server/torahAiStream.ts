@@ -675,11 +675,17 @@ async function* streamFromCloudflare(
   question: string,
   onModelSelected: (model: string) => void,
   externalSignal?: AbortSignal,
+  timeouts?: StreamTimeoutOptions,
 ): AsyncGenerator<string, void, void> {
   if (!provider.cloudflareAi) {
     throw new TorahProviderError('Cloudflare Workers AI binding is unavailable.', 503, 'provider_unavailable');
   }
   if (externalSignal?.aborted) return;
+  const deadline = createStreamDeadline(externalSignal, {
+    firstChunkMs: timeouts?.firstChunkMs ?? 45_000,
+    idleMs: timeouts?.idleMs ?? 45_000,
+    maxDurationMs: timeouts?.maxDurationMs ?? 60_000,
+  });
   try {
     const messages = [
       { role: 'system', content: systemPrompt },
@@ -689,11 +695,19 @@ async function* streamFromCloudflare(
       })),
       { role: 'user', content: question.slice(0, 4000) },
     ];
-    const result = await runCloudflareAiCompletion({
-      binding: provider.cloudflareAi,
-      model: provider.model || CLOUDFLARE_TORAH_MODEL,
-      messages,
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+      deadline.signal.addEventListener('abort', () => reject(new Error('Cloudflare AI deadline exceeded.')), {
+        once: true,
+      });
     });
+    const result = await Promise.race([
+      runCloudflareAiCompletion({
+        binding: provider.cloudflareAi,
+        model: provider.model || CLOUDFLARE_TORAH_MODEL,
+        messages,
+      }),
+      abortPromise,
+    ]);
     if (externalSignal?.aborted) return;
     onModelSelected(result.model);
     yield result.text;
@@ -704,6 +718,8 @@ async function* streamFromCloudflare(
       503,
       'provider_error',
     );
+  } finally {
+    deadline.dispose();
   }
 }
 
@@ -758,6 +774,7 @@ async function* streamSingleProvider(params: {
       params.question,
       params.onModelSelected,
       params.signal,
+      params.timeouts,
     );
     return;
   }
