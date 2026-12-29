@@ -228,9 +228,9 @@ export function resolveTorahProvider(
     if (picked) return picked;
   }
 
-  // Auto: use Gemini when available; otherwise use the Cloudflare Workers AI free allocation.
+  // Optional BYOK remains supported for legacy callers, but system OpenAI keys are never selected automatically.
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
-  // Automatic mode is strictly zero-cost: never select the paid OpenAI API.
+  if (openAiResolved.source === 'byok' && openAiResolved.apiKey) return tryOpenAi()!;
   return tryGemini() ?? resolveCloudflareTorahProvider(runtimeEnv, qualityTier) ?? {
     provider: 'none', apiKey: '', source: 'none', model: ''
   };
