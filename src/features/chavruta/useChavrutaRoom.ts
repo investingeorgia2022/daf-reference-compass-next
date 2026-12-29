@@ -1244,10 +1244,17 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           // LiveKit normally restores published tracks itself, but explicitly
           // re-assert the participant's intended media state after recovery.
           void (async () => {
+            const isCurrentRoomConnection = () =>
+              !manualLeaveRef.current &&
+              activeRoomIdRef.current === creds.roomId &&
+              livekitRef.current === lk;
+            if (!isCurrentRoomConnection()) return;
             if (isMicOnRef.current) {
               try {
                 await lk.localParticipant.setMicrophoneEnabled(true);
+                if (!isCurrentRoomConnection()) return;
               } catch (err) {
+                if (!isCurrentRoomConnection()) return;
                 setIsMicOn(false);
                 sendEvent({ type: 'media:state', muted: true });
                 setMediaNotice(classifyMediaError(err, 'microphone', uiLangRef.current));
@@ -1260,6 +1267,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
                   selectedVideoInputIdRef.current || undefined,
                   'reconnected'
                 );
+                if (!isCurrentRoomConnection()) {
+                  if (localVideo) await lk.localParticipant.unpublishTrack(localVideo).catch(() => undefined);
+                  localVideo?.stop();
+                  return;
+                }
                 const mediaTrack = localVideo?.mediaStreamTrack ?? null;
                 if (!localVideo) throw new Error('camera_track_unavailable');
                 setLocalLiveKitVideoTrack(localVideo);
@@ -1268,6 +1280,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
                 setIsCameraOn(true);
                 sendEvent({ type: 'media:state', videoOn: true });
               } catch (err) {
+                if (!isCurrentRoomConnection()) return;
                 setIsCameraOn(false);
                 sendEvent({ type: 'media:state', videoOn: false });
                 setMediaNotice(classifyMediaError(err, 'camera', uiLangRef.current));
