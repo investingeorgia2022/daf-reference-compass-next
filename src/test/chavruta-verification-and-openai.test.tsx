@@ -20,6 +20,7 @@ import {
 } from "../server/hebrewCalendarVerifier";
 import { GeminiSettingsSection } from "../talmud/components/GeminiSettingsSection";
 import { OpenAiSettingsSection } from "../talmud/components/OpenAiSettingsSection";
+import { SettingsModal } from "../talmud/components/SettingsModal";
 import { Route as OpenAiAskRoute } from "../routes/api/talmud/openai-ask";
 import {
   OPENAI_BYOK_HEADER_NAME,
@@ -404,5 +405,33 @@ describe("OpenAI / ChatGPT BYOK key hygiene and Sefaria-verified router", () => 
       unmount();
       fetchSpy.mockRestore();
     }
+  });
+});
+
+
+describe("application settings OpenAI integration", () => {
+  it("exposes the OpenAI key and model controls in the main Settings modal", () => {
+    const { getByTestId } = render(
+      <SettingsModal
+        isOpen
+        onClose={vi.fn()}
+        settings={{
+          defaultShowAboveDaf: false,
+          defaultShowBelowDaf: false,
+          uiLang: "ka",
+        } as any}
+        onUpdateSettings={vi.fn()}
+        showAboveDaf={false}
+        onToggleAboveDaf={vi.fn()}
+        showBelowDaf={false}
+        onToggleBelowDaf={vi.fn()}
+        theme={"dark" as any}
+        onToggleTheme={vi.fn()}
+        isDark
+      />,
+    );
+
+    expect(getByTestId("openai-byok-key-input")).toBeTruthy();
+    expect(getByTestId("openai-byok-test-btn")).toBeTruthy();
   });
 });
