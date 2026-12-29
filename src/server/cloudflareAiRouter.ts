@@ -20,12 +20,13 @@ export async function runCloudflareAiCompletion(params: {
   binding: CloudflareAiBinding;
   model?: string | undefined;
   messages: Array<{ role: string; content: string }>;
+  maxTokens?: number | undefined;
 }): Promise<{ text: string; model: string }> {
   const model = params.model || CLOUDFLARE_TORAH_MODEL;
   const raw = await params.binding.run(model, {
     messages: params.messages,
     stream: false,
-    max_tokens: 2800,
+    max_tokens: params.maxTokens ?? 2800,
     temperature: 0.2,
   });
 
