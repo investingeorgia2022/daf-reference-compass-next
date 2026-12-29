@@ -72,6 +72,12 @@ export function isCurrentChavrutaRoomSocket(
   return activeSocket === closingSocket;
 }
 
+/** Bounded exponential backoff for recovering the Chavruta LiveKit transport. */
+export function getChavrutaLiveKitReconnectDelay(attempt: number): number {
+  const safeAttempt = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
+  return Math.min(1_000 * 2 ** Math.min(safeAttempt, 5), 30_000);
+}
+
 export interface ActiveRoomCredentials {
   roomId: string;
   inviteCode: string;
@@ -430,6 +436,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const wsRef = useRef<WebSocket | null>(null);
   const wsEverOpenedRef = useRef<boolean>(false);
   const livekitRef = useRef<LiveKitRoom | null>(null);
+  const isMicOnRef = useRef(isMicOn);
+  const isCameraOnRef = useRef(isCameraOn);
+  isMicOnRef.current = isMicOn;
+  isCameraOnRef.current = isCameraOn;
   const livekitConnectedRef = useRef<boolean>(false);
   const livekitConnectingPromiseRef = useRef<Promise<void> | null>(null);
   const livekitReconnectTimerRef = useRef<number | null>(null);
@@ -803,7 +813,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             livekitReconnectTimerRef.current !== null
           ) return;
           const attempt = livekitReconnectAttemptRef.current;
-          const delayMs = Math.min(1_000 * 2 ** attempt, 30_000);
+          const delayMs = getChavrutaLiveKitReconnectDelay(attempt);
           livekitReconnectAttemptRef.current = Math.min(attempt + 1, 5);
           logLk('warn', 'reconnect_scheduled', { roomId: creds.roomId, attempt: attempt + 1, delayMs });
           livekitReconnectTimerRef.current = window.setTimeout(() => {
@@ -823,7 +833,21 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           roomId: creds.roomId,
           participantId: creds.participantId,
         });
-        const tokenRes = await requestLiveKitToken(creds, fetch, uiLangRef.current);
+        let tokenRes: Awaited<ReturnType<typeof requestLiveKitToken>>;
+        try {
+          tokenRes = await requestLiveKitToken(creds, fetch, uiLangRef.current);
+        } catch (tokenErr) {
+          if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) return;
+          setLivekitConnected(false);
+          setLivekitConnecting(false);
+          setLivekitQuality('lost');
+          setMediaNotice(classifyLiveKitConnectError(tokenErr, uiLangRef.current));
+          logLk('warn', 'token_request_failed', {
+            name: tokenErr instanceof Error ? tokenErr.name : 'unknown',
+          });
+          scheduleReconnect();
+          return;
+        }
         if (manualLeaveRef.current || activeRoomIdRef.current !== creds.roomId) {
           setLivekitConnecting(false);
           return;
@@ -1221,6 +1245,39 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setLivekitConnected(true);
           setLivekitConnecting(false);
           syncAllRemotePublications();
+          // LiveKit normally restores published tracks itself, but explicitly
+          // re-assert the participant's intended media state after recovery.
+          void (async () => {
+            if (isMicOnRef.current) {
+              try {
+                await lk.localParticipant.setMicrophoneEnabled(true);
+              } catch (err) {
+                setIsMicOn(false);
+                sendEvent({ type: 'media:state', muted: true });
+                setMediaNotice(classifyMediaError(err, 'microphone', uiLangRef.current));
+              }
+            }
+            if (isCameraOnRef.current) {
+              try {
+                const localVideo = await enableAndPublishCamera(
+                  lk,
+                  selectedVideoInputIdRef.current || undefined,
+                  'reconnected'
+                );
+                const mediaTrack = localVideo?.mediaStreamTrack ?? null;
+                if (!localVideo) throw new Error('camera_track_unavailable');
+                setLocalLiveKitVideoTrack(localVideo);
+                setLocalVideoMuted(Boolean(mediaTrack?.muted));
+                setLocalVideoStream(mediaTrack ? new MediaStream([mediaTrack]) : null);
+                setIsCameraOn(true);
+                sendEvent({ type: 'media:state', videoOn: true });
+              } catch (err) {
+                setIsCameraOn(false);
+                sendEvent({ type: 'media:state', videoOn: false });
+                setMediaNotice(classifyMediaError(err, 'camera', uiLangRef.current));
+              }
+            }
+          })();
         });
         lk.on(RoomEvent.ParticipantConnected, (participant) => {
           logLk('info', 'participant_connected', { participantId: participant.identity });
