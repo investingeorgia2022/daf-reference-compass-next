@@ -2248,8 +2248,16 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       }
       return;
     }
-    setIsMicOn(next);
-    sendEvent({ type: 'media:state', muted: !next });
+    if (next) {
+      // Without a connected SFU there is no outgoing microphone transport. Do not
+      // advertise an enabled microphone when only the room signaling socket is alive.
+      setIsMicOn(false);
+      setMediaNotice(s.errPublishDenied);
+      sendEvent({ type: 'media:state', muted: true });
+      return;
+    }
+    setIsMicOn(false);
+    sendEvent({ type: 'media:state', muted: true });
   }, [
     ensurePlaybackQueue,
     isMicOn,
@@ -2332,7 +2340,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         localPreviewStreamRef.current = stream;
         setLocalVideoStream(stream);
         setIsCameraOn(true);
-        sendEvent({ type: 'media:state', videoOn: true });
+        // This is a local-only preview; the room has no video transport while
+        // LiveKit is disconnected, so keep the shared participant state truthful.
+        sendEvent({ type: 'media:state', videoOn: false });
         void refreshMediaDevices();
       } catch (err) {
         setMediaNotice(classifyMediaError(err, 'camera', uiLangRef.current));
