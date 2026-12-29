@@ -1,4 +1,8 @@
-import type { TorahAiLang, TorahStudyLevel } from '../features/torahAi/torahAiTypes';
+import {
+  normalizeTorahAiLang,
+  type TorahAiLang,
+  type TorahStudyLevel,
+} from '../features/torahAi/torahAiTypes';
 import {
   MAX_RESEARCH_AI_COMMENTS,
   MAX_RESEARCH_ARGUMENTS,
@@ -47,10 +51,16 @@ export interface HandleResearchEventParams {
     }
   >;
   session: ChavrutaResearchSession | undefined;
+  /** Optional getter returning the freshest room researchSession inside serialized commits. */
+  getCurrentSession?: () => ChavrutaResearchSession | undefined;
+  /** Optional per-room mutex runner to serialize researchSession state mutations. */
+  runSerialized?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** Optional per-room set preventing duplicate concurrent LLM calls for the same question id. */
+  inFlightQuestionIds?: Set<string>;
   actor: ResearchActor;
   settings: RoomSettings;
-  lang: TorahAiLang;
-  studyLevel: TorahStudyLevel;
+  lang: TorahAiLang | string;
+  studyLevel: TorahStudyLevel | 'scholar';
   folioLabel?: string | undefined;
   env?: unknown;
   engineDeps?: EngineExecutionDeps | undefined;
@@ -267,178 +277,226 @@ export async function handleChavrutaResearchEvent(
   params: HandleResearchEventParams,
 ): Promise<ChavrutaResearchSession> {
   const nowFn = params.now ?? (() => Date.now());
-  const now = nowFn();
-  const lang = params.lang;
-  let session = ensureResearchSession(params.session, now);
+  const lang: TorahAiLang = normalizeTorahAiLang(params.lang);
+  const studyLevel: TorahStudyLevel =
+    params.studyLevel === 'scholar' ? 'advanced' : params.studyLevel;
+  const getCurrent = params.getCurrentSession ?? (() => params.session);
+  const runSerialized = params.runSerialized ?? (<T,>(fn: () => Promise<T>) => fn());
+  const inFlightIds = params.inFlightQuestionIds;
 
   switch (params.event.type) {
     case 'research:set_role': {
-      if (!isModerator(params.actor.role)) {
-        params.onError('forbidden', RESEARCH_TEXT_ERRORS.forbiddenRole[lang]);
-        return session;
-      }
-      if (session.aiRole === params.event.role) {
-        params.onState(session);
-        return session;
-      }
-      session = bumpVersion(
-        {
-          ...session,
-          aiRole: params.event.role,
-          errorMessage: undefined,
-        },
-        now,
-      );
-      await params.onPersist(session);
-      params.onState(session);
-      return session;
-    }
-
-    case 'research:reset': {
-      if (!isModerator(params.actor.role)) {
-        params.onError('forbidden', RESEARCH_TEXT_ERRORS.forbiddenRole[lang]);
-        return session;
-      }
-      const next = createEmptyResearchSession(makeResearchSessionId(), now);
-      next.aiRole = session.aiRole;
-      next.version = Math.max(1, session.version) + 1;
-      await params.onPersist(next);
-      params.onState(next);
-      return next;
-    }
-
-    case 'research:add_argument': {
-      // Idempotency: ignore duplicate client retries with the same argument id.
-      if (session.participantArguments.some((a) => a.id === params.event.id)) {
-        return session;
-      }
-      // Strictly stamp verified participant identity from server session — never trust client payload.
-      const newArg: ChavrutaParticipantArgument = {
-        id: params.event.id,
-        participantId: params.actor.id,
-        participantName: params.actor.name,
-        text: params.event.text,
-        citedRefs: params.event.citedRefs ?? [],
-        createdAt: now,
-      };
-      session = bumpVersion(
-        {
-          ...session,
-          participantArguments: [...session.participantArguments, newArg].slice(
-            -MAX_RESEARCH_ARGUMENTS,
-          ),
-          errorMessage: undefined,
-        },
-        now,
-      );
-      await params.onPersist(session);
-      params.onState(session);
-      return session;
-    }
-
-    case 'research:evaluate_argument': {
-      if (!isModerator(params.actor.role) && !params.settings.allowParticipantAskRabbi) {
-        params.onError('rabbi_ask_restricted', RESEARCH_TEXT_ERRORS.askRestricted[lang]);
-        return session;
-      }
-      const targetIdx = session.participantArguments.findIndex(
-        (a) => a.id === params.event.argumentId,
-      );
-      if (targetIdx < 0) {
-        params.onError('not_found', RESEARCH_TEXT_ERRORS.argNotFound[lang]);
-        return session;
-      }
-      const target = session.participantArguments[targetIdx]!;
-      const evaluation = evaluateParticipantArgument({
-        argument: target,
-        sources: session.sources,
-        activeQuestion: session.activeQuestion,
-        lang,
-        role: session.aiRole,
-      });
-      const updatedArgs = [...session.participantArguments];
-      updatedArgs[targetIdx] = {
-        ...target,
-        status: evaluation.status,
-        criteria: evaluation.criteria,
-        evaluationNote: evaluation.evaluationNote,
-        supportingSourceIds: evaluation.supportingSourceIds,
-        contradictingSourceIds: evaluation.contradictingSourceIds,
-        evaluatedByRole: evaluation.evaluatedByRole,
-        evaluatedAt: evaluation.evaluatedAt,
-      };
-      session = bumpVersion(
-        {
-          ...session,
-          participantArguments: updatedArgs,
-          errorMessage: undefined,
-        },
-        nowFn(),
-      );
-      await params.onPersist(session);
-      params.onState(session);
-      return session;
-    }
-
-    case 'research:generate_report': {
-      if (!isModerator(params.actor.role)) {
-        params.onError('forbidden', RESEARCH_TEXT_ERRORS.forbiddenRole[lang]);
-        return session;
-      }
-      const report = buildChavrutaFinalReport({
-        session,
-        lang,
-        generatedByName: params.actor.name,
-        now,
-      });
-      session = bumpVersion(
-        {
-          ...session,
-          report,
-          errorMessage: undefined,
-        },
-        now,
-      );
-      await params.onPersist(session);
-      params.onState(session);
-      return session;
-    }
-
-    case 'research:submit_question': {
-      if (!isModerator(params.actor.role) && !params.settings.allowParticipantAskRabbi) {
-        params.onError('rabbi_ask_restricted', RESEARCH_TEXT_ERRORS.askRestricted[lang]);
-        return session;
-      }
-      // Idempotency: ignore duplicate submissions carrying the same question/comment ID.
-      if (session.aiComments.some((c) => c.id === params.event.id)) {
-        return session;
-      }
-
-      const provider = resolveProviderForChavruta(params.event.userApiKey, params.env);
-      if (provider.provider === 'none' && !params.engineDeps?.generateText) {
-        const msg = RESEARCH_TEXT_ERRORS.missingProvider[lang];
+      const targetRole = params.event.role;
+      return runSerialized(async () => {
+        const now = nowFn();
+        let session = ensureResearchSession(getCurrent(), now);
+        if (!isModerator(params.actor.role)) {
+          params.onError('forbidden', RESEARCH_TEXT_ERRORS.forbiddenRole[lang]);
+          return session;
+        }
+        if (session.aiRole === targetRole) {
+          params.onState(session);
+          return session;
+        }
         session = bumpVersion(
           {
             ...session,
-            status: 'error',
-            errorMessage: msg,
+            aiRole: targetRole,
+            errorMessage: undefined,
           },
           now,
         );
         await params.onPersist(session);
-        params.onStatus('error', params.event.text, msg);
-        params.onError('missing_provider', msg);
         params.onState(session);
         return session;
+      });
+    }
+
+    case 'research:reset': {
+      return runSerialized(async () => {
+        const now = nowFn();
+        const session = ensureResearchSession(getCurrent(), now);
+        if (!isModerator(params.actor.role)) {
+          params.onError('forbidden', RESEARCH_TEXT_ERRORS.forbiddenRole[lang]);
+          return session;
+        }
+        const next = createEmptyResearchSession(makeResearchSessionId(), now);
+        next.aiRole = session.aiRole;
+        next.version = Math.max(1, session.version) + 1;
+        await params.onPersist(next);
+        params.onState(next);
+        return next;
+      });
+    }
+
+    case 'research:add_argument': {
+      const argEvent = params.event;
+      return runSerialized(async () => {
+        const now = nowFn();
+        let session = ensureResearchSession(getCurrent(), now);
+        // Idempotency: ignore duplicate client retries with the same argument id.
+        if (session.participantArguments.some((a) => a.id === argEvent.id)) {
+          return session;
+        }
+        // Strictly stamp verified participant identity from server session — never trust client payload.
+        const newArg: ChavrutaParticipantArgument = {
+          id: argEvent.id,
+          participantId: params.actor.id,
+          participantName: params.actor.name,
+          text: argEvent.text,
+          citedRefs: argEvent.citedRefs ?? [],
+          createdAt: now,
+        };
+        session = bumpVersion(
+          {
+            ...session,
+            participantArguments: [...session.participantArguments, newArg].slice(
+              -MAX_RESEARCH_ARGUMENTS,
+            ),
+            errorMessage: undefined,
+          },
+          now,
+        );
+        await params.onPersist(session);
+        params.onState(session);
+        return session;
+      });
+    }
+
+    case 'research:evaluate_argument': {
+      const evalEvent = params.event;
+      return runSerialized(async () => {
+        const now = nowFn();
+        let session = ensureResearchSession(getCurrent(), now);
+        if (!isModerator(params.actor.role) && !params.settings.allowParticipantAskRabbi) {
+          params.onError('rabbi_ask_restricted', RESEARCH_TEXT_ERRORS.askRestricted[lang]);
+          return session;
+        }
+        const targetIdx = session.participantArguments.findIndex(
+          (a) => a.id === evalEvent.argumentId,
+        );
+        if (targetIdx < 0) {
+          params.onError('not_found', RESEARCH_TEXT_ERRORS.argNotFound[lang]);
+          return session;
+        }
+        const target = session.participantArguments[targetIdx]!;
+        const evaluation = evaluateParticipantArgument({
+          argument: target,
+          sources: session.sources,
+          activeQuestion: session.activeQuestion,
+          lang,
+          role: session.aiRole,
+        });
+        const updatedArgs = [...session.participantArguments];
+        updatedArgs[targetIdx] = {
+          ...target,
+          status: evaluation.status,
+          criteria: evaluation.criteria,
+          evaluationNote: evaluation.evaluationNote,
+          supportingSourceIds: evaluation.supportingSourceIds,
+          contradictingSourceIds: evaluation.contradictingSourceIds,
+          evaluatedByRole: evaluation.evaluatedByRole,
+          evaluatedAt: evaluation.evaluatedAt,
+        };
+        session = bumpVersion(
+          {
+            ...session,
+            participantArguments: updatedArgs,
+            errorMessage: undefined,
+          },
+          nowFn(),
+        );
+        await params.onPersist(session);
+        params.onState(session);
+        return session;
+      });
+    }
+
+    case 'research:generate_report': {
+      return runSerialized(async () => {
+        const now = nowFn();
+        let session = ensureResearchSession(getCurrent(), now);
+        if (!isModerator(params.actor.role)) {
+          params.onError('forbidden', RESEARCH_TEXT_ERRORS.forbiddenRole[lang]);
+          return session;
+        }
+        const report = buildChavrutaFinalReport({
+          session,
+          lang,
+          generatedByName: params.actor.name,
+          now,
+        });
+        session = bumpVersion(
+          {
+            ...session,
+            report,
+            errorMessage: undefined,
+          },
+          now,
+        );
+        await params.onPersist(session);
+        params.onState(session);
+        return session;
+      });
+    }
+
+    case 'research:submit_question': {
+      const qEvent = params.event;
+      // Serialized admission check prevents duplicate concurrent LLM calls for the same id
+      // and ensures missing-provider errors commit atomically on the latest state.
+      const admission = await runSerialized(async (): Promise<{
+        proceed: boolean;
+        snapshot: ChavrutaResearchSession;
+      }> => {
+        const now = nowFn();
+        const current = ensureResearchSession(getCurrent(), now);
+        if (!isModerator(params.actor.role) && !params.settings.allowParticipantAskRabbi) {
+          params.onError('rabbi_ask_restricted', RESEARCH_TEXT_ERRORS.askRestricted[lang]);
+          return { proceed: false, snapshot: current };
+        }
+        if (
+          current.aiComments.some((c) => c.id === qEvent.id) ||
+          inFlightIds?.has(qEvent.id)
+        ) {
+          return { proceed: false, snapshot: current };
+        }
+        const providerCheck = resolveProviderForChavruta(qEvent.userApiKey, params.env);
+        if (providerCheck.provider === 'none' && !params.engineDeps?.generateText) {
+          const msg = RESEARCH_TEXT_ERRORS.missingProvider[lang];
+          const errored = bumpVersion(
+            {
+              ...current,
+              status: 'error',
+              errorMessage: msg,
+            },
+            now,
+          );
+          await params.onPersist(errored);
+          params.onStatus('error', qEvent.text, msg);
+          params.onError('missing_provider', msg);
+          params.onState(errored);
+          return { proceed: false, snapshot: errored };
+        }
+        inFlightIds?.add(qEvent.id);
+        if (!getCurrent()?.sessionId) {
+          await params.onPersist(current);
+        }
+        return { proceed: true, snapshot: current };
+      });
+
+      if (!admission.proceed) {
+        return admission.snapshot;
       }
 
-      const priorSession = session;
+      const priorSession = admission.snapshot;
+      const provider = resolveProviderForChavruta(qEvent.userApiKey, params.env);
+
       try {
         const result = await executeTorahIntelligenceResearch({
-          question: params.event.text,
+          question: qEvent.text,
           lang,
           scope: 'halacha',
-          studyLevel: params.studyLevel,
+          studyLevel,
           history: priorSession.history,
           provider,
           chavrutaRole: priorSession.aiRole,
@@ -446,34 +504,44 @@ export async function handleChavrutaResearchEvent(
           activeFolioLabel: params.folioLabel,
           runtimeEnv: params.env,
           onStatus: (stage) => {
-            params.onStatus(stage, params.event.text);
+            // Do not broadcast stale progress stages after a reset replaced the session.
+            const live = getCurrent();
+            if (live && live.sessionId !== priorSession.sessionId) return;
+            params.onStatus(stage, qEvent.text);
           },
           deps: params.engineDeps,
         });
 
         const answerText = (result.answer.answer || '').trim();
         if (!answerText) {
-          const msg = RESEARCH_TEXT_ERRORS.emptyResult[lang];
-          session = bumpVersion(
-            {
-              ...priorSession,
-              status: 'error',
-              errorMessage: msg,
-            },
-            nowFn(),
-          );
-          await params.onPersist(session);
-          params.onStatus('error', params.event.text, msg);
-          params.onError('empty_response', msg);
-          params.onState(session);
-          return session;
+          return runSerialized(async () => {
+            const now = nowFn();
+            const latest = ensureResearchSession(getCurrent(), now);
+            if (latest.sessionId !== priorSession.sessionId) {
+              return latest;
+            }
+            const msg = RESEARCH_TEXT_ERRORS.emptyResult[lang];
+            const errored = bumpVersion(
+              {
+                ...latest,
+                status: 'error',
+                errorMessage: msg,
+              },
+              now,
+            );
+            await params.onPersist(errored);
+            params.onStatus('error', qEvent.text, msg);
+            params.onError('empty_response', msg);
+            params.onState(errored);
+            return errored;
+          });
         }
 
         const completedAt = nowFn();
         const newComment: ChavrutaAiComment = {
-          id: params.event.id,
+          id: qEvent.id,
           role: priorSession.aiRole,
-          question: params.event.text,
+          question: qEvent.text,
           text: answerText.slice(0, 4000),
           archetype: result.plan.archetype,
           depth: result.plan.depth,
@@ -483,13 +551,6 @@ export async function handleChavrutaResearchEvent(
           sourceIds: result.boardSources.map((s) => s.sourceId),
           timestamp: completedAt,
         };
-
-        // Atomic commit: update sources, opinions, history, and aiComments ONLY after full validation succeeds.
-        const nextHistory = [
-          ...priorSession.history,
-          { role: 'user' as const, content: params.event.text.slice(0, 2200) },
-          { role: 'assistant' as const, content: answerText.slice(0, 2200) },
-        ].slice(-MAX_RESEARCH_HISTORY);
 
         const pendingVerifications = new Set<string>();
         for (const s of result.boardSources) {
@@ -503,8 +564,8 @@ export async function handleChavrutaResearchEvent(
             pendingVerifications.add(pv);
           }
         }
-        if (result.answer.pendingVerification) {
-          for (const pv of result.answer.pendingVerification) {
+        if (result.answer.pendingVerifications) {
+          for (const pv of result.answer.pendingVerifications) {
             pendingVerifications.add(pv);
           }
         }
@@ -529,16 +590,32 @@ export async function handleChavrutaResearchEvent(
                   : 'Clarify missing facts and consult a qualified rabbi if needed.'
               : undefined);
 
-        session = bumpVersion(
-          {
-            ...priorSession,
+        // Serialized atomic commit onto LATEST state:
+        // - Discards stale AI output if `research:reset` replaced `sessionId` while in flight.
+        // - Preserves concurrent participantArguments, aiRole, and report updates.
+        return runSerialized(async () => {
+          const latest = ensureResearchSession(getCurrent(), completedAt);
+          if (latest.sessionId !== priorSession.sessionId) {
+            return latest;
+          }
+          if (latest.aiComments.some((c) => c.id === qEvent.id)) {
+            return latest;
+          }
+          const nextHistory = [
+            ...latest.history,
+            { role: 'user' as const, content: qEvent.text.slice(0, 2200) },
+            { role: 'assistant' as const, content: answerText.slice(0, 2200) },
+          ].slice(-MAX_RESEARCH_HISTORY);
+
+          const committed: ChavrutaResearchSession = {
+            ...latest,
             status: 'ready',
-            activeQuestion: params.event.text,
+            activeQuestion: qEvent.text,
             archetype: result.plan.archetype,
             depth: result.plan.depth,
             sources: result.boardSources.slice(0, MAX_RESEARCH_SOURCES),
-            opinions: result.answer.traditionComparison,
-            aiComments: [...priorSession.aiComments, newComment].slice(-MAX_RESEARCH_AI_COMMENTS),
+            opinions: result.answer.opinions,
+            aiComments: [...latest.aiComments, newComment].slice(-MAX_RESEARCH_AI_COMMENTS),
             history: nextHistory,
             missingFacts,
             pendingVerifications: Array.from(pendingVerifications).slice(0, 12),
@@ -546,34 +623,44 @@ export async function handleChavrutaResearchEvent(
             practicalOutcome: result.answer.practicalOutcome,
             nextStep,
             errorMessage: undefined,
-          },
-          completedAt,
-        );
+            updatedAt: completedAt,
+            version: Math.max(1, latest.version, priorSession.version) + 1,
+          };
 
-        await params.onPersist(session);
-        params.onStatus('ready', params.event.text);
-        params.onState(session);
-        return session;
+          await params.onPersist(committed);
+          params.onStatus('ready', qEvent.text);
+          params.onState(committed);
+          return committed;
+        });
       } catch (err) {
         // Redact raw upstream errors — never leak keys or stack traces; keep prior history untouched.
         console.error(
           '[chavruta-research] Engine failure:',
           err instanceof Error ? err.name : 'unknown',
         );
-        const msg = RESEARCH_TEXT_ERRORS.researchFailed[lang];
-        session = bumpVersion(
-          {
-            ...priorSession,
-            status: 'error',
-            errorMessage: msg,
-          },
-          nowFn(),
-        );
-        await params.onPersist(session);
-        params.onStatus('error', params.event.text, msg);
-        params.onError('research_failed', msg);
-        params.onState(session);
-        return session;
+        return runSerialized(async () => {
+          const now = nowFn();
+          const latest = ensureResearchSession(getCurrent(), now);
+          if (latest.sessionId !== priorSession.sessionId) {
+            return latest;
+          }
+          const msg = RESEARCH_TEXT_ERRORS.researchFailed[lang];
+          const errored = bumpVersion(
+            {
+              ...latest,
+              status: 'error',
+              errorMessage: msg,
+            },
+            now,
+          );
+          await params.onPersist(errored);
+          params.onStatus('error', qEvent.text, msg);
+          params.onError('research_failed', msg);
+          params.onState(errored);
+          return errored;
+        });
+      } finally {
+        inFlightIds?.delete(qEvent.id);
       }
     }
   }

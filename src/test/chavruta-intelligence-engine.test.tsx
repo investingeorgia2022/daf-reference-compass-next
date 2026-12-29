@@ -31,6 +31,7 @@ import {
   verifyEngineSources,
 } from '@/server/torahIntelligenceEngine';
 import { handleChavrutaResearchEvent } from '@/server/chavrutaResearchController';
+import { createChavrutaRoomHub, type RoomSocketAdapter } from '@/server/chavrutaRoomHub';
 
 function makePrimaryTevilatSource(): RetrievedTorahSource {
   return {
@@ -679,5 +680,444 @@ describe('Chavruta Live ↔ Torah Intelligence Engine integration', () => {
       />,
     );
     expect(screen.getByText('Shared Research Board')).toBeInTheDocument();
+    // Drawer must render above room modal overlays (z-[430]/z-[455]/z-[460]) matching ContextDrawer/VisualStudio.
+    expect(screen.getByTestId('chavruta-research-board-drawer').className).toContain('z-[999]');
+  });
+
+  const makeMockDeps = (overrides: { generateText: () => Promise<string> }) => ({
+    fallbackDeps: {
+      translateVariants: async () => ['טבילת כלים יורה דעה'],
+      retrieve: async () => ({
+        sources: [makePrimaryTevilatSource(), makeOfflineResponsaSource()],
+        pgvectorCount: 0,
+        sefariaCount: 1,
+        usedFallback: true,
+      }),
+    },
+    generateText: overrides.generateText,
+  });
+
+  it('13. Concurrency: parallel arguments preserve both entries with strictly monotonic versions', async () => {
+    let current: ChavrutaResearchSession | undefined = createEmptyResearchSession('crs_conc_1', 1000);
+    let queue: Promise<void> = Promise.resolve();
+    const runSerialized = <T,>(fn: () => Promise<T>): Promise<T> => {
+      const next = queue.then(fn, fn);
+      queue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
+    const versions: number[] = [];
+    const settings = {
+      allowSelfUnmute: true,
+      allowParticipantAskRabbi: true,
+      allowParticipantScreenShare: false,
+      isLocked: false,
+    };
+
+    const p1 = handleChavrutaResearchEvent({
+      event: { type: 'research:add_argument', id: 'arg_host', text: 'მასპინძლის არგუმენტი' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      actor: { id: 'host_1', name: 'Host', role: 'host' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      onState: (next) => {
+        versions.push(next.version);
+      },
+      onStatus: () => {},
+      onPersist: async (next) => {
+        await new Promise((r) => setTimeout(r, 15));
+        current = next;
+      },
+      onError: () => {},
+    });
+
+    const p2 = handleChavrutaResearchEvent({
+      event: { type: 'research:add_argument', id: 'arg_part', text: 'მონაწილის არგუმენტი' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      actor: { id: 'part_2', name: 'Learner B', role: 'participant' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      onState: (next) => {
+        versions.push(next.version);
+      },
+      onStatus: () => {},
+      onPersist: async (next) => {
+        await new Promise((r) => setTimeout(r, 5));
+        current = next;
+      },
+      onError: () => {},
+    });
+
+    await Promise.all([p1, p2]);
+    expect(current?.participantArguments).toHaveLength(2);
+    expect(current?.participantArguments.map((a) => a.id).sort()).toEqual(['arg_host', 'arg_part']);
+    expect(versions).toHaveLength(2);
+    expect(versions[1]!).toBeGreaterThan(versions[0]!);
+  });
+
+  it('14. Concurrency: in-flight AI completion preserves concurrent argument and role updates', async () => {
+    let current: ChavrutaResearchSession | undefined = createEmptyResearchSession('crs_conc_2', 1000);
+    let queue: Promise<void> = Promise.resolve();
+    const inFlightQuestionIds = new Set<string>();
+    const runSerialized = <T,>(fn: () => Promise<T>): Promise<T> => {
+      const next = queue.then(fn, fn);
+      queue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
+    const settings = {
+      allowSelfUnmute: true,
+      allowParticipantAskRabbi: true,
+      allowParticipantScreenShare: false,
+      isLocked: false,
+    };
+
+    let resolveLlm!: (val: string) => void;
+    const llmStarted = new Promise<void>((resolve) => {
+      // resolved inside generateText
+      setTimeout(resolve, 0);
+    });
+    const deps = makeMockDeps({
+      generateText: async () =>
+        new Promise<string>((resolve) => {
+          resolveLlm = resolve;
+        }),
+    });
+
+    const aiPromise = handleChavrutaResearchEvent({
+      event: { type: 'research:submit_question', id: 'q_slow', text: 'ტვილას წესი' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      inFlightQuestionIds,
+      actor: { id: 'host_1', name: 'Host', role: 'host' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      engineDeps: deps,
+      onState: () => {},
+      onStatus: () => {},
+      onPersist: async (next) => {
+        current = next;
+      },
+      onError: () => {},
+    });
+
+    await llmStarted;
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Concurrent updates while AI call is in flight
+    await handleChavrutaResearchEvent({
+      event: { type: 'research:set_role', role: 'moderator' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      actor: { id: 'host_1', name: 'Host', role: 'host' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      onState: () => {},
+      onStatus: () => {},
+      onPersist: async (next) => {
+        current = next;
+      },
+      onError: () => {},
+    });
+    await handleChavrutaResearchEvent({
+      event: { type: 'research:add_argument', id: 'arg_mid', text: 'მსვლელობისას დამატებული არგუმენტი' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      actor: { id: 'part_2', name: 'Learner B', role: 'participant' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      onState: () => {},
+      onStatus: () => {},
+      onPersist: async (next) => {
+        current = next;
+      },
+      onError: () => {},
+    });
+
+    resolveLlm('შულხან არუხი, იორე დეა 120:1 [S1] — დადასტურებული პასუხი.');
+    await aiPromise;
+
+    expect(current?.aiRole).toBe('moderator');
+    expect(current?.participantArguments.map((a) => a.id)).toEqual(['arg_mid']);
+    expect(current?.aiComments.map((c) => c.id)).toEqual(['q_slow']);
+    expect(inFlightQuestionIds.size).toBe(0);
+  });
+
+  it('15. Concurrency: reset while AI is in flight discards stale answer and keeps clean session', async () => {
+    let current: ChavrutaResearchSession | undefined = createEmptyResearchSession('crs_before_reset', 1000);
+    let queue: Promise<void> = Promise.resolve();
+    const inFlightQuestionIds = new Set<string>();
+    const runSerialized = <T,>(fn: () => Promise<T>): Promise<T> => {
+      const next = queue.then(fn, fn);
+      queue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
+    const settings = {
+      allowSelfUnmute: true,
+      allowParticipantAskRabbi: true,
+      allowParticipantScreenShare: false,
+      isLocked: false,
+    };
+
+    let resolveLlm!: (val: string) => void;
+    const deps = makeMockDeps({
+      generateText: async () =>
+        new Promise<string>((resolve) => {
+          resolveLlm = resolve;
+        }),
+    });
+
+    const staleAi = handleChavrutaResearchEvent({
+      event: { type: 'research:submit_question', id: 'q_stale', text: 'ძველი კითხვა' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      inFlightQuestionIds,
+      actor: { id: 'host_1', name: 'Host', role: 'host' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      engineDeps: deps,
+      onState: () => {},
+      onStatus: () => {},
+      onPersist: async (next) => {
+        current = next;
+      },
+      onError: () => {},
+    });
+
+    await new Promise((r) => setTimeout(r, 15));
+
+    await handleChavrutaResearchEvent({
+      event: { type: 'research:reset' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      actor: { id: 'host_1', name: 'Host', role: 'host' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      onState: () => {},
+      onStatus: () => {},
+      onPersist: async (next) => {
+        current = next;
+      },
+      onError: () => {},
+    });
+
+    const resetSessionId = current?.sessionId;
+    expect(resetSessionId).not.toBe('crs_before_reset');
+
+    resolveLlm('ეს პასუხი არ უნდა ჩაიწეროს [S1].');
+    await staleAi;
+
+    expect(current?.sessionId).toBe(resetSessionId);
+    expect(current?.aiComments).toHaveLength(0);
+    expect(current?.sources).toHaveLength(0);
+    expect(current?.activeQuestion).toBe('');
+  });
+
+  it('16. Concurrency: duplicate concurrent submit_question invokes LLM only once', async () => {
+    let current: ChavrutaResearchSession | undefined = createEmptyResearchSession('crs_dedupe', 1000);
+    let queue: Promise<void> = Promise.resolve();
+    const inFlightQuestionIds = new Set<string>();
+    const runSerialized = <T,>(fn: () => Promise<T>): Promise<T> => {
+      const next = queue.then(fn, fn);
+      queue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
+    const settings = {
+      allowSelfUnmute: true,
+      allowParticipantAskRabbi: true,
+      allowParticipantScreenShare: false,
+      isLocked: false,
+    };
+
+    const generateText = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+      return 'პასუხი ერთხელ [S1].';
+    });
+    const deps = makeMockDeps({ generateText });
+
+    const callA = handleChavrutaResearchEvent({
+      event: { type: 'research:submit_question', id: 'q_dup', text: 'დუბლირებული კითხვა' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      inFlightQuestionIds,
+      actor: { id: 'host_1', name: 'Host', role: 'host' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      engineDeps: deps,
+      onState: () => {},
+      onStatus: () => {},
+      onPersist: async (next) => {
+        current = next;
+      },
+      onError: () => {},
+    });
+    const callB = handleChavrutaResearchEvent({
+      event: { type: 'research:submit_question', id: 'q_dup', text: 'დუბლირებული კითხვა' },
+      session: current,
+      getCurrentSession: () => current,
+      runSerialized,
+      inFlightQuestionIds,
+      actor: { id: 'host_1', name: 'Host', role: 'host' },
+      settings,
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      engineDeps: deps,
+      onState: () => {},
+      onStatus: () => {},
+      onPersist: async (next) => {
+        current = next;
+      },
+      onError: () => {},
+    });
+
+    await Promise.all([callA, callB]);
+    expect(generateText).toHaveBeenCalledTimes(1);
+    expect(current?.aiComments).toHaveLength(1);
+  });
+
+  it('17. ChavrutaRoomHub serializes research events, syncs all peers, and never leaks userApiKey', async () => {
+    const store = new InMemoryRoomStore();
+    let resolveLlm!: (val: string) => void;
+    let markLlmStarted!: () => void;
+    const llmStarted = new Promise<void>((resolve) => {
+      markLlmStarted = resolve;
+    });
+    const deps = makeMockDeps({
+      generateText: async () => {
+        markLlmStarted();
+        return new Promise<string>((resolve) => {
+          resolveLlm = resolve;
+        });
+      },
+    });
+    const hub = createChavrutaRoomHub({ store, researchEngineDeps: deps });
+
+    const created = await hub.createRoom({
+      title: 'Hub Concurrency Room',
+      displayName: 'Host Rabbi',
+      visibility: 'private',
+      lang: 'ka',
+      studyLevel: 'intermediate',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const joined = await hub.joinRoom({
+      roomIdOrCode: created.data.room.id,
+      displayName: 'Learner B',
+    });
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    const makeHubSocket = () => {
+      let onMsg: ((raw: string) => void) | null = null;
+      let onCloseFn: (() => void) | null = null;
+      const sentRaw: string[] = [];
+      const adapter: RoomSocketAdapter = {
+        send: (raw) => sentRaw.push(raw),
+        close: () => onCloseFn?.(),
+        onMessage: (h) => {
+          onMsg = h;
+        },
+        onClose: (h) => {
+          onCloseFn = h;
+        },
+      };
+      return {
+        adapter,
+        sentRaw,
+        sent: () => sentRaw.map((r) => JSON.parse(r) as Record<string, unknown>),
+        emit: (payload: Record<string, unknown>) => onMsg?.(JSON.stringify(payload)),
+      };
+    };
+
+    const hostSock = makeHubSocket();
+    const partSock = makeHubSocket();
+    hub.attachSocket(hostSock.adapter, {
+      roomId: created.data.room.id,
+      participantId: created.data.participantId,
+      token: created.data.participantToken,
+    });
+    hub.attachSocket(partSock.adapter, {
+      roomId: joined.data.room.id,
+      participantId: joined.data.participantId,
+      token: joined.data.participantToken,
+    });
+
+    const fakeSecretKey = 'AIzaSyFakeSecretNeverBroadcast123456';
+    hostSock.emit({
+      type: 'research:submit_question',
+      id: 'q_hub_1',
+      text: 'შულხან არუხი ტვილაზე',
+      userApiKey: fakeSecretKey,
+    });
+    await llmStarted;
+
+    // Concurrent updates from both participants while AI is in flight
+    partSock.emit({ type: 'research:add_argument', id: 'arg_hub_b', text: 'მონაწილის ხედვა' });
+    hostSock.emit({ type: 'research:set_role', role: 'teacher' });
+    await vi.waitFor(() => {
+      const latest = hostSock
+        .sent()
+        .findLast((m) => m['type'] === 'research:state')?.['session'] as ChavrutaResearchSession | undefined;
+      expect(latest?.aiRole).toBe('teacher');
+      expect(latest?.participantArguments.map((a) => a.id)).toEqual(['arg_hub_b']);
+    });
+
+    resolveLlm('დასტური შულხან არუხი 120:1 [S1].');
+    await vi.waitFor(() => {
+      const latest = hostSock
+        .sent()
+        .findLast((m) => m['type'] === 'research:state')?.['session'] as ChavrutaResearchSession | undefined;
+      expect(latest?.aiComments.map((c) => c.id)).toEqual(['q_hub_1']);
+    });
+
+    const hostFinal = hostSock
+      .sent()
+      .findLast((m) => m['type'] === 'research:state')?.['session'] as ChavrutaResearchSession;
+    const partFinal = partSock
+      .sent()
+      .findLast((m) => m['type'] === 'research:state')?.['session'] as ChavrutaResearchSession;
+
+    expect(hostFinal?.aiRole).toBe('teacher');
+    expect(hostFinal?.participantArguments.map((a) => a.id)).toEqual(['arg_hub_b']);
+    expect(hostFinal?.aiComments.map((c) => c.id)).toEqual(['q_hub_1']);
+    expect(partFinal?.version).toBe(hostFinal?.version);
+    expect(partFinal?.aiComments.map((c) => c.id)).toEqual(['q_hub_1']);
+
+    // Verify userApiKey NEVER appears in any broadcast or persisted state
+    expect(hostSock.sentRaw.join('')).not.toContain(fakeSecretKey);
+    expect(partSock.sentRaw.join('')).not.toContain(fakeSecretKey);
+    const persisted = await store.getRoomById(created.data.room.id);
+    expect(JSON.stringify(persisted?.room.researchSession ?? {})).not.toContain(fakeSecretKey);
+    expect(persisted?.room.researchSession?.participantArguments.map((a) => a.id)).toEqual(['arg_hub_b']);
   });
 });

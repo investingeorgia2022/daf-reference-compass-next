@@ -18,6 +18,8 @@ import {
 import { SEDARIM, TRACTATES } from "@/talmud/data/tractates";
 import { askJson, type AiCtx } from "./talmudAi";
 
+const HEBREW_ONLY_PIPELINE_VERSION = "hebrew_only_v1";
+
 const SEFARIA_SEARCH_URL = "https://www.sefaria.org/api/search-wrapper";
 const SEFARIA_TEXTS_BASE = "https://www.sefaria.org/api/texts/";
 
@@ -338,7 +340,7 @@ export async function executeShasSearch(
     };
   }
 
-  const cacheKey = JSON.stringify(req);
+  const cacheKey = `${HEBREW_ONLY_PIPELINE_VERSION}::${JSON.stringify(req)}`;
   const cached = searchCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.value;

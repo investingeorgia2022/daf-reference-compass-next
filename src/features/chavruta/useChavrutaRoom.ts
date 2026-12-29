@@ -1631,8 +1631,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         case 'research:status':
           setResearchStatus(event.status);
           if (event.errorMessage) {
+            const errMsg = event.errorMessage;
             setResearchSession((prev) =>
-              prev ? { ...prev, status: event.status, errorMessage: event.errorMessage } : prev,
+              prev ? { ...prev, status: event.status, errorMessage: errMsg } : prev,
             );
           }
           break;

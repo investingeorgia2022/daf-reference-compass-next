@@ -145,6 +145,8 @@ interface InternalRoom {
   rabbiState: RoomRabbiState;
   rabbiHandle: InternalRabbiHandle | null;
   researchSession?: ChavrutaResearchSession | undefined;
+  researchQueue?: Promise<void> | undefined;
+  inFlightResearchIds?: Set<string> | undefined;
   creatorTokenHash?: string | undefined;
   createdAt: number;
   updatedAt: number;
@@ -698,6 +700,18 @@ class ChavrutaRoomHub {
       existing.settings = { ...bundle.room.settings };
       existing.syncedDaf = { ...bundle.room.syncedDaf };
       existing.creatorTokenHash = existing.creatorTokenHash ?? bundle.room.creatorTokenHash;
+      const localRs = sanitizeResearchSession(existing.researchSession);
+      const persistedRs = sanitizeResearchSession(bundle.room.researchSession);
+      const mergedRs =
+        localRs && persistedRs
+          ? localRs.version > persistedRs.version ||
+            (localRs.version === persistedRs.version && localRs.updatedAt >= persistedRs.updatedAt)
+            ? localRs
+            : persistedRs
+          : localRs ?? persistedRs;
+      if (mergedRs) {
+        existing.researchSession = mergedRs;
+      }
       existing.updatedAt = Math.max(existing.updatedAt, bundle.room.updatedAt);
       existing.expiresAt = Math.max(existing.expiresAt, bundle.room.expiresAt);
       existing.closedAt = bundle.room.closedAt;
@@ -3251,9 +3265,22 @@ class ChavrutaRoomHub {
       case 'research:evaluate_argument':
       case 'research:generate_report':
       case 'research:reset': {
+        const inFlightQuestionIds = (room.inFlightResearchIds ??= new Set<string>());
+        const runSerialized = <T,>(fn: () => Promise<T>): Promise<T> => {
+          const prev = room.researchQueue ?? Promise.resolve();
+          const next = prev.then(fn, fn);
+          room.researchQueue = next.then(
+            () => undefined,
+            () => undefined,
+          );
+          return next;
+        };
         void handleChavrutaResearchEvent({
           event: ev,
           session: room.researchSession,
+          getCurrentSession: () => room.researchSession,
+          runSerialized,
+          inFlightQuestionIds,
           actor: { id: actor.id, name: actor.name, role: actor.role },
           settings: room.settings,
           lang: room.lang,

@@ -561,6 +561,8 @@ export class ChavrutaRoomDurableObject {
   private readonly socketConnectedAt = new Map<string, number>();
   private readonly recentlyRemovedIds = new Map<string, number>();
   private rabbiHandle: ActiveRabbiHandle | null = null;
+  private researchQueue: Promise<void> = Promise.resolve();
+  private readonly inFlightResearchIds = new Set<string>();
   private loadedFromStorage = false;
   private lastStoreSyncAt = 0;
 
@@ -1773,9 +1775,20 @@ export class ChavrutaRoomDurableObject {
       case 'research:evaluate_argument':
       case 'research:generate_report':
       case 'research:reset': {
+        const runSerialized = <T,>(fn: () => Promise<T>): Promise<T> => {
+          const next = this.researchQueue.then(fn, fn);
+          this.researchQueue = next.then(
+            () => undefined,
+            () => undefined,
+          );
+          return next;
+        };
         await handleChavrutaResearchEvent({
           event: ev,
           session: state.researchSession,
+          getCurrentSession: () => state.researchSession,
+          runSerialized,
+          inFlightQuestionIds: this.inFlightResearchIds,
           actor: { id: actor.id, name: actor.name, role: actor.role },
           settings: state.settings,
           lang: state.lang,

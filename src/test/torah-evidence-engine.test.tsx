@@ -63,13 +63,13 @@ describe('Georgian Mtavruli script detection & Sefaria retrieval', () => {
     expect(catalogHasGeorgianScript('Ღვინის ბოთლი')).toBe(true);
     expect(hasGeorgianScript('Ტვილათ ქელიმი')).toBe(true);
     expect(hasGeorgianScript('English only')).toBe(false);
-    expect(matchGeorgianConceptQuery('Ღვინის ბოთლის ტვილა')).toBe('Yoreh Deah 120 tevilat keilim');
+    expect(matchGeorgianConceptQuery('Ღვინის ბოთლის ტვილა')).toBe('טבילת כלים יורה דעה קכ');
   });
 
   it('maps standalone Georgian Case B fruit-storage prompt to Yoreh Deah 120', () => {
     const q =
       'თუ ვიყენებ ჭურჭელს მხოლოდ ხილის დასადებად და არ ვიყენებ ამ ჭურჭელს მაგიდაზე მისატანად, მხოლოდ მასზე ხილს ვდებ ცალკე';
-    expect(matchGeorgianConceptQuery(q)).toBe('Yoreh Deah 120 tevilat keilim');
+    expect(matchGeorgianConceptQuery(q)).toBe('טבילת כלים יורה דעה קכ');
   });
 });
 

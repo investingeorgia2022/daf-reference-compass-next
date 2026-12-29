@@ -563,12 +563,35 @@ export interface TorahKnowledgeNode {
   relatedIds: string[];
 }
 
+export interface TorahSseRetrievalDiagnostics {
+  pipelineVersion: string;
+  originalQueryLanguage: 'he' | 'ka' | 'en' | 'ru' | 'mixed' | 'other';
+  translationStatus:
+    | 'native_hebrew'
+    | 'translated'
+    | 'concept_mapped'
+    | 'ref_only'
+    | 'invalid'
+    | 'unavailable';
+  hebrewVariantsCount: number;
+  normalizedHebrewQuery?: string | undefined;
+  canonicalRefsCount: number;
+  sefariaHebrewSearchStatus: string;
+  pgvectorHebrewEmbeddingStatus: string;
+  localCorpusHebrewSearchStatus: string;
+  fallbackAttempts: number;
+  nonHebrewTextSearchExecuted: false;
+  finalStatus: 'VERIFIED_SOURCES_FOUND' | 'INSUFFICIENT_VERIFIED_SOURCES';
+}
+
 export interface TorahSseRetrievalEvent {
   type: 'retrieval';
   pgvectorCount: number;
   sefariaCount: number;
   offlineReferenceCount?: number | undefined;
   totalRetrieved: number;
+  retrievalStatus?: 'VERIFIED_SOURCES_FOUND' | 'INSUFFICIENT_VERIFIED_SOURCES' | undefined;
+  diagnostics?: TorahSseRetrievalDiagnostics | undefined;
   sources: Array<{
     sourceId: string;
     canonicalRef: string;

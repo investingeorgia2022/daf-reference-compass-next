@@ -28,7 +28,7 @@ import {
   containsLeakedInternalToken,
   safeStreamProseLength,
 } from '@/server/torahCitationValidator';
-import { type RetrievalOutput } from '@/server/torahRetrieval';
+import { type RetrievalDeps, type RetrievalOutput } from '@/server/torahRetrieval';
 import {
   buildEngineRetrievalQuery,
   buildEngineSystemPrompt,
@@ -109,6 +109,7 @@ export async function runTorahRetrievalWithTranslationFallback(params: {
   geminiApiKey?: string | undefined;
   runtimeEnv?: unknown;
   signal?: AbortSignal | undefined;
+  retrievalDeps?: RetrievalDeps | undefined;
   deps?: TranslationFallbackDeps | undefined;
 }): Promise<RetrievalOutput> {
   return retrieveEngineSourcesWithFallback(params);
@@ -380,6 +381,8 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
           sefariaCount: retrieval.sefariaCount,
           offlineReferenceCount: retrieval.offlineReferenceCount ?? 0,
           totalRetrieved: verifiedSources.length,
+          retrievalStatus: retrieval.retrievalStatus,
+          diagnostics: retrieval.diagnostics,
           sources: verifiedSources.map((s) => ({
             sourceId: s.sourceId,
             canonicalRef: s.canonicalRef,

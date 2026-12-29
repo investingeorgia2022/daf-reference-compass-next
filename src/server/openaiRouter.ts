@@ -248,7 +248,23 @@ export async function runVerifiedOpenAiChavruta(
           }
 
           if (fnName === LOOKUP_SEFARIA_SOURCE_TOOL_NAME) {
-            const result = await lookupSefariaSourceServer(args);
+            const result = await lookupSefariaSourceServer(args, fetchImpl, {
+              translateQuery: async (rawQuery) => {
+                const { translateTorahSearchQuery } = await import("./torahAiStream");
+                return translateTorahSearchQuery({
+                  provider: {
+                    provider: "openai",
+                    apiKey: params.apiKey,
+                    source: "byok",
+                    model,
+                  },
+                  query: rawQuery,
+                  scope: "all",
+                  timeoutMs: 3_000,
+                  fetchImpl,
+                });
+              },
+            });
             if (result.found && result.ref) sourcesUsed.add(result.ref);
             if (Array.isArray(result.sources)) {
               for (const s of result.sources.slice(0, 3)) {

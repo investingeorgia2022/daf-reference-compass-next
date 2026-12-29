@@ -346,14 +346,14 @@ describe('Stage 11.8.5 — Latency & streaming resilience', () => {
     const noopSefaria = vi.fn(async () => ({ found: false }));
 
     await retrieveVerifiedTorahSources({
-      query: 'Shabbat 2:1',
+      query: 'הלכות שבת במה מדליקין',
       scope: 'halacha',
       searchTermsOverride: 'משנה שבת ב:א',
       geminiApiKey: 'test-key',
       deps: { pgvectorQuery: noopPg, sefariaLookup: noopSefaria },
     });
     await retrieveVerifiedTorahSources({
-      query: 'Shabbat 2:2',
+      query: 'דיני הדלקת נרות שבת',
       scope: 'halacha',
       searchTermsOverride: 'משנה שבת ב:ב',
       geminiApiKey: 'test-key',
