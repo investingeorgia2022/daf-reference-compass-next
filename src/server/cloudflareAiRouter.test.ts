@@ -134,6 +134,10 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     });
     expect(prompt).toContain('DEEP, SOURCE-EXHAUSTIVE HALACHIC ANALYSIS MODE');
     expect(prompt).toContain('Never add an authority or citation from model memory');
+    expect(prompt).toContain('RESEARCH BEFORE CLARIFICATION');
+    expect(prompt).toContain('Do NOT ask the learner to choose a tractate, siman, code, commentator, rabbi, or tradition');
+    expect(prompt).toContain('Ask at most ONE concise clarification');
+    expect(prompt).not.toContain('ask for the exact tractate, siman, or tradition');
   });
 
   it('fails over for an invalid server key but never for an invalid user-owned key', () => {
