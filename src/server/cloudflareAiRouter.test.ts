@@ -196,6 +196,8 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     expect(translate).toHaveBeenCalledTimes(2);
     expect(translate.mock.calls[0][0].provider.provider).toBe('gemini');
     expect(translate.mock.calls[1][0].provider.provider).toBe('cloudflare');
+    expect(translate.mock.calls[0][0].timeoutMs).toBe(3_500);
+    expect(translate.mock.calls[1][0].timeoutMs).toBe(6_000);
     expect(retrieve).toHaveBeenCalledTimes(2);
   });
 
