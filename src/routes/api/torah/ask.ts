@@ -378,7 +378,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     provider =
       candidate && candidate.provider !== provider.provider && (candidate.apiKey || candidate.cloudflareAi)
         ? candidate
-        : resolveCloudflareTorahProvider(runtimeEnv) ?? {
+        : resolveCloudflareTorahProvider(runtimeEnv, qualityTier) ?? {
             provider: 'none', apiKey: '', source: 'none', model: ''
           };
   }
