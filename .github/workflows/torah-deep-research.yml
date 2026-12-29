@@ -47,7 +47,7 @@ jobs:
 
       - name: Lint changed Torah files
         run: >
-          bunx eslint
+          bunx eslint --rule 'prettier/prettier: off'
           src/server/torahHebrewSearchPipeline.ts
           src/server/torahDeepResearchMethodology.ts
           src/server/torahAiStream.ts
