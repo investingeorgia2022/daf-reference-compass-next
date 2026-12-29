@@ -147,6 +147,13 @@ export interface ResolvedTorahProvider {
   cloudflareAi?: CloudflareAiBinding;
 }
 
+export function resolveCloudflareTorahProvider(runtimeEnv?: unknown): ResolvedTorahProvider | null {
+  const cloudflareAi = resolveCloudflareAiBinding(runtimeEnv);
+  return cloudflareAi
+    ? { provider: 'cloudflare', apiKey: '', source: 'system', model: CLOUDFLARE_TORAH_MODEL, cloudflareAi }
+    : null;
+}
+
 export function resolveTorahProvider(
   request: Request,
   preference: TorahProviderPreference,
@@ -205,9 +212,9 @@ export function resolveTorahProvider(
   // Auto: prefer BYOK key over system key, then Gemini primary, then OpenAI fallback
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
   if (openAiResolved.source === 'byok' && openAiResolved.apiKey) return tryOpenAi()!;
-  return tryGemini() ?? tryOpenAi() ?? (cloudflareAi
-    ? { provider: 'cloudflare', apiKey: '', source: 'system', model: CLOUDFLARE_TORAH_MODEL, cloudflareAi }
-    : { provider: 'none', apiKey: '', source: 'none', model: '' });
+  return tryGemini() ?? tryOpenAi() ?? resolveCloudflareTorahProvider(runtimeEnv) ?? {
+    provider: 'none', apiKey: '', source: 'none', model: ''
+  };
 }
 
 function buildSourcesContextBlock(sources: RetrievedTorahSource[]): string {
