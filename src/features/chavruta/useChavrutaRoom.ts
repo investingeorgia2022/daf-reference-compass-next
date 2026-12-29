@@ -370,6 +370,19 @@ async function enableAndPublishCamera(
   }
 }
 
+/** Keep a device selection only while that physical input is still present. */
+export function resolveChavrutaDeviceSelection(
+  devices: Array<Pick<MediaDeviceInfo, 'deviceId'>>,
+  selectedDeviceId: string
+): string {
+  if (!selectedDeviceId || devices.some((device) => device.deviceId === selectedDeviceId)) {
+    return selectedDeviceId;
+  }
+  return devices.find((device) => device.deviceId === 'default')?.deviceId ??
+    devices[0]?.deviceId ??
+    '';
+}
+
 export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [credentials, setCredentials] = useState<ActiveRoomCredentials | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<RoomConnectionStatus>('idle');
@@ -756,10 +769,42 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       const videos = devices.filter((d) => d.kind === 'videoinput');
       setAvailableAudioInputs(audios);
       setAvailableVideoInputs(videos);
+
+      // A selected device can disappear while a room is active (USB/Bluetooth
+      // unplug, headset power-off). Clear stale IDs so the browser/LiveKit can
+      // fall back to its default input instead of repeatedly targeting a dead ID.
+      setSelectedAudioInputId((current) =>
+        resolveChavrutaDeviceSelection(audios, current)
+      );
+      setSelectedVideoInputId((current) =>
+        resolveChavrutaDeviceSelection(videos, current)
+      );
     } catch {
       // ignore enumeration errors on restricted browsers
     }
   }, []);
+
+  useEffect(() => {
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!mediaDevices) return;
+
+    const handleDeviceChange = () => {
+      void refreshMediaDevices();
+    };
+    mediaDevices.addEventListener?.('devicechange', handleDeviceChange);
+    // Older WebViews expose ondevicechange without EventTarget listener support.
+    if (!mediaDevices.addEventListener) {
+      mediaDevices.ondevicechange = handleDeviceChange;
+    }
+    void refreshMediaDevices();
+
+    return () => {
+      mediaDevices.removeEventListener?.('devicechange', handleDeviceChange);
+      if (!mediaDevices.addEventListener && mediaDevices.ondevicechange === handleDeviceChange) {
+        mediaDevices.ondevicechange = null;
+      }
+    };
+  }, [refreshMediaDevices]);
 
   const teardownLiveKit = useCallback(async () => {
     if (livekitReconnectTimerRef.current !== null) {
