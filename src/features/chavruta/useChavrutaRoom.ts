@@ -1081,7 +1081,13 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           });
         };
 
+        const isCurrentRoomConnection = () =>
+          !manualLeaveRef.current &&
+          activeRoomIdRef.current === creds.roomId &&
+          livekitRef.current === lk;
+
         const syncAllRemotePublications = () => {
+          if (!isCurrentRoomConnection()) return;
           for (const remoteParticipant of lk.remoteParticipants.values()) {
             for (const pub of remoteParticipant.trackPublications.values()) {
               if (!pub.isSubscribed) {
@@ -1099,6 +1105,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         };
 
         lk.on(RoomEvent.TrackPublished, (pub, participant) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'remote_track_published', {
             participantId: participant.identity,
             kind: pub.kind,
@@ -1125,13 +1132,18 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+          if (!isCurrentRoomConnection()) return;
           attachTrack(track, pub, participant);
           if (!isRabbiLiveKitIdentity(participant.identity)) {
             sendEvent({ type: 'sync:participants' });
           }
         });
-        lk.on(RoomEvent.TrackUnsubscribed, detachTrack);
+        lk.on(RoomEvent.TrackUnsubscribed, (track, pub, participant) => {
+          if (!isCurrentRoomConnection()) return;
+          detachTrack(track, pub, participant);
+        });
         lk.on(RoomEvent.TrackMuted, (pub, participant) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'track_muted', {
             participantId: participant.identity,
             kind: pub.kind,
@@ -1151,6 +1163,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.TrackUnmuted, (pub, participant) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'track_unmuted', {
             participantId: participant.identity,
             kind: pub.kind,
@@ -1177,6 +1190,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.TrackSubscriptionFailed, (trackSid, participant, reason) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('warn', 'track_subscription_failed', {
             participantId: participant.identity,
             trackSid,
@@ -1184,6 +1198,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           });
         });
         lk.on(RoomEvent.MediaDevicesError, (err) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('warn', 'media_devices_error', {
             name: err?.name ?? 'unknown',
             message: err?.message?.slice(0, 120) ?? '',
@@ -1191,6 +1206,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           setMediaNotice(classifyMediaError(err, 'camera', uiLangRef.current));
         });
         lk.on(RoomEvent.LocalTrackPublished, (pub) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'local_track_published', {
             kind: pub.kind,
             source: pub.source,
@@ -1207,6 +1223,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.LocalTrackSubscribed, (pub) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'local_track_subscribed_by_sfu', {
             kind: pub.kind,
             source: pub.source,
@@ -1214,6 +1231,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           });
         });
         lk.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'local_track_unpublished', {
             kind: pub.kind,
             source: pub.source,
@@ -1229,6 +1247,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.Reconnected, () => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'reconnected_resync_remote', {
             remoteCount: lk.remoteParticipants.size,
           });
@@ -1244,10 +1263,6 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           // LiveKit normally restores published tracks itself, but explicitly
           // re-assert the participant's intended media state after recovery.
           void (async () => {
-            const isCurrentRoomConnection = () =>
-              !manualLeaveRef.current &&
-              activeRoomIdRef.current === creds.roomId &&
-              livekitRef.current === lk;
             if (!isCurrentRoomConnection()) return;
             if (isMicOnRef.current) {
               try {
@@ -1289,12 +1304,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           })();
         });
         lk.on(RoomEvent.ParticipantConnected, (participant) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'participant_connected', { participantId: participant.identity });
           if (!isRabbiLiveKitIdentity(participant.identity)) {
             sendEvent({ type: 'sync:participants' });
           }
         });
         lk.on(RoomEvent.ParticipantDisconnected, (participant) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'participant_disconnected', { participantId: participant.identity });
           removeParticipantMedia(participant.identity);
           if (!isRabbiLiveKitIdentity(participant.identity)) {
@@ -1302,6 +1319,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+          if (!isCurrentRoomConnection()) return;
           const humanSpeakers: string[] = [];
           let rabbiActive = false;
           for (const sp of speakers) {
@@ -1318,11 +1336,13 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+          if (!isCurrentRoomConnection()) return;
           if (participant.identity === lk.localParticipant.identity) {
             setLivekitQuality(mapConnectionQuality(quality));
           }
         });
         lk.on(RoomEvent.ConnectionStateChanged, (state) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('info', 'connection_state', { state });
           if (state === ConnectionState.Connected) {
             livekitConnectedRef.current = true;
@@ -1343,6 +1363,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           }
         });
         lk.on(RoomEvent.Disconnected, (reason) => {
+          if (!isCurrentRoomConnection()) return;
           logLk('warn', 'disconnected', { reason: reason ?? 'unknown' });
           livekitConnectedRef.current = false;
           setLivekitConnected(false);
