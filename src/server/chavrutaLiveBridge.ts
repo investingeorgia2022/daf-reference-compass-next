@@ -1509,6 +1509,58 @@ export function attachChavrutaLiveBridge(
           } catch {
             // Ignore closed session
           }
+        }).catch((err: unknown) => {
+          // A rejected upstream lookup must resolve the Gemini tool call as
+          // unverified; otherwise the Live session can remain waiting forever.
+          if (closed || !session || callGen !== activeGenerationId) {
+            chavrutaTelemetry.recordStaleDiscard();
+            return;
+          }
+          const safeReason =
+            sanitizeWsDiagnosticReason(err instanceof Error ? err.message : "lookup_failed") ||
+            "lookup_failed";
+          const failure = {
+            found: false,
+            verificationStatus: "unverified",
+            decision: "lookup_error",
+            reason: "source_lookup_failed",
+          };
+          safeSendJson(client, {
+            type: "work_stage",
+            stage: "failed",
+            ...(activeRequestId ? { requestId: activeRequestId } : {}),
+            generationId: callGen,
+          });
+          safeSendJson(client, {
+            type: "source_verification",
+            ...(activeRequestId ? { requestId: activeRequestId } : {}),
+            generationId: callGen,
+            ...failure,
+          });
+          console.warn(
+            JSON.stringify(
+              buildSafeChavrutaLogEntry({
+                requestId: activeRequestId ?? callId,
+                stage: "sefaria_lookup",
+                durationMs: Date.now() - callStartedAt,
+                status: "unverified",
+                errorType: safeReason,
+              }),
+            ),
+          );
+          try {
+            session.sendToolResponse({
+              functionResponses: [
+                {
+                  id: callId,
+                  name: LOOKUP_SEFARIA_SOURCE_TOOL_NAME,
+                  response: failure,
+                },
+              ],
+            });
+          } catch {
+            // Ignore a session that closed while the failure was being reported.
+          }
         });
       }
     }
