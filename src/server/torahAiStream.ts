@@ -958,7 +958,7 @@ export async function translateTorahSearchQuery(params: {
   timeoutMs?: number | undefined;
   fetchImpl?: typeof fetch;
 }): Promise<string | null> {
-  if (params.provider.provider === 'none' || !params.provider.apiKey) return null;
+  if (params.provider.provider === 'none' || (!params.provider.apiKey && !params.provider.cloudflareAi)) return null;
   const safeQuery = params.query.trim().slice(0, 260);
   if (safeQuery.length < 2) return null;
 
@@ -1004,6 +1004,32 @@ export async function translateTorahSearchQuery(params: {
       };
       const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join(' ') ?? '';
       return sanitizeTranslatedSearchQuery(text);
+    }
+
+    if (params.provider.provider === 'cloudflare' && params.provider.cloudflareAi) {
+      let rejectOnAbort: (() => void) | undefined;
+      const aborted = new Promise<never>((_resolve, reject) => {
+        rejectOnAbort = () => reject(new Error('Cloudflare translation timed out.'));
+        if (controller.signal.aborted) rejectOnAbort();
+        else controller.signal.addEventListener('abort', rejectOnAbort, { once: true });
+      });
+      try {
+        const completion = await Promise.race([
+          runCloudflareAiCompletion({
+            binding: params.provider.cloudflareAi,
+            model: params.provider.model || CLOUDFLARE_TORAH_MODEL,
+            messages: [
+              { role: 'system', content: systemText },
+              { role: 'user', content: userText },
+            ],
+            maxTokens: 64,
+          }),
+          aborted,
+        ]);
+        return sanitizeTranslatedSearchQuery(completion.text);
+      } finally {
+        if (rejectOnAbort) controller.signal.removeEventListener('abort', rejectOnAbort);
+      }
     }
 
     if (params.provider.provider === 'openai') {
