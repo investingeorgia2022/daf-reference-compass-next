@@ -505,7 +505,7 @@ async function* streamFromGemini(
             ? 'Your Gemini API key was rejected or lacks permission.'
             : 'Server Gemini API key is invalid or unauthorized.',
           res.status,
-          provider.source === 'byok' ? 'byok_invalid_key' : 'invalid_key',
+          provider.source === 'byok' ? 'byok_invalid_key' : 'server_invalid_key',
         );
       }
       if (res.status === 429) {
@@ -765,9 +765,9 @@ async function* streamFromCloudflare(
  */
 export function isRetryableProviderFailure(err: unknown): boolean {
   if (!(err instanceof TorahProviderError)) return false;
-  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded') return false;
+  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded' || err.code === 'invalid_key') return false;
   // A rejected server-owned Gemini key may safely fail over to the free Workers AI binding.
-  if (err.code === 'invalid_key') return true;
+  if (err.code === 'server_invalid_key') return true;
   if (err.status === 429 || err.status === 503 || err.status === 504) return true;
   return (
     err.code === 'rate_limited' ||
