@@ -1789,7 +1789,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         case 'rtc:offer': {
           if (typeof RTCPeerConnection === 'undefined') break;
           void (async () => {
-            pendingIceRef.current.delete(screenIceQueueKey(event.fromId, 'incoming'));
+            // Keep early ICE candidates: setLocalDescription can emit them before the offer
+            // reaches the peer over the room WebSocket. They are drained after remoteDescription.
             const existing = incomingScreenPeersRef.current.get(event.fromId);
             if (existing) {
               try {
