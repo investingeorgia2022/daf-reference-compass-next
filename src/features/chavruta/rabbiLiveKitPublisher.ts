@@ -100,6 +100,15 @@ export class RabbiLiveKitPublisher {
         dtx: false,
       });
 
+      // dispose() may run while LiveKit is still publishing. Do not report a
+      // late successful connection or leave a track published after teardown.
+      if (this.disposed) {
+        await room.localParticipant.unpublishTrack(localTrack).catch(() => undefined);
+        localTrack.stop();
+        await room.disconnect().catch(() => undefined);
+        return false;
+      }
+
       this.connected = true;
       this.nextStartTime = 0;
       this.options.onConnectionChange?.(true);
