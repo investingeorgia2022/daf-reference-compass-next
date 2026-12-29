@@ -821,6 +821,10 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
     query: 'Orach Chayim 53 bar mitzvah',
   },
   {
+    pattern: /ტבילათ კეილიმ|ტבילათ კელიმ|ტבילת כלים|טבילה|ტვილת კელიმ|tevilat keilim|tevilas keilim|immersion of utensils|ბოთლ|ჭურჭლ/i,
+    query: 'Yoreh Deah 120 tevilat keilim utensils',
+  },
+  {
     pattern: /მიკვე|მიქვე|ტვილა|mikveh/i,
     query: 'Yoreh Deah 201 mikveh',
   },
