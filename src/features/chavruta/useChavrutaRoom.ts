@@ -728,6 +728,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
         pc.close();
         if (outgoingScreenPeersRef.current.get(targetId) === pc) {
           outgoingScreenPeersRef.current.delete(targetId);
+          if (outgoingScreenNegotiationsRef.current.get(targetId) === negotiationId) {
+            outgoingScreenNegotiationsRef.current.delete(targetId);
+          }
+          pendingIceRef.current.delete(screenIceQueueKey(targetId, 'outgoing'));
         }
       }
     },
@@ -1873,6 +1877,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               pc.close();
               if (incomingScreenPeersRef.current.get(event.fromId) === pc) {
                 incomingScreenPeersRef.current.delete(event.fromId);
+                if (incomingScreenNegotiationsRef.current.get(event.fromId) === event.negotiationId) {
+                  incomingScreenNegotiationsRef.current.delete(event.fromId);
+                }
+                pendingIceRef.current.delete(screenIceQueueKey(event.fromId, 'incoming'));
               }
             }
           })();
