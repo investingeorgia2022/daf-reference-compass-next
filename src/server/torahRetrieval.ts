@@ -300,7 +300,7 @@ function normalizeHebrewHalachaRefs(raw: string): string {
     if (!seen.has(key)) { seen.add(key); out.push(ref); }
   };
 
-  const sa = /(?:שולחן\s+ערוך|שו["״]ע)\s+(?:אורח\s+חיים|או"ח|אורח\s+חיי?ם)\s+סימן\s*([\u0590-\u05FF"״׳']{1,5})(?:\s+סעיף\s*([\u0590-\u05FF"״׳']{1,5}))?/gi;
+  const sa = /(?:שולחן\s+ערוך|שו["״]ע)[\s,]+(?:אורח\s+חיים|או"ח|אורח\s+חיי?ם)[\s,]+סימן\s*([\u0590-\u05FF"״׳']{1,5})(?:\s+סעיף\s*([\u0590-\u05FF"״׳']{1,5}))?/gi;
   for (const m of raw.matchAll(sa)) {
     const simanNo = convertHebrewNumeral(m[1] ?? '');
     const hasSeif = Boolean(m[2]);
