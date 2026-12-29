@@ -529,8 +529,9 @@ export function normalizeTorahTopicScope(raw?: string | null): TorahTopicScope {
   return 'all';
 }
 
-export function normalizeProviderPreference(_raw?: string | null): TorahProviderPreference {
-  // Public Torah AI chat always uses automatic free routing; paid OpenAI is not selectable.
+export function normalizeProviderPreference(raw?: string | null): TorahProviderPreference {
+  // Keep legacy provider hints for explicit BYOK callers; the public chat UI exposes only free auto mode.
+  if (raw === 'gemini' || raw === 'openai') return raw;
   return 'auto';
 }
 
