@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/deep-halachic-research
+      - 'ბოლომუშა'
   pull_request:
     branches:
       - main
