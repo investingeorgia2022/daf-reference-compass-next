@@ -259,6 +259,7 @@ export type RoomServerEvent =
   | {
       type: 'rtc:ice';
       fromId: string;
+      peerSide?: 'incoming' | 'outgoing';
       candidate: string;
       sdpMid?: string | null;
       sdpMLineIndex?: number | null;
