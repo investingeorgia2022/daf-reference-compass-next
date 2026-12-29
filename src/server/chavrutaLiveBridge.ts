@@ -315,15 +315,19 @@ export async function lookupSefariaSourceServer(
   const fetchTextByRef = async (refStr: string): Promise<SefariaLookupResult | null> => {
     const normalizedPath = encodeURIComponent(refStr.replace(/\s+/g, "_"));
     const targetUrlV3 = `${SEFARIA_TEXTS_V3_BASE}${normalizedPath}?version=hebrew&version=english&return_format=text_only`;
-    const v3Res = await fetchImpl(targetUrlV3, {
-      method: "GET",
-      headers: { Accept: "application/json", "User-Agent": "aistudio-build" },
-      signal: controller.signal,
-    });
+    // A transient V3 transport/HTTP/JSON failure must not prevent the legacy
+    // endpoint from being tried. A timed-out/aborted lookup is different: do
+    // not start another request after the shared lookup deadline has expired.
+    try {
+      const v3Res = await fetchImpl(targetUrlV3, {
+        method: "GET",
+        headers: { Accept: "application/json", "User-Agent": "aistudio-build" },
+        signal: controller.signal,
+      });
 
-    if (v3Res.ok) {
-      const v3Data = (await v3Res.json()) as Record<string, unknown>;
-      if (v3Data && typeof v3Data === "object" && !v3Data["error"]) {
+      if (v3Res.ok) {
+        const v3Data = (await v3Res.json()) as Record<string, unknown>;
+        if (v3Data && typeof v3Data === "object" && !v3Data["error"]) {
         const versions = Array.isArray(v3Data["versions"]) ? v3Data["versions"] : [];
         let textHe = "";
         let textEn = "";
@@ -368,9 +372,12 @@ export async function lookupSefariaSourceServer(
           };
         }
       }
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      // Continue to V1 for a non-timeout network or malformed-response error.
     }
 
-    // Compatibility fallback: retain V1 retrieval only when V3 did not return usable text.
+    // Compatibility fallback: retain V1 retrieval whenever V3 did not return usable text.
     const targetUrlV1 = `${SEFARIA_TEXTS_BASE}${normalizedPath}?context=0&pad=0`;
     const res = await fetchImpl(targetUrlV1, {
       method: "GET",
