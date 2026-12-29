@@ -790,12 +790,42 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
       const activeRoom = livekitRef.current;
       if (activeRoom && livekitConnectedRef.current) {
-        if (nextAudioId && nextAudioId !== previousAudioId && isMicOnRef.current) {
+        if (!nextAudioId && previousAudioId && isMicOnRef.current) {
+          try {
+            await activeRoom.localParticipant.setMicrophoneEnabled(false);
+          } catch {
+            // The physical device may already have disappeared from the browser.
+          }
+          if (livekitRef.current === activeRoom) {
+            isMicOnRef.current = false;
+            setIsMicOn(false);
+            sendEvent({ type: 'media:state', muted: true });
+            setMediaNotice(getRoomStrings(uiLangRef.current).errDeviceUnsupported);
+          }
+        } else if (nextAudioId && nextAudioId !== previousAudioId && isMicOnRef.current) {
           void activeRoom.switchActiveDevice('audioinput', nextAudioId).catch(() => {
-            setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+            if (livekitRef.current === activeRoom) {
+              setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+            }
           });
         }
-        if (nextVideoId && nextVideoId !== previousVideoId && isCameraOnRef.current) {
+
+        if (!nextVideoId && previousVideoId && isCameraOnRef.current) {
+          try {
+            await activeRoom.localParticipant.setCameraEnabled(false);
+          } catch {
+            // The physical device may already have disappeared from the browser.
+          }
+          if (livekitRef.current === activeRoom) {
+            isCameraOnRef.current = false;
+            setIsCameraOn(false);
+            setLocalLiveKitVideoTrack(null);
+            setLocalVideoStream(null);
+            setLocalVideoMuted(false);
+            sendEvent({ type: 'media:state', videoOn: false });
+            setMediaNotice(getRoomStrings(uiLangRef.current).errDeviceUnsupported);
+          }
+        } else if (nextVideoId && nextVideoId !== previousVideoId && isCameraOnRef.current) {
           void activeRoom.switchActiveDevice('videoinput', nextVideoId).then(() => {
             if (livekitRef.current !== activeRoom) return;
             const publication = activeRoom.localParticipant.getTrackPublication(Track.Source.Camera);
@@ -806,7 +836,9 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               setLocalVideoMuted(videoTrack.mediaStreamTrack.muted);
             }
           }).catch(() => {
-            setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+            if (livekitRef.current === activeRoom) {
+              setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+            }
           });
         }
       }
