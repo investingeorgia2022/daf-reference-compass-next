@@ -54,6 +54,16 @@ const MAX_QUESTION_LEN = 4000;
 const GUEST_RATE_LIMIT_PER_MIN = 12;
 const USER_RATE_LIMIT_PER_MIN = 30;
 
+function isDeepTorahRequest(mode: string, question: string): boolean {
+  if (mode === 'deep_study' || mode === 'compare_opinions' || mode === 'structured_study') return true;
+  return (
+    question.length > 180 ||
+    /deep|comprehensive|exhaustive|in-depth|compare|all opinions|exact sources|without hallucinations|ღრმა|ამომწურავი|სიღრმისეული|წყარო|შედარ|ჰალახ/i.test(
+      question,
+    )
+  );
+}
+
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -350,7 +360,8 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   const platformSettings = await loadPlatformSettings(runtimeEnv);
   // The public free chat never routes to paid OpenAI, even if an old admin setting selects it.
   const resolvedPref = 'gemini';
-  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel);
+  const qualityTier: 'balanced' | 'deep' = isDeepTorahRequest(mode, question) ? 'deep' : 'balanced';
+  let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel, qualityTier);
   // Honor admin provider disable flags. If both configured providers are unavailable,
   // use the bound Workers AI model (no user key, no paid-provider fallback).
   if (
@@ -362,7 +373,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
       fallback !== 'none' &&
       fallback !== provider.provider &&
       (fallback === 'gemini' && platformSettings.geminiEnabled)
-        ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel)
+        ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel, qualityTier)
         : null;
     provider =
       candidate && candidate.provider !== provider.provider && (candidate.apiKey || candidate.cloudflareAi)
@@ -387,7 +398,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
 
   const runtimeFallbackProvider =
     providerPref === 'auto' && provider.source !== 'byok'
-      ? resolveCloudflareTorahProvider(runtimeEnv) ?? undefined
+      ? resolveCloudflareTorahProvider(runtimeEnv, qualityTier) ?? undefined
       : undefined;
 
   // Use a Gemini key for semantic embeddings when available
@@ -418,7 +429,7 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
         const retrieval = await runTorahRetrievalWithTranslationFallback({
           query: retrievalQuery,
           scope,
-          maxSources: 8,
+          maxSources: qualityTier === 'deep' ? 12 : 8,
           provider,
           geminiApiKey: embeddingKey,
           runtimeEnv,
