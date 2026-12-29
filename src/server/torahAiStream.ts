@@ -37,11 +37,12 @@ export interface StreamTimeoutOptions {
   maxDurationMs?: number | undefined;
 }
 
-/** Resolves the Gemini model chain for Torah AI Rabbi (fast responsive Flash-Lite first in auto mode; honors BYOK fixedModel). */
+/** Resolves a tier-aware Gemini chain; deep Torah analysis tries Pro before free Flash fallbacks. */
 export function resolveTorahGeminiChain(
   user: Pick<UserGemini, 'mode' | 'fixedModel' | 'complexModel'>,
+  tier: AiTier = 'lite',
 ): string[] {
-  return modelChain(user, 'lite');
+  return modelChain(user, tier);
 }
 
 interface StreamDeadline {
@@ -154,10 +155,20 @@ export interface ResolvedTorahProvider {
   qualityTier?: AiTier;
 }
 
-export function resolveCloudflareTorahProvider(runtimeEnv?: unknown, qualityTier: AiTier = 'balanced'): ResolvedTorahProvider | null {
+export function resolveCloudflareTorahProvider(
+  runtimeEnv?: unknown,
+  qualityTier: AiTier = 'balanced',
+): ResolvedTorahProvider | null {
   const cloudflareAi = resolveCloudflareAiBinding(runtimeEnv);
   return cloudflareAi
-    ? { provider: 'cloudflare', apiKey: '', source: 'system', model: CLOUDFLARE_TORAH_MODEL, cloudflareAi, qualityTier }
+    ? {
+        provider: 'cloudflare',
+        apiKey: '',
+        source: 'system',
+        model: CLOUDFLARE_TORAH_MODEL,
+        cloudflareAi,
+        qualityTier,
+      }
     : null;
 }
 
