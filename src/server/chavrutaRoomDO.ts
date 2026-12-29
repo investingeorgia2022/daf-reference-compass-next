@@ -383,9 +383,12 @@ function parseDoClientEvent(raw: string): RoomClientEvent | null {
           : obj['sdpMLineIndex'] === null
             ? null
             : undefined;
+      const peerSide =
+        obj['peerSide'] === 'incoming' || obj['peerSide'] === 'outgoing' ? obj['peerSide'] : undefined;
       return {
         type: 'rtc:ice',
         targetId,
+        ...(peerSide ? { peerSide } : {}),
         candidate,
         ...(sdpMid !== undefined ? { sdpMid } : {}),
         ...(sdpMLineIndex !== undefined ? { sdpMLineIndex } : {}),
@@ -1518,6 +1521,7 @@ export class ChavrutaRoomDurableObject {
         this.sendToSocket(targetWs, {
           type: 'rtc:ice',
           fromId: actor.id,
+          ...(ev.peerSide ? { peerSide: ev.peerSide } : {}),
           candidate: ev.candidate,
           ...(ev.sdpMid !== undefined ? { sdpMid: ev.sdpMid } : {}),
           ...(ev.sdpMLineIndex !== undefined ? { sdpMLineIndex: ev.sdpMLineIndex } : {}),
