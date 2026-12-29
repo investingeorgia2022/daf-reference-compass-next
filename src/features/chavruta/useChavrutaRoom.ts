@@ -508,12 +508,14 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const onKickedRef = useRef(options.onKicked);
   const onCredentialsRefreshedRef = useRef(options.onCredentialsRefreshed);
   const remoteAudioContainerRef = useRef<HTMLDivElement | null>(null);
+  const selectedAudioInputIdRef = useRef<string>(selectedAudioInputId);
   const selectedVideoInputIdRef = useRef<string>(selectedVideoInputId);
 
   isMicOnRef.current = isMicOn;
   isCameraOnRef.current = isCameraOn;
   followHostRef.current = followHost;
   livekitConnectedRef.current = livekitConnected;
+  selectedAudioInputIdRef.current = selectedAudioInputId;
   selectedVideoInputIdRef.current = selectedVideoInputId;
   uiLangRef.current = options.uiLang;
   participantsRef.current = participants;
@@ -771,14 +773,43 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       setAvailableVideoInputs(videos);
 
       // A selected device can disappear while a room is active (USB/Bluetooth
-      // unplug, headset power-off). Clear stale IDs so the browser/LiveKit can
-      // fall back to its default input instead of repeatedly targeting a dead ID.
-      setSelectedAudioInputId((current) =>
-        resolveChavrutaDeviceSelection(audios, current)
-      );
-      setSelectedVideoInputId((current) =>
-        resolveChavrutaDeviceSelection(videos, current)
-      );
+      // unplug, headset power-off). Move to an available input rather than
+      // keeping a dead device ID in the selector and capture pipeline.
+      const previousAudioId = selectedAudioInputIdRef.current;
+      const previousVideoId = selectedVideoInputIdRef.current;
+      const nextAudioId = resolveChavrutaDeviceSelection(audios, previousAudioId);
+      const nextVideoId = resolveChavrutaDeviceSelection(videos, previousVideoId);
+      if (nextAudioId !== previousAudioId) {
+        selectedAudioInputIdRef.current = nextAudioId;
+        setSelectedAudioInputId(nextAudioId);
+      }
+      if (nextVideoId !== previousVideoId) {
+        selectedVideoInputIdRef.current = nextVideoId;
+        setSelectedVideoInputId(nextVideoId);
+      }
+
+      const activeRoom = livekitRef.current;
+      if (activeRoom && livekitConnectedRef.current) {
+        if (nextAudioId && nextAudioId !== previousAudioId && isMicOnRef.current) {
+          void activeRoom.switchActiveDevice('audioinput', nextAudioId).catch(() => {
+            setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+          });
+        }
+        if (nextVideoId && nextVideoId !== previousVideoId && isCameraOnRef.current) {
+          void activeRoom.switchActiveDevice('videoinput', nextVideoId).then(() => {
+            if (livekitRef.current !== activeRoom) return;
+            const publication = activeRoom.localParticipant.getTrackPublication(Track.Source.Camera);
+            const videoTrack = publication?.videoTrack as LocalVideoTrack | undefined;
+            if (videoTrack?.mediaStreamTrack) {
+              setLocalLiveKitVideoTrack(videoTrack);
+              setLocalVideoStream(new MediaStream([videoTrack.mediaStreamTrack]));
+              setLocalVideoMuted(videoTrack.mediaStreamTrack.muted);
+            }
+          }).catch(() => {
+            setMediaNotice(getRoomStrings(uiLangRef.current).deviceSwitchFailed);
+          });
+        }
+      }
     } catch {
       // ignore enumeration errors on restricted browsers
     }
