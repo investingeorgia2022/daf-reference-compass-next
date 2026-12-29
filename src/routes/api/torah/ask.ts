@@ -20,6 +20,7 @@ import {
 import {
   buildTorahRabbiSystemPrompt,
   resolveTorahProvider,
+  resolveCloudflareTorahProvider,
   streamTorahAiResponse,
   TorahProviderError,
   translateTorahSearchQuery,
@@ -350,29 +351,35 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
   const resolvedPref =
     providerPref === 'auto' ? platformSettings.defaultProvider : providerPref;
   let provider = resolveTorahProvider(request, resolvedPref, runtimeEnv, platformSettings.openaiModel);
-  // Honor admin provider disable flags when credentials are present
+  // Honor admin provider disable flags. If both configured providers are unavailable,
+  // use the bound Workers AI model (no user key, no paid-provider fallback).
   if (
     (provider.provider === 'gemini' && !platformSettings.geminiEnabled) ||
     (provider.provider === 'openai' && !platformSettings.openaiEnabled)
   ) {
     const fallback = platformSettings.fallbackProvider;
-    const canFallback =
+    const candidate =
       fallback !== 'none' &&
       fallback !== provider.provider &&
       ((fallback === 'gemini' && platformSettings.geminiEnabled) ||
-        (fallback === 'openai' && platformSettings.openaiEnabled));
-    provider = canFallback
-      ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel)
-      : { provider: 'none', apiKey: '', source: 'none', model: '' };
+        (fallback === 'openai' && platformSettings.openaiEnabled))
+        ? resolveTorahProvider(request, fallback, runtimeEnv, platformSettings.openaiModel)
+        : null;
+    provider =
+      candidate && candidate.provider !== provider.provider && (candidate.apiKey || candidate.cloudflareAi)
+        ? candidate
+        : resolveCloudflareTorahProvider(runtimeEnv) ?? {
+            provider: 'none', apiKey: '', source: 'none', model: ''
+          };
   }
   if (provider.provider === 'none') {
     return jsonResponse(
       {
-        error: 'missing_key',
-        code: 'missing_key',
+        error: 'free_capacity_unavailable',
+        code: 'free_capacity_unavailable',
         requestId,
         message:
-          'No AI provider key is configured on the server. Add GEMINI_API_KEY (or OPENAI_API_KEY) or enter your own API key in Settings.',
+          'All configured free AI capacity is currently unavailable. Please try again later. No paid provider was called.',
       },
       503,
       { 'x-request-id': requestId },
@@ -393,9 +400,15 @@ export async function handleTorahAskPost(request: Request): Promise<Response> {
     if (
       candidate.provider !== 'none' &&
       candidate.provider !== provider.provider &&
-      candidate.apiKey
+      (candidate.apiKey || candidate.cloudflareAi)
     ) {
       runtimeFallbackProvider = candidate;
+    }
+  }
+  if (!runtimeFallbackProvider && providerPref === 'auto' && provider.source !== 'byok') {
+    const cloudflareFallback = resolveCloudflareTorahProvider(runtimeEnv);
+    if (cloudflareFallback && cloudflareFallback.provider !== provider.provider) {
+      runtimeFallbackProvider = cloudflareFallback;
     }
   }
 
