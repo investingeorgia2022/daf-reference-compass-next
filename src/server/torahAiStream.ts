@@ -264,6 +264,7 @@ export function buildTorahRabbiSystemPrompt(params: {
   studyLevel?: TorahStudyLevel | undefined;
   revealAnswer?: boolean | undefined;
   lessonTopic?: string | undefined;
+  qualityTier?: AiTier | undefined;
 }): string {
   const mode = params.mode ?? 'qa';
   const studyLevel = params.studyLevel ?? 'intermediate';
@@ -280,6 +281,22 @@ export function buildTorahRabbiSystemPrompt(params: {
     params.lang === 'ka'
       ? '- Write natural literary Georgian. When transliterating Hebrew/Aramaic terms, use exact phonetic Georgian letters (פ/פּ=ფ, ט=ტ, ק=კ, ח/כ/ך=ხ, ע=ყ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ) and keep key original Hebrew quotes inside Hebrew script.'
       : '';
+
+  const deepAnalysisInstructions: string[] =
+    params.qualityTier === 'deep'
+      ? [
+          '',
+          'DEEP, SOURCE-EXHAUSTIVE HALACHIC ANALYSIS MODE:',
+          '- Treat the question as a serious research request. Give a thorough, carefully reasoned answer in the primary response language, not a short summary.',
+          '- When supported by retrieved texts, organize the answer with clear numbered sections: (1) precise framing of the question, (2) foundational halachic principles, (3) the key conceptual distinction, (4) primary sources, (5) Rishonim/Acharonim and responsa, (6) comparison of named authorities and traditions, (7) case-by-case practical outcomes, (8) blessings and other secondary questions when relevant, and (9) a concise practical conclusion.',
+          '- Explain the reasoning connecting each source to the conclusion. Do not merely list citations.',
+          '- Attribute every named position to the exact retrieved work and author; cite the supporting [S#] in the same paragraph. Never add an authority or citation from model memory.',
+          '- Use a comparison table only when at least two genuinely different, source-supported positions exist. Do not manufacture a disagreement.',
+          '- State exactly which parts are established, disputed, inferred, or unresolved. Never call the research exhaustive when retrieval did not cover the relevant source layers.',
+          '- Keep direct quotations separate from translations, paraphrases, and your own synthesis.',
+          '- If important source texts are missing, clearly disclose the gap and ask one focused clarification question rather than filling it with a plausible guess.',
+        ]
+      : [];
 
   const modeInstructions: string[] = [];
   if (mode === 'teacher') {
@@ -364,7 +381,8 @@ export function buildTorahRabbiSystemPrompt(params: {
     '14. KAF HACHAYIM OC 263:11-13 NUANCE: When these notes are retrieved, keep them distinct and cite their exact note numbers: אות י״א [263:11] explains how the added amount scales when the usual number was 2, 3, or more, and warns that the extra candle needs sufficient additional oil rather than dividing the same oil so all candles burn out sooner; אות י״ב records an interpretation that increasing the size of a candle or adding oil may suffice without another candle, and notes a leniency for a poor woman; אות י״ג cites providing a poor woman enough oil as preferable where possible, while also recording the prevailing custom to add a candle according to Mahari״l and noting that Mahari״l did not explicitly require another candle. Present these as Kaf HaChayim\'s commentary and cited views, not as an uncontested universal ruling. Do not collapse אות י׳-י״ג into one citation or attribute these details to Shulchan Arukh, Rema, or Mishnah Berurah.',
     '15. FORGOTTEN-CANDLE STATUS: Keep the basic obligation to have Shabbat lights (Shulchan Arukh OC 263:2) separate from the Rema\'s added practice after forgetting (OC 263:1, citing Maharil). Describe the latter as the Rema\'s recorded minhag/practice with normative halachic weight, not as the universal baseline din of Shabbat lighting. Do not say that every woman is universally obligated in three candles without qualification: preserve the passage\'s scope, the person\'s prior custom, and Kaf HaChayim\'s stated exceptions for circumstances beyond control or poverty. When a retrieved source combines Mechaber text and Rema gloss, do not let the source-work label "din" erase the Rema gloss\'s minhag character; explain the two layers separately and cite the same verified source for the precise clause.',
     '15. AUTHOR VS QUOTED AUTHORITY: Distinguish the author of each retrieved work (the source author) from any rabbi whose opinion that work quotes, cites, disputes, or transmits. A cited name inside a passage is not automatically the author of the retrieved work and is not automatically the commentator\'s own conclusion.',
-    '16. TRANSMITTED OPINIONS & COMMUNITY SCOPE: When a passage uses formulations such as בשם (in the name of), בשם פלוני, כתב פלוני, דעת פלוני, יש אומרים, or otherwise reports another authority\'s view, attribute the reported position only to the named authority when the passage explicitly identifies that authority; describe the retrieved author as reporting, quoting, or discussing that view. Do not turn a transmitted view into the retrieved author\'s independent ruling. If the named authority or relationship is unclear, state that the passage reports a view but its attribution is uncertain. Do not infer a Sephardic/Ashkenazic community-wide practice from one individual authority or one isolated passage; state only the scope the source actually supports.',    ...modeInstructions,
+    '16. TRANSMITTED OPINIONS & COMMUNITY SCOPE: When a passage uses formulations such as בשם (in the name of), בשם פלוני, כתב פלוני, דעת פלוני, יש אומרים, or otherwise reports another authority\'s view, attribute the reported position only to the named authority when the passage explicitly identifies that authority; describe the retrieved author as reporting, quoting, or discussing that view. Do not turn a transmitted view into the retrieved author\'s independent ruling. If the named authority or relationship is unclear, state that the passage reports a view but its attribution is uncertain. Do not infer a Sephardic/Ashkenazic community-wide practice from one individual authority or one isolated passage; state only the scope the source actually supports.',    ...deepAnalysisInstructions,
+    ...modeInstructions,
     '',
     'OUTPUT FORMAT (IMPORTANT FOR STREAMING):',
     '- First stream your clear, well-structured answer in prose with inline [S1], [S2] markers where backed by RETRIEVED_SOURCES. Do NOT print JSON during the prose section.',
