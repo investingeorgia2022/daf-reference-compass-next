@@ -402,6 +402,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const [livekitConnected, setLivekitConnected] = useState<boolean>(false);
   const [livekitConnecting, setLivekitConnecting] = useState<boolean>(false);
   const [livekitQuality, setLivekitQuality] = useState<RoomQualityLevel>('unknown');
+  const [rabbiPublisherRetryVersion, setRabbiPublisherRetryVersion] = useState(0);
   const [roomConnectedAt, setRoomConnectedAt] = useState<number | null>(null);
   const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
   const [localLiveKitVideoTrack, setLocalLiveKitVideoTrack] = useState<LocalVideoTrack | null>(null);
@@ -449,6 +450,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
   const rabbiMicStartGenerationRef = useRef(0);
   const rabbiMicStartingRef = useRef(false);
   const rabbiPublisherRef = useRef<RabbiLiveKitPublisher | null>(null);
+  const rabbiPublisherRetryTimerRef = useRef<number | null>(null);
+  const rabbiPublisherRetryAttemptRef = useRef(0);
   const rabbiLiveKitTrackActiveRef = useRef<boolean>(false);
   const audioLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
   const bargeInListenersRef = useRef<Set<() => void>>(new Set());
@@ -2604,6 +2607,11 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     if (!shouldPublish) {
       const existing = rabbiPublisherRef.current;
       rabbiPublisherRef.current = null;
+      if (rabbiPublisherRetryTimerRef.current !== null) {
+        window.clearTimeout(rabbiPublisherRetryTimerRef.current);
+        rabbiPublisherRetryTimerRef.current = null;
+      }
+      rabbiPublisherRetryAttemptRef.current = 0;
       if (existing) {
         void existing.dispose().catch(() => undefined);
       }
@@ -2615,8 +2623,29 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       onLevel: (level) => emitAudioLevel(level),
       onSpeakingChange: (speaking) => setIsRabbiSpeaking(speaking),
       onConnectionChange: (connected) => {
-        if (!connected && !cancelled && rabbiPublisherRef.current === publisher) {
+        if (connected) {
+          rabbiPublisherRetryAttemptRef.current = 0;
+          if (rabbiPublisherRetryTimerRef.current !== null) {
+            window.clearTimeout(rabbiPublisherRetryTimerRef.current);
+            rabbiPublisherRetryTimerRef.current = null;
+          }
+          return;
+        }
+        if (cancelled) return;
+        if (rabbiPublisherRef.current === publisher) {
           rabbiPublisherRef.current = null;
+        }
+        // The main room may remain connected after the dedicated Rabbi publisher
+        // drops. Re-fetch a short-lived publisher token and rebuild the audio track
+        // with bounded exponential backoff instead of silently losing Rabbi audio.
+        if (rabbiPublisherRetryTimerRef.current === null) {
+          const attempt = rabbiPublisherRetryAttemptRef.current;
+          const delayMs = Math.min(1_000 * 2 ** attempt, 30_000);
+          rabbiPublisherRetryAttemptRef.current = Math.min(attempt + 1, 5);
+          rabbiPublisherRetryTimerRef.current = window.setTimeout(() => {
+            rabbiPublisherRetryTimerRef.current = null;
+            if (!cancelled) setRabbiPublisherRetryVersion((version) => version + 1);
+          }, delayMs);
         }
       },
     });
@@ -2661,6 +2690,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
 
     return () => {
       cancelled = true;
+      if (rabbiPublisherRetryTimerRef.current !== null) {
+        window.clearTimeout(rabbiPublisherRetryTimerRef.current);
+        rabbiPublisherRetryTimerRef.current = null;
+      }
       if (rabbiPublisherRef.current === publisher) {
         rabbiPublisherRef.current = null;
       }
@@ -2672,6 +2705,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     livekitConnected,
     rabbi.publisherParticipantId,
     rabbi.status,
+    rabbiPublisherRetryVersion,
     selfId,
   ]);
 
