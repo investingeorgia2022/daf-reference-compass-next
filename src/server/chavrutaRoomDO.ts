@@ -1451,15 +1451,22 @@ export class ChavrutaRoomDurableObject {
           this.sendToSocket(ws, { type: 'force:stop_screen' });
           return;
         }
+        let screenShareStateChanged = false;
         for (const p of Object.values(state.participants)) {
           if (p.id !== actor.id && p.screenSharing) {
             p.screenSharing = false;
+            screenShareStateChanged = true;
             this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(p) });
             this.sendToSocket(this.sockets.get(p.id), { type: 'force:stop_screen' });
+            this.persistBackground(
+              store.updateParticipant(state.id, p.id, { screenSharing: false, lastSeenAt: now }),
+              'do_screen_replace_stop'
+            );
           }
         }
         if (!actor.screenSharing) {
           actor.screenSharing = true;
+          screenShareStateChanged = true;
           this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(actor) });
           this.pushChatMessage(state, {
             id: makeMsgId('sys'),
@@ -1469,12 +1476,12 @@ export class ChavrutaRoomDurableObject {
             text: `${actor.name} აზიარებს ეკრანს`,
             timestamp: now,
           });
-          await this.saveRoomState();
           this.persistBackground(
             store.updateParticipant(state.id, actor.id, { screenSharing: true, lastSeenAt: now }),
             'do_screen_start'
           );
         }
+        if (screenShareStateChanged) await this.saveRoomState();
         return;
       }
 
