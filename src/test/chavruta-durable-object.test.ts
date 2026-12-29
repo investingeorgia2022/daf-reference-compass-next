@@ -1131,7 +1131,10 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     });
 
     // A queued leave from the replaced socket must not evict the active participant.
-    await oldConnection.send({ type: 'room:leave' });
+    await getRecord().instance.webSocketMessage(
+      oldConnection.serverWs,
+      JSON.stringify({ type: 'room:leave' })
+    );
     const afterStaleLeave = await store.getRoomById('StaleSocketRoom');
     expect(afterStaleLeave?.participants.some((p) => p.id === fixtures.guest.id)).toBe(true);
 
