@@ -845,7 +845,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
     } catch {
       // ignore enumeration errors on restricted browsers
     }
-  }, []);
+  }, [sendEvent]);
 
   useEffect(() => {
     const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
