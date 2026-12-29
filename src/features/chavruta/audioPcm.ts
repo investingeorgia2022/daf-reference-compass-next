@@ -148,7 +148,7 @@ export async function startMicPcmCapture(callbacks: {
   } catch (err) {
     stream.getTracks().forEach((track) => track.stop());
     if (audioCtx && audioCtx.state !== 'closed') {
-      await captureAudioCtx.close().catch(() => undefined);
+      await audioCtx.close().catch(() => undefined);
     }
     const wrapped =
       err instanceof Error ? err : new Error('Failed to initialize microphone audio.');
@@ -157,8 +157,12 @@ export async function startMicPcmCapture(callbacks: {
   }
 
   // The initialization guard above guarantees both resources are available.
-  const captureAudioCtx = audioCtx;
-  const captureSource = source;
+  if (!audioCtx || !source) {
+    stream.getTracks().forEach((track) => track.stop());
+    throw new Error('Failed to initialize microphone audio.');
+  }
+  const captureAudioCtx: AudioContext = audioCtx;
+  const captureSource: MediaStreamAudioSourceNode = source;
   let pending = new Float32Array(0);
   let workletNode: AudioWorkletNode | null = null;
   let scriptNode: ScriptProcessorNode | null = null;
