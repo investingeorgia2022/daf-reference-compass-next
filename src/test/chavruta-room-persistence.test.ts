@@ -187,6 +187,59 @@ describe('Cross-isolate room persistence and expiration', () => {
   });
 });
 
+describe('Chavruta research persistence failure handling', () => {
+  it('does not publish or retain a research state when the shared store rejects persistence', async () => {
+    class RejectResearchWriteStore extends InMemoryRoomStore {
+      researchWriteAttempts = 0;
+
+      override async updateRoom(
+        roomId: string,
+        patch: import('../server/chavrutaRoomStore').RoomPatch,
+      ): Promise<void> {
+        if (patch.researchSession) {
+          this.researchWriteAttempts += 1;
+          throw new Error('simulated durable research write failure');
+        }
+        return super.updateRoom(roomId, patch);
+      }
+    }
+
+    const store = new RejectResearchWriteStore();
+    const hub = createChavrutaRoomHub({ store, now: () => 1_700_000_000_000 });
+    const created = await hub.createRoom({
+      title: 'Research Persistence Failure',
+      displayName: 'Host',
+      visibility: 'private',
+      lang: 'ka',
+      studyLevel: 'intermediate',
+      initialDaf: { tractateId: 'berakhot', dafId: '2a', folioLabel: 'Berakhot 2a' },
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const hostSocket = createMockSocket();
+    await hub.attachSocketAsync(hostSocket.socket, {
+      roomId: created.data.room.id,
+      participantId: created.data.participantId,
+      token: created.data.participantToken,
+    });
+
+    hostSocket.emit({
+      type: 'research:add_argument',
+      id: 'argument-persistence-failure',
+      text: 'The proposed interpretation requires a primary source.',
+    });
+
+    await vi.waitFor(() => {
+      expect(store.researchWriteAttempts).toBe(1);
+    });
+
+    expect(hostSocket.sent.some((event) => event.type === 'research:state')).toBe(false);
+    const persisted = await store.getRoomById(created.data.room.id);
+    expect(persisted?.room.researchSession).toBeUndefined();
+  });
+});
+
 describe('SupabaseRoomStore & relay HTTP helpers', () => {
   it('omits Bearer header for opaque sb_secret_ keys and surfaces missing-table 503 explicitly', async () => {
     const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
