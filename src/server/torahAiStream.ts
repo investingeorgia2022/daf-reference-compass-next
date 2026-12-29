@@ -157,7 +157,7 @@ export interface ResolvedTorahProvider {
 
 export function resolveCloudflareTorahProvider(
   runtimeEnv?: unknown,
-  qualityTier: AiTier = 'balanced',
+  qualityTier: AiTier = 'lite',
 ): ResolvedTorahProvider | null {
   const cloudflareAi = resolveCloudflareAiBinding(runtimeEnv);
   return cloudflareAi
@@ -765,9 +765,9 @@ async function* streamFromCloudflare(
  */
 export function isRetryableProviderFailure(err: unknown): boolean {
   if (!(err instanceof TorahProviderError)) return false;
-  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded' || err.code === 'invalid_key') {
-    return false;
-  }
+  if (err.code === 'byok_invalid_key' || err.code === 'byok_quota_exceeded') return false;
+  // A rejected server-owned Gemini key may safely fail over to the free Workers AI binding.
+  if (err.code === 'invalid_key') return true;
   if (err.status === 429 || err.status === 503 || err.status === 504) return true;
   return (
     err.code === 'rate_limited' ||
