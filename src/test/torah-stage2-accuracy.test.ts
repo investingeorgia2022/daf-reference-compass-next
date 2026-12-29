@@ -67,6 +67,14 @@ describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
     expect(mapped.refs).not.toContain('Shulchan Arukh, Orach Chayim 263:1');
   });
 
+  it('rejects Hebrew number words and noncanonical letter order as citation numerals', () => {
+    const wordNumber = extractCandidateRefs('שולחן ערוך, אורח חיים, סימן רס״ג סעיף אחד');
+    expect(wordNumber).not.toContain('Shulchan Arukh, Orach Chayim 263:13');
+
+    const validNumeral = extractCandidateRefs('שולחן ערוך, אורח חיים, סימן רס״ג סעיף ט״ו');
+    expect(validNumeral).toContain('Shulchan Arukh, Orach Chayim 263:15');
+  });
+
   it('keeps Kaf HaChayim note numbering anchored to the cited Shulchan Arukh seif', () => {
     const refs = extractCandidateRefs('כף החיים אורח חיים סימן רס״ג אות י׳');
     expect(refs).toContain('Kaf HaChayim on Shulchan Arukh, Orach Chayim 263:1:10');
