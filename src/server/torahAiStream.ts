@@ -213,7 +213,7 @@ export function resolveTorahProvider(
     if (picked) return picked;
   }
 
-  // Auto: prefer BYOK key over system key, then Gemini primary, then OpenAI fallback
+  // Auto: use Gemini when available; otherwise use the Cloudflare Workers AI free allocation.
   if (geminiResolved.source === 'byok' && geminiResolved.apiKey) return tryGemini()!;
   // Automatic mode is strictly zero-cost: never select the paid OpenAI API.
   return tryGemini() ?? resolveCloudflareTorahProvider(runtimeEnv) ?? {
@@ -792,7 +792,7 @@ async function* streamSingleProvider(params: {
     return;
   }
   throw new TorahProviderError(
-    'No AI provider key is configured on the server. Add GEMINI_API_KEY (or OPENAI_API_KEY) or enter your own API key in Settings.',
+    'No free AI provider is currently configured. Configure the Gemini server key or the Cloudflare Workers AI binding.',
     503,
     'missing_key',
   );
