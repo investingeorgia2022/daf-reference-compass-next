@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion } from './cloudflareAiRouter';
 import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
-import { buildTorahRabbiSystemPrompt, isRetryableProviderFailure, resolveTorahProvider, streamTorahAiResponse, TorahProviderError } from './torahAiStream';
+import { buildTorahRabbiSystemPrompt, isRetryableProviderFailure, resolveTorahProvider, streamTorahAiResponse, translateTorahSearchQuery, TorahProviderError } from './torahAiStream';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
@@ -140,5 +140,27 @@ describe('Cloudflare Workers AI free fallback adapter', () => {
     expect(isRetryableProviderFailure(new TorahProviderError('bad user key', 401, 'byok_invalid_key'))).toBe(false);
     expect(isRetryableProviderFailure(new TorahProviderError('generic invalid key', 401, 'invalid_key'))).toBe(false);
   });
+  it('translates Georgian Sefaria search terms with Cloudflare when no Gemini key exists', async () => {
+    const run = vi.fn(async () => ({ response: 'tevilah glass bottle utensils' }));
+    const provider = {
+      provider: 'cloudflare' as const,
+      apiKey: '',
+      source: 'system' as const,
+      model: CLOUDFLARE_TORAH_MODEL,
+      cloudflareAi: { run },
+    };
+    const translated = await translateTorahSearchQuery({
+      provider,
+      query: 'საჭიროა თუ არა მინის ბოთლის ტבילה ხელახლა გამოყენებამდე?',
+      scope: 'halacha',
+      timeoutMs: 1000,
+    });
+    expect(translated).toBe('tevilah glass bottle utensils');
+    expect(run).toHaveBeenCalledWith(CLOUDFLARE_TORAH_MODEL, expect.objectContaining({
+      max_tokens: 64,
+      stream: false,
+    }));
+  });
+
 
 });
