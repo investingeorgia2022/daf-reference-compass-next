@@ -1782,6 +1782,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
             incomingScreenPeersRef.current.set(event.fromId, pc);
             pc.ontrack = (trackEvent) => {
+              if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               const incomingTrack = trackEvent.track;
               if (!incomingTrack) return;
               setRemoteScreenShares((prev) => {
@@ -1790,6 +1791,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
                 return next;
               });
               incomingTrack.onended = () => {
+                if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
                 setRemoteScreenShares((prev) => {
                   if (prev.get(event.fromId) !== incomingTrack) return prev;
                   const next = new Map(prev);
@@ -1799,6 +1801,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               };
             };
             pc.onicecandidate = (iceEvent) => {
+              if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               if (!iceEvent.candidate) return;
               sendEvent({
                 type: 'rtc:ice',
@@ -1811,19 +1814,24 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             };
             try {
               await pc.setRemoteDescription({ type: 'offer', sdp: event.sdp });
+              if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               const queued = pendingIceRef.current.get(event.fromId) ?? [];
               pendingIceRef.current.delete(event.fromId);
               for (const cand of queued) {
                 await pc.addIceCandidate(cand).catch(() => undefined);
               }
               const answer = await pc.createAnswer();
+              if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               await pc.setLocalDescription(answer);
+              if (incomingScreenPeersRef.current.get(event.fromId) !== pc) return;
               if (answer.sdp) {
                 sendEvent({ type: 'rtc:answer', targetId: event.fromId, sdp: answer.sdp, kind: 'screen' });
               }
             } catch {
               pc.close();
-              incomingScreenPeersRef.current.delete(event.fromId);
+              if (incomingScreenPeersRef.current.get(event.fromId) === pc) {
+                incomingScreenPeersRef.current.delete(event.fromId);
+              }
             }
           })();
           break;
@@ -1834,6 +1842,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
           void pc
             .setRemoteDescription({ type: 'answer', sdp: event.sdp })
             .then(async () => {
+              if (outgoingScreenPeersRef.current.get(event.fromId) !== pc) return;
               const queued = pendingIceRef.current.get(event.fromId) ?? [];
               pendingIceRef.current.delete(event.fromId);
               for (const cand of queued) {
