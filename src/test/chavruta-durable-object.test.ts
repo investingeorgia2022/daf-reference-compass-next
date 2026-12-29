@@ -1104,7 +1104,7 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
   });
 
   it('ignores queued messages from a superseded socket after participant reconnects', async () => {
-    const currentNow = Date.now();
+    let currentNow = Date.now();
     const store = new FakeChavrutaRoomStore();
     const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
     const fixtures = makeRoomFixtures('StaleSocketRoom', currentNow);
@@ -1122,6 +1122,8 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
       participantId: fixtures.guest.id,
       token: fixtures.guestToken,
     });
+    // Distinguish the old and replacement connection generations in socket attachments.
+    currentNow += 1;
     const replacementConnection = await connectClient({
       isolateEnv,
       recordLookup: getRecord,
