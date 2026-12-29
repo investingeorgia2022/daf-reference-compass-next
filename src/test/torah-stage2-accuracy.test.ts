@@ -12,6 +12,7 @@ import {
 import {
   TORAH_META_DELIMITER,
   TORAH_META_END_DELIMITER,
+  isQuoteSupportedBySource,
   validateAndBuildTorahAnswer,
 } from '../server/torahCitationValidator';
 import { buildTorahRabbiSystemPrompt } from '../server/torahAiStream';
@@ -38,6 +39,20 @@ function makeSource(overrides: Partial<RetrievedTorahSource> = {}): RetrievedTor
     ...overrides,
   };
 }
+
+describe('Stage 2 — exact direct-quote verification', () => {
+  it('accepts contiguous source text and rejects reordered or stitched-together words', () => {
+    const source = makeSource({
+      heText: 'כירה שהסיקוה בקש וגבבא נותנים עליה תבשיל',
+      enText: 'A stove fueled with straw or stubble may have food placed upon it.',
+    });
+
+    expect(isQuoteSupportedBySource('כירה שהסיקוה בקש וגבבא', source)).toBe(true);
+    expect(isQuoteSupportedBySource('food placed upon it', source)).toBe(true);
+    expect(isQuoteSupportedBySource('stubble straw fueled stove A', source)).toBe(false);
+    expect(isQuoteSupportedBySource('A stove food stubble straw placed upon', source)).toBe(false);
+  });
+});
 
 describe('Stage 2 — authoritative retrieval, ranking & Sefaria audit', () => {
   it('extracts Tanakh, Mishnah, Bavli, Yerushalmi, Rambam, Tur, SA/Rema, commentaries & responsa refs', () => {
