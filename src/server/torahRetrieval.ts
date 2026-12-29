@@ -920,15 +920,17 @@ export function buildSefariaSearchQuery(query: string, scope: TorahTopicScope): 
     return explicitRefs[0]!;
   }
 
-  // Keep Hebrew phrases intact when present (Sefaria indexes Hebrew natively with highest precision).
-  const hebrewTokens = cleaned.match(/[\u0590-\u05FF]{2,}/g);
+  // Resolve known Georgian concepts before extracting Hebrew tokens. Mixed Georgian/Hebrew
+  // questions (for example, a Georgian bottle question containing טבילה) must reach
+  // the relevant canonical topic rather than searching only the isolated Hebrew word.
+  const mapped = matchGeorgianConceptQuery(cleaned);
+  if (mapped) return mapped;
+
+  // Keep otherwise-unmapped Hebrew phrases intact (Sefaria indexes Hebrew natively).
+  const hebrewTokens = cleaned.match(/[\\u0590-\\u05FF]{2,}/g);
   if (hebrewTokens && hebrewTokens.length > 0) {
     return hebrewTokens.slice(0, 6).join(' ');
   }
-
-  // Known Georgian/English Torah concept hints → canonical Sefaria search anchors
-  const mapped = matchGeorgianConceptQuery(cleaned);
-  if (mapped) return mapped;
 
   const stop = new Set([
     'what', 'how', 'does', 'the', 'and', 'for', 'with', 'about', 'from', 'into',
