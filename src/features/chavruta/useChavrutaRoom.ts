@@ -262,7 +262,7 @@ async function probeCameraPermissionState(): Promise<string> {
 async function enableAndPublishCamera(
   lk: LiveKitRoom,
   deviceId: string | undefined,
-  phase: 'initial' | 'toggle'
+  phase: 'initial' | 'toggle' | 'reconnected'
 ): Promise<LocalVideoTrack | null> {
   const permission = await probeCameraPermissionState();
   logLk('info', 'camera_permission_state', { phase, permission });
