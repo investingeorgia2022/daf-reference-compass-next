@@ -28,7 +28,8 @@ import { handleTorahSessionsGet, handleTorahSessionsPost } from '../routes/api/t
 import { handleTorahAskPost } from '../routes/api/torah/ask';
 import { handleTorahSourcesGet } from '../routes/api/torah/sources';
 import { resolveOpenAiModel } from '../server/openaiRouter';
-import { parseTorahSseStream } from '../features/torahAi/torahAiClient';
+import { askTorahStream, parseTorahSseStream } from '../features/torahAi/torahAiClient';
+import { clearOpenAiByokKey, saveOpenAiSettings } from '../talmud/utils/openaiSettings';
 import type { RetrievedTorahSource, TorahSseEvent } from '../features/torahAi/torahAiTypes';
 
 function makeSource(overrides: Partial<RetrievedTorahSource> = {}): RetrievedTorahSource {
@@ -421,5 +422,49 @@ describe('/api/torah/* authorization and input validation', () => {
     expect(missingSrcQ.status).toBe(400);
     expect(isValidUuid('550e8400-e29b-41d4-a716-446655440000')).toBe(true);
     expect(isValidUuid('not-a-uuid')).toBe(false);
+  });
+});
+
+
+describe('Torah AI OpenAI BYOK request wiring', () => {
+  beforeEach(() => {
+    clearOpenAiByokKey();
+  });
+
+  it('forwards the active OpenAI key and model to the shared Torah ask endpoint', async () => {
+    saveOpenAiSettings({
+      apiKey: 'sk-test-session-only',
+      byokEnabled: true,
+      model: 'gpt-4.1',
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('data: {"type":"done"}\\n\\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+    const events: TorahSseEvent[] = [];
+
+    try {
+      await askTorahStream({
+        question: 'რა წერია ברכות ב׳?',
+        lang: 'ka',
+        scope: 'all',
+        provider: 'openai',
+        history: [],
+        onEvent: (event) => events.push(event),
+      });
+
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      const headers = new Headers(init.headers);
+      expect(url).toBe('/api/torah/ask');
+      expect(headers.get('X-User-OpenAI-Key')).toBe('sk-test-session-only');
+      expect(headers.get('x-openai-model')).toBe('gpt-4.1');
+      expect(String(init.body)).not.toContain('sk-test-session-only');
+      expect(events).toContainEqual({ type: 'done' });
+    } finally {
+      fetchSpy.mockRestore();
+      clearOpenAiByokKey();
+    }
   });
 });
