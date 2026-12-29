@@ -101,15 +101,15 @@ describe('Stage 11.8.3 — Multilingual Sefaria retrieval fix', () => {
 
   it('splits Georgian concept mappings into direct Shulchan Arukh + Ashkenazi refs and plain keyword search', async () => {
     expect(splitConceptQuery('Orach Chayim 263 Shabbat candles')).toEqual({
-      refs: ['Shulchan Arukh, Orach Chayim 263:1'],
+      refs: ['Shulchan Arukh, Orach Chayim 263'],
       keywords: 'Shabbat candles',
     });
     expect(splitConceptQuery('Shulchan Arukh Yoreh Deah 285 mezuzah')).toEqual({
-      refs: ['Shulchan Arukh, Yoreh Deah 285:1'],
+      refs: ['Shulchan Arukh, Yoreh Deah 285'],
       keywords: 'mezuzah',
     });
     expect(splitConceptQuery('Shabbat cooking shehiyah chazarah Orach Chayim 253')).toEqual({
-      refs: ['Shulchan Arukh, Orach Chayim 253:1'],
+      refs: ['Shulchan Arukh, Orach Chayim 253'],
       keywords: 'Shabbat cooking shehiyah chazarah',
     });
 
