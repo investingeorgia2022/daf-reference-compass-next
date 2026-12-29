@@ -34,6 +34,7 @@ import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { writePreference } from '../utils/appPreferences';
 import { getTranslationEngine, setTranslationEngine } from '../utils/georgianTranslator';
 import { GeminiSettingsSection } from './GeminiSettingsSection';
+import { OpenAiSettingsSection } from './OpenAiSettingsSection';
 import sourceArchive from '@/assets/talmud-source.zip.asset.json';
 import projectArchive from '@/assets/talmud-project.zip.asset.json';
 
@@ -816,6 +817,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           <GeminiSettingsSection isDark={isDark} />
+          <OpenAiSettingsSection isDark={isDark} />
 
           {/* 3a. Google Translate Global Engine Switch */}
           {(() => {
