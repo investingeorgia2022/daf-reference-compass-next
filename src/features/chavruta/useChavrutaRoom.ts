@@ -657,6 +657,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       }
       for (const participantId of outgoingScreenPeersRef.current.keys()) {
         pendingIceRef.current.delete(screenIceQueueKey(participantId, 'outgoing'));
+        outgoingScreenNegotiationsRef.current.delete(participantId);
       }
       closePeerMap(outgoingScreenPeersRef.current);
       setLocalScreenStream(null);
@@ -1915,9 +1916,8 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
             : peerSide === 'outgoing'
               ? outgoingScreenNegotiationsRef.current.get(event.fromId)
               : undefined;
-          if (event.negotiationId && expectedNegotiationId !== event.negotiationId) {
-            if (expectedNegotiationId) break;
-          }
+          if (event.negotiationId && expectedNegotiationId && expectedNegotiationId !== event.negotiationId) break;
+          if (event.negotiationId && !expectedNegotiationId && pc?.remoteDescription) break;
           if (pc && pc.remoteDescription) {
             void pc.addIceCandidate(cand).catch(() => undefined);
           } else {
