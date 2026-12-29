@@ -1646,7 +1646,7 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
               } catch {
                 // ignore
               }
-                incomingScreenPeersRef.current.delete(event.participant.id);
+              incomingScreenPeersRef.current.delete(event.participant.id);
             }
             pendingIceRef.current.delete(event.participant.id);
             setRemoteScreenShares((prev) => {
