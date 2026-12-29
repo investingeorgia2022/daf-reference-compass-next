@@ -1182,6 +1182,50 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     });
   });
 
+  it('rejects screen-share offers from participants when room settings restrict sharing', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const env = { CHAVRUTA_ALLOWED_ORIGINS: 'https://daf.linguavision.net' };
+    const fixtures = makeRoomFixtures('RestrictedScreenShareRoom', currentNow);
+    fixtures.room.settings.allowParticipantScreenShare = false;
+    await store.createRoom(fixtures.room, fixtures.host);
+    await store.addParticipant(fixtures.guest, fixtures.room.expiresAt);
+
+    const cluster = createMockDoCluster({ store, env, now: () => currentNow });
+    const isolateEnv = cluster.createIsolateEnv();
+    const getRecord = () => cluster.instances.get(`do_${normalizeDurableObjectRoomKey('RestrictedScreenShareRoom')}`)!;
+
+    const hostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'RestrictedScreenShareRoom',
+      participantId: fixtures.host.id,
+      token: fixtures.hostToken,
+    });
+    const guestConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'RestrictedScreenShareRoom',
+      participantId: fixtures.guest.id,
+      token: fixtures.guestToken,
+    });
+
+    await guestConn.send({
+      type: 'rtc:offer',
+      targetId: fixtures.host.id,
+      negotiationId: 'restricted-offer-1',
+      sdp: 'v=0\\r\\n',
+      kind: 'screen',
+    });
+
+    expect(hostConn.clientWs.sent).not.toContainEqual(expect.objectContaining({
+      type: 'rtc:offer',
+      fromId: fixtures.guest.id,
+    }));
+    expect(guestConn.clientWs.sent).toContainEqual({
+      type: 'force:stop_screen',
+    });
+  });
+
   it('ignores queued messages from a superseded socket after participant reconnects', async () => {
     let currentNow = Date.now();
     const store = new FakeChavrutaRoomStore();
