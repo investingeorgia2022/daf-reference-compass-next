@@ -6,7 +6,7 @@ import { resolveTorahProvider, streamTorahAiResponse } from './torahAiStream';
 describe('Cloudflare Workers AI free fallback adapter', () => {
   it('normalizes paid OpenAI selection back to automatic free routing', () => {
     expect(normalizeProviderPreference('openai')).toBe('auto');
-    expect(normalizeProviderPreference('gemini')).toBe('gemini');
+    expect(normalizeProviderPreference('gemini')).toBe('auto');
   });
   it('resolves only a runtime AI binding with a callable run method', () => {
     expect(resolveCloudflareAiBinding(undefined)).toBeNull();
