@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_TORAH_MODEL, resolveCloudflareAiBinding, runCloudflareAiCompletion } from './cloudflareAiRouter';
+import { normalizeProviderPreference } from '../features/torahAi/torahAiTypes';
 
 describe('Cloudflare Workers AI free fallback adapter', () => {
+  it('normalizes paid OpenAI selection back to automatic free routing', () => {
+    expect(normalizeProviderPreference('openai')).toBe('auto');
+    expect(normalizeProviderPreference('gemini')).toBe('gemini');
+  });
   it('resolves only a runtime AI binding with a callable run method', () => {
     expect(resolveCloudflareAiBinding(undefined)).toBeNull();
     expect(resolveCloudflareAiBinding({ AI: {} })).toBeNull();
