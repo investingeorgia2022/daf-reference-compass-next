@@ -1816,13 +1816,34 @@ export class ChavrutaRoomDurableObject {
             });
           },
           onPersist: async (next) => {
+            const updatedAt = Math.max(state.updatedAt, next.updatedAt);
+            try {
+              // The shared room store is canonical; do not mutate the DO snapshot first.
+              await this.getStore().updateRoom(state.id, {
+                researchSession: next,
+                updatedAt,
+              });
+            } catch (err) {
+              this.sendToSocket(ws, {
+                type: 'error',
+                code: 'room_store_unavailable',
+                message: 'კვლევის შენახვა ვერ მოხერხდა. ცვლილება არ გამოქვეყნებულა; სცადეთ ხელახლა.',
+              });
+              throw err;
+            }
+
+            // The DO storage is a recoverable local snapshot. The shared store is already
+            // committed, so a snapshot failure must not suppress the successful state broadcast.
             state.researchSession = next;
-            state.updatedAt = Math.max(state.updatedAt, next.updatedAt);
-            await this.saveRoomState();
-            await this.getStore().updateRoom(state.id, {
-              researchSession: next,
-              updatedAt: state.updatedAt,
-            });
+            state.updatedAt = updatedAt;
+            try {
+              await this.saveRoomState();
+            } catch (err) {
+              console.error(
+                '[chavruta-room-do] Research snapshot write failed:',
+                err instanceof Error ? err.name : 'unknown',
+              );
+            }
           },
           onError: (code, message) => {
             this.sendToSocket(ws, { type: 'error', code, message });
