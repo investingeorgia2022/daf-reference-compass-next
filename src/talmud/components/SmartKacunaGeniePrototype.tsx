@@ -1,47 +1,206 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-/** Isolated genie prototype using the supplied transparent GIF. */
+type DragState = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startLeft: number;
+  startTop: number;
+  lastX: number;
+  lastY: number;
+  lastAt: number;
+  velocityX: number;
+  velocityY: number;
+};
+
+/**
+ * Isolated genie prototype. The legacy SmartKacunaAgent is intentionally untouched.
+ * Hide gestures: close button, voice command, drag to any screen edge, or a fast flick
+ * towards an edge.
+ */
 export function SmartKacunaGeniePrototype() {
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [listening, setListening] = useState(false);
+  const dragRef = useRef<DragState | null>(null);
+  const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
-    const handleOpen = () => setOpen((current) => !current);
+    const handleOpen = () => {
+      setOpen((current) => !current);
+      setPosition(null);
+    };
+    const handleHide = () => setOpen(false);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
     window.addEventListener('talmud-toggle-kacuna-genie', handleOpen);
-    return () => window.removeEventListener('talmud-toggle-kacuna-genie', handleOpen);
+    window.addEventListener('talmud-kacuna-hide', handleHide);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('talmud-toggle-kacuna-genie', handleOpen);
+      window.removeEventListener('talmud-kacuna-hide', handleHide);
+      window.removeEventListener('keydown', handleKeyDown);
+      recognitionRef.current?.abort?.();
+    };
   }, []);
 
+  const hide = () => {
+    recognitionRef.current?.abort?.();
+    recognitionRef.current = null;
+    setListening(false);
+    setOpen(false);
+  };
+
+  const startVoiceHide = () => {
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      window.dispatchEvent(new CustomEvent('talmud-kacuna-voice-unavailable'));
+      return;
+    }
+    recognitionRef.current?.abort?.();
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'ka-GE';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 3;
+    recognition.onstart = () => setListening(true);
+    recognition.onend = () => {
+      setListening(false);
+      if (recognitionRef.current === recognition) recognitionRef.current = null;
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onresult = (event: any) => {
+      const spoken = Array.from(event.results || [])
+        .flatMap((result: any) => Array.from(result || []))
+        .map((alternative: any) => String(alternative.transcript || '').toLocaleLowerCase())
+        .join(' ');
+      const hideWords = [
+        'გაქრი', 'დამალე', 'დაიმალე', 'გაქრეს', 'წადი', 'საკმარისია', 'მადლობა',
+        'hide', 'disappear', 'go away', 'close', 'goodbye',
+        'היעלם', 'תיעלם', 'לך',
+      ];
+      if (hideWords.some((word) => spoken.includes(word))) hide();
+    };
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest('button')) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startLeft: rect.left,
+      startTop: rect.top,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      lastAt: performance.now(),
+      velocityX: 0,
+      velocityY: 0,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const now = performance.now();
+    const elapsed = Math.max(1, now - drag.lastAt);
+    drag.velocityX = (event.clientX - drag.lastX) / elapsed;
+    drag.velocityY = (event.clientY - drag.lastY) / elapsed;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    drag.lastAt = now;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const left = Math.max(0, Math.min(window.innerWidth - rect.width,
+      drag.startLeft + event.clientX - drag.startX));
+    const top = Math.max(0, Math.min(window.innerHeight - rect.height,
+      drag.startTop + event.clientY - drag.startY));
+    setPosition({ left, top });
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const edgeGap = 34;
+    const atEdge =
+      rect.left <= edgeGap || rect.top <= edgeGap ||
+      rect.right >= window.innerWidth - edgeGap ||
+      rect.bottom >= window.innerHeight - edgeGap;
+    const projectedX = event.clientX + drag.velocityX * 180;
+    const projectedY = event.clientY + drag.velocityY * 180;
+    const fastFlickToEdge =
+      Math.hypot(drag.velocityX, drag.velocityY) >= 0.85 &&
+      (projectedX <= 24 || projectedX >= window.innerWidth - 24 ||
+        projectedY <= 24 || projectedY >= window.innerHeight - 24);
+    if (atEdge || fastFlickToEdge) hide();
+  };
+
   return (
-    <div data-smart-kacuna-genie-prototype className="pointer-events-none fixed bottom-3 right-3 z-[160]">
+    <div data-smart-kacuna-genie-prototype className="pointer-events-none fixed inset-0 z-[160]">
       {open ? (
         <section
           role="dialog"
           aria-label="Smart Kacuna genie"
-          className="relative h-[230px] w-[232px] overflow-visible bg-transparent"
-          style={{ animation: 'kacuna-pop-in 420ms cubic-bezier(.16,1,.3,1) both' }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={() => { dragRef.current = null; }}
+          className="pointer-events-auto fixed h-[190px] w-[192px] touch-none select-none overflow-visible bg-transparent"
+          style={{
+            left: position ? `${position.left}px` : '50%',
+            top: position ? `${position.top}px` : '50%',
+            transform: position ? 'none' : 'translate(-50%, -50%)',
+            animation: 'kacuna-pop-in 360ms cubic-bezier(.16,1,.3,1) both',
+            cursor: 'grab',
+          }}
         >
           <style>{`
             @keyframes kacuna-pop-in {
-              0% { opacity: 0; transform: translateY(42px) scale(.72); }
-              72% { opacity: 1; transform: translateY(-4px) scale(1.035); }
-              100% { opacity: 1; transform: translateY(0) scale(1); }
+              0% { opacity: 0; transform: translate(-50%, -50%) translateY(30px) scale(.78); }
+              100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
             }
             @media (prefers-reduced-motion: reduce) {
               [data-smart-kacuna-genie-prototype] section { animation: none !important; }
             }
           `}</style>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Hide Smart Kacuna"
-            className="pointer-events-auto absolute right-0 top-0 z-20 rounded-full border border-white/25 bg-black/65 px-2.5 py-1 text-[11px] text-white shadow"
-          >
-            ×
-          </button>
+          <div className="pointer-events-auto absolute -right-1 -top-2 z-20 flex items-center gap-1.5">
+            <button
+              type="button"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={startVoiceHide}
+              aria-label="Hide Smart Kacuna by voice"
+              title="ხმით დამალვა — თქვი: „გაქრი“ ან „დამალე“"
+              className={`rounded-full border border-white/25 px-2 py-1 text-[11px] text-white shadow ${listening ? 'bg-emerald-700' : 'bg-black/75'}`}
+            >
+              {listening ? 'ისმენს…' : '🎙'}
+            </button>
+            <button
+              type="button"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={hide}
+              aria-label="Hide Smart Kacuna"
+              title="დამალვა"
+              className="rounded-full border border-white/25 bg-black/75 px-2.5 py-1 text-[12px] text-white shadow"
+            >
+              ×
+            </button>
+          </div>
           <img
             src="https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"
             alt="Animated rabbi emerging from an ornate bottle"
             draggable={false}
-            className="pointer-events-none h-full w-full select-none object-contain"
+            className="h-full w-full select-none object-contain"
           />
         </section>
       ) : null}
