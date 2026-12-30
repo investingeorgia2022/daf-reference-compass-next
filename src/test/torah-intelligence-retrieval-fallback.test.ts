@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   retrieveEngineSourcesWithFallback,
+  verifyEngineSources,
 } from '../server/torahIntelligenceEngine';
 import type { ResolvedTorahProvider } from '../server/torahAiStream';
 import type { RetrievedTorahSource } from '../features/torahAi/torahAiTypes';
@@ -53,6 +54,18 @@ function dependencies(
 }
 
 describe('shared Torah intelligence retrieval fallback', () => {
+  it('requires explicit independent attribution evidence instead of inheriting generic verification', () => {
+    const retrieved = source('Shabbat 123a');
+    const verifiedWithoutAttribution = verifyEngineSources([retrieved]);
+    expect(verifiedWithoutAttribution[0]?.attributionVerified).toBe(false);
+
+    const explicitlyAttributed = verifyEngineSources([{
+      ...retrieved,
+      attributionVerified: true,
+    }]);
+    expect(explicitlyAttributed[0]?.attributionVerified).toBe(true);
+  });
+
   it('does not confuse an exact reference or high retrieval score with a direct case match', async () => {
     const result = await retrieveVerifiedTorahSources({
       query: 'Shabbat 123a',
