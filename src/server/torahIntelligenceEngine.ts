@@ -127,17 +127,15 @@ export async function retrieveEngineSourcesWithFallback(params: {
 }): Promise<RetrievalOutput> {
   const retrieveFn = params.deps?.retrieve ?? retrieveVerifiedTorahSources;
   const translateFn = params.deps?.translate ?? translateTorahSearchQuery;
-
-  // Never perform a first-pass semantic search with the user's original language.
-  // Exact canonical refs are parsed separately by retrieveVerifiedTorahSources.
-  let searchTermsOverride = sanitizeHebrewSearchText(params.query);
-
-  if (
-    !searchTermsOverride &&
+  const canTranslate =
     !params.signal?.aborted &&
     params.provider.provider !== 'none' &&
-    params.provider.apiKey
-  ) {
+    Boolean(params.provider.apiKey);
+
+  // Preserve explicit canonical references in the original question. For free text,
+  // use the model's validated Hebrew/Aramaic concept translation as the primary path.
+  let searchTermsOverride = sanitizeHebrewSearchText(params.query);
+  if (!searchTermsOverride && canTranslate) {
     try {
       const translated = await translateFn({
         provider: params.provider,
@@ -145,12 +143,23 @@ export async function retrieveEngineSourcesWithFallback(params: {
         scope: params.scope,
         signal: params.signal,
         timeoutMs: 3_500,
+        searchPass: 'primary',
       });
       searchTermsOverride = sanitizeHebrewSearchText(translated);
     } catch {
       searchTermsOverride = null;
     }
   }
+
+  const retrievalArgs = {
+    query: params.query,
+    scope: params.scope,
+    lang: params.lang,
+    maxSources: Math.min(params.maxSources ?? 10, 10),
+    geminiApiKey: params.geminiApiKey,
+    runtimeEnv: params.runtimeEnv,
+    deps: params.retrievalDeps,
+  };
 
   if (params.signal?.aborted) {
     return {
@@ -162,16 +171,37 @@ export async function retrieveEngineSourcesWithFallback(params: {
     };
   }
 
-  return retrieveFn({
-    query: params.query,
-    scope: params.scope,
-    lang: params.lang,
-    maxSources: Math.min(params.maxSources ?? 10, 10),
+  const firstPass = await retrieveFn({
+    ...retrievalArgs,
     searchTermsOverride: searchTermsOverride ?? undefined,
-    geminiApiKey: params.geminiApiKey,
-    runtimeEnv: params.runtimeEnv,
-    deps: params.retrievalDeps,
   });
+  if (firstPass.sources.length > 0 || !canTranslate || params.signal?.aborted) {
+    return firstPass;
+  }
+
+  // A failed first wording is not proof that no source exists. Make one bounded,
+  // semantically equivalent alternate formulation, then repeat verified retrieval.
+  try {
+    const alternateRaw = await translateFn({
+      provider: params.provider,
+      query: params.query,
+      scope: params.scope,
+      signal: params.signal,
+      timeoutMs: 3_500,
+      searchPass: 'alternate',
+      avoidSearchPhrase: searchTermsOverride ?? undefined,
+    });
+    const alternate = sanitizeHebrewSearchText(alternateRaw);
+    if (alternate && alternate !== searchTermsOverride && !params.signal?.aborted) {
+      return await retrieveFn({
+        ...retrievalArgs,
+        searchTermsOverride: alternate,
+      });
+    }
+  } catch {
+    // Keep the honest first-pass empty result if alternate translation is unavailable.
+  }
+  return firstPass;
 }
 
 // ---------------------------------------------------------------------------
