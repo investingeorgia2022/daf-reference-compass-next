@@ -152,12 +152,15 @@ export function SmartKacunaAgent() {
 
   const openAgent = () => {
     requestController.current?.abort();
-    setOpen(true); setError(''); setAnswer(''); setState('emerging');
+    setOpen(true); setError(''); setAnswer('');
     if (openTimer.current !== null) window.clearTimeout(openTimer.current);
+    // Start speech recognition synchronously from the original button gesture;
+    // browsers may reject microphone startup after an animation timeout.
+    startListening();
+    setState('emerging');
     openTimer.current = window.setTimeout(() => {
       openTimer.current = null;
       setState('listening');
-      startListening();
     }, 1150);
   };
 
@@ -237,7 +240,7 @@ export function SmartKacunaAgent() {
   const startListening = () => {
     const w = window as any;
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Ctor) { setError('ამ ბრაუზერში ხმოვანი ამოცნობა მიუწვდომელია. გამოიყენეთ ტექსტური ველი.'); return; }
+    if (!Ctor) { setError('ამ ბრაუზერში ხმოვანი ამოცნობა მიუწვდომელია. გამოიყენეთ Chrome ან Edge.'); return; }
     recognition.current?.stop?.();
     const rec = new Ctor(); recognition.current = rec;
     rec.lang = lang === 'he' ? 'he-IL' : lang === 'en' ? 'en-US' : 'ka-GE';
@@ -255,6 +258,12 @@ export function SmartKacunaAgent() {
     rec.onend = () => { if (stateRef.current !== 'thinking' && stateRef.current !== 'speaking' && stateRef.current !== 'idle') setState('listening'); };
     try { rec.start(); setError(''); setState('listening'); } catch { setError('მიკროფონი ვერ ჩაირთო.'); }
   };
+
+  useEffect(() => {
+    const handleOpenRequest = () => openAgent();
+    window.addEventListener('smart-kacuna:open', handleOpenRequest);
+    return () => window.removeEventListener('smart-kacuna:open', handleOpenRequest);
+  }, []);
 
   const close = () => {
     if (openTimer.current !== null) {

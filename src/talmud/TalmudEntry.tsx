@@ -24,10 +24,8 @@ export default function TalmudEntry() {
       event.stopPropagation();
       event.stopImmediatePropagation();
 
-      const smartTrigger = document.querySelector<HTMLButtonElement>(
-        'button[aria-label="ჭკვიანი კაცუნა"]'
-      );
-      smartTrigger?.click();
+      // Open the mounted genie directly. No hidden or duplicate trigger button.
+      window.dispatchEvent(new Event("smart-kacuna:open"));
     };
 
     document.addEventListener("click", handleExistingKacunaClick, true);
@@ -38,7 +36,6 @@ export default function TalmudEntry() {
     <MotionConfig reducedMotion="user">
       <App />
       <SmartKacunaAgent />
-      <style>{'button[aria-label="ჭკვიანი კაცუნა"] { display: none !important; }'}</style>
     </MotionConfig>
   );
 }
