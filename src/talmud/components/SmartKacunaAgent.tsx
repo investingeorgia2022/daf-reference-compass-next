@@ -11,7 +11,7 @@ const COPY = {
   en: { listen: 'I’m listening', start: 'Start speaking', stop: 'Stop listening', thinking: 'Thinking…', speaking: 'I’m answering…', listeningStatus: 'Listening is active', emerging: 'Hello, welcome…', assistant: 'Your personal AI assistant', you: 'You:', placeholder: 'Speak or type a command…', send: 'Send', close: 'Close' },
 };
 
-function GenieScene({ state }: { state: AgentState }) {
+function GenieScene({ state, onDismiss }: { state: AgentState; onDismiss: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
   useEffect(() => { stateRef.current = state; }, [state]);
@@ -32,6 +32,37 @@ function GenieScene({ state }: { state: AgentState }) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     root.appendChild(renderer.domElement);
+
+    // Drag the character off-screen to dismiss; double-click/double-tap also dismisses.
+    let dragStart: { x: number; y: number } | null = null;
+    let dragMoved = false;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      dragStart = { x: event.clientX, y: event.clientY }; dragMoved = false;
+      root.setPointerCapture?.(event.pointerId); root.style.cursor = 'grabbing';
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!dragStart) return;
+      const dx = event.clientX - dragStart.x, dy = event.clientY - dragStart.y;
+      if (Math.abs(dx) + Math.abs(dy) > 8) dragMoved = true;
+      if (!dragMoved) return;
+      root.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)';
+      const rect = root.getBoundingClientRect();
+      if (rect.right < -12 || rect.bottom < -12 || rect.left > window.innerWidth + 12 || rect.top > window.innerHeight + 12) {
+        dragStart = null; onDismiss();
+      }
+    };
+    const onPointerUp = () => {
+      if (!dragStart) return;
+      dragStart = null; root.style.cursor = 'grab';
+      if (dragMoved) root.style.transform = 'translate3d(0,0,0)';
+      dragMoved = false;
+    };
+    const onDoubleClick = (event: MouseEvent) => { event.preventDefault(); onDismiss(); };
+    root.style.pointerEvents = 'auto'; root.style.cursor = 'grab'; root.style.touchAction = 'none';
+    root.addEventListener('pointerdown', onPointerDown); root.addEventListener('pointermove', onPointerMove);
+    root.addEventListener('pointerup', onPointerUp); root.addEventListener('pointercancel', onPointerUp);
+    root.addEventListener('dblclick', onDoubleClick);
 
     scene.add(new THREE.HemisphereLight(0xffe8ca, 0x171b22, 1.25));
     const key = new THREE.DirectionalLight(0xffe0c8, 2.0);
@@ -283,6 +314,9 @@ function GenieScene({ state }: { state: AgentState }) {
     tick();
     return () => {
       alive = false; cancelAnimationFrame(raf); observer.disconnect();
+      root.removeEventListener('pointerdown', onPointerDown); root.removeEventListener('pointermove', onPointerMove);
+      root.removeEventListener('pointerup', onPointerUp); root.removeEventListener('pointercancel', onPointerUp);
+      root.removeEventListener('dblclick', onDoubleClick);
       scene.traverse((obj: any) => {
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m: any) => m.dispose());
@@ -476,9 +510,9 @@ export function SmartKacunaAgent() {
 
   return <>
     {open && <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-transparent" role="dialog" aria-modal="false" aria-label="ჭკვიანი კაცუნა">
-      <button type="button" onClick={close} aria-label="ჭკვიანი კაცუნას დახურვა" title="დახურვა" className="pointer-events-auto absolute right-4 top-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/40 bg-slate-950/80 text-amber-100 shadow-lg backdrop-blur transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-300"><X className="h-5 w-5" /></button>
+      <button type="button" onClick={close} aria-label="ჭკვიანი კაცუნას დახურვა" title="დახურვა" className="pointer-events-auto absolute left-[calc(50%+145px)] top-[56%] z-20 flex h-7 w-7 items-center justify-center rounded-full border border-amber-200/20 bg-slate-950/35 text-amber-100/65 shadow-sm backdrop-blur-sm transition hover:border-amber-200/50 hover:bg-slate-900/70 hover:text-amber-100 focus:outline-none focus:ring-1 focus:ring-amber-200/50"><X className="h-3.5 w-3.5" /></button>
       <div className="pointer-events-none h-[min(68vh,600px)] w-full max-w-[420px]">
-        <GenieScene state={state}/>
+        <GenieScene state={state} onDismiss={() => dismissAgent(true)}/>
       </div>
       <span className="sr-only" aria-live="polite">{state === 'thinking' ? copy.thinking : state === 'speaking' ? copy.speaking : copy.listen}</span>
     </div>}
