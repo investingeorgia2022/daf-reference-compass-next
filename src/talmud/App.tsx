@@ -5951,6 +5951,16 @@ export function App() {
             returnToDafLabel={
               sefariaFullDeepLink?.returnLabelKa ?? sefariaReturnTarget.returnLabelKa
             }
+            onToggleDafSideBySide={
+              (sefariaFullDeepLink?.returnRealm ?? sefariaReturnTarget.returnRealm) === 'talmud'
+                ? () => {
+                    setIsGlobeOpen(false);
+                    setActiveRealm('talmud');
+                    setIsSefariaSideBySide(true);
+                    setRestoreScrollTrigger((v) => v + 1);
+                  }
+                : undefined
+            }
             onReturnToDaf={() => {
               const targetRealm =
                 sefariaFullDeepLink?.returnRealm ?? sefariaReturnTarget.returnRealm ?? 'talmud';
