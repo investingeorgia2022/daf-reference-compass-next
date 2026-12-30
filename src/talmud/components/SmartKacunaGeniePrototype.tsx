@@ -163,7 +163,7 @@ export function SmartKacunaGeniePrototype() {
           style={{
             ...(position
               ? { left: `${position.left}px`, top: `${position.top}px`, right: 'auto', bottom: 'auto', margin: 0, transform: 'none' }
-              : { inset: 0, margin: 'auto', transform: 'none' }),
+              : { left: '50vw', top: '50vh', right: 'auto', bottom: 'auto', margin: 0, transform: 'translate(-50%, -50%)' }),
             animation: 'kacuna-pop-in 360ms cubic-bezier(.16,1,.3,1) both',
             cursor: 'grab',
           }}
