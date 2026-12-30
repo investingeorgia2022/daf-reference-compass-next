@@ -62,7 +62,6 @@ const NAMED_AUTHORITY_FOLLOW_UP_RE =
   /or\s*le?tzion|ohr\s*le?tzion|yabia\s*omer|igrot\s*moshe|iggerot\s*moshe|minchat\s*shlomo|avnei\s*nezer|chelkat\s*yaakov|yalkut\s*yosef|tzitz\s*eliez|chazon\s*ish|arukh\s*hashulchan|aruch\s*hashulchan|mishnah\s*berurah|eliyah?\s*rabbah|kaf\s*ha-?chay?im|ben\s*ish\s*chai|shach|taz|rema|rambam|rashi|tosafot|ორ\s*ლეციონ|იაბია\s*ომერ|იგროთ\s*მოშე|მინხათ\s*შლომო|ავნე\s*ნეზერ|ხელკათ\s*იაკოვ|იალკუტ\s*იოსეფ|ხაზონ\s*იშ|მიშნა\s*ბრურა|ელია\s*რაბა|ქაფ\s*ჰახაიმ|רמ״א|ש״ך|ט״ז|אור\s*לציון|יביע\s*אומר|אגרות\s*משה|מנחת\s*שלמה|אבני\s*נזר|חלקת\s*יעקב/i;
 
 const DISTINCT_TOPIC_KEYWORDS: ReadonlyArray<RegExp> = [
-  /ტანსაცმ[^\n]{0,140}(?:წყალ|სველ|დასველ|გადატან)|(?:სველ|დასველ|წყალ)[^\n]{0,100}ტანსაცმ|wet\s+(?:clothes|clothing)|soaked\s+(?:clothes|clothing)|(?:בגד|בגדים)[^\n]{0,80}(?:מים|רטוב|שרוי)|(?:מים|רטוב|שרוי)[^\n]{0,80}(?:בגד|בגדים)/i,
   /შაბათ[^\n]{0,20}სანთ|shabbat\s+candles|נרות\s+שבת|oc\s*263|orach\s+chayim\s+263/i,
   /მეზუზ|mezuz|מזוזה|yd\s*285|yoreh\s+de'?ah\s+285/i,
   /ხანუკ|ჰანუკ|chanukah|hanukkah|חנוכה|oc\s*670/i,
