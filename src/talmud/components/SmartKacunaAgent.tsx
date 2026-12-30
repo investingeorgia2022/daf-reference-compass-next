@@ -171,7 +171,7 @@ export function SmartKacunaAgent() {
       { words: ['დაფა', 'დაფზე', 'dashboard', 'בית', 'לוח בקרה'], keys: ['Dashboard', 'דף הבית', 'დაფა'] },
     ];
     const match = map.find(item => item.words.some(word => q.includes(word)));
-    const keys = match?.keys ?? [command.replace(/^(გადამიყვანე|გადადი|გახსენი|פתח|פתחי|עבור|עברי|קח אותי אל|open|go to|navigate to)\\s*/i, '').trim()];
+    const keys = match?.keys ?? [command.replace(/^(გადამიყვანე|გადადი|გახსენი|פתח|פתחי|עבור|עברי|קח אותי אל|open|go to|navigate to)\s*/i, '').trim()];
     const candidates = Array.from(document.querySelectorAll('button,a,[role="button"]')) as HTMLElement[];
     const target = candidates.find(el => {
       const label = (el.innerText || el.getAttribute('aria-label') || '').toLocaleLowerCase();
@@ -179,7 +179,7 @@ export function SmartKacunaAgent() {
     });
     if (target) { target.click(); return lang === 'he' ? 'מעביר אותך למקטע המבוקש.' : lang === 'en' ? 'Opening the requested section.' : 'გადავდივარ მოთხოვნილ განყოფილებაში.'; }
     return '';
-  }, []);
+  }, [lang]);
 
   const ask = useCallback(async (question: string) => {
     const clean = question.trim();
