@@ -247,12 +247,20 @@ describe('Query translation sanitization & fallback orchestrator', () => {
   });
 
   it('retries once with a distinct classical formulation when the first verified search is empty', async () => {
-    const retrieve = vi.fn()
-      .mockResolvedValueOnce({ sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false })
-      .mockResolvedValueOnce({ sources: [VERIFIED_SAMPLE], pgvectorCount: 0, sefariaCount: 1, usedFallback: true });
-    const translate = vi.fn()
-      .mockResolvedValueOnce('בגד רטוב טלטול שבת')
-      .mockResolvedValueOnce('בגדים השרויים במים סחיטה הלכה');
+    let retrievalCount = 0;
+    let translationCount = 0;
+    const retrieve = vi.fn(async () => {
+      retrievalCount += 1;
+      return retrievalCount === 1
+        ? { sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false }
+        : { sources: [VERIFIED_SAMPLE], pgvectorCount: 0, sefariaCount: 1, usedFallback: true };
+    });
+    const translate = vi.fn(async () => {
+      translationCount += 1;
+      return translationCount === 1
+        ? 'בגד רטוב טלטול שבת'
+        : 'בגדים השרויים במים סחיטה הלכה';
+    });
     const result = await runTorahRetrievalWithTranslationFallback({
       query: 'Can soaked clothing be moved on Shabbat?',
       scope: 'halacha',
