@@ -1084,7 +1084,8 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
     evidenceStatus: classifySourceLayer(ref, corpus) === 'interpretation' ? 'VERIFIED_SECONDARY' : 'VERIFIED_PRIMARY',
     // Retrieval and reference matching establish provenance, not case applicability.
     directCaseMatch: false,
-    attributionVerified: true,
+    // Source retrieval verifies text provenance, not independent author attribution.
+    attributionVerified: false,
     conclusionVerified: false,
     score: typeof row.score === 'number' ? row.score : 0.7,
     localTalmud: parsedMeta.localTalmud,
