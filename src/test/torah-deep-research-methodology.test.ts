@@ -323,4 +323,44 @@ describe('Deep Torah research methodology', () => {
     expect(getTorahAiStrings('he').deepStudyLayerLabels.geonim).toBe('גאונים');
     expect(getTorahAiStrings('en').deepStudyLayerLabels.kabbalah).toBe('Kabbalistic sources');
   });
+  it('strips unsupported definitive practical claims from prose in Georgian, Hebrew, and English across halachic topics', () => {
+    const cases = [
+      { lang: 'ka' as const, question: 'შაბათს სველი ტანსაცმლის გადატანა შეიძლება?', prose: 'ტანსაცმლის გადატანა ნებადართულია.' },
+      { lang: 'he' as const, question: 'האם מותר להעביר בגד רטוב בשבת?', prose: 'מותר להעביר את הבגד.' },
+      { lang: 'en' as const, question: 'May I carry a wet garment on Shabbat?', prose: 'The garment may be carried.' },
+    ];
+
+    for (const item of cases) {
+      const result = runClaimLevelValidation({
+        prose: item.prose,
+        citations: [],
+        retrievedSources: [],
+        caseClassification: classifyHalachicCase({ question: item.question, lang: item.lang }),
+        lang: item.lang,
+      });
+
+      expect(result.practicalOutcome).toBe('unresolved');
+      expect(result.forcedUnresolved).toBe(true);
+      expect(result.prose).not.toContain(item.prose);
+      expect(result.prose).toContain(result.unresolvedReason);
+      expect(result.claimValidations.some((claim) => claim.action === 'stripped_unsupported')).toBe(true);
+    }
+  });
+
+  it('does not mistake an explanatory question for a definitive practical ruling', () => {
+    const result = runClaimLevelValidation({
+      prose: 'Is carrying the wet garment permitted in this case?',
+      citations: [],
+      retrievedSources: [],
+      caseClassification: classifyHalachicCase({
+        question: 'May I carry a wet garment on Shabbat?',
+        lang: 'en',
+      }),
+      lang: 'en',
+    });
+
+    expect(result.forcedUnresolved).toBe(false);
+    expect(result.prose).toContain('Is carrying the wet garment permitted');
+  });
+
 });
