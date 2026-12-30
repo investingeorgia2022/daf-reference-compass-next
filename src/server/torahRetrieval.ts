@@ -710,9 +710,6 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
     query: 'Shulchan Arukh Yoreh Deah 285 mezuzah',
   },
   {
-    pattern: /შაბათ|shabbat|sabbath|השהיה|חזרה/i,
-  },
-  {
     pattern: /კრიათ შემა|ქრიათ შემა|შემა ისრაელ|\bშემა\b|shema|קריאת שמע/i,
     query: 'Berakhot 2a Shema evening',
   },
