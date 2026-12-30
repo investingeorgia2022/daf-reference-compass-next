@@ -8363,6 +8363,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
             WebkitTouchCallout: 'none',
             WebkitUserSelect: 'none',
             userSelect: 'none',
+            // Keep browser pinch-zoom scoped out of the fullscreen reader surface;
+            // the reader's own zoom controls remain responsible for daf scaling.
+            touchAction: isFullScreen ? 'pan-y' : 'auto',
+            overscrollBehavior: isFullScreen ? 'contain' : 'auto',
           }}
           className={`relative select-none shadow-[0_14px_40px_rgba(0,0,0,0.42)] transition-all duration-200 ${
             isFullScreen ? 'rounded-none border-0 w-full p-0 m-0' : 'rounded-none sm:rounded-xl border overflow-hidden'
