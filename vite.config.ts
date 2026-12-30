@@ -59,7 +59,7 @@ function pdfWorkerDevServePlugin() {
 
 export default defineConfig({
   nitro: {
-    preset: process.env.NITRO_PRESET || "node-server",
+    preset: process.env.NITRO_PRESET || (process.env.VERCEL ? "vercel" : "node-server"),
     modules: [chavrutaDurableObjectNitroModule()],
     // PDF scans may take longer to return from the upstream archive.
     // Keep this limit scoped to the PDF route only.
