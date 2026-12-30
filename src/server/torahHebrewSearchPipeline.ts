@@ -53,6 +53,7 @@ export function buildKnownHebrewConceptSearchQuery(mappedConcept: string | null)
     { pattern: /yoreh de'?ah\s+120.*tevilat keilim/i, query: 'טבילת כלים כלי זכוכית בקבוק יין אריזה' },
     { pattern: /yoreh de'?ah\s+201.*mikveh/i, query: 'מקווה דיני מקווה טבילה' },
     { pattern: /yoreh de'?ah\s+(?:285|291).*mezuzah/i, query: 'מזוזה קביעת מזוזה' },
+    { pattern: /orach chayim\s+301.*wet clothes/i, query: 'בגדים שנשרו במים בגדים השרויים במים טלטול בגדים רטובים סחיטה' },
     { pattern: /orach chayim\s+263.*shabbat candles/i, query: 'הדלקת נרות שבת' },
     { pattern: /orach chayim\s+267.*kabbalat shabbat/i, query: 'קבלת שבת תפילה' },
     { pattern: /orach chayim\s+296.*havdalah/i, query: 'הבדלה יציאת שבת' },
