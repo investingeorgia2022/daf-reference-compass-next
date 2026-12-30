@@ -439,11 +439,12 @@ describe('Wet clothing on Shabbat — source-first retrieval regression', () => 
       },
     };
 
-    const result = await retrieveVerifiedTorahSources({
+    const result = await runTorahRetrievalWithTranslationFallback({
       query: question,
       scope: 'halacha',
       lang: 'ka',
-      deps: {
+      provider: NO_PROVIDER,
+      retrievalDeps: {
         embedQuery: async () => null,
         pgvectorQuery: async () => [],
         sefariaLookup: async (args) => {
