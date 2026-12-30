@@ -2,6 +2,11 @@
 import { installGeminiFetchHeaders } from './utils/geminiSettings';
 installGeminiFetchHeaders();
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+const SmartKacunaGeniePrototype = React.lazy(() =>
+  import('./components/SmartKacunaGeniePrototype').then((module) => ({
+    default: module.SmartKacunaGeniePrototype,
+  }))
+);
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { loadAppSettings, readPreference, writePreference } from './utils/appPreferences';
 import {
@@ -692,6 +697,18 @@ const searchResultItemVariants: Variants = {
 };
 
 export function App() {
+  const [isGenieMounted, setIsGenieMounted] = useState(false);
+  const [isGeniePendingOpen, setIsGeniePendingOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isGenieMounted || !isGeniePendingOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna-genie'));
+      setIsGeniePendingOpen(false);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isGenieMounted, isGeniePendingOpen]);
+
   const [theme, setTheme] = useState<AppTheme>(() => {
     const saved = readPreference('talmud_theme_3d');
     return (saved as AppTheme) || 'sanctuary-3d';
@@ -7854,7 +7871,14 @@ export function App() {
                 }
                 aria-label="AI ასისტენტი"
                 title="AI ასისტენტი"
-                onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna'))}
+                onClick={() => {
+                  if (!isGenieMounted) {
+                    setIsGeniePendingOpen(true);
+                    setIsGenieMounted(true);
+                    return;
+                  }
+                  window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna-genie'));
+                }}
                 onTouchStart={() => {
                   if (isCollapsedDockVisible && collapsedDockElRefs.current[0]) {
                     lastCollapsedOpacitiesRef.current[0] = 1;
@@ -9920,6 +9944,12 @@ export function App() {
 
       {/* SUBTLE CELEBRATORY CONFETTI ANIMATION WHEN A DAF IS MARKED COMPLETED */}
       <DafCompletionConfetti />
+      {/* Load the isolated genie chunk only after the user opens the assistant. */}
+      {isGenieMounted ? (
+        <React.Suspense fallback={null}>
+          <SmartKacunaGeniePrototype />
+        </React.Suspense>
+      ) : null}
 
       {/* FULL SHAS-WIDE TEXT SEARCH MODAL (MISHNAH · GEMARA · RASHI · TOSAFOT) */}
       <ShasSearchModal
