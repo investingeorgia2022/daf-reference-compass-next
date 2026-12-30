@@ -162,22 +162,22 @@ export function SmartKacunaAgent() {
   };
 
   const runNavigation = useCallback((command: string) => {
-    const q = command.toLocaleLowerCase();
+    const q = command.normalize('NFKC').toLocaleLowerCase();
     const map = [
-      { words: ['თორას ai', 'torah ai', 'רב הבינה'], keys: ['Torah AI', 'AI Rabbi', 'თორას AI'] },
-      { words: ['ჩავრუთა', 'chavruta', 'חברותא'], keys: ['Chavruta', 'ჩავრუთა', 'חברותא'] },
-      { words: ['კალენდარ', 'calendar', 'לוח שנה'], keys: ['Calendar', 'კალენდარი'] },
-      { words: ['ბიბლიოთეკ', 'library', 'ספרייה'], keys: ['Library', 'ბიბლიოთეკა'] },
-      { words: ['დაფა', 'დაფზე', 'dashboard', 'בית'], keys: ['Dashboard', 'დაფა'] },
+      { words: ['თორას ai', 'torah ai', 'רב הבינה', 'רב ai', 'בינה מלאכותית'], keys: ['Torah AI', 'AI Rabbi', 'თორას AI'] },
+      { words: ['ჩავრუთა', 'chavruta', 'חברותא', 'בית מדרש'], keys: ['Chavruta', 'ჩავრუთა', 'חברותא'] },
+      { words: ['კალენდარ', 'calendar', 'לוח שנה', 'יומן'], keys: ['Calendar', 'კალენდარი'] },
+      { words: ['ბიბლიოთეკ', 'library', 'ספרייה', 'ספרים'], keys: ['Library', 'ბიბლიოთეკა'] },
+      { words: ['დაფა', 'დაფზე', 'dashboard', 'בית', 'לוח בקרה'], keys: ['Dashboard', 'דף הבית', 'დაფა'] },
     ];
     const match = map.find(item => item.words.some(word => q.includes(word)));
-    const keys = match?.keys ?? [command.replace(/^(გადამიყვანე|გადადი|გახსენი|open|go to)\s*/i, '').trim()];
+    const keys = match?.keys ?? [command.replace(/^(გადამიყვანე|გადადი|გახსენი|פתח|פתחי|עבור|עברי|קח אותי אל|open|go to|navigate to)\\s*/i, '').trim()];
     const candidates = Array.from(document.querySelectorAll('button,a,[role="button"]')) as HTMLElement[];
     const target = candidates.find(el => {
       const label = (el.innerText || el.getAttribute('aria-label') || '').toLocaleLowerCase();
       return label && keys.some(key => label.includes(key.toLocaleLowerCase()));
     });
-    if (target) { target.click(); return 'გადავდივარ მოთხოვნილ განყოფილებაში.'; }
+    if (target) { target.click(); return lang === 'he' ? 'מעביר אותך למקטע המבוקש.' : lang === 'en' ? 'Opening the requested section.' : 'გადავდივარ მოთხოვნილ განყოფილებაში.'; }
     return '';
   }, []);
 
@@ -185,7 +185,7 @@ export function SmartKacunaAgent() {
     const clean = question.trim();
     if (!clean) return;
     setTranscript(clean); setText(''); setAnswer(''); setError(''); setState('thinking');
-    const nav = /^(გადამიყვანე|გადადი|გახსენი|open|go to|navigate to)/i.test(clean);
+    const nav = /^(გადამიყვანე|გადადი|გახსენი|פתח|פתחי|עבור|עברי|קח אותי אל|open|go to|navigate to)/i.test(clean);
     if (nav) {
       const result = runNavigation(clean);
       if (result) { setAnswer(result); setState('speaking'); speak(result, lang, () => setState('listening')); return; }
