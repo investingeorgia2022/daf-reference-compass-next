@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-/** Isolated genie prototype using the exact GIF supplied in PR #27. */
+/** Isolated genie prototype using the supplied transparent GIF. */
 export function SmartKacunaGeniePrototype() {
   const [open, setOpen] = useState(false);
 
@@ -11,21 +11,37 @@ export function SmartKacunaGeniePrototype() {
   }, []);
 
   return (
-    <div data-smart-kacuna-genie-prototype className="fixed bottom-5 right-5 z-[160] flex flex-col items-end">
+    <div data-smart-kacuna-genie-prototype className="pointer-events-none fixed bottom-3 right-3 z-[160]">
       {open ? (
         <section
           role="dialog"
           aria-label="Smart Kacuna genie"
-          className="relative flex h-[min(76vh,620px)] w-[min(92vw,430px)] items-center justify-center overflow-hidden rounded-[28px] border border-amber-200/20 bg-[radial-gradient(ellipse_at_50%_45%,#f6e8c9_0%,#c9a66b_48%,#17130e_100%)] shadow-[0_24px_80px_rgba(0,0,0,.58)]"
+          className="relative h-[230px] w-[232px] overflow-visible bg-transparent"
+          style={{ animation: 'kacuna-pop-in 420ms cubic-bezier(.16,1,.3,1) both' }}
         >
-          <button type="button" onClick={() => setOpen(false)} aria-label="Close Smart Kacuna" className="absolute right-3 top-3 z-20 rounded-full border border-amber-100/40 bg-black/65 px-3 py-1.5 text-xs font-medium text-amber-50 shadow-lg backdrop-blur">
-            Close
+          <style>{`
+            @keyframes kacuna-pop-in {
+              0% { opacity: 0; transform: translateY(42px) scale(.72); }
+              72% { opacity: 1; transform: translateY(-4px) scale(1.035); }
+              100% { opacity: 1; transform: translateY(0) scale(1); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              [data-smart-kacuna-genie-prototype] section { animation: none !important; }
+            }
+          `}</style>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Hide Smart Kacuna"
+            className="pointer-events-auto absolute right-0 top-0 z-20 rounded-full border border-white/25 bg-black/65 px-2.5 py-1 text-[11px] text-white shadow"
+          >
+            ×
           </button>
           <img
             src="https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"
             alt="Animated rabbi emerging from an ornate bottle"
             draggable={false}
-            className="h-full w-full select-none object-contain mix-blend-darken"
+            className="pointer-events-none h-full w-full select-none object-contain"
           />
         </section>
       ) : null}
