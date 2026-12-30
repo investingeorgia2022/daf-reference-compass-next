@@ -158,9 +158,9 @@ export function SmartKacunaGeniePrototype() {
           onPointerCancel={() => { dragRef.current = null; }}
           className="pointer-events-auto fixed h-[190px] w-[192px] touch-none select-none overflow-visible bg-transparent"
           style={{
-            left: position ? `${position.left}px` : '50%',
-            top: position ? `${position.top}px` : '50%',
-            transform: position ? 'none' : 'translate(-50%, -50%)',
+            ...(position
+              ? { left: `${position.left}px`, top: `${position.top}px`, right: 'auto', bottom: 'auto', margin: 0, transform: 'none' }
+              : { inset: 0, margin: 'auto', transform: 'none' }),
             animation: 'kacuna-pop-in 360ms cubic-bezier(.16,1,.3,1) both',
             cursor: 'grab',
           }}
