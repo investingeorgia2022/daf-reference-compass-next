@@ -294,7 +294,7 @@ export function SmartKacunaGeniePrototype() {
           >
             <img
               ref={genieGifRef}
-              src={closing ? "/images/kacuna-genie-close.gif" : (frozenFrame || "/images/kacuna-genie-open.gif")}
+              src={closing ? "/1798654074744.gif" : (frozenFrame || "/1798654058831.gif")}
               onLoad={closing ? undefined : scheduleGifFreeze}
               alt="Smart Kacuna — genie emerging from a bottle"
               draggable={false}
