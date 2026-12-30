@@ -23,13 +23,24 @@ export function SmartKacunaGeniePrototype() {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const [listening, setListening] = useState(false);
+  const [frozenImage, setFrozenImage] = useState<string | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
+  const openRef = useRef(open);
   const dragRef = useRef<DragState | null>(null);
   const recognitionRef = useRef<any>(null);
+  openRef.current = open;
 
   useEffect(() => {
     const handleOpen = () => {
-      setOpen((current) => !current);
+      if (openRef.current) {
+        hide();
+        return;
+      }
+      setOpen(true);
       setPosition(null);
+      setFrozenImage(null);
+      // The toggle is triggered by a user gesture, so request microphone access immediately.
+      startVoiceHide();
     };
     const handleHide = () => setOpen(false);
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -44,7 +55,29 @@ export function SmartKacunaGeniePrototype() {
       window.removeEventListener('keydown', handleKeyDown);
       recognitionRef.current?.abort?.();
     };
-  }, []);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    setFrozenImage(null);
+    // Let the genie complete its bottle-emergence motion, then capture that frame.
+    const freezeTimer = window.setTimeout(() => {
+      const image = imageRef.current;
+      if (!image || !image.complete || !image.naturalWidth) return;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        if (!context) return;
+        context.drawImage(image, 0, 0);
+        setFrozenImage(canvas.toDataURL('image/png'));
+      } catch {
+        // If the image host disallows canvas capture, keep the original GIF visible.
+      }
+    }, 3200);
+    return () => window.clearTimeout(freezeTimer);
+  }, [open]);
 
   const hide = () => {
     recognitionRef.current?.abort?.();
@@ -63,7 +96,7 @@ export function SmartKacunaGeniePrototype() {
     recognitionRef.current?.abort?.();
     const recognition = new SpeechRecognition();
     recognition.lang = 'ka-GE';
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.interimResults = false;
     recognition.maxAlternatives = 3;
     recognition.onstart = () => setListening(true);
@@ -200,7 +233,9 @@ export function SmartKacunaGeniePrototype() {
             </button>
           </div>
           <img
-            src="https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"
+            ref={imageRef}
+            crossOrigin="anonymous"
+            src={frozenImage || "https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"}
             alt="Animated rabbi emerging from an ornate bottle"
             draggable={false}
             className="h-full w-full select-none object-contain"
