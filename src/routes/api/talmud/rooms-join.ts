@@ -6,6 +6,7 @@ import {
 } from '@/server/chavrutaRoomStore';
 import { isAllowedRequestOrigin } from '@/server/geminiRouter';
 import { notifyRoomDurableObject } from '@/server/chavrutaRoomDO';
+import { verifyTorahAdmin } from '@/server/torahPlatformConfig';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -75,8 +76,19 @@ export const Route = createFileRoute('/api/talmud/rooms-join')({
           );
         }
 
+        // Guests may still join anonymously. A signed-in application admin is
+        // promoted only after the existing server-side admin verifier succeeds.
+        const hasAdminCredentials = Boolean(
+          request.headers.get('authorization')?.trim() ||
+          request.headers.get('x-torah-admin-key')?.trim()
+        );
+        const adminAuth = hasAdminCredentials
+          ? await verifyTorahAdmin(request, requestEnv)
+          : null;
+
         const hub = getChavrutaRoomHub();
         const res = await hub.joinRoom({
+          isAppAdmin: adminAuth?.ok === true,
           roomIdOrCode,
           displayName,
           ...(reclaimToken ? { reclaimToken } : {}),
