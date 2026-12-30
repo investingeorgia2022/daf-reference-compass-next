@@ -86,7 +86,7 @@ export function normalizeTradition(raw?: string | null, ref = ''): TorahTraditio
   const clean = (raw || '').toLowerCase();
   // Sefaria's OC 301:46 segment includes both the Mechaber text and the Rema gloss;
   // do not label the combined passage as exclusively Sephardic or Ashkenazic.
-  if (/Shulchan Aru?kh,?\\s+Orach Chayim\\s+301:46/i.test(ref)) return 'general';
+  if (/Shulchan Aru?kh,?\s+Orach Chayim\s+301:46/i.test(ref)) return 'general';
   if (clean === 'sephardic' || clean === 'ashkenazi') return clean;
   if (
     /rema|ramah|mishnah berurah|biur halacha|eliy?ah?u?\s+rabbah|elia\s+rabbah|sha'?arei teshuvah|arukh hashulchan|shulchan arukh harav|chazon ish|igrot moshe|iggerot moshe|minchat shlomo|avnei nezer|chelkat yaakov|siftei kohen|turei zahav|magen avraham|\btaz\b|\bshach\b|ashkenaz|רמ״א|רמא|משנה ברורה|ביאור הלכה|אליהו?\s+רבה|ערוך השולחן|אגרות משה|מנחת שלמה|אבני נזר|חלקת יעקב|שפתי כהן|טורי זהב|מגן אברהם|חזון איש/i.test(
