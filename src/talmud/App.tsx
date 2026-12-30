@@ -1636,6 +1636,7 @@ export function App() {
     useState<FloatingSourceDafRequest | null>(null);
   const [dafSefariaDrawerRequest, setDafSefariaDrawerRequest] =
     useState<DafSefariaDrawerRequest | null>(null);
+  const [isSefariaSideBySide, setIsSefariaSideBySide] = useState(false);
   const [sefariaFullDeepLink, setSefariaFullDeepLink] = useState<{
     ref: string;
     seq: number;
@@ -3103,8 +3104,20 @@ export function App() {
       });
       return;
     }
+    if (!isMobileViewport && activeRealmRef.current === 'talmud' && syncRef) {
+      const returnLabelKa = `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`;
+      flushCurrentDafSnapshot();
+      setSefariaReturnTarget({ returnRealm: 'talmud', returnLabelKa });
+      saveSefariaReturnTarget({
+        returnRealm: 'talmud', returnLabelKa,
+        tractateId: selectedTractateIdRef.current, dafId: selectedDafIdRef.current,
+      });
+      setSefariaFullDeepLink({ ref: syncRef, seq: Date.now(), returnRealm: 'talmud', returnLabelKa });
+      setIsSefariaSideBySide(true);
+      return;
+    }
     openFullSefariaFromDaf(syncRef);
-  }, [openFullSefariaFromDaf]);
+  }, [openFullSefariaFromDaf, currentTractate.nameKa, selectedDafId, flushCurrentDafSnapshot]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -5913,7 +5926,9 @@ export function App() {
                 : undefined
           }
           className={
-            isMobileChavrutaSplitActive
+            isSefariaSideBySide
+              ? 'flex h-[var(--sacred-folio-h-desktop)] min-h-[70vh] w-full min-w-0 flex-row overflow-hidden'
+              : isMobileChavrutaSplitActive
               ? `w-full min-w-0 max-w-full min-h-0 overflow-y-auto overscroll-contain px-1 py-1 ${
                   isDraggingMobileSplit ? 'pointer-events-none' : ''
                 }`
@@ -5924,6 +5939,7 @@ export function App() {
                 : 'w-full min-w-0 max-w-full flex-1'
           }
         >
+        <div className={isSefariaSideBySide ? 'h-full min-h-0 w-1/2 min-w-0 flex-1 overflow-y-auto' : 'contents'}>
         {activeRealm === 'sefaria-ka' ? (
           <SefariaGeorgiaView
             isDark={isDark}
@@ -6150,6 +6166,24 @@ export function App() {
           />
         )}
         </div>
+        {isSefariaSideBySide && activeRealm === 'talmud' && (
+          <section
+            aria-label="Sefaria-ს ტექსტი დაფის გვერდით"
+            data-testid="sefaria-daf-side-panel"
+            className="h-full min-h-0 w-1/2 min-w-0 flex-1 overflow-hidden border-l border-[#C69E4B]/35 bg-[#0E1117]"
+          >
+            <SefariaGeorgiaView
+              isDark={isDark}
+              onBackToGlobe={() => setIsSefariaSideBySide(false)}
+              onOpenMainMenu={() => setIsLogoMenuOpen((v) => !v)}
+              isChavrutaOpen={isAiChavrutaOpen}
+              initialRef={sefariaFullDeepLink?.ref ?? null}
+              initialRefSeq={sefariaFullDeepLink?.seq ?? 0}
+              returnToDafLabel={sefariaFullDeepLink?.returnLabelKa ?? sefariaReturnTarget.returnLabelKa}
+              onReturnToDaf={() => setIsSefariaSideBySide(false)}
+            />
+          </section>
+        )}
 
         {/* GLOBAL PERSISTENT CHAVRUTA AI RABBI HOST (ALL REALMS: SPLIT OR FLOATING) */}
         {isAiChavrutaOpen && (
