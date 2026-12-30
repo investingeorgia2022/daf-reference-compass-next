@@ -157,7 +157,7 @@ export function SmartKacunaAgent() {
     openTimer.current = window.setTimeout(() => {
       openTimer.current = null;
       setState('listening');
-      speak(COPY[lang].listen, lang);
+      startListening();
     }, 1150);
   };
 
@@ -268,36 +268,21 @@ export function SmartKacunaAgent() {
     setOpen(false);
     setState('idle');
   };
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
   return <>
-    <button type="button" onClick={openAgent} className="fixed bottom-5 right-5 z-[120] group flex items-center gap-2 rounded-full border border-[#d6b568]/70 bg-[#101827]/95 px-4 py-3 text-sm font-semibold text-[#f3d995] shadow-[0_10px_40px_rgba(0,0,0,.4)] backdrop-blur-xl hover:scale-[1.03] transition" aria-label="ჭკვიანი კაცუნა">
-      <span className="relative flex h-8 w-8 items-center justify-center rounded-full border border-[#e7c77b]/60 bg-gradient-to-br from-[#f6d58b] via-[#b98131] to-[#25344c] text-[#172033]"><Sparkles size={18}/></span>
-      <span>ჭკვიანი კაცუნა</span>
-    </button>
-    {open && <div className="fixed inset-0 z-[130] flex items-end justify-center bg-black/65 p-3 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-label="ჭკვიანი კაცუნა">
-      <div className="relative w-full max-w-lg overflow-hidden rounded-[28px] border border-[#c69e4b]/50 bg-[radial-gradient(circle_at_50%_0%,#26364b_0%,#111827_52%,#090d15_100%)] p-4 text-[#f6efe0] shadow-2xl">
-        <button onClick={close} className="absolute right-3 top-3 z-10 rounded-full border border-white/15 bg-black/20 p-2 text-white/70" aria-label={copy.close}><X size={18}/></button>
-        <div className="flex items-center justify-between pr-12">
-          <div><div className="text-[10px] uppercase tracking-[.28em] text-[#d9b96d]">AI TORA · PERSONAL GUIDE</div><h2 className="mt-1 text-xl font-semibold">ჭკვიანი კაცუნა</h2></div>
-          <select value={lang} onChange={e => { setLang(e.target.value); localStorage.setItem('smart-kacuna-lang', e.target.value); }} className="rounded-lg border border-[#c69e4b]/40 bg-[#111827] px-2 py-1.5 text-xs text-[#f6efe0]" aria-label="ენა"><option value="ka">ქართული</option><option value="he">עברית</option><option value="en">English</option></select>
-        </div>
+    {open && <div className="fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-transparent" role="dialog" aria-modal="true" aria-label="ჭკვიანი კაცუნა">
+      <div className="h-[min(82vh,760px)] w-full max-w-[560px]">
         <GenieScene state={state}/>
-        <div className="text-center">
-          <div className="text-lg font-semibold text-[#f3d995]">{state === 'thinking' ? copy.thinking : state === 'speaking' ? copy.speaking : copy.listen}</div>
-          <div className="mt-1 min-h-5 text-xs text-white/55">{state === 'listening' ? copy.listeningStatus : state === 'emerging' ? copy.emerging : copy.assistant}</div>
-        </div>
-        {transcript && <div className="mt-3 rounded-xl border border-white/10 bg-black/20 p-3 text-sm"><span className="text-[#d9b96d]">{copy.you}</span> {transcript}</div>}
-        {answer && <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-[#c69e4b]/25 bg-black/20 p-3 text-sm leading-relaxed">{answer}</div>}
-        {error && <div className="mt-2 rounded-lg border border-red-400/30 bg-red-950/30 p-2 text-xs text-red-200">{error}</div>}
-        <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); void ask(text); }}>
-          <input value={text} onChange={e => setText(e.target.value)} placeholder={copy.placeholder} className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/25 px-3 py-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-[#d9b96d]/70"/>
-          <button type="submit" disabled={!text.trim() || state === 'thinking'} className="rounded-xl bg-[#c69e4b] px-3 text-[#111827] disabled:opacity-40" aria-label={copy.send}><Sparkles size={18}/></button>
-        </form>
-        <div className="mt-3 flex items-center justify-center gap-3">
-          <button onClick={startListening} className="flex items-center gap-2 rounded-full border border-[#d9b96d]/55 bg-[#c69e4b]/15 px-5 py-3 text-sm font-semibold text-[#f3d995]"><Mic size={17}/>{copy.start}</button>
-          <button onClick={() => { recognition.current?.stop?.(); window.speechSynthesis?.cancel?.(); setState('listening'); }} className="rounded-full border border-white/15 p-3 text-white/65" aria-label={copy.stop}><MicOff size={17}/></button>
-        </div>
-        <p className="mt-3 text-center text-[10px] text-white/35">ხმოვანი ამოცნობა დამოკიდებულია ბრაუზერის მხარდაჭერასა და მიკროფონის ნებართვაზე.</p>
       </div>
+      <span className="sr-only" aria-live="polite">{state === 'thinking' ? copy.thinking : state === 'speaking' ? copy.speaking : copy.listen}</span>
     </div>}
   </>;
 }
