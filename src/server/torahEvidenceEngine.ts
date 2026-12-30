@@ -397,8 +397,7 @@ export function classifyHalachicCase(params: {
   const lang = params.lang;
   if (material !== 'unknown') {
     const matLabel: Record<string, Record<TorahAiLang, string>> = {
-      glass: { ka: 'მასალა: მინა', he: 'חומר: זכוכית', en: 'Material: glass' },
-      metal: { ka: 'მასალა: ლითონი', he: 'חומר: מתכת', en: 'Material: metal' },
+      glass: { ka: 'მასალა: მინა', he: 'חומר: זכוכית', en: 'Material: glass' },      metal: { ka: 'მასალა: ლითონი', he: 'חומר: מתכת', en: 'Material: metal' },
       plastic: { ka: 'მასალა: პლასტმასი', he: 'חומר: פלסטיק', en: 'Material: plastic' },
       ceramic: { ka: 'მასალა: კერამიკა', he: 'חומר: חרס/פורצלן', en: 'Material: ceramic' },
     };
@@ -575,6 +574,7 @@ export function runClaimLevelValidation(params: {
       c.retrievalOrigin !== 'offline_reference' &&
       c.verificationLevel === 'verified_primary_text' &&
       c.directCaseMatch === true &&
+      c.conclusionVerified === true &&
       !c.isAnalogyExtension,
   );
   const hasUnverifiedResponsa =
@@ -609,7 +609,10 @@ export function runClaimLevelValidation(params: {
     });
     const directCaseMatch = isUnverified || isAnalogy ? false : Boolean(cit.directCaseMatch);
     const attributionVerified = !isUnverified && Boolean(cit.verified);
-    const conclusionVerified = !isUnverified && directCaseMatch && !isAnalogy;
+    // A direct factual match is necessary but not sufficient: the source must also
+    // have an independently verified conclusion supporting the proposed outcome.
+    const conclusionVerified =
+      !isUnverified && directCaseMatch && cit.conclusionVerified === true && !isAnalogy;
 
     claims.push({
       claimText: cit.displayTitleByLang?.[params.lang] || stripRefDebugTags(cit.canonicalRef),
