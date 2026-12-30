@@ -1168,13 +1168,18 @@ function mapSefariaResult(
     enText,
     sourceUrl: sanitizeSefariaUrl(undefined, ref),
     retrievalOrigin: 'sefaria',
-    verificationLevel: heText ? 'verified_primary_text' : 'unverified_reference',
-    // An English translation alone is not proof that the original Hebrew/Aramaic text was retrieved.
-    evidenceStatus: !heText
-      ? 'UNVERIFIED_REFERENCE'
-      : classifySourceLayer(ref, inferredCorpus) === 'interpretation'
-        ? 'VERIFIED_SECONDARY'
-        : 'VERIFIED_PRIMARY',
+    verificationLevel:
+      result.verificationStatus === 'verified' && heText
+        ? 'verified_primary_text'
+        : 'unverified_reference',
+    // Require both a verified Sefaria text fetch and original-language text. A selected search
+    // candidate, partial match, missing status, or English translation alone is not primary proof.
+    evidenceStatus:
+      result.verificationStatus !== 'verified' || !heText
+        ? 'UNVERIFIED_REFERENCE'
+        : classifySourceLayer(ref, inferredCorpus) === 'interpretation'
+          ? 'VERIFIED_SECONDARY'
+          : 'VERIFIED_PRIMARY',
     // Even a direct Sefaria ref (high retrieval score) is not proof it decides the user's case.
     directCaseMatch: false,
     // Sefaria text retrieval confirms the referenced text payload, but this adapter does not
