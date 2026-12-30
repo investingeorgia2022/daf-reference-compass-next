@@ -175,7 +175,10 @@ export async function retrieveEngineSourcesWithFallback(params: {
     ...retrievalArgs,
     searchTermsOverride: searchTermsOverride ?? undefined,
   });
-  if (firstPass.sources.length > 0 || !canTranslate || params.signal?.aborted) {
+  const hasVerifiedTextSource = firstPass.sources.some(
+    (source) => source.retrievalOrigin !== 'offline_reference' && source.verificationLevel !== 'unverified_reference',
+  );
+  if (hasVerifiedTextSource || !canTranslate || params.signal?.aborted) {
     return firstPass;
   }
 
