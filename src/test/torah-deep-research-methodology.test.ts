@@ -3,7 +3,57 @@ import { getTorahAiStrings } from '../features/torahAi/torahAiI18n';
 import { buildTorahRabbiSystemPrompt } from '../server/torahAiStream';
 import { computeAuthorityRank } from '../server/torahRetrieval';
 import { planTorahResearchStrategy } from '../server/torahQueryPlanner';
+import { validateAndBuildTorahAnswer, TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from '../server/torahCitationValidator';
 import { classifyHalachicCase, runClaimLevelValidation } from '../server/torahEvidenceEngine';
+
+describe('Missing citation verification metadata fails closed', () => {
+  const source = {
+    sourceId: 'S1',
+    corpus: 'talmud',
+    canonicalRef: 'Shabbat 123a',
+    book: 'Shabbat',
+    tradition: 'all',
+    rulingKind: 'din',
+    heText: 'טקסט מקור לדוגמה',
+    sourceUrl: 'https://www.sefaria.org/Shabbat.123a',
+    retrievalOrigin: 'sefaria',
+    score: 0.9,
+  } as never;
+
+  it('does not infer verified primary text when a structured citation omits verificationLevel', () => {
+    const answer = validateAndBuildTorahAnswer({
+      rawOutput: `პასუხი.\n${TORAH_META_DELIMITER}${JSON.stringify({ citations: [{ sourceId: 'S1' }] })}${TORAH_META_END_DELIMITER}`,
+      retrievedSources: [source],
+      lang: 'ka',
+      provider: 'gemini',
+      model: 'test',
+      pgvectorCount: 0,
+      sefariaCount: 1,
+    });
+
+    expect(answer.citations).toHaveLength(1);
+    expect(answer.citations[0]?.verificationLevel).toBe('unverified_reference');
+    expect(answer.citations[0]?.verified).toBe(false);
+    expect(answer.citations[0]?.heText).toBeUndefined();
+  });
+
+  it('does not infer verified primary text when an inline citation omits verificationLevel', () => {
+    const answer = validateAndBuildTorahAnswer({
+      rawOutput: 'პასუხი [S1]',
+      retrievedSources: [source],
+      lang: 'ka',
+      provider: 'gemini',
+      model: 'test',
+      pgvectorCount: 0,
+      sefariaCount: 1,
+    });
+
+    expect(answer.citations).toHaveLength(1);
+    expect(answer.citations[0]?.verificationLevel).toBe('unverified_reference');
+    expect(answer.citations[0]?.verified).toBe(false);
+    expect(answer.citations[0]?.heText).toBeUndefined();
+  });
+});
 
 describe('Deep Torah research methodology', () => {
   it('adds Talmudic reconstruction, Geonim, logical analysis, and Georgian editorial standards', () => {
