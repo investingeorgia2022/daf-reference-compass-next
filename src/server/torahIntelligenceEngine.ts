@@ -268,7 +268,7 @@ export function verifyEngineSources(sources: RetrievedTorahSource[]): RetrievedT
       heText: isUnverified ? undefined : s.heText,
       sourceUrl: isUnverified ? '' : s.sourceUrl,
       directCaseMatch: isUnverified ? false : s.directCaseMatch,
-      attributionVerified: isUnverified ? false : (s.attributionVerified ?? true),
+      attributionVerified: !isUnverified && s.attributionVerified === true,
       conclusionVerified: isUnverified ? false : Boolean(s.conclusionVerified),
     };
   });
@@ -451,7 +451,7 @@ export function toChavrutaResearchSources(params: {
       pendingVerification: cit.pendingVerification,
       isAnalogyExtension: Boolean(cit.isAnalogyExtension),
       directCaseMatch: isUnverified ? false : Boolean(cit.directCaseMatch),
-      attributionVerified: isUnverified ? false : Boolean(cit.attributionVerified ?? cit.verified),
+      attributionVerified: !isUnverified && cit.attributionVerified === true,
       conclusionVerified: isUnverified ? false : Boolean(cit.conclusionVerified),
     });
   };
@@ -518,7 +518,7 @@ export function toChavrutaResearchSources(params: {
       pendingVerification: src.pendingVerification,
       isAnalogyExtension: Boolean(src.isAnalogyExtension),
       directCaseMatch: isUnverified ? false : Boolean(src.directCaseMatch),
-      attributionVerified: isUnverified ? false : Boolean(src.attributionVerified ?? true),
+      attributionVerified: !isUnverified && src.attributionVerified === true,
       conclusionVerified: isUnverified ? false : Boolean(src.conclusionVerified),
     });
   }
