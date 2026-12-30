@@ -751,7 +751,7 @@ export function runClaimLevelValidation(params: {
       practicalOutcome === 'stringent_without_bracha' ||
       practicalOutcome === 'exempt' ||
       (isModernTevilatSubcase && !practicalOutcome) ||
-      params.prose.split(/(?<=[.!?])\s+/).some((sentence) => DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sentence)))
+      params.prose.split(/(?<=[.!?])\s+/).some(isDefinitivePracticalRulingSentence))
   ) {
     practicalOutcome = 'unresolved';
     forcedUnresolved = true;
