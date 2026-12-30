@@ -525,7 +525,12 @@ export function resolveEvidenceStatus(source: {
   directCaseMatch?: boolean | undefined;
   sourceLayer?: string | undefined;
 }): TorahEvidenceStatus {
-  if (source.retrievalOrigin === 'offline_reference' || source.verificationLevel === 'unverified_reference') {
+  // Missing or unknown verification metadata must never be promoted to verified evidence.
+  if (
+    source.retrievalOrigin === 'offline_reference' ||
+    source.verificationLevel !== 'verified_primary_text' &&
+      source.verificationLevel !== 'verified_editorial_summary'
+  ) {
     return 'UNVERIFIED_REFERENCE';
   }
   if (source.verificationLevel === 'verified_editorial_summary') {
