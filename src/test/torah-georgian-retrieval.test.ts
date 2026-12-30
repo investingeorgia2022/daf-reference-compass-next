@@ -5,7 +5,6 @@ import {
   hasGeorgianScript,
   matchGeorgianConceptQuery,
   retrieveVerifiedTorahSources,
-  splitConceptQuery,
 } from '@/server/torahRetrieval';
 import {
   buildTorahRabbiSystemPrompt,
