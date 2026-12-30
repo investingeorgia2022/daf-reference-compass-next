@@ -115,7 +115,27 @@ export function SmartKacunaGeniePrototype() {
       } catch (error) {
         console.error('Smart Kacuna GIF frame could not be frozen:', error);
       }
-    }, 3050);
+    }, 2950);
+  };
+
+  // Start the exit countdown only after the closing GIF has loaded, so slow asset
+  // delivery never cuts its three-second animation short.
+  const scheduleCloseAfterGif = () => {
+    if (!closingRef.current || closeTimerRef.current !== null) return;
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      closingRef.current = false;
+      setOpen(false);
+    }, 3100);
+  };
+
+  const finishIfClosingGifFails = () => {
+    if (!closingRef.current || closeTimerRef.current !== null) return;
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      closingRef.current = false;
+      setOpen(false);
+    }, 400);
   };
 
   // Phase 2: play the supplied three-second closing GIF before removing the genie.
@@ -128,11 +148,6 @@ export function SmartKacunaGeniePrototype() {
     recognitionRef.current = null;
     setListening(false);
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null;
-      closingRef.current = false;
-      setOpen(false);
-    }, 3100);
   };
 
   const startVoiceHide = () => {
@@ -295,7 +310,8 @@ export function SmartKacunaGeniePrototype() {
             <img
               ref={genieGifRef}
               src={closing ? "/1798654074744.gif" : (frozenFrame || "/1798654058831.gif")}
-              onLoad={closing ? undefined : scheduleGifFreeze}
+              onLoad={closing ? scheduleCloseAfterGif : scheduleGifFreeze}
+              onError={closing ? finishIfClosingGifFails : undefined}
               alt="Smart Kacuna — genie emerging from a bottle"
               draggable={false}
               className="h-full w-full select-none object-contain"
