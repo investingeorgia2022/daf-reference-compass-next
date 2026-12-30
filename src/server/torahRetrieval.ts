@@ -471,6 +471,8 @@ export function extractCandidateRefs(query: string): string[] {
   const candidates: string[] = [];
   const rawMatched: string[] = [];
   const patterns: Array<{ re: RegExp; prefix?: string }> = [
+    // Parse multi-part modern halachic references before their embedded tractate-like suffixes.
+    { re: /\b(Peninei Halakhah,?\s+Shabbat\s+\d{1,2}:\d{1,2}:\d{1,2})\b/gi },
     // Major commentaries anchored to a primary ref (must run before bare tractate/Tanakh)
     {
       re: new RegExp(
@@ -489,7 +491,6 @@ export function extractCandidateRefs(query: string): string[] {
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
     // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim, Shach, Taz (must run before bare Shulchan Arukh)
-    { re: /\b(Peninei Halakhah,?\s+Shabbat\s+\d{1,2}:\d{1,2}:\d{1,2})\b/gi },
     { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
