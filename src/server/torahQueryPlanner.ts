@@ -205,53 +205,23 @@ export function selectRelevantPriorUserTurns(
 function buildGenericMissingFactChecks(query: string, archetype: TorahQueryArchetype): string[] {
   if (archetype !== 'practical_halacha' && archetype !== 'deep_sugya') return [];
   const checks: string[] = [
-    'tradition (Sephardic / Ashkenazic / specific community custom)',
-    'lechatchila (in advance) vs. bediavad (after the fact)',
-    'extenuating circumstances (shaat hadachak, health, or significant loss)',
+    'who is acting and who/what is affected (person, object, ownership, status)',
+    'the exact action, intention, and stage of the action (before, during, or after the event)',
+    'when and where the case occurs, including weekday, Shabbat, Yom Tov, season, or local conditions when relevant',
+    'quantity, measure, duration, frequency, and degree (only where relevant to the rule)',
+    'whether the case is ordinary, accidental, unavoidable, urgent, dangerous, or involves significant loss',
+    'lechatchila (in advance) versus bediavad (after the fact)',
+    'relevant community custom and whether a Sephardic/Ashkenazic or other authority distinction is established by sources',
+    'which factual details would materially change the outcome, and which details are immaterial',
   ];
-  if (/wet|soak|drench|clothing|garment|ტანსაცმ|დასველ|სველ|წყალში|בגד|בגדים|רטוב|שרוי|מים/i.test(query)) {
-    checks.push(
-      'whether the garment is soaked through or only has a small amount of water on it',
-      'whether the person is particular about the water remaining in the garment (makpid al meimav)',
-      'whether the intent is to wear the garment, move it, hang it to dry, or wring it out',
-      'whether the garment was submerged/soaked or merely exposed to rain or a few drops',
-    );
-  } else if (/vessel|keilim|bottle|jar|glass|metal|plastic|ceramic|ჭურჭ|ბოთლ|ქილ|כלי|בקבוק|טבילת/i.test(query)) {
-    checks.push(
-      'material composition (glass, metal, plastic, ceramic, coated)',
-      'packaging vs. standalone vessel & original manufacturing purpose',
-      'disposable vs. reusable intent',
-      'food storage vs. table serving (kli seudah)',
-    );
-  } else if (/shabbat|yom\s+tov|cook|reheat|heat|electric|light|შაბათ|გათბ|საჭმ|שבת|בישול/i.test(query)) {
-    checks.push(
-      'liquid vs. solid food & whether fully cooked beforehand',
-      'direct flame vs. covered heat source (blech / hotplate)',
-      'timing relative to Shabbat onset or Yom Tov',
-    );
-  } else if (/kosher|kashrut|meat|milk|dairy|mix|კოშერ|ქოშერ|ხორც|რძ|כשר|בשר|חלב/i.test(query)) {
-    checks.push(
-      'temperature at contact (hot/boiling, warm, cold)',
-      'duration of contact and ratio/volume involved',
-      'whether vessels were clean and ben-yomo (used within 24 hours)',
-    );
-  } else if (/bracha|berakha|blessing|food|eat|drink|ბრახ|კურთხევ|საკვებ|ברכה|אכילה/i.test(query)) {
-    checks.push(
-      'primary vs. secondary ingredient (ikar and tafel)',
-      'context of a bread meal vs. standalone eating',
-      'whether the person already heard or recited another blessing',
-    );
-  } else if (/pray|tefillah|minyan|time|zman|ლოცვ|მინიან|დრო|תפילה|זמן|מניין/i.test(query)) {
-    checks.push(
-      'exact time of day / halachic zman window',
-      'weekday vs. Shabbat / Yom Tov / Rosh Chodesh',
-      'whether praying with a minyan or privately',
-    );
-  } else {
-    checks.push(
-      'exact real-world facts, timing, materials/objects, and user intent',
-      'frequency/permanence (one-time occurrence vs. ongoing practice)',
-    );
+  if (/shabbat|yom\\s+tov|cook|reheat|heat|electric|light|שבת|יום טוב|בישול/i.test(query)) {
+    checks.push('the precise melacha or rabbinic concern implicated, and whether the case is direct, indirect, or an established exception');
+  }
+  if (/kosher|kashrut|meat|milk|dairy|mix|כשר|בשר|חלב/i.test(query)) {
+    checks.push('contact conditions, temperature, time, quantity, utensil status, and relevant transfer pathways');
+  }
+  if (/pray|tefillah|minyan|time|zman|תפילה|זמן|מניין/i.test(query)) {
+    checks.push('the applicable halachic time window, location-dependent factors, and whether prayer is communal or individual');
   }
   return checks;
 }
