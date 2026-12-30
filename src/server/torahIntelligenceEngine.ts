@@ -146,7 +146,7 @@ function bestRetrievalPass(first: RetrievalOutput, alternate: RetrievalOutput): 
     sources,
     pgvectorCount: first.pgvectorCount + alternate.pgvectorCount,
     sefariaCount: first.sefariaCount + alternate.sefariaCount,
-    offlineReferenceCount: first.offlineReferenceCount + alternate.offlineReferenceCount,
+    offlineReferenceCount: (first.offlineReferenceCount ?? 0) + (alternate.offlineReferenceCount ?? 0),
     usedFallback: first.usedFallback || alternate.usedFallback,
   };
 }
