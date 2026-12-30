@@ -1395,7 +1395,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               className="accent-[#C69E4B]"
             />
           </label>
-          {room.isHost && (
+          {room.isModerator && (
             <div className="border-t border-[#C69E4B]/20 pt-1.5 mt-1">
               <button
                 type="button"
