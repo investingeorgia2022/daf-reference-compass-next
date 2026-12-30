@@ -347,20 +347,25 @@ describe('Deep Torah research methodology', () => {
     }
   });
 
-  it('does not mistake an explanatory question for a definitive practical ruling', () => {
-    const result = runClaimLevelValidation({
-      prose: 'Is carrying the wet garment permitted in this case?',
-      citations: [],
-      retrievedSources: [],
-      caseClassification: classifyHalachicCase({
-        question: 'May I carry a wet garment on Shabbat?',
-        lang: 'en',
-      }),
-      lang: 'en',
-    });
+  it('does not mistake Georgian, Hebrew, or English questions for definitive practical rulings', () => {
+    const cases = [
+      { lang: 'ka' as const, question: 'შაბათს სველი ტანსაცმლის გადატანა შეიძლება?', prose: 'შეიძლება ტანსაცმლის გადატანა?' },
+      { lang: 'he' as const, question: 'האם מותר להעביר בגד רטוב בשבת?', prose: 'האם מותר להעביר את הבגד?' },
+      { lang: 'en' as const, question: 'May I carry a wet garment on Shabbat?', prose: 'Is carrying the wet garment permitted in this case?' },
+    ];
 
-    expect(result.forcedUnresolved).toBe(false);
-    expect(result.prose).toContain('Is carrying the wet garment permitted');
+    for (const item of cases) {
+      const result = runClaimLevelValidation({
+        prose: item.prose,
+        citations: [],
+        retrievedSources: [],
+        caseClassification: classifyHalachicCase({ question: item.question, lang: item.lang }),
+        lang: item.lang,
+      });
+
+      expect(result.forcedUnresolved).toBe(false);
+      expect(result.prose).toContain(item.prose);
+    }
   });
 
 });
