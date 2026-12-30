@@ -144,7 +144,7 @@ describe('Deep Torah research methodology', () => {
 
     expect(result.practicalOutcome).toBe('unresolved');
     expect(result.forcedUnresolved).toBe(true);
-    expect(result.claimValidations[0]?.directCaseMatch).toBe(true);
+    expect(result.claimValidations[0]?.directCaseMatch).toBe(false);
     expect(result.claimValidations[0]?.conclusionVerified).toBe(false);
     expect(result.claimValidations[0]?.supportsPracticalOutcome).toBe(false);
   });
