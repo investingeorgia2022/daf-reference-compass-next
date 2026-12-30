@@ -23,9 +23,7 @@ export function SmartKacunaGeniePrototype() {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const [listening, setListening] = useState(false);
-  const [frozenImage, setFrozenImage] = useState<string | null>(null);
   const [emerged, setEmerged] = useState(false);
-  const imageRef = useRef<HTMLImageElement | null>(null);
   const openRef = useRef(open);
   const dragRef = useRef<DragState | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -39,7 +37,6 @@ export function SmartKacunaGeniePrototype() {
       }
       setOpen(true);
       setPosition(null);
-      setFrozenImage(null);
       setEmerged(false);
       // The toggle is triggered by a user gesture, so request microphone access immediately.
       startVoiceHide();
@@ -61,25 +58,9 @@ export function SmartKacunaGeniePrototype() {
 
   useEffect(() => {
     if (!open) return;
-    setFrozenImage(null);
     setEmerged(false);
-    // Animate the genie visibly out of the bottle, then freeze the final GIF frame.
-    const freezeTimer = window.setTimeout(() => {
-      const image = imageRef.current;
-      if (!image || !image.complete || !image.naturalWidth) return;
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        const context = canvas.getContext('2d');
-        if (!context) return;
-        context.drawImage(image, 0, 0);
-        setFrozenImage(canvas.toDataURL('image/png'));
-      } catch {
-        // If the image host disallows canvas capture, keep the original GIF visible.
-      }
-      setEmerged(true);
-    }, 3200);
+    // Reveal the local rabbi portrait from the bottle, then hold the final pose.
+    const freezeTimer = window.setTimeout(() => setEmerged(true), 3200);
     return () => window.clearTimeout(freezeTimer);
   }, [open]);
 
@@ -196,7 +177,7 @@ export function SmartKacunaGeniePrototype() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={() => { dragRef.current = null; }}
-          className="pointer-events-auto fixed h-[218px] w-[220px] touch-none select-none overflow-visible bg-transparent"
+          className="pointer-events-auto fixed h-[280px] w-[240px] touch-none select-none overflow-visible bg-transparent"
           style={{
             ...(position
               ? { left: `${position.left}px`, top: `${position.top}px`, right: 'auto', bottom: 'auto', margin: 0, transform: 'none' }
@@ -243,15 +224,22 @@ export function SmartKacunaGeniePrototype() {
               ×
             </button>
           </div>
-          <img
-            ref={imageRef}
-            crossOrigin="anonymous"
-            src={frozenImage || "https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"}
-            alt="Animated rabbi emerging from an ornate bottle"
-            draggable={false}
-            className="h-full w-full select-none object-contain"
-            style={{ animation: emerged ? 'none' : 'kacuna-genie-emerge 3200ms cubic-bezier(.18,.82,.24,1) both' }}
-          />
+          <div className="absolute inset-x-0 bottom-0 h-full" aria-hidden="true">
+            <img
+              src="/assets/rabbi/portrait.webp"
+              alt="Torah AI Rabbi"
+              draggable={false}
+              className="absolute bottom-[42px] left-1/2 z-[1] h-[218px] w-[214px] -translate-x-1/2 select-none object-contain"
+              style={{ animation: emerged ? 'none' : 'kacuna-genie-emerge 3200ms cubic-bezier(.18,.82,.24,1) both' }}
+            />
+            <svg className="absolute bottom-0 left-1/2 z-[2] h-[116px] w-[190px] -translate-x-1/2 drop-shadow-[0_10px_16px_rgba(0,0,0,.5)]" viewBox="0 0 190 116" fill="none">
+              <path d="M76 5h38v17c0 8 5 12 13 17 14 9 24 24 24 43 0 18-14 29-37 29H76c-23 0-37-11-37-29 0-19 10-34 24-43 8-5 13-9 13-17V5Z" fill="#102522" fillOpacity=".94" stroke="#C69E4B" strokeWidth="2.4"/>
+              <path d="M76 5h38v13H76z" fill="#C69E4B" fillOpacity=".85"/>
+              <path d="M65 54c15-10 45-10 60 0M56 82c18 10 60 10 78 0" stroke="#DFC27C" strokeOpacity=".7" strokeWidth="2"/>
+              <path d="M85 31h20" stroke="#E4CFA3" strokeWidth="2" strokeLinecap="round"/>
+              <circle cx="95" cy="68" r="8" fill="#C69E4B" fillOpacity=".25" stroke="#DFC27C"/>
+            </svg>
+          </div>
         </section>
       ) : null}
     </div>,
