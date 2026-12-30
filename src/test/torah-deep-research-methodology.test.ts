@@ -22,6 +22,8 @@ describe('Deep Torah research methodology', () => {
     expect(prompt).toContain('GEORGIAN SCHOLARLY LANGUAGE STANDARD');
     expect(prompt).toContain('RESEARCH COMPLETENESS');
     expect(prompt).toContain('FINAL ANSWER STRUCTURE');
+    expect(prompt).toContain('attribute the base text to the Mechaber and the gloss to the Rema');
+    expect(prompt).toContain('Do not relabel a specific concern about squeezing or laundering as muktzeh');
   });
 
   it('activates deep methodology for practical halacha in ordinary Q&A mode', () => {
