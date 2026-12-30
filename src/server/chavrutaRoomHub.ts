@@ -1080,6 +1080,7 @@ class ChavrutaRoomHub {
     reclaimToken?: string;
     resumeParticipantId?: string;
     resumeToken?: string;
+    isAppAdmin?: boolean;
     env?: unknown;
   }): Promise<{ ok: true; data: JoinRoomResponse } | RoomHubFailure> {
     const displayName = sanitizeDisplayName(params.displayName);
@@ -1207,7 +1208,9 @@ class ChavrutaRoomHub {
       const assignedRole: RoomRole =
         isReclaimingCreator || resumedPersisted.role === 'host' || !hasRemainingOtherHost
           ? 'host'
-          : resumedPersisted.role;
+          : params.isAppAdmin
+            ? 'cohost'
+            : resumedPersisted.role;
 
       const existingLive = room.participants.get(resumedPersisted.id);
       const record: InternalParticipantRecord = existingLive
@@ -1319,7 +1322,11 @@ class ChavrutaRoomHub {
 
     const hasRemainingHost = Array.from(room.participants.values()).some((p) => p.role === 'host');
     const assignedRole: RoomRole =
-      isReclaimingCreator || !hasRemainingHost ? 'host' : 'participant';
+      isReclaimingCreator || !hasRemainingHost
+        ? 'host'
+        : params.isAppAdmin
+          ? 'cohost'
+          : 'participant';
     const participantId = generateId('pt');
     const participantToken = generateToken();
     const participantTokenHash = hashParticipantToken(participantToken);
@@ -2949,7 +2956,7 @@ class ChavrutaRoomHub {
       }
 
       case 'host:delete_room':
-        if (actor.role !== 'host') {
+        if (!isModerator(actor)) {
           sendJson(actor.socket, {
             type: 'error',
             code: 'forbidden',
@@ -3500,7 +3507,7 @@ class ChavrutaRoomHub {
       }
 
       case 'host:set_role': {
-        if (actor.role !== 'host') return;
+        if (!isModerator(actor)) return;
         const target = room.participants.get(ev.targetId);
         if (!target || target.role === 'host') return;
         target.role = ev.role;

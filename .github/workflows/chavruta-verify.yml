@@ -1,0 +1,33 @@
+name: Verify Chavruta Live changes
+
+on:
+  push:
+    branches:
+      - "fix/chavruta-admin-controls-video"
+  pull_request:
+    branches:
+      - "ბოლომუშა"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chavruta-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Tests and Cloudflare build (no deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Run test suite
+        run: bun run test
+      - name: Build Cloudflare Worker bundle
+        run: bun run build:cf

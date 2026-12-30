@@ -58,6 +58,7 @@ import {
   getRoomStrings,
 } from './chavrutaRoomI18n';
 import { RabbiLiveKitPublisher } from './rabbiLiveKitPublisher';
+import { getChavrutaOptionalAuthHeaders } from './chavrutaAuth';
 
 export type RoomConnectionStatus =
   | 'idle'
@@ -1817,9 +1818,10 @@ export function useChavrutaRoom(options: UseChavrutaRoomOptions = {}) {
       | { ok: false; fatal: false }
     > => {
       try {
+        const authHeaders = await getChavrutaOptionalAuthHeaders();
         const res = await fetch('/api/talmud/rooms-join', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', ...authHeaders },
           body: JSON.stringify({
             roomIdOrCode: creds.roomId || creds.inviteCode,
             displayName: creds.displayName,

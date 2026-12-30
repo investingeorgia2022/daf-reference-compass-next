@@ -903,6 +903,22 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     ).toBe(true);
     expect(guestConn.serverWs.closed).toBe(false);
 
+    // A cohost (including a server-verified application administrator joined
+    // with the cohost role) receives the full room-moderation action set.
+    const cohostConn = await connectClient({
+      isolateEnv,
+      recordLookup: getRecord,
+      roomId: 'PermRoom',
+      participantId: 'p_cohost',
+      token: fixtures.cohostToken,
+    });
+    await cohostConn.send({ type: 'host:set_settings', settings: { isLocked: true } });
+    await cohostConn.send({ type: 'host:mute_participant', targetId: 'p_guest' });
+    await cohostConn.send({ type: 'host:set_role', targetId: 'p_guest', role: 'cohost' });
+    expect(cohostConn.clientWs.sent.some((e) => e.type === 'room:settings')).toBe(true);
+    expect(cohostConn.clientWs.sent.some((e) => e.type === 'participant_updated' && e.participant.id === 'p_guest' && e.participant.muted)).toBe(true);
+    expect(cohostConn.clientWs.sent.some((e) => e.type === 'participant_updated' && e.participant.id === 'p_guest' && e.participant.role === 'cohost')).toBe(true);
+
     // Internal control route notifies connected clients on room deletion
     const deleted = await notifyRoomDurableObject(isolateEnv, 'PermRoom', {
       type: 'room_deleted',
@@ -914,6 +930,26 @@ describe('ChavrutaRoomDurableObject multi-isolate architecture', () => {
     ).toBe(true);
     expect(guestConn.serverWs.closed).toBe(true);
     expect(guestConn.serverWs.closeCode).toBe(4410);
+  });
+
+  it('assigns a verified application administrator the cohost moderator role when joining an active room', async () => {
+    const store = new FakeChavrutaRoomStore();
+    const fixtures = makeRoomFixtures('AdminJoinRoom', currentNow);
+    await store.createRoom(fixtures.room, fixtures.host);
+    const hub = createChavrutaRoomHub({ store, now: () => currentNow });
+
+    const joined = await hub.joinRoom({
+      roomIdOrCode: 'AdminJoinRoom',
+      displayName: 'Application Admin',
+      isAppAdmin: true,
+      env: {},
+    });
+
+    expect(joined.ok).toBe(true);
+    if (joined.ok) {
+      expect(joined.data.role).toBe('cohost');
+      expect(joined.data.room.id).toBe('AdminJoinRoom');
+    }
   });
 
   it('configures wrangler.jsonc with CHAVRUTA_ROOMS Durable Object binding and SQLite migration without wrangler.toml', () => {

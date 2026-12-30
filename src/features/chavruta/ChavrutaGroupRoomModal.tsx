@@ -60,6 +60,7 @@ import {
   type SyncedDafState,
 } from './roomTypes';
 import { RoomVideoTile } from './RoomVideoTile';
+import { getChavrutaOptionalAuthHeaders } from './chavrutaAuth';
 import {
   ChavrutaRoomSculptedDock,
   type SculptedDockRailItem,
@@ -835,9 +836,10 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
       const reclaimToken =
         matchedOwned?.creatorToken ??
         (matchedOwned?.isCreator !== false ? matchedOwned?.participantToken : undefined);
+      const authHeaders = await getChavrutaOptionalAuthHeaders();
       const res = await fetch('/api/talmud/rooms-join', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           roomIdOrCode: targetCode,
           displayName: cleanName,
@@ -1393,7 +1395,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
               className="accent-[#C69E4B]"
             />
           </label>
-          {room.isHost && (
+          {room.isModerator && (
             <div className="border-t border-[#C69E4B]/20 pt-1.5 mt-1">
               <button
                 type="button"
@@ -2560,7 +2562,7 @@ export const ChavrutaGroupRoomWorkspace: React.FC<ChavrutaGroupRoomWorkspaceProp
                                 >
                                   <VolumeX className="h-3 w-3" />
                                 </button>
-                                {room.isHost && (
+                                {room.isModerator && (
                                   <button
                                     type="button"
                                     onClick={() =>

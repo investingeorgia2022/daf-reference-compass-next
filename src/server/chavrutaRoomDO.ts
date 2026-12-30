@@ -1372,7 +1372,7 @@ export class ChavrutaRoomDurableObject {
       }
 
       case 'host:delete_room':
-        if (actor.role !== 'host') {
+        if (!isModeratorRole(actor.role)) {
           this.sendToSocket(ws, {
             type: 'error',
             code: 'forbidden',
@@ -1382,6 +1382,110 @@ export class ChavrutaRoomDurableObject {
         }
         await this.closeAndPurgeRoom('Room deleted by host.', true);
         return;
+
+      case 'host:grant_floor':
+        if (!isModeratorRole(actor.role)) return;
+        this.setRabbiFloor(state, ev.targetId);
+        await this.saveRoomState();
+        return;
+
+      case 'host:mute_participant': {
+        if (!isModeratorRole(actor.role)) return;
+        const target = state.participants[ev.targetId];
+        if (!target || target.id === actor.id || target.role === 'host') return;
+        target.muted = true;
+        this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(target) });
+        this.sendToSocket(this.sockets.get(target.id), { type: 'force:mute' });
+        await this.saveRoomState();
+        this.persistBackground(
+          store.updateParticipant(state.id, target.id, { muted: true, lastSeenAt: now }),
+          'do_host_mute_participant'
+        );
+        return;
+      }
+
+      case 'host:mute_all':
+        if (!isModeratorRole(actor.role)) return;
+        for (const target of Object.values(state.participants)) {
+          if (target.id === actor.id || target.role === 'host' || target.muted) continue;
+          target.muted = true;
+          this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(target) });
+          this.sendToSocket(this.sockets.get(target.id), { type: 'force:mute' });
+          this.persistBackground(
+            store.updateParticipant(state.id, target.id, { muted: true, lastSeenAt: now }),
+            'do_host_mute_all'
+          );
+        }
+        await this.saveRoomState();
+        return;
+
+      case 'host:set_settings': {
+        if (!isModeratorRole(actor.role)) return;
+        state.settings = { ...state.settings, ...ev.settings };
+        this.broadcast({ type: 'room:settings', settings: { ...state.settings } });
+        await this.saveRoomState();
+        this.persistBackground(
+          store.updateRoom(state.id, { settings: { ...state.settings }, updatedAt: now }),
+          'do_host_set_settings'
+        );
+        return;
+      }
+
+      case 'host:set_spotlight':
+        if (!isModeratorRole(actor.role)) return;
+        for (const target of Object.values(state.participants)) {
+          const spotlight = ev.targetId !== null && target.id === ev.targetId;
+          if (target.isSpotlight !== spotlight) {
+            target.isSpotlight = spotlight;
+            this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(target) });
+          }
+        }
+        await this.saveRoomState();
+        this.persistBackground(
+          Promise.all(
+            Object.values(state.participants).map((target) =>
+              store.updateParticipant(state.id, target.id, {
+                isSpotlight: target.isSpotlight,
+                lastSeenAt: now,
+              })
+            )
+          ),
+          'do_host_set_spotlight'
+        );
+        return;
+
+      case 'host:set_role': {
+        if (!isModeratorRole(actor.role)) return;
+        const target = state.participants[ev.targetId];
+        if (!target || target.role === 'host' || target.id === actor.id) return;
+        target.role = ev.role;
+        this.broadcast({ type: 'participant_updated', participant: toPublicParticipant(target) });
+        await this.saveRoomState();
+        this.persistBackground(
+          store.updateParticipant(state.id, target.id, { role: ev.role, lastSeenAt: now }),
+          'do_host_set_role'
+        );
+        return;
+      }
+
+      case 'host:remove_participant': {
+        if (!isModeratorRole(actor.role)) return;
+        const target = state.participants[ev.targetId];
+        if (!target || target.id === actor.id || target.role === 'host') return;
+        const targetSocket = this.sockets.get(target.id);
+        if (targetSocket) {
+          this.sendToSocket(targetSocket, { type: 'kicked', reason: 'Removed by room moderator.' });
+          setTimeout(() => {
+            try {
+              targetSocket.close(4403, 'removed_by_host');
+            } catch {
+              // ignore
+            }
+          }, 250);
+        }
+        await this.removeParticipant(state, target.id);
+        return;
+      }
 
       case 'chat:send': {
         const msg: RoomChatMessage = {
