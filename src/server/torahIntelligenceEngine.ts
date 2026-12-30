@@ -267,9 +267,11 @@ export function verifyEngineSources(sources: RetrievedTorahSource[]): RetrievedT
       evidenceStatus,
       heText: isUnverified ? undefined : s.heText,
       sourceUrl: isUnverified ? '' : s.sourceUrl,
-      directCaseMatch: isUnverified ? false : s.directCaseMatch,
+      // Retrieval/model metadata cannot certify case applicability or practical outcome support.
+      // Keep both false until a deterministic, auditable source-text verifier exists.
+      directCaseMatch: false,
       attributionVerified: !isUnverified && s.attributionVerified === true,
-      conclusionVerified: isUnverified ? false : Boolean(s.conclusionVerified),
+      conclusionVerified: false,
     };
   });
 }
