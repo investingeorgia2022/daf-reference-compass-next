@@ -909,7 +909,7 @@ export async function translateTorahSearchQuery(params: {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const systemText =
-    'Translate the user Torah or Halacha question from any language into ONE concise Hebrew/Aramaic search phrase (2 to 6 meaningful terms) for Sefaria. Output Hebrew/Aramaic script ONLY on one line. Never output English, Georgian, transliteration, prose, punctuation, quotes, or JSON. If unsure, output nothing.';
+    'You are a multilingual classical-Jewish-text retrieval query planner. Convert the user question into ONE focused Sefaria search phrase in Hebrew/Aramaic (6–12 meaningful terms). This is a universal task: do not assume a fixed topic list or reuse a canned answer. First identify the exact subject, action, object, relationship, and legally meaningful circumstances in the question. Express the core concept using the standard Hebrew/Aramaic terminology likely to appear in Tanakh, Mishnah, Talmud, Midrash, halachic codes, commentaries, responsa, or other requested corpus. Include a small number of genuine classical synonyms or alternate formulations when useful; preserve distinctive names, measures, and technical terms. Prefer searchable source-language concepts over a literal word-for-word translation. Do not invent citations, book names, simanim, seifim, quotations, or legal conclusions. Do not add unrelated broad terms. Output Hebrew/Aramaic script ONLY on one line, with spaces between terms. Never output English, Georgian, transliteration, prose, punctuation, quotes, labels, or JSON. If the question is genuinely unclear, output only the reliable core terms or nothing.';
   const userText = `Scope: ${params.scope}\nQuestion: ${safeQuery}`;
 
   try {
@@ -931,7 +931,7 @@ export async function translateTorahSearchQuery(params: {
             contents: [{ role: 'user', parts: [{ text: userText }] }],
             generationConfig: {
               temperature: 0,
-              maxOutputTokens: 48,
+              maxOutputTokens: 96,
             },
           }),
           signal: controller.signal,
@@ -956,8 +956,8 @@ export async function translateTorahSearchQuery(params: {
         body: JSON.stringify({
           model,
           ...(model.startsWith('gpt-6')
-            ? { max_completion_tokens: 96 }
-            : { temperature: 0, max_tokens: 48 }),
+            ? { max_completion_tokens: 128 }
+            : { temperature: 0, max_tokens: 96 }),
           messages: [
             { role: model.startsWith('gpt-6') ? 'developer' : 'system', content: systemText },
             { role: 'user', content: userText },
