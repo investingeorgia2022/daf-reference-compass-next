@@ -5,8 +5,10 @@ from rembg import new_session, remove
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "public"
 TASKS = [
-    ("1798654058831.gif", "kacuna-opening-transparent.gif"),
-    ("1798654074744.gif", "kacuna-closing-transparent.gif"),
+    # The visual sequence confirms this file starts with the bottle and ends with the emerged rabbi.
+    ("1798654074744.gif", "kacuna-opening-transparent.gif"),
+    # This file starts with the rabbi visible and returns to the bottle.
+    ("1798654058831.gif", "kacuna-closing-transparent.gif"),
 ]
 
 def to_transparent_palette(rgba: Image.Image) -> Image.Image:
