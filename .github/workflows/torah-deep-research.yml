@@ -76,6 +76,7 @@ jobs:
           src/test/torah-ai-server.test.ts
           src/test/torah-stage10.test.ts
           src/test/torah-stage11-8-5-latency.test.ts
+          src/test/torah-intelligence-retrieval-fallback.test.ts
           src/test/chavruta-protocol-and-fixes.test.ts
 
       - name: Build Cloudflare Workers bundle
