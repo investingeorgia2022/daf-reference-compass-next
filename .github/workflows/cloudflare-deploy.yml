@@ -15,7 +15,7 @@ permissions:
 # A new verification run supersedes any older queued/in-progress run.
 # This branch is for development only and must never deploy Production.
 concurrency:
-  group: cloudflare-production-deploy
+  group: cloudflare-dev-verification-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
