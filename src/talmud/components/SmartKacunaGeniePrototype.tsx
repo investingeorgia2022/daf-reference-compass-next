@@ -77,7 +77,7 @@ export function SmartKacunaGeniePrototype() {
         .map((alternative: any) => String(alternative.transcript || '').toLocaleLowerCase())
         .join(' ');
       const hideWords = [
-        'გაქრი', 'დამალე', 'დაიმალე', 'გაქრეს', 'წადი', 'საკმარისია', 'მადლობა',
+        'გაქრი', 'დამალე', 'დაიმალე', 'გაქრეს', 'წადი', 'საკმარისია',
         'hide', 'disappear', 'go away', 'close', 'goodbye',
         'היעלם', 'תיעלם', 'לך',
       ];
@@ -167,8 +167,8 @@ export function SmartKacunaGeniePrototype() {
         >
           <style>{`
             @keyframes kacuna-pop-in {
-              0% { opacity: 0; transform: translate(-50%, -50%) translateY(30px) scale(.78); }
-              100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+              0% { opacity: 0; }
+              100% { opacity: 1; }
             }
             @media (prefers-reduced-motion: reduce) {
               [data-smart-kacuna-genie-prototype] section { animation: none !important; }
