@@ -301,7 +301,6 @@ export function SmartKacunaGeniePrototype() {
           >
             <img
               ref={genieGifRef}
-              crossOrigin="anonymous"
               src={frozenFrame || "https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"}
               onLoad={scheduleGifFreeze}
               alt="Smart Kacuna — genie emerging from a bottle"
