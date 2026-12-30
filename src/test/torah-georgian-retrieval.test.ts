@@ -299,6 +299,9 @@ describe('Query translation sanitization & fallback orchestrator', () => {
     expect(retrieveRetry).toHaveBeenCalledWith(
       expect.objectContaining({ searchTermsOverride: 'תפילין מצוות תפילין' }),
     );
+    expect(retrieveRetry).toHaveBeenCalledWith(
+      expect.objectContaining({ allowTopicFallbackMappings: false }),
+    );
     expect(rescued.sources).toEqual([VERIFIED_SAMPLE]);
 
     // 2. Skips translation when provider unavailable
