@@ -64,6 +64,8 @@ describe('shared Torah intelligence retrieval fallback', () => {
       attributionVerified: true,
     }]);
     expect(explicitlyAttributed[0]?.attributionVerified).toBe(true);
+    expect(explicitlyAttributed[0]?.directCaseMatch).toBe(false);
+    expect(explicitlyAttributed[0]?.conclusionVerified).toBe(false);
   });
 
   it('does not confuse an exact reference or high retrieval score with a direct case match', async () => {
@@ -116,7 +118,7 @@ describe('shared Torah intelligence retrieval fallback', () => {
     ]);
   });
 
-  it('stops after the first pass only when a verified text source is explicitly marked as a direct case match', async () => {
+  it('does not trust a retrieval-supplied direct-case flag without an auditable applicability verifier', async () => {
     const direct = output([source('Shulchan Arukh, Orach Chayim 301:45', true)]);
     const retrieve = vi.fn().mockResolvedValue(direct);
     const translate = vi.fn()
@@ -129,9 +131,10 @@ describe('shared Torah intelligence retrieval fallback', () => {
       deps: dependencies(retrieve, translate),
     });
 
-    expect(retrieve).toHaveBeenCalledTimes(1);
-    expect(translate).toHaveBeenCalledTimes(1);
-    expect(result).toEqual(direct);
+    expect(retrieve).toHaveBeenCalledTimes(2);
+    expect(translate).toHaveBeenCalledTimes(2);
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0]?.directCaseMatch).toBe(true);
   });
 
   it('merges and deduplicates both passes when neither has an explicit direct case match', async () => {
