@@ -712,7 +712,7 @@ export function runClaimLevelValidation(params: {
         });
         continue;
       }
-      if (!hasVerifiedDirectCaseSource && DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sent)) {
+      if (!hasVerifiedDirectCaseSource && !/[?؟]\\s*$/.test(sent) && DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sent)) {
         claims.push({
           claimText: sent.slice(0, 180),
           verificationLevel: 'unsupported',
