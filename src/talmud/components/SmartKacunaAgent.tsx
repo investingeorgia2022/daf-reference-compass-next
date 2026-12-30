@@ -6,9 +6,9 @@ import { Mic, MicOff, X, Sparkles, Volume2, Loader2 } from 'lucide-react';
 type AgentState = 'idle' | 'emerging' | 'listening' | 'thinking' | 'speaking';
 
 const COPY = {
-  ka: { listen: 'გისმენთ', start: 'დაიწყეთ საუბარი', stop: 'მოსმენის შეწყვეტა', thinking: 'ვფიქრობ…', placeholder: 'თქვით ან ჩაწერეთ ბრძანება…', send: 'გაგზავნა', close: 'დახურვა' },
-  he: { listen: 'אני מקשיב', start: 'התחל לדבר', stop: 'עצור האזנה', thinking: 'חושב…', placeholder: 'דברו או כתבו פקודה…', send: 'שליחה', close: 'סגירה' },
-  en: { listen: 'I’m listening', start: 'Start speaking', stop: 'Stop listening', thinking: 'Thinking…', placeholder: 'Speak or type a command…', send: 'Send', close: 'Close' },
+  ka: { listen: 'გისმენთ', start: 'დაიწყეთ საუბარი', stop: 'მოსმენის შეწყვეტა', thinking: 'ვფიქრობ…', speaking: 'გპასუხობთ…', listeningStatus: 'მოსმენის რეჟიმი აქტიურია', emerging: 'მოგესალმებით…', assistant: 'თქვენი პირადი AI დამხმარე', you: 'თქვენ:', placeholder: 'თქვით ან ჩაწერეთ ბრძანება…', send: 'გაგზავნა', close: 'დახურვა' },
+  he: { listen: 'אני מקשיב', start: 'התחל לדבר', stop: 'עצור האזנה', thinking: 'חושב…', speaking: 'אני משיב…', listeningStatus: 'מצב ההאזנה פעיל', emerging: 'שלום וברוכים הבאים…', assistant: 'העוזר האישי שלכם מבוסס בינה מלאכותית', you: 'אתם:', placeholder: 'דברו או כתבו פקודה…', send: 'שליחה', close: 'סגירה' },
+  en: { listen: 'I’m listening', start: 'Start speaking', stop: 'Stop listening', thinking: 'Thinking…', speaking: 'I’m answering…', listeningStatus: 'Listening is active', emerging: 'Hello, welcome…', assistant: 'Your personal AI assistant', you: 'You:', placeholder: 'Speak or type a command…', send: 'Send', close: 'Close' },
 };
 
 function GenieScene({ state }: { state: AgentState }) {
@@ -132,6 +132,9 @@ export function SmartKacunaAgent() {
   const recognition = useRef<any>(null);
   const openTimer = useRef<number | null>(null);
   const [supported, setSupported] = useState(false);
+  const stateRef = useRef<AgentState>(state);
+  const requestController = useRef<AbortController | null>(null);
+  stateRef.current = state;
   const copy = COPY[lang];
 
   useEffect(() => {
@@ -142,11 +145,13 @@ export function SmartKacunaAgent() {
     return () => {
       if (openTimer.current !== null) window.clearTimeout(openTimer.current);
       recognition.current?.stop?.();
+      requestController.current?.abort();
       window.speechSynthesis?.cancel?.();
     };
   }, []);
 
   const openAgent = () => {
+    requestController.current?.abort();
     setOpen(true); setError(''); setAnswer(''); setState('emerging');
     if (openTimer.current !== null) window.clearTimeout(openTimer.current);
     openTimer.current = window.setTimeout(() => {
@@ -185,11 +190,15 @@ export function SmartKacunaAgent() {
       const result = runNavigation(clean);
       if (result) { setAnswer(result); setState('speaking'); speak(result, lang, () => setState('listening')); return; }
     }
+    requestController.current?.abort();
+    const controller = new AbortController();
+    requestController.current = controller;
     let collected = '';
     try {
       const res = await fetch('/api/torah/ask', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({ question: clean, lang, scope: 'all', provider: 'auto', history: [], mode: 'qa', studyLevel: 'intermediate' }),
       });
       if (!res.ok) throw new Error('პასუხის მიღება ვერ მოხერხდა (' + res.status + ')');
@@ -212,12 +221,16 @@ export function SmartKacunaAgent() {
           } catch (e) { if (e instanceof Error && e.message !== 'Unexpected end of JSON input') throw e; }
         }
       }
-      if (!collected.trim()) collected = 'პასუხი ცარიელია. გთხოვთ, კითხვა კიდევ ერთხელ დამისვათ.';
+      if (controller.signal.aborted || stateRef.current === 'idle') return;
+      if (!collected.trim()) collected = lang === 'he' ? 'התשובה ריקה. אנא נסו לשאול שוב.' : lang === 'en' ? 'The answer was empty. Please ask again.' : 'პასუხი ცარიელია. გთხოვთ, კითხვა კიდევ ერთხელ დამისვათ.';
       setAnswer(collected); setState('speaking');
-      speak(collected, lang, () => setState('listening'));
+      speak(collected, lang, () => { if (stateRef.current !== 'idle') setState('listening'); });
     } catch (e: any) {
-      const message = e?.message || 'დაფიქსირდა შეცდომა.';
+      if (controller.signal.aborted || e?.name === 'AbortError') return;
+      const message = e?.message || (lang === 'he' ? 'אירעה שגיאה.' : lang === 'en' ? 'Something went wrong.' : 'დაფიქსირდა შეცდომა.');
       setError(message); setState('listening');
+    } finally {
+      if (requestController.current === controller) requestController.current = null;
     }
   }, [lang, runNavigation]);
 
@@ -239,7 +252,7 @@ export function SmartKacunaAgent() {
       if (finalText.trim()) void ask(finalText);
     };
     rec.onerror = (event: any) => { if (event.error !== 'no-speech') setError('მიკროფონის შეცდომა: ' + event.error); setState('listening'); };
-    rec.onend = () => { if (state !== 'thinking' && state !== 'speaking') setState('listening'); };
+    rec.onend = () => { if (stateRef.current !== 'thinking' && stateRef.current !== 'speaking' && stateRef.current !== 'idle') setState('listening'); };
     try { rec.start(); setError(''); setState('listening'); } catch { setError('მიკროფონი ვერ ჩაირთო.'); }
   };
 
@@ -249,6 +262,8 @@ export function SmartKacunaAgent() {
       openTimer.current = null;
     }
     recognition.current?.stop?.();
+    requestController.current?.abort();
+    requestController.current = null;
     window.speechSynthesis?.cancel?.();
     setOpen(false);
     setState('idle');
@@ -267,10 +282,10 @@ export function SmartKacunaAgent() {
         </div>
         <GenieScene state={state}/>
         <div className="text-center">
-          <div className="text-lg font-semibold text-[#f3d995]">{state === 'thinking' ? copy.thinking : state === 'speaking' ? 'გპასუხობთ…' : copy.listen}</div>
-          <div className="mt-1 min-h-5 text-xs text-white/55">{state === 'listening' ? 'მოსმენის რეჟიმი აქტიურია' : state === 'emerging' ? 'მოგესალმებით…' : 'თქვენი პირადი AI დამხმარე'}</div>
+          <div className="text-lg font-semibold text-[#f3d995]">{state === 'thinking' ? copy.thinking : state === 'speaking' ? copy.speaking : copy.listen}</div>
+          <div className="mt-1 min-h-5 text-xs text-white/55">{state === 'listening' ? copy.listeningStatus : state === 'emerging' ? copy.emerging : copy.assistant}</div>
         </div>
-        {transcript && <div className="mt-3 rounded-xl border border-white/10 bg-black/20 p-3 text-sm"><span className="text-[#d9b96d]">თქვენ:</span> {transcript}</div>}
+        {transcript && <div className="mt-3 rounded-xl border border-white/10 bg-black/20 p-3 text-sm"><span className="text-[#d9b96d]">{copy.you}</span> {transcript}</div>}
         {answer && <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-[#c69e4b]/25 bg-black/20 p-3 text-sm leading-relaxed">{answer}</div>}
         {error && <div className="mt-2 rounded-lg border border-red-400/30 bg-red-950/30 p-2 text-xs text-red-200">{error}</div>}
         <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); void ask(text); }}>
@@ -279,7 +294,7 @@ export function SmartKacunaAgent() {
         </form>
         <div className="mt-3 flex items-center justify-center gap-3">
           <button onClick={startListening} className="flex items-center gap-2 rounded-full border border-[#d9b96d]/55 bg-[#c69e4b]/15 px-5 py-3 text-sm font-semibold text-[#f3d995]"><Mic size={17}/>{copy.start}</button>
-          <button onClick={() => { recognition.current?.stop?.(); window.speechSynthesis?.cancel?.(); setState('listening'); }} className="rounded-full border border-white/15 p-3 text-white/65" aria-label="მოსმენის შეწყვეტა"><MicOff size={17}/></button>
+          <button onClick={() => { recognition.current?.stop?.(); window.speechSynthesis?.cancel?.(); setState('listening'); }} className="rounded-full border border-white/15 p-3 text-white/65" aria-label={copy.stop}><MicOff size={17}/></button>
         </div>
         <p className="mt-3 text-center text-[10px] text-white/35">ხმოვანი ამოცნობა დამოკიდებულია ბრაუზერის მხარდაჭერასა და მიკროფონის ნებართვაზე.</p>
       </div>
