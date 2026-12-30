@@ -6194,6 +6194,7 @@ export function App() {
             />
           </section>
         )}
+        </div>
 
         {/* GLOBAL PERSISTENT CHAVRUTA AI RABBI HOST (ALL REALMS: SPLIT OR FLOATING) */}
         {isAiChavrutaOpen && (
