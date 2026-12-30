@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Columns2,
   Files,
   Globe,
   History,
@@ -108,6 +109,7 @@ interface SefariaGeorgiaViewProps {
   initialRefSeq?: number;
   returnToDafLabel?: string | null;
   onReturnToDaf?: () => void;
+  onToggleDafSideBySide?: () => void;
   isChavrutaOpen?: boolean;
 }
 
@@ -133,6 +135,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
   initialRefSeq = 0,
   returnToDafLabel = null,
   onReturnToDaf,
+  onToggleDafSideBySide,
   isChavrutaOpen = false,
 }) => {
   const [activeTab, setActiveTab] = useState<SefariaSectionTab>('library');
@@ -1858,6 +1861,19 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
               <span>აა</span>
             </button>
 
+            {onToggleDafSideBySide && (
+              <button
+                type="button"
+                data-testid="sefaria-return-to-side-by-side"
+                onClick={onToggleDafSideBySide}
+                aria-label="თალმუდის დაფასთან გვერდიგვერდ დაბრუნება"
+                title="თალმუდის დაფასთან გვერდიგვერდ"
+                className="min-h-[34px] px-2.5 sm:px-3 rounded-lg border border-[#C69E4B]/55 bg-[#C69E4B]/12 text-[#E5C47A] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:bg-[#C69E4B]/22"
+              >
+                <Columns2 className="w-3.5 h-3.5 shrink-0" />
+                <span>გვერდიგვერდ</span>
+              </button>
+            )}
             {onReturnToDaf && (
               <button
                 type="button"
