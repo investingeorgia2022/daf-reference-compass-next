@@ -21,10 +21,11 @@ function GenieScene({ state }: { state: AgentState }) {
     if (!root) return;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-    camera.position.set(0, 1.6, 8);
+    camera.position.set(0, 0.45, 8.8);
+    camera.lookAt(0, -0.2, 0);
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
-    renderer.setSize(root.clientWidth || 280, root.clientHeight || 220);
+    renderer.setSize(root.clientWidth || 360, root.clientHeight || 420);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     root.appendChild(renderer.domElement);
 
@@ -89,7 +90,7 @@ function GenieScene({ state }: { state: AgentState }) {
       frame += .016;
       const emerged = stateRef.current !== 'idle' && stateRef.current !== 'emerging';
       const reveal = stateRef.current === 'emerging' ? Math.min(1, frame * 1.5) : emerged ? 1 : Math.max(0, Math.min(1, (frame - 1) * 1.5));
-      genie.position.y = -2.1 + reveal * 1.45 + Math.sin(frame * 1.8) * .045;
+      genie.position.y = -2.55 + reveal * 2.9 + Math.sin(frame * 1.8) * .045;
       genie.rotation.y = Math.sin(frame * .55) * .12;
       genie.scale.setScalar(.88 + reveal * .12);
       bottle.visible = reveal < .95;
@@ -107,7 +108,7 @@ function GenieScene({ state }: { state: AgentState }) {
       renderer.domElement.remove();
     };
   }, []);
-  return <div ref={host} className="h-[220px] w-full max-w-[360px] mx-auto" aria-label="3D wise assistant emerging from a bottle" />;
+  return <div ref={host} className="h-full min-h-[320px] w-full max-w-[560px] mx-auto" aria-label="3D wise assistant emerging from a bottle" />;
 }
 
 function speak(text: string, lang: string, onEnd?: () => void) {
