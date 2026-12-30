@@ -212,6 +212,7 @@ describe('Sefaria original-language verification', () => {
         sefariaLookup: async () => ({
           found: true,
           ref: 'Berakhot 2a',
+          verificationStatus: 'verified',
           textEn: 'From when may one recite the evening Shema?',
         }),
       },
