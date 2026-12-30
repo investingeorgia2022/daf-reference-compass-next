@@ -44,16 +44,20 @@ describe('Deep Torah research methodology', () => {
     expect(computeAuthorityRank('Mishneh Torah, Shabbat')).toBe(40);
   });
 
-  it('plans the actual wet-garment Shabbat conditions instead of unrelated cooking questions', () => {
-    const plan = planTorahResearchStrategy({
-      question: 'ტანსაცმელი, რომელიც ჩავარდა წყალში და დასველდა, შაბათს მისი გადატანა შეიძლება თუ არა?',
-      scope: 'halacha',
-      mode: 'qa',
-    });
-    expect(plan.archetype).toBe('practical_halacha');
-    expect(plan.suggestedMissingFactChecks.join(' ')).toContain('particular about the water');
-    expect(plan.suggestedMissingFactChecks.join(' ')).toContain('soaked through');
-    expect(plan.suggestedMissingFactChecks.join(' ')).not.toContain('liquid vs. solid food');
+  it('uses topic-agnostic material-fact checks for every practical halachic case', () => {
+    const questions = [
+      'ტანსაცმელი, რომელიც ჩავარდა წყალში და დასველდა, შაბათს მისი გადატანა შეიძლება თუ არა?',
+      'შეიძლება თუ არა ქათმის რძესთან ერთად მომზადება?',
+      'როდის შეიძლება საღამოს ლოცვის წაკითხვა?',
+      'რა წესია მეზუზის კარის ჩარჩოზე დამაგრებისას?',
+    ];
+    for (const question of questions) {
+      const plan = planTorahResearchStrategy({ question, scope: 'halacha', mode: 'qa' });
+      expect(plan.archetype).toBe('practical_halacha');
+      expect(plan.suggestedMissingFactChecks).toContain('the exact action, intention, and stage of the action (before, during, or after the event)');
+      expect(plan.suggestedMissingFactChecks).toContain('which factual details would materially change the outcome, and which details are immaterial');
+      expect(plan.suggestedMissingFactChecks).not.toContain('whether the person is particular about the water remaining in the garment (makpid al meimav)');
+    }
     expect(computeAuthorityRank('Peninei Halakhah, Shabbat 13:3:6')).toBe(75);
   });
 
