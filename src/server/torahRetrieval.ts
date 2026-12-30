@@ -1082,6 +1082,8 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
     retrievalOrigin: 'pgvector',
     verificationLevel: 'verified_primary_text',
     evidenceStatus: classifySourceLayer(ref, corpus) === 'interpretation' ? 'VERIFIED_SECONDARY' : 'VERIFIED_PRIMARY',
+    // Retrieval and reference matching establish provenance, not case applicability.
+    directCaseMatch: false,
     attributionVerified: true,
     conclusionVerified: false,
     score: typeof row.score === 'number' ? row.score : 0.7,
@@ -1165,6 +1167,8 @@ function mapSefariaResult(
     retrievalOrigin: 'sefaria',
     verificationLevel: 'verified_primary_text',
     evidenceStatus: classifySourceLayer(ref, inferredCorpus) === 'interpretation' ? 'VERIFIED_SECONDARY' : 'VERIFIED_PRIMARY',
+    // Even a direct Sefaria ref (high retrieval score) is not proof it decides the user's case.
+    directCaseMatch: false,
     attributionVerified: true,
     conclusionVerified: false,
     score: computeSefariaRelevanceScore({
