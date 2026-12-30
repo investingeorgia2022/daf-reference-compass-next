@@ -94,9 +94,9 @@ function GenieScene({ state, onDismiss }: { state: AgentState; onDismiss: () => 
     scene.add(new THREE.HemisphereLight(0xffe8ca, 0x171b22, 1.25));
     const key = new THREE.DirectionalLight(0xffe0c8, 2.0);
     key.position.set(3, 5, 6); scene.add(key);
-    const rim = new THREE.PointLight(0x9ab5c9, 7, 16);
+    const rim = new THREE.PointLight(0x9ab5c9, 2.1, 16);
     rim.position.set(-4, 1, -2); scene.add(rim);
-    const warm = new THREE.PointLight(0xffc28e, 11, 12);
+    const warm = new THREE.PointLight(0xffc28e, 5.5, 12);
     warm.position.set(0, -2.1, 2); scene.add(warm);
 
     const mat = (color: number, roughness = .55, metalness = 0) =>
@@ -272,23 +272,23 @@ function GenieScene({ state, onDismiss }: { state: AgentState; onDismiss: () => 
 
     // Magical smoke: layered curling ribbons and warm sparks.
     const smoke = new THREE.Group(); scene.add(smoke);
-    const smokeMaterial = new THREE.MeshBasicMaterial({ color: 0x8dd8dc, transparent: true, opacity: .3, depthWrite: false });
-    for (let strand = 0; strand < 4; strand++) {
+    const smokeMaterial = new THREE.MeshBasicMaterial({ color: 0x8a9694, transparent: true, opacity: .075, depthWrite: false });
+    for (let strand = 0; strand < 2; strand++) {
       const pts: THREE.Vector3[] = [];
       for (let i = 0; i < 22; i++) {
         const t = i / 21;
         const a = t * Math.PI * 3 + strand * Math.PI / 2;
-        pts.push(new THREE.Vector3(Math.cos(a) * (.16 + t * .58), -1.72 + t * 2.4, Math.sin(a) * (.14 + t * .22)));
+        pts.push(new THREE.Vector3(Math.cos(a) * (.12 + t * .34), -1.72 + t * 1.8, Math.sin(a) * (.10 + t * .14)));
       }
-      tube(smoke, pts, .035 + strand * .006, smokeMaterial, 80);
+      tube(smoke, pts, .018 + strand * .004, smokeMaterial, 80);
     }
     const sparks: THREE.Mesh[] = [];
-    for (let i = 0; i < 34; i++) {
-      const spark = new THREE.Mesh(new THREE.SphereGeometry(.025 + Math.random() * .025, 8, 8), i % 3 ? glowMat : new THREE.MeshBasicMaterial({ color: 0x9de7ff }));
+    for (let i = 0; i < 9; i++) {
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(.012 + Math.random() * .009, 8, 8), glowMat);
       spark.userData = { phase: Math.random() * Math.PI * 2, radius: .45 + Math.random() * .85, speed: .55 + Math.random() * .75, height: Math.random() * 2.8 };
       sparks.push(spark); scene.add(spark);
     }
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(.82, .009, 8, 96), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .0 }));
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(.82, .009, 8, 96), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0 }));
     halo.position.set(0, .25, -0.25); scene.add(halo);
 
     const clock = new THREE.Clock();
@@ -301,23 +301,28 @@ function GenieScene({ state, onDismiss }: { state: AgentState; onDismiss: () => 
     const tick = () => {
       if (!alive) return;
       const t = clock.getElapsedTime();
-      const intro = THREE.MathUtils.smoothstep(t, .08, 2.05);
+      // A restrained, weighted entrance: rise, slight overshoot, then settle.
+      const introLinear = THREE.MathUtils.smoothstep(t, .12, 2.35);
+      const settle = Math.exp(-Math.max(0, t - .9) * 2.8) * Math.sin(Math.max(0, t - .9) * 7.2) * .045;
+      const intro = THREE.MathUtils.clamp(introLinear + settle, 0, 1.025);
       if (stateRef.current === 'dismissing' && dismissStartRef.current === null) dismissStartRef.current = t;
       if (stateRef.current !== 'dismissing') dismissStartRef.current = null;
-      const dismissal = dismissStartRef.current === null ? 0 : THREE.MathUtils.smoothstep(t, dismissStartRef.current, dismissStartRef.current + .95);
-      const float = Math.sin(t * 1.05) * .025;
-      genie.position.y = -3.05 + intro * 3.42 * (1 - dismissal) + float;
-      genie.rotation.y = Math.sin(t * .48) * .1;
-      genie.rotation.z = Math.sin(t * .9) * .018;
-      genie.scale.setScalar(.78 + intro * .04);
-      headGroup.rotation.y = Math.sin(t * .32) * .018;
-      headGroup.rotation.x = Math.sin(t * .48) * .009;
-      const blink = Math.pow(Math.max(0, Math.cos(t * .73 + 1.2)), 42);
+      const dismissal = dismissStartRef.current === null ? 0 : THREE.MathUtils.smoothstep(t, dismissStartRef.current, dismissStartRef.current + .72);
+      const breathing = Math.sin(t * 1.35) * .006;
+      genie.position.y = -3.05 + intro * 3.42 * (1 - dismissal) + breathing;
+      genie.rotation.y = Math.sin(t * .27) * .035;
+      genie.rotation.z = Math.sin(t * .42) * .006;
+      genie.scale.setScalar(.78 + intro * .04 - dismissal * .025);
+      headGroup.rotation.y = Math.sin(t * .21) * .012;
+      headGroup.rotation.x = Math.sin(t * .31) * .006;
+      // One brief, natural blink at irregularly spaced intervals.
+      const blinkPulse = (at: number) => Math.exp(-Math.pow((t - at) / .075, 2));
+      const blink = Math.max(blinkPulse(3.1), blinkPulse(7.8), blinkPulse(12.6), blinkPulse(18.2));
       headGroup.children.forEach((part: any) => {
         if (part.geometry?.type === 'SphereGeometry' && part.material === eyeWhite) part.scale.y = .62 * (1 - blink * .88);
       });
-      arms[0].rotation.z = -.18 + Math.sin(t * 1.3) * .035;
-      arms[1].rotation.z = .18 - Math.sin(t * 1.3) * .035;
+      arms[0].rotation.z = -.18 + Math.sin(t * .55) * .012;
+      arms[1].rotation.z = .18 - Math.sin(t * .55) * .012;
       bottle.visible = intro < .92 || dismissal > .04;
       bottle.rotation.y = Math.sin(t * .8) * .08;
       bottle.position.y = Math.sin(t * 1.2) * .025;
@@ -329,12 +334,12 @@ function GenieScene({ state, onDismiss }: { state: AgentState; onDismiss: () => 
         const d = spark.userData;
         const a = t * d.speed + d.phase;
         spark.position.set(Math.cos(a) * d.radius * (1 - intro * .45), -2.1 + d.height + Math.sin(t * 1.5 + d.phase) * .12, Math.sin(a) * .42);
-        spark.material.opacity = (1 - intro) * .9 + (stateRef.current === 'listening' ? .22 : .04);
+        spark.material.opacity = (1 - intro) * .28 + (stateRef.current === 'listening' ? .07 : .012);
       }
-      halo.material.opacity = .24 + (stateRef.current === 'listening' ? .22 : .05);
+      halo.material.opacity = 0;
       halo.scale.setScalar(1 + Math.sin(t * 1.2) * .025);
       halo.rotation.z = t * .12;
-      warm.intensity = stateRef.current === 'listening' ? 26 : stateRef.current === 'speaking' ? 32 : 20;
+      warm.intensity = stateRef.current === 'listening' ? 7.5 : stateRef.current === 'speaking' ? 8.5 : 5.5;
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
