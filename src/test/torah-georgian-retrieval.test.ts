@@ -434,7 +434,7 @@ describe('Wet clothing on Shabbat — source-first retrieval regression', () => 
         found: true,
         ref: 'Peninei Halakhah, Shabbat 13:3:6',
         heRef: 'פניני הלכה שבת יג ג ו',
-        textHe: 'כדי שלא יבוא לסחוט את הבגדים הרטובים, אסרו חכמים לטלטל בגדים שספוגים במים.',
+        textHe: 'כדי שלא יגיע אדם לידי איסור סחיטה, אסרו חכמים לקחת בידיים בגד שספוג במים. אמנם בגדים שנרטבו בגשם מותר להמשיך ללבוש, וגם אם הסירם, אם אין לו אחרים – מותר לחזור ללובשם, אך לטלטלם סתם אסור.',
         textEn: 'To prevent wringing, the Sages forbade moving clothes that are soaking wet; one may continue wearing clothes that became wet.',
       },
     };
