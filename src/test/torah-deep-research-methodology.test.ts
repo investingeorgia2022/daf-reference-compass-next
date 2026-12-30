@@ -208,6 +208,41 @@ describe('Deep Torah research methodology', () => {
     expect(result.claimValidations[0]?.action).toBe('downgraded_unverified');
   });
 
+  it('does not treat a verified-primary label as sufficient when the original Hebrew text is absent', () => {
+    const caseClassification = classifyHalachicCase({
+      question: 'May I carry this item on Shabbat?',
+      lang: 'en',
+    });
+    const result = runClaimLevelValidation({
+      prose: 'The item may be carried.',
+      citations: [{
+        sourceId: 'S1',
+        index: 1,
+        canonicalRef: 'Shabbat 123a',
+        book: 'Shabbat',
+        corpus: 'talmud',
+        tradition: 'all',
+        rulingKind: 'din',
+        quoteType: 'paraphrase',
+        verified: true,
+        retrievalOrigin: 'sefaria',
+        verificationLevel: 'verified_primary_text',
+        sourceUrl: 'https://www.sefaria.org/Shabbat.123a',
+      } as never],
+      retrievedSources: [],
+      caseClassification,
+      requestedOutcome: 'exempt',
+      lang: 'en',
+    });
+
+    expect(result.practicalOutcome).toBe('unresolved');
+    expect(result.forcedUnresolved).toBe(true);
+    expect(result.claimValidations[0]?.verificationLevel).toBe('unverified_reference');
+    expect(result.claimValidations[0]?.evidenceStatus).toBe('UNVERIFIED_REFERENCE');
+    expect(result.claimValidations[0]?.originalTextAvailable).toBe(false);
+    expect(result.claimValidations[0]?.action).toBe('downgraded_unverified');
+  });
+
   it('does not treat a direct case match as proof that the source supports the proposed outcome', () => {
     const caseClassification = classifyHalachicCase({
       question: 'May I carry this item on Shabbat?',
