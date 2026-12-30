@@ -1352,10 +1352,11 @@ export async function retrieveVerifiedTorahSources(params: {
       }
     }
 
-    // Prioritize secondary Sefaria hits by primary authority tier before fetching their full text (up to 3)
+    // Follow several independently returned search leads to their full text.
+    // Search hits remain leads only; mapSefariaResult rejects missing/empty source text.
     const secondaryRefs = secondaryCandidates
       .sort((a, b) => computeAuthorityRank(a, corpusHint) - computeAuthorityRank(b, corpusHint))
-      .slice(0, 3);
+      .slice(0, 5);
 
     if (combined.length < limit && secondaryRefs.length > 0) {
       const extraSettled = await Promise.all(
