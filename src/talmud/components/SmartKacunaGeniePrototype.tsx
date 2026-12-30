@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
 
 /**
- * Standalone visual experiment. Not imported by App.tsx and does not replace
- * SmartKacunaAgent. Existing production trigger and lifecycle stay untouched.
+ * New genie prototype opened by the main Kacuna dock trigger.
+ * The legacy Kacuna component remains unchanged and isolated.
  */
 export function SmartKacunaGeniePrototype() {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<'closed' | 'emerging' | 'idle'>('closed');
+
+  useEffect(() => {
+    const handleOpen = () => setOpen((current) => !current);
+    window.addEventListener('talmud-toggle-kacuna-genie', handleOpen);
+    return () => window.removeEventListener('talmud-toggle-kacuna-genie', handleOpen);
+  }, []);
 
   useEffect(() => {
     if (!open) { setPhase('closed'); return; }
@@ -17,11 +23,7 @@ export function SmartKacunaGeniePrototype() {
 
   return (
     <div data-smart-kacuna-genie-prototype className="fixed bottom-5 right-5 z-[160] flex flex-col items-end">
-      {!open ? (
-        <button type="button" onClick={() => setOpen(true)} className="rounded-full border border-amber-300/40 bg-[#10141b] px-4 py-2 text-sm text-amber-100 shadow-xl">
-          Preview new sage
-        </button>
-      ) : (
+      {open ? (
         <section role="dialog" aria-label="New sage bottle emergence prototype" className="relative h-[min(76vh,620px)] w-[min(92vw,430px)] overflow-hidden bg-transparent">
           <style>{`
             @keyframes sage-rise {
@@ -70,7 +72,7 @@ export function SmartKacunaGeniePrototype() {
             </svg>
           </div>
         </section>
-      )}
+      ) : null}
     </div>
   );
 }
