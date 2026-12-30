@@ -383,93 +383,54 @@ describe('Internal-token leak prevention & prompt hardening', () => {
 });
 
 
-describe('Wet clothing on Shabbat — source-first retrieval regression', () => {
-  const question =
-    'ტანსაცმელი, რომელიც ჩავარდა წყალში და დასველდა, შაბათს მისი გადატანა შეიძლება თუ არა?';
-
-  it('maps Georgian wet-garment questions to exact primary and commentary references', () => {
-    const mapped = matchGeorgianConceptQuery(question);
-    expect(mapped).toContain('Shulchan Arukh, Orach Chayim 301:45');
-    expect(mapped).toContain('Shulchan Arukh, Orach Chayim 301:46');
-    expect(mapped).toContain('Mishnah Berurah 301:117');
-    expect(mapped).toContain('Peninei Halakhah, Shabbat 13:3:6');
-    expect(extractCandidateRefs(question)).toEqual([]);
-
-    const split = splitConceptQuery(mapped!);
-    expect(split.refs).toEqual([
-      'Peninei Halakhah, Shabbat 13:3:6',
-      'Mishnah Berurah 301:117',
-      'Shulchan Arukh, Orach Chayim 301:45',
-      'Shulchan Arukh, Orach Chayim 301:46',
-    ]);
-    expect(split.keywords).toBe('wet clothes');
+describe('Universal multilingual Torah retrieval — topic-independent regression', () => {
+  it('does not route an arbitrary Shabbat question to an unrelated canned cooking topic', () => {
+    expect(
+      matchGeorgianConceptQuery('ტანსაცმელი, რომელიც ჩავარდა წყალში და დასველდა, შაბათს მისი გადატანა შეიძლება თუ არა?'),
+    ).toBeNull();
+    expect(matchGeorgianConceptQuery('შაბათზე საჭმლის გათბობა')).toBeNull();
   });
 
-  it('retrieves verified Shulchan Arukh 45–46, the Rema gloss, Mishnah Berurah, and Peninei Halakhah', async () => {
-    const capturedRefs: string[] = [];
-    const capturedQueries: string[] = [];
-    const sources: Record<string, { found: true; ref: string; heRef: string; textHe: string; textEn: string }> = {
-      'Shulchan Arukh, Orach Chayim 301:45': {
-        found: true,
-        ref: 'Shulchan Arukh, Orach Chayim 301:45',
-        heRef: 'שולחן ערוך אורח חיים שא:מה',
-        textHe: 'מי שנשרו כליו במים הולך בהם ואינו חושש שמא יבא לידי סחיטה ולא ישטחם לנגבם מפני מראית העין.',
-        textEn: 'One whose clothes became drenched in water may wear them without concern that he will wring them out, but he should not spread them out to dry.',
+  it('uses the same validated Hebrew search-translation path for unrelated Georgian topics', async () => {
+    const cases = [
+      {
+        question: 'ტანსაცმელი, რომელიც ჩავარდა წყალში და დასველდა, შაბათს მისი გადატანა შეიძლება თუ არა?',
+        translated: 'בגדים רטובים טלטול מים סחיטה שבת',
       },
-      'Shulchan Arukh, Orach Chayim 301:46': {
-        found: true,
-        ref: 'Shulchan Arukh, Orach Chayim 301:46',
-        heRef: 'שולחן ערוך אורח חיים שא:מו',
-        textHe: 'בגדים השרוים במים אסור לנגבם סמוך לאש: הגה ואסור לטלטלם שמא יבא לידי סחיטה והוא שמקפיד על מימיו.',
-        textEn: 'Soaking wet clothes may not be dried near a fire. Rema: They may not be moved for fear of wringing them out, when one is particular about the water in them.',
+      {
+        question: 'შეიძლება თუ არა ქათმის რძესთან ერთად მომზადება?',
+        translated: 'בשר עוף חלב בישול תערובת',
       },
-      'Mishnah Berurah 301:117': {
-        found: true,
-        ref: 'Mishnah Berurah 301:117',
-        heRef: 'משנה ברורה שא',
-        textHe: 'ודוקא כשנשרו במים מרובין אבל כשבא עליהם מים מועטים לא חיישינן שיבוא לידי סחיטה.',
-        textEn: 'This applies when the clothes were soaked in a substantial amount of water; a small amount of water does not raise the same concern.',
+      {
+        question: 'როდის შეიძლება საღამოს ლოცვის წაკითხვა?',
+        translated: 'זמן תפילת ערבית קריאת שמע',
       },
-      'Peninei Halakhah, Shabbat 13:3:6': {
-        found: true,
-        ref: 'Peninei Halakhah, Shabbat 13:3:6',
-        heRef: 'פניני הלכה שבת יג ג ו',
-        textHe: 'כדי שלא יגיע אדם לידי איסור סחיטה, אסרו חכמים לקחת בידיים בגד שספוג במים. אמנם בגדים שנרטבו בגשם מותר להמשיך ללבוש, וגם אם הסירם, אם אין לו אחרים – מותר לחזור ללובשם, אך לטלטלם סתם אסור.',
-        textEn: 'To prevent wringing, the Sages forbade moving clothes that are soaking wet; one may continue wearing clothes that became wet.',
+      {
+        question: 'რა წესია მეზუზის კარის ჩარჩოზე დამაგრებისას?',
+        translated: 'מזוזה קביעת מזוזה פתח בית',
       },
-    };
+    ];
 
-    const result = await runTorahRetrievalWithTranslationFallback({
-      query: question,
-      scope: 'halacha',
-      lang: 'ka',
-      provider: NO_PROVIDER,
-      retrievalDeps: {
-        embedQuery: async () => null,
-        pgvectorQuery: async () => [],
-        sefariaLookup: async (args) => {
-          if (args.ref) {
-            capturedRefs.push(args.ref);
-            return sources[args.ref] ?? { found: false, reason: 'no_matching_sefaria_source' };
-          }
-          if (args.query) capturedQueries.push(args.query);
-          return { found: false, reason: 'no_matching_sefaria_source' };
-        },
-      },
-    });
-
-    expect(capturedRefs).toEqual(expect.arrayContaining(Object.keys(sources)));
-    expect(capturedQueries).toEqual([
-      'בגדים שנשרו במים בגדים השרויים במים טלטול בגדים רטובים סחיטה',
-    ]);
-    expect(result.sources.map((source) => source.canonicalRef)).toEqual(
-      expect.arrayContaining(Object.keys(sources)),
-    );
-    expect(result.sources.find((source) => source.canonicalRef === 'Shulchan Arukh, Orach Chayim 301:45')?.authorityRank).toBe(60);
-    expect(result.sources.find((source) => source.canonicalRef === 'Mishnah Berurah 301:117')?.authorityRank).toBe(70);
-    expect(result.sources.find((source) => source.canonicalRef === 'Peninei Halakhah, Shabbat 13:3:6')?.authorityRank).toBe(75);
-    expect(result.sources.find((source) => source.canonicalRef === 'Shulchan Arukh, Orach Chayim 301:46')?.heText).toContain('והוא שמקפיד על מימיו');
-    expect(result.sources.find((source) => source.canonicalRef === 'Shulchan Arukh, Orach Chayim 301:46')?.tradition).toBe('general');
-    expect(result.sources.find((source) => source.canonicalRef === 'Mishnah Berurah 301:117')?.tradition).toBe('ashkenazi');
+    for (const item of cases) {
+      const retrieve = vi.fn(async () => ({
+        sources: [],
+        pgvectorCount: 0,
+        sefariaCount: 0,
+        usedFallback: false,
+      }));
+      const translate = vi.fn(async () => item.translated);
+      await runTorahRetrievalWithTranslationFallback({
+        query: item.question,
+        scope: 'halacha',
+        lang: 'ka',
+        provider: MOCK_PROVIDER,
+        deps: { retrieve, translate },
+      });
+      expect(translate).toHaveBeenCalledTimes(1);
+      expect(retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({ searchTermsOverride: item.translated }),
+      );
+    }
   });
 });
+
