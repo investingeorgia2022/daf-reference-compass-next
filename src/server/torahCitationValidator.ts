@@ -878,8 +878,7 @@ export function validateAndBuildTorahAnswer(params: {
     }
     const isOfflineRef = matched.retrievalOrigin === 'offline_reference';
     const effectiveLevel =
-      matched.verificationLevel ??
-      (isOfflineRef ? 'unverified_reference' : 'verified_primary_text');
+      matched.verificationLevel ?? 'unverified_reference';
     const isUnverifiedRef = isOfflineRef || effectiveLevel === 'unverified_reference';
     const quoteSupported =
       !isUnverifiedRef &&
@@ -958,8 +957,7 @@ export function validateAndBuildTorahAnswer(params: {
       seenIds.add(matched.sourceId);
       const isOfflineRef = matched.retrievalOrigin === 'offline_reference';
       const effectiveLevel =
-        matched.verificationLevel ??
-        (isOfflineRef ? 'unverified_reference' : 'verified_primary_text');
+        matched.verificationLevel ?? 'unverified_reference';
       const isUnverifiedRef = isOfflineRef || effectiveLevel === 'unverified_reference';
       verifiedCitations.push({
         sourceId: matched.sourceId,
