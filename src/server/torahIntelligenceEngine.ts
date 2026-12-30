@@ -452,9 +452,9 @@ export function toChavrutaResearchSources(params: {
       verificationNote,
       pendingVerification: cit.pendingVerification,
       isAnalogyExtension: Boolean(cit.isAnalogyExtension),
-      directCaseMatch: isUnverified ? false : Boolean(cit.directCaseMatch),
+      directCaseMatch: false,
       attributionVerified: !isUnverified && cit.attributionVerified === true,
-      conclusionVerified: isUnverified ? false : Boolean(cit.conclusionVerified),
+      conclusionVerified: false,
     });
   };
 
@@ -519,9 +519,9 @@ export function toChavrutaResearchSources(params: {
       verificationNote,
       pendingVerification: src.pendingVerification,
       isAnalogyExtension: Boolean(src.isAnalogyExtension),
-      directCaseMatch: isUnverified ? false : Boolean(src.directCaseMatch),
+      directCaseMatch: false,
       attributionVerified: !isUnverified && src.attributionVerified === true,
-      conclusionVerified: isUnverified ? false : Boolean(src.conclusionVerified),
+      conclusionVerified: false,
     });
   }
 
