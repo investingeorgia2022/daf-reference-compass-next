@@ -490,7 +490,7 @@ export function extractCandidateRefs(query: string): string[] {
     // Talmud Bavli
     { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,3}[ab]\\b`, 'gi') },
     // Bare tractate chapter:mishnah (e.g. "Shabbat 2:1", "შაბათი 2:1", "שבת 2:1") → Mishnah Shabbat 2:1
-    { re: new RegExp(`\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,2}:\\d{1,2}\\b`, 'gi'), prefix: 'Mishnah ' },
+    { re: new RegExp(`(?<!Halakhah, )\\b(${TRACTATE_NAMES_RE})\\s+\\d{1,2}:\\d{1,2}\\b`, 'gi'), prefix: 'Mishnah ' },
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
     // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim, Shach, Taz (must run before bare Shulchan Arukh)
