@@ -469,5 +469,7 @@ describe('Wet clothing on Shabbat — source-first retrieval regression', () => 
     expect(result.sources.find((source) => source.canonicalRef === 'Mishnah Berurah 301:117')?.authorityRank).toBe(70);
     expect(result.sources.find((source) => source.canonicalRef === 'Peninei Halakhah, Shabbat 13:3:6')?.authorityRank).toBe(75);
     expect(result.sources.find((source) => source.canonicalRef === 'Shulchan Arukh, Orach Chayim 301:46')?.heText).toContain('והוא שמקפיד על מימיו');
+    expect(result.sources.find((source) => source.canonicalRef === 'Shulchan Arukh, Orach Chayim 301:46')?.tradition).toBe('general');
+    expect(result.sources.find((source) => source.canonicalRef === 'Mishnah Berurah 301:117')?.tradition).toBe('ashkenazi');
   });
 });
