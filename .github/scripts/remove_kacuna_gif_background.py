@@ -5,10 +5,10 @@ from rembg import new_session, remove
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "public"
 TASKS = [
-    # The visual sequence confirms this file starts with the bottle and ends with the emerged rabbi.
-    ("1798654074744.gif", "kacuna-opening-transparent.gif"),
-    # This file starts with the rabbi visible and returns to the bottle.
-    ("1798654058831.gif", "kacuna-closing-transparent.gif"),
+    # User-confirmed: this GIF shows the genie emerging from the bottle.
+    ("1798654058831.gif", "kacuna-opening-transparent.gif"),
+    # User-confirmed: this GIF shows the genie returning/disappearing into the bottle.
+    ("1798654074744.gif", "kacuna-closing-transparent.gif"),
 ]
 
 def to_transparent_palette(rgba: Image.Image) -> Image.Image:
@@ -67,7 +67,7 @@ def process(source: Path, destination: Path, session) -> None:
 def main():
     session = new_session("u2net")
     for source_name, output_name in TASKS:
-        process(ASSETS / source_name, ASSETS / output_name, session)
+        process(ASSETS / source_name, session=session, destination=ASSETS / output_name)
 
 if __name__ == "__main__":
     main()
