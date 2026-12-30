@@ -100,6 +100,9 @@ export function SmartKacunaGeniePrototype() {
     if (frozenFrameRef.current || freezeTimerRef.current !== null) return;
     freezeTimerRef.current = window.setTimeout(() => {
       freezeTimerRef.current = null;
+      // A close request cancels the opening phase; never capture a frame from
+      // the closing animation or overwrite its image with the frozen opener.
+      if (!openRef.current || closingRef.current) return;
       const gif = genieGifRef.current;
       if (!gif || !gif.complete || !gif.naturalWidth) return;
       try {
@@ -144,6 +147,11 @@ export function SmartKacunaGeniePrototype() {
     if (!openRef.current || closingRef.current) return;
     closingRef.current = true;
     setClosing(true);
+    // Stop the opening timer before mounting the closing GIF.
+    if (freezeTimerRef.current !== null) {
+      window.clearTimeout(freezeTimerRef.current);
+      freezeTimerRef.current = null;
+    }
     recognitionRef.current?.abort?.();
     recognitionRef.current = null;
     setListening(false);
@@ -307,15 +315,38 @@ export function SmartKacunaGeniePrototype() {
             className="absolute inset-0 flex items-end justify-center"
             aria-hidden="true"
           >
-            <img
-              ref={genieGifRef}
-              src={closing ? "/kacuna-closing-transparent.gif" : (frozenFrame || "/kacuna-opening-transparent.gif")}
-              onLoad={closing ? scheduleCloseAfterGif : scheduleGifFreeze}
-              onError={closing ? finishIfClosingGifFails : undefined}
-              alt="Smart Kacuna — genie emerging from a bottle"
-              draggable={false}
-              className="h-full w-full select-none object-contain"
-            />
+            {closing ? (
+              // Separate keyed node: the opening GIF is unmounted before the
+              // closing GIF mounts, so the two animations can never overlap.
+              <img
+                key="kacuna-closing-phase"
+                src="/kacuna-closing-transparent.gif"
+                onLoad={scheduleCloseAfterGif}
+                onError={finishIfClosingGifFails}
+                alt="Smart Kacuna returning to the bottle"
+                draggable={false}
+                className="h-full w-full select-none object-contain"
+              />
+            ) : frozenFrame ? (
+              // A still PNG replaces (and fully stops) the opening GIF.
+              <img
+                key="kacuna-frozen-genie"
+                src={frozenFrame}
+                alt="Smart Kacuna genie"
+                draggable={false}
+                className="h-full w-full select-none object-contain"
+              />
+            ) : (
+              <img
+                key="kacuna-opening-phase"
+                ref={genieGifRef}
+                src="/kacuna-opening-transparent.gif"
+                onLoad={scheduleGifFreeze}
+                alt="Smart Kacuna emerging from the bottle"
+                draggable={false}
+                className="h-full w-full select-none object-contain"
+              />
+            )}
           </div>
         </section>
       ) : null}
