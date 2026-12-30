@@ -1192,6 +1192,7 @@ export async function retrieveVerifiedTorahSources(params: {
   lang?: TorahAiLang | undefined;
   maxSources?: number | undefined;
   searchTermsOverride?: string | undefined;
+  allowTopicFallbackMappings?: boolean | undefined;
   geminiApiKey?: string | undefined;
   runtimeEnv?: unknown;
   deps?: RetrievalDeps | undefined;
@@ -1220,7 +1221,10 @@ export async function retrieveVerifiedTorahSources(params: {
   // Deterministic topic shortcuts are a last-resort fallback only when no validated
   // source-language query is available; they must never override a fresh translation.
   const conceptMapped =
-    candidateRefs.length === 0 && !overrideClean && !directHebrewQuery
+    params.allowTopicFallbackMappings !== false &&
+    candidateRefs.length === 0 &&
+    !overrideClean &&
+    !directHebrewQuery
       ? matchGeorgianConceptQuery(query)
       : null;
   const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
