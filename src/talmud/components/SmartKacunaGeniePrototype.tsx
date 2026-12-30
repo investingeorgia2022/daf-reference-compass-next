@@ -115,7 +115,7 @@ export function SmartKacunaGeniePrototype() {
       } catch (error) {
         console.error('Smart Kacuna GIF frame could not be frozen:', error);
       }
-    }, 3200);
+    }, 3050);
   };
 
   // Phase 2: play a dedicated return-to-bottle motion before removing the genie.
@@ -132,7 +132,7 @@ export function SmartKacunaGeniePrototype() {
       closeTimerRef.current = null;
       closingRef.current = false;
       setOpen(false);
-    }, 760);
+    }, 3000);
   };
 
   const startVoiceHide = () => {
@@ -297,12 +297,11 @@ export function SmartKacunaGeniePrototype() {
           <div
             className="absolute inset-0 flex items-end justify-center"
             aria-hidden="true"
-            style={closing ? { animation: 'kacuna-genie-return 760ms cubic-bezier(.55,0,1,.45) forwards', transformOrigin: '50% 88%' } : undefined}
           >
             <img
               ref={genieGifRef}
-              src={frozenFrame || "https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"}
-              onLoad={scheduleGifFreeze}
+              src={closing ? "/images/kacuna-genie-close.gif" : (frozenFrame || "/images/kacuna-genie-open.gif")}
+              onLoad={closing ? undefined : scheduleGifFreeze}
               alt="Smart Kacuna — genie emerging from a bottle"
               draggable={false}
               className="h-full w-full select-none object-contain"
