@@ -895,6 +895,8 @@ export async function translateTorahSearchQuery(params: {
   scope: TorahTopicScope;
   signal?: AbortSignal | undefined;
   timeoutMs?: number | undefined;
+  searchPass?: 'primary' | 'alternate' | undefined;
+  avoidSearchPhrase?: string | undefined;
   fetchImpl?: typeof fetch;
 }): Promise<string | null> {
   if (params.provider.provider === 'none' || !params.provider.apiKey) return null;
@@ -908,9 +910,12 @@ export async function translateTorahSearchQuery(params: {
   params.signal?.addEventListener('abort', onExternalAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  const systemText =
+  const baseSystemText =
     'You are a multilingual classical-Jewish-text retrieval query planner. Convert the user question into ONE focused Sefaria search phrase in Hebrew/Aramaic (6–12 meaningful terms). This is a universal task: do not assume a fixed topic list or reuse a canned answer. First identify the exact subject, action, object, relationship, and legally meaningful circumstances in the question. Express the core concept using the standard Hebrew/Aramaic terminology likely to appear in Tanakh, Mishnah, Talmud, Midrash, halachic codes, commentaries, responsa, or other requested corpus. Include a small number of genuine classical synonyms or alternate formulations when useful; preserve distinctive names, measures, and technical terms. Prefer searchable source-language concepts over a literal word-for-word translation. Do not invent citations, book names, simanim, seifim, quotations, or legal conclusions. Do not add unrelated broad terms. Output Hebrew/Aramaic script ONLY on one line, with spaces between terms. Never output English, Georgian, transliteration, prose, punctuation, quotes, labels, or JSON. If the question is genuinely unclear, output only the reliable core terms or nothing.';
-  const userText = `Scope: ${params.scope}\nQuestion: ${safeQuery}`;
+  const systemText = params.searchPass === 'alternate'
+    ? `${baseSystemText} This is a second retrieval attempt after the first wording produced no verified source. Reformulate the same meaning using a genuinely different classical Hebrew/Aramaic expression or synonym; do not merely repeat or lightly reorder the previous phrase. Never change the underlying case facts.`
+    : baseSystemText;
+  const userText = `Scope: ${params.scope}\nQuestion: ${safeQuery}${params.avoidSearchPhrase ? `\nFirst search phrase that failed: ${params.avoidSearchPhrase}\nFind a distinct equivalent search formulation.` : ''}`;
 
   try {
     if (params.provider.provider === 'gemini') {
