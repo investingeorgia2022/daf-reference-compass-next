@@ -609,13 +609,14 @@ export function runClaimLevelValidation(params: {
       directCaseMatch: cit.directCaseMatch,
       sourceLayer: cit.sourceLayer,
     });
-    const directCaseMatch = isUnverified || isAnalogy ? false : Boolean(cit.directCaseMatch);
+    // No current retrieval path has an auditable fact-to-source-text applicability proof.
+    const directCaseMatch = false;
     // Generic citation verification is not independent proof of author attribution.
     const attributionVerified = !isUnverified && cit.attributionVerified === true;
     // A direct factual match is necessary but not sufficient: the source must also
     // have an independently verified conclusion supporting the proposed outcome.
-    const conclusionVerified =
-      !isUnverified && directCaseMatch && cit.conclusionVerified === true && !isAnalogy;
+    // A model-supplied conclusion flag is not proof that the primary text entails the ruling.
+    const conclusionVerified = false;
 
     claims.push({
       claimText: cit.displayTitleByLang?.[params.lang] || stripRefDebugTags(cit.canonicalRef),
