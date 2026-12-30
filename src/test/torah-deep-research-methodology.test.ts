@@ -3,6 +3,7 @@ import { getTorahAiStrings } from '../features/torahAi/torahAiI18n';
 import { buildTorahRabbiSystemPrompt } from '../server/torahAiStream';
 import { computeAuthorityRank } from '../server/torahRetrieval';
 import { planTorahResearchStrategy } from '../server/torahQueryPlanner';
+import { classifyHalachicCase, runClaimLevelValidation } from '../server/torahEvidenceEngine';
 
 describe('Deep Torah research methodology', () => {
   it('adds Talmudic reconstruction, Geonim, logical analysis, and Georgian editorial standards', () => {
@@ -68,6 +69,81 @@ describe('Deep Torah research methodology', () => {
     });
     expect(yomTovPlan.suggestedMissingFactChecks).toContain('the precise melacha or rabbinic concern implicated, and whether the case is direct, indirect, or an established exception');
     expect(computeAuthorityRank('Peninei Halakhah, Shabbat 13:3:6')).toBe(75);
+  });
+
+  it('blocks unsupported practical outcomes across all halachic domains, not only tevilat keilim', () => {
+    const caseClassification = classifyHalachicCase({
+      question: 'ტანსაცმელი, რომელიც წყალში დასველდა, შაბათს მისი გადატანა შეიძლება?',
+      lang: 'ka',
+    });
+    expect(caseClassification.domain).toBe('general_halacha');
+
+    const result = runClaimLevelValidation({
+      prose: 'ამ ნივთის გადატანა ნებადართულია.',
+      citations: [{
+        sourceId: 'S1',
+        index: 1,
+        canonicalRef: 'Shabbat 123a',
+        book: 'Shabbat',
+        corpus: 'talmud',
+        tradition: 'all',
+        rulingKind: 'din',
+        quoteType: 'paraphrase',
+        verified: true,
+        retrievalOrigin: 'sefaria',
+        verificationLevel: 'verified_primary_text',
+        directCaseMatch: false,
+        conclusionVerified: false,
+        isAnalogyExtension: false,
+        sourceUrl: 'https://www.sefaria.org/Shabbat.123a',
+        heText: 'טקסט מקור לדוגמה',
+      } as never],
+      retrievedSources: [],
+      caseClassification,
+      requestedOutcome: 'exempt',
+      lang: 'ka',
+    });
+
+    expect(result.practicalOutcome).toBe('unresolved');
+    expect(result.forcedUnresolved).toBe(true);
+    expect(result.unresolvedReason).toContain('პირდაპირი და გადამოწმებული პირველწყარო');
+    expect(result.prose).toContain(result.unresolvedReason);
+  });
+
+  it('keeps the topic-neutral unresolved wording free of tevilat-specific terminology', () => {
+    const caseClassification = classifyHalachicCase({
+      question: 'May I cook chicken together with milk?',
+      lang: 'en',
+    });
+    const result = runClaimLevelValidation({
+      prose: 'The combination is permitted.',
+      citations: [{
+        sourceId: 'S1',
+        index: 1,
+        canonicalRef: 'Chullin 104b',
+        book: 'Chullin',
+        corpus: 'talmud',
+        tradition: 'all',
+        rulingKind: 'din',
+        quoteType: 'paraphrase',
+        verified: true,
+        retrievalOrigin: 'sefaria',
+        verificationLevel: 'verified_primary_text',
+        directCaseMatch: false,
+        conclusionVerified: false,
+        isAnalogyExtension: false,
+        sourceUrl: 'https://www.sefaria.org/Chullin.104b',
+        heText: 'טקסט מקור לדוגמה',
+      } as never],
+      retrievedSources: [],
+      caseClassification,
+      requestedOutcome: 'exempt',
+      lang: 'en',
+    });
+
+    expect(result.practicalOutcome).toBe('unresolved');
+    expect(result.unresolvedReason).toContain('No verified direct primary source');
+    expect(result.unresolvedReason).not.toMatch(/immersion|blessing/i);
   });
 
   it('exposes Geonim and Kabbalah as distinct source layers in all supported locales', () => {
