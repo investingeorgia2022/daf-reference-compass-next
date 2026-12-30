@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { MotionConfig } from "motion/react";
 import App from "./App";
+import { SmartKacunaAgent } from "./components/SmartKacunaAgent";
 import "./talmud.css";
 
 export default function TalmudEntry() {
@@ -9,5 +10,10 @@ export default function TalmudEntry() {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
     }
   }, []);
-  return <MotionConfig reducedMotion="user"><App /></MotionConfig>;
+  return (
+    <MotionConfig reducedMotion="user">
+      <App />
+      <SmartKacunaAgent />
+    </MotionConfig>
+  );
 }
