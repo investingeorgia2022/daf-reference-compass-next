@@ -573,6 +573,8 @@ export function runClaimLevelValidation(params: {
       c.verified &&
       c.retrievalOrigin !== 'offline_reference' &&
       c.verificationLevel === 'verified_primary_text' &&
+      Boolean(c.heText?.trim()) &&
+      c.attributionVerified === true &&
       c.directCaseMatch === true &&
       c.conclusionVerified === true &&
       !c.isAnalogyExtension,
@@ -608,7 +610,8 @@ export function runClaimLevelValidation(params: {
       sourceLayer: cit.sourceLayer,
     });
     const directCaseMatch = isUnverified || isAnalogy ? false : Boolean(cit.directCaseMatch);
-    const attributionVerified = !isUnverified && Boolean(cit.verified);
+    // Generic citation verification is not independent proof of author attribution.
+    const attributionVerified = !isUnverified && cit.attributionVerified === true;
     // A direct factual match is necessary but not sufficient: the source must also
     // have an independently verified conclusion supporting the proposed outcome.
     const conclusionVerified =
