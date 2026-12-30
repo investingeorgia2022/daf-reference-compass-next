@@ -26,6 +26,9 @@ export function SmartKacunaGeniePrototype() {
   const [frozenFrame, setFrozenFrame] = useState<string | null>(null);
   const genieGifRef = useRef<HTMLImageElement>(null);
   const freezeTimerRef = useRef<number | null>(null);
+  // Keep the freeze state in a ref as well: image onLoad fires again when the
+  // frozen PNG replaces the GIF, and must never schedule a second capture.
+  const frozenFrameRef = useRef<string | null>(null);
   const openRef = useRef(open);
   const dragRef = useRef<DragState | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -39,6 +42,7 @@ export function SmartKacunaGeniePrototype() {
       }
       setOpen(true);
       setPosition(null);
+      frozenFrameRef.current = null;
       setFrozenFrame(null);
       // The toggle is triggered by a user gesture, so request microphone access immediately.
       startVoiceHide();
@@ -66,6 +70,7 @@ export function SmartKacunaGeniePrototype() {
       }
       return;
     }
+    frozenFrameRef.current = null;
     setFrozenFrame(null);
     return () => {
       if (freezeTimerRef.current !== null) {
@@ -78,7 +83,7 @@ export function SmartKacunaGeniePrototype() {
   // Start the freeze countdown only after the original GIF has actually loaded.
   // This avoids the old race where a slow network load consumed the 3.2s window.
   const scheduleGifFreeze = () => {
-    if (frozenFrame || freezeTimerRef.current !== null) return;
+    if (frozenFrameRef.current || freezeTimerRef.current !== null) return;
     freezeTimerRef.current = window.setTimeout(() => {
       freezeTimerRef.current = null;
       const gif = genieGifRef.current;
@@ -90,7 +95,9 @@ export function SmartKacunaGeniePrototype() {
         const context = canvas.getContext('2d');
         if (!context) return;
         context.drawImage(gif, 0, 0);
-        setFrozenFrame(canvas.toDataURL('image/png'));
+        const frame = canvas.toDataURL('image/png');
+        frozenFrameRef.current = frame;
+        setFrozenFrame(frame);
       } catch (error) {
         console.error('Smart Kacuna GIF frame could not be frozen:', error);
       }
