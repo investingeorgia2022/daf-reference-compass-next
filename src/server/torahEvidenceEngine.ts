@@ -585,18 +585,26 @@ export function runClaimLevelValidation(params: {
       !c.isAnalogyExtension,
   );
   const hasUnverifiedResponsa =
-    params.citations.some(
-      (c) =>
-        c.retrievalOrigin === 'offline_reference' ||
-        (c.verificationLevel !== 'verified_primary_text' &&
-          c.verificationLevel !== 'verified_editorial_summary'),
-    ) ||
-    params.retrievedSources.some(
-      (s) =>
-        s.retrievalOrigin === 'offline_reference' ||
-        (s.verificationLevel !== 'verified_primary_text' &&
-          s.verificationLevel !== 'verified_editorial_summary'),
-    );
+    params.citations.some((c) => {
+      const verifiedLevel =
+        c.verificationLevel === 'verified_primary_text' ||
+        c.verificationLevel === 'verified_editorial_summary';
+      const requiredTextAvailable =
+        c.verificationLevel === 'verified_primary_text'
+          ? Boolean(c.heText?.trim())
+          : Boolean(c.heText?.trim() || c.enText?.trim() || c.kaText?.trim());
+      return c.retrievalOrigin === 'offline_reference' || !verifiedLevel || !requiredTextAvailable;
+    }) ||
+    params.retrievedSources.some((s) => {
+      const verifiedLevel =
+        s.verificationLevel === 'verified_primary_text' ||
+        s.verificationLevel === 'verified_editorial_summary';
+      const requiredTextAvailable =
+        s.verificationLevel === 'verified_primary_text'
+          ? Boolean(s.heText?.trim())
+          : Boolean(s.heText?.trim() || s.enText?.trim() || s.kaText?.trim());
+      return s.retrievalOrigin === 'offline_reference' || !verifiedLevel || !requiredTextAvailable;
+    });
   const isModernTevilatSubcase =
     params.caseClassification.domain === 'tevilat_keilim' &&
     (params.caseClassification.caseId === 'case_a_wine_bottle' ||
@@ -606,12 +614,16 @@ export function runClaimLevelValidation(params: {
   // Record claim validation entries for each cited source
   for (const cit of params.citations) {
     const isOffline = cit.retrievalOrigin === 'offline_reference';
-    const isUnverified =
-      isOffline ||
-      (cit.verificationLevel !== 'verified_primary_text' &&
-        cit.verificationLevel !== 'verified_editorial_summary');
+    const hasVerifiedLevel =
+      cit.verificationLevel === 'verified_primary_text' ||
+      cit.verificationLevel === 'verified_editorial_summary';
+    const hasRequiredText =
+      cit.verificationLevel === 'verified_primary_text'
+        ? Boolean(cit.heText?.trim())
+        : Boolean(cit.heText?.trim() || cit.enText?.trim() || cit.kaText?.trim());
+    const isUnverified = isOffline || !hasVerifiedLevel || !hasRequiredText;
     const isAnalogy = Boolean(cit.isAnalogyExtension);
-    const hasOrigText = Boolean(!isUnverified && cit.heText && cit.heText.trim().length > 0);
+    const hasOrigText = Boolean(!isUnverified && cit.heText?.trim());
     const evidenceStatus = resolveEvidenceStatus({
       retrievalOrigin: cit.retrievalOrigin,
       verificationLevel: cit.verificationLevel,
@@ -631,7 +643,7 @@ export function runClaimLevelValidation(params: {
     claims.push({
       claimText: cit.displayTitleByLang?.[params.lang] || stripRefDebugTags(cit.canonicalRef),
       sourceId: cit.sourceId,
-      verificationLevel: cit.verificationLevel ?? (isUnverified ? 'unverified_reference' : 'verified_primary_text'),
+      verificationLevel: isUnverified ? 'unverified_reference' : cit.verificationLevel!,
       evidenceStatus,
       originalTextAvailable: hasOrigText,
       directCaseMatch,
