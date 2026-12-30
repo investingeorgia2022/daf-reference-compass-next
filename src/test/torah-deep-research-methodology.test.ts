@@ -24,6 +24,9 @@ describe('Deep Torah research methodology', () => {
     expect(prompt).toContain('FINAL ANSWER STRUCTURE');
     expect(prompt).toContain('attribute the base text to the Mechaber and the gloss to the Rema');
     expect(prompt).toContain('Do not relabel a specific concern about squeezing or laundering as muktzeh');
+    expect(prompt).toContain('DERIVE THE SOURCE PATH FROM THE QUESTION');
+    expect(prompt).toContain('FOLLOW SEARCH LEADS TO FULL TEXT');
+    expect(prompt).toContain('TEST EACH CLAIM AGAINST ITS SOURCE');
   });
 
   it('activates deep methodology for practical halacha in ordinary Q&A mode', () => {
