@@ -25,6 +25,7 @@ export function SmartKacunaGeniePrototype() {
   const [listening, setListening] = useState(false);
   const [frozenFrame, setFrozenFrame] = useState<string | null>(null);
   const genieGifRef = useRef<HTMLImageElement>(null);
+  const freezeTimerRef = useRef<number | null>(null);
   const openRef = useRef(open);
   const dragRef = useRef<DragState | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -58,10 +59,28 @@ export function SmartKacunaGeniePrototype() {
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (freezeTimerRef.current !== null) {
+        window.clearTimeout(freezeTimerRef.current);
+        freezeTimerRef.current = null;
+      }
+      return;
+    }
     setFrozenFrame(null);
-    // Snapshot the GIF at the completed bottle-emergence pose so it cannot loop.
-    const freezeTimer = window.setTimeout(() => {
+    return () => {
+      if (freezeTimerRef.current !== null) {
+        window.clearTimeout(freezeTimerRef.current);
+        freezeTimerRef.current = null;
+      }
+    };
+  }, [open]);
+
+  // Start the freeze countdown only after the original GIF has actually loaded.
+  // This avoids the old race where a slow network load consumed the 3.2s window.
+  const scheduleGifFreeze = () => {
+    if (frozenFrame || freezeTimerRef.current !== null) return;
+    freezeTimerRef.current = window.setTimeout(() => {
+      freezeTimerRef.current = null;
       const gif = genieGifRef.current;
       if (!gif || !gif.complete || !gif.naturalWidth) return;
       try {
@@ -76,8 +95,7 @@ export function SmartKacunaGeniePrototype() {
         console.error('Smart Kacuna GIF frame could not be frozen:', error);
       }
     }, 3200);
-    return () => window.clearTimeout(freezeTimer);
-  }, [open]);
+  };
 
   const hide = () => {
     recognitionRef.current?.abort?.();
@@ -244,6 +262,7 @@ export function SmartKacunaGeniePrototype() {
               ref={genieGifRef}
               crossOrigin="anonymous"
               src={frozenFrame || "https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"}
+              onLoad={scheduleGifFreeze}
               alt="Smart Kacuna — genie emerging from a bottle"
               draggable={false}
               className="h-full w-full select-none object-contain"
