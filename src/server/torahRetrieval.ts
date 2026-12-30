@@ -177,6 +177,7 @@ export function computeAuthorityRank(ref: string, corpus?: string): number {
   if (/\b(Shulchan Aru?kh|Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat|Rema)\b|שולחן ערוך|רמ״א/i.test(clean)) {
     return 60;
   }
+  if (/\b(Peninei Halakhah)\b/i.test(clean)) return 75;
   if (/\b(Zohar|Tikunei|Etz Chayim|Ben Ish Chai)\b|זוהר|קבלה/i.test(clean) || corpus === 'kabbalah') {
     return 90;
   }
@@ -488,6 +489,7 @@ export function extractCandidateRefs(query: string): string[] {
     // Tanakh
     { re: new RegExp(`\\b(${TANAKH_BOOKS_RE})\\s+\\d{1,3}(?::\\d{1,3})?\\b`, 'gi') },
     // Mishnah Berurah, Eliyah Rabbah, Kaf HaChayim, Shach, Taz (must run before bare Shulchan Arukh)
+    { re: /\b(Peninei Halakhah,?\s+Shabbat\s+\d{1,2}:\d{1,2}:\d{1,2})\b/gi },
     { re: /\b(Mishnah Berurah\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:ס["״']?ק|seif\s+katan)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     { re: /\b(Eliy?ah?u?\s+Rabbah(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
     { re: /\b(Kaf Ha-?Chay?im(?:\s+on\s+Shulchan Aru?kh,?\s+(?:Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat))?\s+\d{1,4}(?::\d{1,3})?(?:,?\s*(?:אות|ot)\s*[\u0590-\u05FF"״׳'\d]{1,4})?)\b/gi },
@@ -665,6 +667,11 @@ export function hasGeorgianScript(text: string): boolean {
 }
 
 const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string }> = [
+  // Wet garments on Shabbat: exact primary se'ifim, Rema gloss, and corroborating commentary.
+  {
+    pattern: /ტანსაცმ[^\n]{0,140}(?:წყალ|სველ|დასველ|გადატან|გადაადგილ|მოძრავ)|(?:სველ|დასველ|წყალ)[^\n]{0,100}ტანსაცმ|(?:בגד|בגדים)[^\n]{0,100}(?:רטוב|מים|שרוי|טלטול)|(?:רטוב|מים|שרוי)[^\n]{0,100}(?:בגד|בגדים)|wet\s+(?:clothes|clothing|garments?)|soaked\s+(?:clothes|clothing|garments?)|drenched\s+(?:clothes|clothing|garments?)/i,
+    query: 'Shulchan Arukh, Orach Chayim 301:45 Shulchan Arukh, Orach Chayim 301:46 Mishnah Berurah 301:117 Peninei Halakhah, Shabbat 13:3:6 wet clothes',
+  },
   // Specific Shabbat sub-topics before generic Shabbat
   {
     pattern: /შაბათ[^\n]{0,24}(?:სანთ|ნერ)|სანთლ[^\n]{0,16}(?:ანთ|შაბათ)|ნეროთ|nerot shabbat|shabbat candles/i,
@@ -1133,7 +1140,7 @@ function mapSefariaResult(
   if (!heText && !enText) return null;
   const parsedMeta = parseRefMetadata(ref);
   const inferredCorpus: Exclude<TorahCorpusKind, 'all'> =
-    /shulchan aru?kh|orach chayim|yoreh de'?ah|even haezer|choshen mishpat|mishnah berurah|eliy?ah?u?\s+rabbah|elia\s+rabbah|siftei kohen|turei zahav|mishneh torah|rambam|tur|arukh hashulchan|kaf ha-?chay?im|igrot moshe|iggerot moshe|yabia omer|or le?tzion|ohr le?tzion|minchat shlomo|avnei nezer|chelkat yaakov|yalkut yosef|tzitz eliezer/i.test(
+    /shulchan aru?kh|orach chayim|yoreh de'?ah|even haezer|choshen mishpat|mishnah berurah|peninei halakhah|eliy?ah?u?\s+rabbah|elia\s+rabbah|siftei kohen|turei zahav|mishneh torah|rambam|tur|arukh hashulchan|kaf ha-?chay?im|igrot moshe|iggerot moshe|yabia omer|or le?tzion|ohr le?tzion|minchat shlomo|avnei nezer|chelkat yaakov|yalkut yosef|tzitz eliezer/i.test(
       ref,
     )
       ? 'halacha'
