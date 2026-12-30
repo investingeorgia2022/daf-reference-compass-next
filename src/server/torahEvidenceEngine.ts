@@ -559,6 +559,9 @@ const UNSUPPORTED_CONSENSUS_RE =
 const DEFINITIVE_RULING_WITHOUT_PRIMARY_RE =
   /(?:\b(?:is|are|is not|are not)\s+(?:permitted|allowed|prohibited|forbidden|required|obligatory|exempt)\b|\b(?:may|must|shall)\s+(?:be\s+)?(?:carried|used|eaten|cooked|moved|handled|performed|immersed|done)\b|\b(?:does not|do not|does|do)\s+require\b|\bthere is no need to\b|\bdefinitely\s+(?:permitted|allowed|prohibited|forbidden|required|exempt)\b|מותר|אסור|חייב(?:תים|ות|ים)?|פטור(?:ים|ה)?|צריך|צריכים|חובה|אין צורך|ניתן|נאסר|נדרש|(?:არ არის|არის)\s+ნებადართული|ნებადართულია|აკრძალულია|დაუშვებელია|ვალდებულია|თავისუფალია|აუცილებელია|სავალდებულოა|არ\s+სჭირდება|საჭირო\s+არ\s+არის|შეიძლება\s+(?:გადატანა|გამოყენება|ჭამა|მომზადება|შესრულება|ჩაძირვა|შეხება|ტარება)|არ\s+შეიძლება\s+(?:გადატანა|გამოყენება|ჭამა|მომზადება|შესრულება|ჩაძირვა|შეხება|ტარება))/i;
 
+const isDefinitivePracticalRulingSentence = (sentence: string): boolean =>
+  !/[?؟]\\s*$/.test(sentence) && DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sentence);
+
 /**
  * Deterministic post-generation claim-level evidence validator.
  * Runs across ALL study modes AFTER model generation and BEFORE displaying the final answer.
@@ -712,7 +715,7 @@ export function runClaimLevelValidation(params: {
         });
         continue;
       }
-      if (!hasVerifiedDirectCaseSource && !/[?؟]\\s*$/.test(sent) && DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sent)) {
+      if (!hasVerifiedDirectCaseSource && isDefinitivePracticalRulingSentence(sent)) {
         claims.push({
           claimText: sent.slice(0, 180),
           verificationLevel: 'unsupported',
