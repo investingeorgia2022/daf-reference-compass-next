@@ -4,7 +4,19 @@ import { buildTorahRabbiSystemPrompt } from '../server/torahAiStream';
 import { computeAuthorityRank } from '../server/torahRetrieval';
 import { planTorahResearchStrategy } from '../server/torahQueryPlanner';
 import { validateAndBuildTorahAnswer, TORAH_META_DELIMITER, TORAH_META_END_DELIMITER } from '../server/torahCitationValidator';
-import { classifyHalachicCase, runClaimLevelValidation } from '../server/torahEvidenceEngine';
+import { classifyHalachicCase, resolveEvidenceStatus, runClaimLevelValidation } from '../server/torahEvidenceEngine';
+
+describe('Evidence status requires explicit verification provenance', () => {
+  it('treats missing or unknown verification levels as unverified', () => {
+    expect(resolveEvidenceStatus({ retrievalOrigin: 'sefaria' })).toBe('UNVERIFIED_REFERENCE');
+    expect(resolveEvidenceStatus({ retrievalOrigin: 'pgvector', verificationLevel: 'unknown' })).toBe('UNVERIFIED_REFERENCE');
+  });
+
+  it('only promotes explicitly verified primary or editorial text', () => {
+    expect(resolveEvidenceStatus({ retrievalOrigin: 'sefaria', verificationLevel: 'verified_primary_text' })).toBe('VERIFIED_PRIMARY');
+    expect(resolveEvidenceStatus({ retrievalOrigin: 'sefaria', verificationLevel: 'verified_editorial_summary' })).toBe('VERIFIED_EDITORIAL_SUMMARY');
+  });
+});
 
 describe('Missing citation verification metadata fails closed', () => {
   const source = {
