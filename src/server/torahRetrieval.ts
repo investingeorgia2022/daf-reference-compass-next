@@ -671,11 +671,6 @@ export function hasGeorgianScript(text: string): boolean {
 }
 
 const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string }> = [
-  // Wet garments on Shabbat: exact primary se'ifim, Rema gloss, and corroborating commentary.
-  {
-    pattern: /ტანსაცმ[^\n]{0,140}(?:წყალ|სველ|დასველ|გადატან|გადაადგილ|მოძრავ)|(?:სველ|დასველ|წყალ)[^\n]{0,100}ტანსაცმ|(?:בגד|בגדים)[^\n]{0,100}(?:רטוב|מים|שרוי|טלטול)|(?:רטוב|מים|שרוי)[^\n]{0,100}(?:בגד|בגדים)|wet\s+(?:clothes|clothing|garments?)|soaked\s+(?:clothes|clothing|garments?)|drenched\s+(?:clothes|clothing|garments?)/i,
-    query: 'Shulchan Arukh, Orach Chayim 301:45 Shulchan Arukh, Orach Chayim 301:46 Mishnah Berurah 301:117 Peninei Halakhah, Shabbat 13:3:6 wet clothes',
-  },
   // Specific Shabbat sub-topics before generic Shabbat
   {
     pattern: /შაბათ[^\n]{0,24}(?:სანთ|ნერ)|სანთლ[^\n]{0,16}(?:ანთ|შაბათ)|ნეროთ|nerot shabbat|shabbat candles/i,
