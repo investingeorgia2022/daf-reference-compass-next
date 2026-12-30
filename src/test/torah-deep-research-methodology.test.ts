@@ -61,6 +61,12 @@ describe('Deep Torah research methodology', () => {
       expect(plan.suggestedMissingFactChecks).toContain('which factual details would materially change the outcome, and which details are immaterial');
       expect(plan.suggestedMissingFactChecks).not.toContain('whether the person is particular about the water remaining in the garment (makpid al meimav)');
     }
+    const yomTovPlan = planTorahResearchStrategy({
+      question: 'May I carry this item on Yom Tov?',
+      scope: 'halacha',
+      mode: 'qa',
+    });
+    expect(yomTovPlan.suggestedMissingFactChecks).toContain('the precise melacha or rabbinic concern implicated, and whether the case is direct, indirect, or an established exception');
     expect(computeAuthorityRank('Peninei Halakhah, Shabbat 13:3:6')).toBe(75);
   });
 
