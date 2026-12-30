@@ -198,14 +198,21 @@ describe('Query translation sanitization & fallback orchestrator', () => {
       provider: MOCK_PROVIDER,
       query: 'როგორია უცნობი რიტუალის წესი?',
       scope: 'halacha',
-      fetchImpl: vi.fn(async () =>
-        new Response(
+      fetchImpl: vi.fn(async (_url, init) => {
+        const request = JSON.parse(String(init?.body)) as {
+          systemInstruction?: { parts?: Array<{ text?: string }> };
+        };
+        const instructions = request.systemInstruction?.parts?.[0]?.text ?? '';
+        expect(instructions).toContain('multilingual classical-Jewish-text retrieval query planner');
+        expect(instructions).toContain('standard Hebrew/Aramaic terminology');
+        expect(instructions).toContain('Do not invent citations');
+        return new Response(
           JSON.stringify({
             candidates: [{ content: { parts: [{ text: 'תפילין מצוות תפילין' }] } }],
           }),
           { status: 200 },
-        ),
-      ),
+        );
+      }),
     });
     expect(okRes).toBe('תפילין מצוות תפילין');
 
