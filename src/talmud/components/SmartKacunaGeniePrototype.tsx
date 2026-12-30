@@ -159,7 +159,7 @@ export function SmartKacunaGeniePrototype() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={() => { dragRef.current = null; }}
-          className="pointer-events-auto fixed h-[190px] w-[192px] touch-none select-none overflow-visible bg-transparent"
+          className="pointer-events-auto fixed h-[218px] w-[220px] touch-none select-none overflow-visible bg-transparent"
           style={{
             ...(position
               ? { left: `${position.left}px`, top: `${position.top}px`, right: 'auto', bottom: 'auto', margin: 0, transform: 'none' }
