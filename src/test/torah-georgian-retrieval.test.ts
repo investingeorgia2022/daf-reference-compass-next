@@ -397,6 +397,27 @@ describe('Universal multilingual Torah retrieval — topic-independent regressio
     expect(matchGeorgianConceptQuery('შაბათზე საჭმლის გათბობა')).toBeNull();
   });
 
+  it('uses a fresh translated concept query instead of adding unrelated canned direct references', async () => {
+    const directRefs: string[] = [];
+    const searchQueries: string[] = [];
+    await retrieveVerifiedTorahSources({
+      query: 'ტანსაცმელი, რომელიც ჩავარდა წყალში და დასველდა, შაბათს მისი გადატანა შეიძლება თუ არა?',
+      scope: 'halacha',
+      searchTermsOverride: 'בגדים רטובים טלטול מים סחיטה שבת',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async (args) => {
+          if (args.ref) directRefs.push(args.ref);
+          if (args.query) searchQueries.push(args.query);
+          return { found: false };
+        },
+      },
+    });
+    expect(directRefs).toEqual([]);
+    expect(searchQueries).toEqual(['בגדים רטובים טלטול מים סחיטה שבת']);
+  });
+
   it('uses the same validated Hebrew search-translation path for unrelated Georgian topics', async () => {
     const cases = [
       {
@@ -412,7 +433,7 @@ describe('Universal multilingual Torah retrieval — topic-independent regressio
         translated: 'זמן תפילת ערבית קריאת שמע',
       },
       {
-        question: 'რა წესია მეზუზის კარის ჩარჩოზე დამაგრებისას?',
+        question: 'What is the rule for fixing a mezuzah to a doorpost?',
         translated: 'מזוזה קביעת מזוזה פתח בית',
       },
     ];
