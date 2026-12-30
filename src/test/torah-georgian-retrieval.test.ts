@@ -138,6 +138,7 @@ describe('Georgian-to-Sefaria retrieval mappings & searchTermsOverride', () => {
     });
     expect(directResult.sources).toHaveLength(1);
     expect(directResult.sources[0]?.canonicalRef).toBe('Berakhot 2a');
+    expect(directResult.sources[0]?.attributionVerified).toBe(false);
 
     // When Sefaria finds nothing for the override terms, override never enters verified sources
     const emptyResult = await retrieveVerifiedTorahSources({
