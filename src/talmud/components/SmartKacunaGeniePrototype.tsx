@@ -246,9 +246,7 @@ export function SmartKacunaGeniePrototype() {
             ...(position
               ? { left: `${position.left}px`, top: `${position.top}px`, right: 'auto', bottom: 'auto', margin: 0, transform: 'none' }
               : { left: '50vw', top: '50vh', right: 'auto', bottom: 'auto', margin: 0, transform: 'translate(-50%, -50%)' }),
-            animation: closing
-              ? 'kacuna-genie-return 760ms cubic-bezier(.55,0,1,.45) forwards'
-              : 'kacuna-pop-in 360ms cubic-bezier(.16,1,.3,1) both',
+            animation: 'kacuna-pop-in 360ms cubic-bezier(.16,1,.3,1) both',
             cursor: 'grab',
           }}
         >
@@ -296,7 +294,11 @@ export function SmartKacunaGeniePrototype() {
               ×
             </button>
           </div>
-          <div className="absolute inset-0 flex items-end justify-center" aria-hidden="true">
+          <div
+            className="absolute inset-0 flex items-end justify-center"
+            aria-hidden="true"
+            style={closing ? { animation: 'kacuna-genie-return 760ms cubic-bezier(.55,0,1,.45) forwards', transformOrigin: '50% 88%' } : undefined}
+          >
             <img
               ref={genieGifRef}
               crossOrigin="anonymous"
