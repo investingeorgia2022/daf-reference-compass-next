@@ -7855,7 +7855,7 @@ export function App() {
                 }
                 aria-label="AI ასისტენტი"
                 title="AI ასისტენტი"
-                onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna'))}
+                onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna-genie'))}
                 onTouchStart={() => {
                   if (isCollapsedDockVisible && collapsedDockElRefs.current[0]) {
                     lastCollapsedOpacitiesRef.current[0] = 1;
