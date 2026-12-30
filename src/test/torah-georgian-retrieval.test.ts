@@ -246,6 +246,30 @@ describe('Query translation sanitization & fallback orchestrator', () => {
     expect(timedOut).toBeNull();
   });
 
+  it('retries once with a distinct classical formulation when the first verified search is empty', async () => {
+    const retrieve = vi.fn()
+      .mockResolvedValueOnce({ sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false })
+      .mockResolvedValueOnce({ sources: [VERIFIED_SAMPLE], pgvectorCount: 0, sefariaCount: 1, usedFallback: true });
+    const translate = vi.fn()
+      .mockResolvedValueOnce('בגד רטוב טלטול שבת')
+      .mockResolvedValueOnce('בגדים השרויים במים סחיטה הלכה');
+    const result = await runTorahRetrievalWithTranslationFallback({
+      query: 'Can soaked clothing be moved on Shabbat?',
+      scope: 'halacha',
+      provider: MOCK_PROVIDER,
+      deps: { retrieve, translate },
+    });
+    expect(translate).toHaveBeenCalledTimes(2);
+    expect(translate).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      searchPass: 'alternate',
+      avoidSearchPhrase: 'בגד רטוב טלטול שבת',
+    }));
+    expect(retrieve).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      searchTermsOverride: 'בגדים השרויים במים סחיטה הלכה',
+    }));
+    expect(result.sources).toEqual([VERIFIED_SAMPLE]);
+  });
+
   it('runTorahRetrievalWithTranslationFallback covers all trigger & skip conditions', async () => {
     // 1. Triggers translation when Georgian, no explicit ref, 0 initial hits, provider available
     const translateOk = vi.fn(async () => 'תפילין מצוות תפילין');
@@ -307,7 +331,12 @@ describe('Query translation sanitization & fallback orchestrator', () => {
       scope: 'talmud',
       provider: MOCK_PROVIDER,
       deps: {
-        retrieve: vi.fn(async () => ({ sources: [], pgvectorCount: 0, sefariaCount: 0, usedFallback: false })),
+        retrieve: vi.fn(async () => ({
+          sources: [VERIFIED_SAMPLE],
+          pgvectorCount: 0,
+          sefariaCount: 1,
+          usedFallback: true,
+        })),
         translate: translateSkip3,
       },
     });
@@ -440,10 +469,10 @@ describe('Universal multilingual Torah retrieval — topic-independent regressio
 
     for (const item of cases) {
       const retrieve = vi.fn(async () => ({
-        sources: [],
+        sources: [VERIFIED_SAMPLE],
         pgvectorCount: 0,
-        sefariaCount: 0,
-        usedFallback: false,
+        sefariaCount: 1,
+        usedFallback: true,
       }));
       const translate = vi.fn(async () => item.translated);
       await runTorahRetrievalWithTranslationFallback({
