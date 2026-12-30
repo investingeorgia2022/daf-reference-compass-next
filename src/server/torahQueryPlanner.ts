@@ -213,7 +213,7 @@ function buildGenericMissingFactChecks(query: string, archetype: TorahQueryArche
     'relevant community custom and whether a Sephardic/Ashkenazic or other authority distinction is established by sources',
     'which factual details would materially change the outcome, and which details are immaterial',
   ];
-  if (/shabbat|yom\\s+tov|cook|reheat|heat|electric|light|שבת|יום טוב|בישול/i.test(query)) {
+  if (/shabbat|yom\s+tov|cook|reheat|heat|electric|light|שבת|יום טוב|בישול/i.test(query)) {
     checks.push('the precise melacha or rabbinic concern implicated, and whether the case is direct, indirect, or an established exception');
   }
   if (/kosher|kashrut|meat|milk|dairy|mix|כשר|בשר|חלב/i.test(query)) {
