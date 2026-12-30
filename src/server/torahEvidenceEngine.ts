@@ -632,13 +632,15 @@ export function runClaimLevelValidation(params: {
     const isUnverified = isOffline || !hasVerifiedLevel || !hasRequiredText;
     const isAnalogy = Boolean(cit.isAnalogyExtension);
     const hasOrigText = Boolean(!isUnverified && cit.heText?.trim());
-    const evidenceStatus = resolveEvidenceStatus({
-      retrievalOrigin: cit.retrievalOrigin,
-      verificationLevel: cit.verificationLevel,
-      isAnalogyExtension: isAnalogy,
-      directCaseMatch: cit.directCaseMatch,
-      sourceLayer: cit.sourceLayer,
-    });
+    const evidenceStatus = isUnverified
+      ? 'UNVERIFIED_REFERENCE'
+      : resolveEvidenceStatus({
+          retrievalOrigin: cit.retrievalOrigin,
+          verificationLevel: cit.verificationLevel,
+          isAnalogyExtension: isAnalogy,
+          directCaseMatch: cit.directCaseMatch,
+          sourceLayer: cit.sourceLayer,
+        });
     // No current retrieval path has an auditable fact-to-source-text applicability proof.
     const directCaseMatch = false;
     // Generic citation verification is not independent proof of author attribution.
