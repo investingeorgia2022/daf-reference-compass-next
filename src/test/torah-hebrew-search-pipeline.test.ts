@@ -31,9 +31,7 @@ describe('Hebrew-only Torah search boundary', () => {
     expect(buildKnownHebrewConceptSearchQuery('Shulchan Arukh Yoreh Deah 285 mezuzah')).toBe(
       'מזוזה קביעת מזוזה',
     );
-    expect(buildKnownHebrewConceptSearchQuery('Orach Chayim 301:45 wet clothes')).toBe(
-      'בגדים שנשרו במים בגדים השרויים במים טלטול בגדים רטובים סחיטה',
-    );
+    expect(buildKnownHebrewConceptSearchQuery('Orach Chayim 301:45 wet clothes')).toBeNull();
     expect(buildKnownHebrewConceptSearchQuery('Unknown topic')).toBeNull();
   });
 });
