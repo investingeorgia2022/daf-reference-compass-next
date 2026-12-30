@@ -21,11 +21,14 @@ type DragState = {
  */
 export function SmartKacunaGeniePrototype() {
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const [listening, setListening] = useState(false);
   const [frozenFrame, setFrozenFrame] = useState<string | null>(null);
   const genieGifRef = useRef<HTMLImageElement>(null);
   const freezeTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const closingRef = useRef(false);
   // Keep the freeze state in a ref as well: image onLoad fires again when the
   // frozen PNG replaces the GIF, and must never schedule a second capture.
   const frozenFrameRef = useRef<string | null>(null);
@@ -41,15 +44,19 @@ export function SmartKacunaGeniePrototype() {
         return;
       }
       setOpen(true);
+      closingRef.current = false;
+      setClosing(false);
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
       setPosition(null);
       frozenFrameRef.current = null;
       setFrozenFrame(null);
       // The toggle is triggered by a user gesture, so request microphone access immediately.
       startVoiceHide();
     };
-    const handleHide = () => setOpen(false);
+    const handleHide = () => hide();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') hide();
     };
     window.addEventListener('talmud-toggle-kacuna-genie', handleOpen);
     window.addEventListener('talmud-kacuna-hide', handleHide);
@@ -59,11 +66,18 @@ export function SmartKacunaGeniePrototype() {
       window.removeEventListener('talmud-kacuna-hide', handleHide);
       window.removeEventListener('keydown', handleKeyDown);
       recognitionRef.current?.abort?.();
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     };
   }, [open]);
 
   useEffect(() => {
     if (!open) {
+      closingRef.current = false;
+      setClosing(false);
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       if (freezeTimerRef.current !== null) {
         window.clearTimeout(freezeTimerRef.current);
         freezeTimerRef.current = null;
@@ -104,11 +118,21 @@ export function SmartKacunaGeniePrototype() {
     }, 3200);
   };
 
+  // Phase 2: play a dedicated return-to-bottle motion before removing the genie.
+  // All hide paths (voice, close button, Escape, drag/flick) use this same exit phase.
   const hide = () => {
+    if (!openRef.current || closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
     recognitionRef.current?.abort?.();
     recognitionRef.current = null;
     setListening(false);
-    setOpen(false);
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      closingRef.current = false;
+      setOpen(false);
+    }, 760);
   };
 
   const startVoiceHide = () => {
@@ -222,7 +246,9 @@ export function SmartKacunaGeniePrototype() {
             ...(position
               ? { left: `${position.left}px`, top: `${position.top}px`, right: 'auto', bottom: 'auto', margin: 0, transform: 'none' }
               : { left: '50vw', top: '50vh', right: 'auto', bottom: 'auto', margin: 0, transform: 'translate(-50%, -50%)' }),
-            animation: 'kacuna-pop-in 360ms cubic-bezier(.16,1,.3,1) both',
+            animation: closing
+              ? 'kacuna-genie-return 760ms cubic-bezier(.55,0,1,.45) forwards'
+              : 'kacuna-pop-in 360ms cubic-bezier(.16,1,.3,1) both',
             cursor: 'grab',
           }}
         >
@@ -237,6 +263,12 @@ export function SmartKacunaGeniePrototype() {
             @keyframes kacuna-pop-in {
               0% { opacity: 0; }
               100% { opacity: 1; }
+            }
+            /* Phase 2: the settled genie travels down into the bottle and vanishes. */
+            @keyframes kacuna-genie-return {
+              0% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+              48% { opacity: 1; transform: translateY(42px) scale(.68); filter: blur(.4px); }
+              100% { opacity: 0; transform: translateY(116px) scale(.12); filter: blur(2px); }
             }
             @media (prefers-reduced-motion: reduce) {
               [data-smart-kacuna-genie-prototype] section { animation: none !important; }
