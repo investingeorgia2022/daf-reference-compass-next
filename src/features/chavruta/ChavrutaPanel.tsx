@@ -223,6 +223,7 @@ export interface ChavrutaPanelProps {
   open: boolean;
   isWide: boolean;
   compactMobileSplit?: boolean;
+  fullViewport?: boolean;
   onToggleWide: () => void;
   onClose: () => void;
   onFloatingChange?: (floating: boolean) => void;
@@ -239,6 +240,7 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   open,
   isWide,
   compactMobileSplit = false,
+  fullViewport = false,
   onToggleWide,
   onClose,
   onFloatingChange,
@@ -2270,8 +2272,8 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       onMouseMove={handleStageMouseEnter}
       onMouseLeave={handleStageMouseLeave}
       className={`chavruta-outer-frame flex h-full min-h-0 w-full min-w-0 max-w-full flex-col overflow-hidden overflow-x-clip text-amber-50 ${
-        compactMobileSplit
-          ? 'max-h-full !rounded-none !border-x-0 !border-b-0'
+        compactMobileSplit || fullViewport
+          ? 'max-h-full !rounded-none !border-x-0 !border-b-0 !pb-0'
           : 'max-h-[calc(100dvh-76px)] pb-[env(safe-area-inset-bottom)]'
       }`}
     >

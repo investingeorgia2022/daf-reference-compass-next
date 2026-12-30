@@ -1636,6 +1636,7 @@ export function App() {
     useState<FloatingSourceDafRequest | null>(null);
   const [dafSefariaDrawerRequest, setDafSefariaDrawerRequest] =
     useState<DafSefariaDrawerRequest | null>(null);
+  const [isSefariaSideBySide, setIsSefariaSideBySide] = useState(false);
   const [sefariaFullDeepLink, setSefariaFullDeepLink] = useState<{
     ref: string;
     seq: number;
@@ -3103,8 +3104,20 @@ export function App() {
       });
       return;
     }
+    if (!isMobileViewport && activeRealmRef.current === 'talmud' && syncRef) {
+      const returnLabelKa = `${currentTractate.nameKa.split(' (')[0]} ${selectedDafId}`;
+      flushCurrentDafSnapshot();
+      setSefariaReturnTarget({ returnRealm: 'talmud', returnLabelKa });
+      saveSefariaReturnTarget({
+        returnRealm: 'talmud', returnLabelKa,
+        tractateId: selectedTractateIdRef.current, dafId: selectedDafIdRef.current,
+      });
+      setSefariaFullDeepLink({ ref: syncRef, seq: Date.now(), returnRealm: 'talmud', returnLabelKa });
+      setIsSefariaSideBySide(true);
+      return;
+    }
     openFullSefariaFromDaf(syncRef);
-  }, [openFullSefariaFromDaf]);
+  }, [openFullSefariaFromDaf, currentTractate.nameKa, selectedDafId, flushCurrentDafSnapshot]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -5913,7 +5926,9 @@ export function App() {
                 : undefined
           }
           className={
-            isMobileChavrutaSplitActive
+            isSefariaSideBySide
+              ? 'flex h-[var(--sacred-folio-h-desktop)] min-h-[70vh] w-full min-w-0 flex-row overflow-hidden'
+              : isMobileChavrutaSplitActive
               ? `w-full min-w-0 max-w-full min-h-0 overflow-y-auto overscroll-contain px-1 py-1 ${
                   isDraggingMobileSplit ? 'pointer-events-none' : ''
                 }`
@@ -5924,6 +5939,7 @@ export function App() {
                 : 'w-full min-w-0 max-w-full flex-1'
           }
         >
+        <div className={isSefariaSideBySide ? 'h-full min-h-0 w-1/2 min-w-0 flex-1 overflow-y-auto' : 'contents'}>
         {activeRealm === 'sefaria-ka' ? (
           <SefariaGeorgiaView
             isDark={isDark}
@@ -5934,6 +5950,16 @@ export function App() {
             initialRefSeq={sefariaFullDeepLink?.seq ?? 0}
             returnToDafLabel={
               sefariaFullDeepLink?.returnLabelKa ?? sefariaReturnTarget.returnLabelKa
+            }
+            onToggleDafSideBySide={
+              (sefariaFullDeepLink?.returnRealm ?? sefariaReturnTarget.returnRealm) === 'talmud'
+                ? () => {
+                    setIsGlobeOpen(false);
+                    setActiveRealm('talmud');
+                    setIsSefariaSideBySide(true);
+                    setRestoreScrollTrigger((v) => v + 1);
+                  }
+                : undefined
             }
             onReturnToDaf={() => {
               const targetRealm =
@@ -6150,6 +6176,25 @@ export function App() {
           />
         )}
         </div>
+        {isSefariaSideBySide && activeRealm === 'talmud' && (
+          <section
+            aria-label="Sefaria-ს ტექსტი დაფის გვერდით"
+            data-testid="sefaria-daf-side-panel"
+            className="h-full min-h-0 w-1/2 min-w-0 flex-1 overflow-hidden border-l border-[#C69E4B]/35 bg-[#0E1117]"
+          >
+            <SefariaGeorgiaView
+              isDark={isDark}
+              onBackToGlobe={() => setIsSefariaSideBySide(false)}
+              onOpenMainMenu={() => setIsLogoMenuOpen((v) => !v)}
+              isChavrutaOpen={isAiChavrutaOpen}
+              initialRef={sefariaFullDeepLink?.ref ?? null}
+              initialRefSeq={sefariaFullDeepLink?.seq ?? 0}
+              returnToDafLabel={sefariaFullDeepLink?.returnLabelKa ?? sefariaReturnTarget.returnLabelKa}
+              onReturnToDaf={() => setIsSefariaSideBySide(false)}
+            />
+          </section>
+        )}
+        </div>
 
         {/* GLOBAL PERSISTENT CHAVRUTA AI RABBI HOST (ALL REALMS: SPLIT OR FLOATING) */}
         {isAiChavrutaOpen && (
@@ -6316,7 +6361,7 @@ export function App() {
                   setAiChavrutaRatio(resetRatio);
                   saveChavrutaSplitRatio(resetRatio);
                 }}
-                className="hidden md:flex relative z-30 w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center md:sticky md:top-16 md:h-[calc(100dvh-88px)] group focus:outline-none"
+                className={`hidden md:flex relative z-30 w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center ${isDafMobileFullscreen ? "md:sticky md:top-0 md:h-dvh" : "md:sticky md:top-16 md:h-[calc(100dvh-88px)]"} group focus:outline-none`}
                 title="გადაათრიეთ მარჯვნივ/მარცხნივ დაფისა და ხავრუთას ზომის შესაცვლელად (ორმაგი კლიკი — განულება)"
               >
                 <span
@@ -6355,7 +6400,7 @@ export function App() {
                     ? `w-full min-w-0 max-w-full min-h-0 overflow-hidden ${
                         isDraggingMobileSplit ? 'pointer-events-none' : ''
                       }`
-                    : `w-full min-w-0 max-w-full overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)] ${
+                     : `w-full min-w-0 max-w-full overflow-x-clip md:min-w-[280px] ${isDafMobileFullscreen ? 'md:sticky md:top-0 md:h-dvh' : 'md:sticky md:top-16 md:h-[calc(100dvh-88px)]'} ${
                         isDraggingAiSplit ? 'pointer-events-none' : ''
                       }`
               }
@@ -6364,6 +6409,7 @@ export function App() {
                 open={isAiChavrutaOpen}
                 isWide={isAiChavrutaWide}
                 compactMobileSplit={isMobileChavrutaSplitActive}
+                fullViewport={isDafMobileFullscreen}
                 onToggleWide={handleToggleGlobalAiChavrutaWide}
                 onFloatingChange={setIsAiChavrutaFloating}
                 onClose={() => {

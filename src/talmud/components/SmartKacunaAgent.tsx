@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Mic, MicOff, X, Sparkles, Volume2, Loader2 } from 'lucide-react';
 
-type AgentState = 'idle' | 'emerging' | 'listening' | 'thinking' | 'speaking';
+type AgentState = 'idle' | 'emerging' | 'listening' | 'thinking' | 'speaking' | 'dismissing';
 
 const COPY = {
   ka: { listen: 'გისმენთ', start: 'დაიწყეთ საუბარი', stop: 'მოსმენის შეწყვეტა', thinking: 'ვფიქრობ…', speaking: 'გპასუხობთ…', listeningStatus: 'მოსმენის რეჟიმი აქტიურია', emerging: 'მოგესალმებით…', assistant: 'თქვენი პირადი AI დამხმარე', you: 'თქვენ:', placeholder: 'თქვით ან ჩაწერეთ ბრძანება…', send: 'გაგზავნა', close: 'დახურვა' },
@@ -11,10 +11,11 @@ const COPY = {
   en: { listen: 'I’m listening', start: 'Start speaking', stop: 'Stop listening', thinking: 'Thinking…', speaking: 'I’m answering…', listeningStatus: 'Listening is active', emerging: 'Hello, welcome…', assistant: 'Your personal AI assistant', you: 'You:', placeholder: 'Speak or type a command…', send: 'Send', close: 'Close' },
 };
 
-function GenieScene({ state }: { state: AgentState }) {
+function GenieScene({ state, onDismiss }: { state: AgentState; onDismiss: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
   useEffect(() => { stateRef.current = state; }, [state]);
+  const dismissStartRef = useRef<number | null>(null);
 
   useEffect(() => {
     const root = host.current;
@@ -32,20 +33,79 @@ function GenieScene({ state }: { state: AgentState }) {
     renderer.toneMappingExposure = 1.05;
     root.appendChild(renderer.domElement);
 
+    // Drag to any screen edge to dismiss. A fast flick toward an edge also dismisses,
+    // even when the gesture ends just before the character fully reaches it.
+    let dragStart: { x: number; y: number } | null = null;
+    let dragMoved = false;
+    let lastPointer: { x: number; y: number; time: number } | null = null;
+    let dismissing = false;
+    const edgeMargin = 22;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      dragStart = { x: event.clientX, y: event.clientY };
+      lastPointer = { x: event.clientX, y: event.clientY, time: performance.now() };
+      dragMoved = false; dismissing = false;
+      root.setPointerCapture?.(event.pointerId); root.style.cursor = 'grabbing';
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!dragStart || dismissing) return;
+      const dx = event.clientX - dragStart.x, dy = event.clientY - dragStart.y;
+      if (Math.abs(dx) + Math.abs(dy) > 8) dragMoved = true;
+      if (!dragMoved) return;
+      root.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)';
+      const rect = root.getBoundingClientRect();
+      const reachedEdge =
+        (dx < 0 && rect.left <= edgeMargin) ||
+        (dx > 0 && rect.right >= window.innerWidth - edgeMargin) ||
+        (dy < 0 && rect.top <= edgeMargin) ||
+        (dy > 0 && rect.bottom >= window.innerHeight - edgeMargin);
+      if (reachedEdge) {
+        dismissing = true; dragStart = null; onDismiss(); return;
+      }
+      lastPointer = { x: event.clientX, y: event.clientY, time: performance.now() };
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (!dragStart) return;
+      const now = performance.now();
+      const previous = lastPointer;
+      const dt = previous ? Math.max(1, now - previous.time) : 1;
+      const vx = previous ? (event.clientX - previous.x) / dt : 0;
+      const vy = previous ? (event.clientY - previous.y) / dt : 0;
+      const rect = root.getBoundingClientRect();
+      const fastFlick = Math.hypot(vx, vy) >= 0.75;
+      const flickTowardEdge =
+        (vx < -0.75 && rect.left < window.innerWidth * .35) ||
+        (vx > .75 && rect.right > window.innerWidth * .65) ||
+        (vy < -0.75 && rect.top < window.innerHeight * .35) ||
+        (vy > .75 && rect.bottom > window.innerHeight * .65);
+      if (dragMoved && fastFlick && flickTowardEdge) {
+        dismissing = true; dragStart = null; onDismiss(); return;
+      }
+      dragStart = null; root.style.cursor = 'grab';
+      if (dragMoved) root.style.transform = 'translate3d(0,0,0)';
+      dragMoved = false; lastPointer = null;
+    };
+    const onDoubleClick = (event: MouseEvent) => { event.preventDefault(); onDismiss(); };
+    root.style.pointerEvents = 'auto'; root.style.cursor = 'grab'; root.style.touchAction = 'none';
+    root.addEventListener('pointerdown', onPointerDown); root.addEventListener('pointermove', onPointerMove);
+    root.addEventListener('pointerup', onPointerUp); root.addEventListener('pointercancel', onPointerUp);
+    root.addEventListener('dblclick', onDoubleClick);
+
     scene.add(new THREE.HemisphereLight(0xffe8ca, 0x171b22, 1.25));
     const key = new THREE.DirectionalLight(0xffe0c8, 2.0);
     key.position.set(3, 5, 6); scene.add(key);
-    const rim = new THREE.PointLight(0x9ab5c9, 7, 16);
+    const rim = new THREE.PointLight(0x9ab5c9, 2.1, 16);
     rim.position.set(-4, 1, -2); scene.add(rim);
-    const warm = new THREE.PointLight(0xffc28e, 11, 12);
+    const warm = new THREE.PointLight(0xffc28e, 5.5, 12);
     warm.position.set(0, -2.1, 2); scene.add(warm);
 
     const mat = (color: number, roughness = .55, metalness = 0) =>
       new THREE.MeshStandardMaterial({ color, roughness, metalness });
     const gold = mat(0xc99b45, .24, .82);
     const goldLight = mat(0xffd98a, .22, .72);
-    const robe = mat(0x111b2b, .72, .08);
-    const robeBlue = mat(0x1c2e46, .68, .1);
+    const robe = mat(0x090d15, .86, .02);
+    const robeBlue = mat(0x171d27, .82, .02);
+    const shirt = mat(0xe9e4d8, .9, 0);
     const skin = new THREE.MeshStandardMaterial({ color: 0xb98568, roughness: .94 });
     const skinLight = new THREE.MeshStandardMaterial({ color: 0xc99b7d, roughness: .92 });
     const hair = new THREE.MeshStandardMaterial({ color: 0xd4d0c5, roughness: .96 });
@@ -73,16 +133,15 @@ function GenieScene({ state }: { state: AgentState }) {
       new THREE.Vector2(.48, -.12), new THREE.Vector2(.34, .02)
     ], 48);
     const torso = new THREE.Mesh(robeShape, robe); torso.position.y = -.15; genie.add(torso);
-    const frontPanel = new THREE.Mesh(new THREE.ConeGeometry(.33, 1.55, 32), robeBlue);
-    frontPanel.position.set(0, -.86, .34); frontPanel.scale.set(.8, 1, .22); genie.add(frontPanel);
-    const sash = new THREE.Mesh(new THREE.TorusGeometry(.48, .055, 12, 64), gold);
-    sash.rotation.x = Math.PI / 2; sash.position.set(0, -1.12, .02); genie.add(sash);
+    const frontPanel = new THREE.Mesh(new THREE.ConeGeometry(.28, 1.48, 32), shirt);
+    frontPanel.position.set(0, -.82, .34); frontPanel.scale.set(.72, 1, .2); genie.add(frontPanel);
+    // A simple dark bekishe silhouette, with a visible white shirt front instead of a fantasy sash.
     for (let i = 0; i < 7; i++) {
       const stitch = new THREE.Mesh(new THREE.SphereGeometry(.025, 10, 8), goldLight);
       stitch.position.set(Math.sin(i * .52) * .42, -.35 - i * .17, .34 - Math.abs(Math.sin(i * .52)) * .06);
       genie.add(stitch);
     }
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(.34, .09, 12, 48), gold);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(.25, .045, 12, 48), robeBlue);
     collar.rotation.x = Math.PI / 2; collar.position.set(0, -.02, .04); genie.add(collar);
 
     // Sleeves, forearms and open welcoming hands.
@@ -181,14 +240,14 @@ function GenieScene({ state }: { state: AgentState }) {
       moustache.position.set(side * .13, -.29, .56); moustache.rotation.z = side * -.35; moustache.scale.set(1, .8, .7); headGroup.add(moustache);
     }
 
-    // Traditional dark velvet kippah with an embroidered gold rim.
-    const kippah = new THREE.Mesh(new THREE.SphereGeometry(.39, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), dark);
-    kippah.position.set(0, .43, -.01); kippah.scale.set(1, .58, .9); headGroup.add(kippah);
-    const capRim = new THREE.Mesh(new THREE.TorusGeometry(.35, .018, 10, 64), gold);
-    capRim.position.set(0, .43, 0); capRim.rotation.x = Math.PI / 2; headGroup.add(capRim);
-    for (let i = 0; i < 8; i++) {
-      const bead = sphere(headGroup, .025, goldLight, [Math.cos(i * Math.PI / 4) * .34, .45, Math.sin(i * Math.PI / 4) * .32]);
-    }
+    // Traditional black wide-brim hat worn by a learned Orthodox Jewish sage.
+    const hat = mat(0x080a0f, .72, .02);
+    const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(.58, .62, .055, 64), hat);
+    hatBrim.position.set(0, .43, -.015); hatBrim.scale.set(1, 1, .88); headGroup.add(hatBrim);
+    const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(.34, .39, .42, 48), hat);
+    hatCrown.position.set(0, .65, -.015); hatCrown.scale.set(1, 1, .9); headGroup.add(hatCrown);
+    const hatBand = new THREE.Mesh(new THREE.TorusGeometry(.365, .012, 8, 48), hairShadow);
+    hatBand.position.set(0, .48, -.015); hatBand.rotation.x = Math.PI / 2; headGroup.add(hatBand);
 
     // Ornate antique bottle with a real glass-like silhouette.
     const bottle = new THREE.Group(); scene.add(bottle);
@@ -213,23 +272,23 @@ function GenieScene({ state }: { state: AgentState }) {
 
     // Magical smoke: layered curling ribbons and warm sparks.
     const smoke = new THREE.Group(); scene.add(smoke);
-    const smokeMaterial = new THREE.MeshBasicMaterial({ color: 0x8dd8dc, transparent: true, opacity: .3, depthWrite: false });
-    for (let strand = 0; strand < 4; strand++) {
+    const smokeMaterial = new THREE.MeshBasicMaterial({ color: 0x8a9694, transparent: true, opacity: .075, depthWrite: false });
+    for (let strand = 0; strand < 2; strand++) {
       const pts: THREE.Vector3[] = [];
       for (let i = 0; i < 22; i++) {
         const t = i / 21;
         const a = t * Math.PI * 3 + strand * Math.PI / 2;
-        pts.push(new THREE.Vector3(Math.cos(a) * (.16 + t * .58), -1.72 + t * 2.4, Math.sin(a) * (.14 + t * .22)));
+        pts.push(new THREE.Vector3(Math.cos(a) * (.12 + t * .34), -1.72 + t * 1.8, Math.sin(a) * (.10 + t * .14)));
       }
-      tube(smoke, pts, .035 + strand * .006, smokeMaterial, 80);
+      tube(smoke, pts, .018 + strand * .004, smokeMaterial, 80);
     }
     const sparks: THREE.Mesh[] = [];
-    for (let i = 0; i < 34; i++) {
-      const spark = new THREE.Mesh(new THREE.SphereGeometry(.025 + Math.random() * .025, 8, 8), i % 3 ? glowMat : new THREE.MeshBasicMaterial({ color: 0x9de7ff }));
+    for (let i = 0; i < 9; i++) {
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(.012 + Math.random() * .009, 8, 8), glowMat);
       spark.userData = { phase: Math.random() * Math.PI * 2, radius: .45 + Math.random() * .85, speed: .55 + Math.random() * .75, height: Math.random() * 2.8 };
       sparks.push(spark); scene.add(spark);
     }
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(.82, .009, 8, 96), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .0 }));
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(.82, .009, 8, 96), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0 }));
     halo.position.set(0, .25, -0.25); scene.add(halo);
 
     const clock = new THREE.Clock();
@@ -242,43 +301,54 @@ function GenieScene({ state }: { state: AgentState }) {
     const tick = () => {
       if (!alive) return;
       const t = clock.getElapsedTime();
-      const intro = THREE.MathUtils.smoothstep(t, .08, 2.05);
-      const float = Math.sin(t * 1.05) * .025;
-      genie.position.y = -3.05 + intro * 3.42 + float;
-      genie.rotation.y = Math.sin(t * .48) * .1;
-      genie.rotation.z = Math.sin(t * .9) * .018;
-      genie.scale.setScalar(.78 + intro * .04);
-      headGroup.rotation.y = Math.sin(t * .32) * .018;
-      headGroup.rotation.x = Math.sin(t * .48) * .009;
-      const blink = Math.pow(Math.max(0, Math.cos(t * .73 + 1.2)), 42);
+      // A restrained, weighted entrance: rise, slight overshoot, then settle.
+      const introLinear = THREE.MathUtils.smoothstep(t, .12, 2.35);
+      const settle = Math.exp(-Math.max(0, t - .9) * 2.8) * Math.sin(Math.max(0, t - .9) * 7.2) * .045;
+      const intro = THREE.MathUtils.clamp(introLinear + settle, 0, 1.025);
+      if (stateRef.current === 'dismissing' && dismissStartRef.current === null) dismissStartRef.current = t;
+      if (stateRef.current !== 'dismissing') dismissStartRef.current = null;
+      const dismissal = dismissStartRef.current === null ? 0 : THREE.MathUtils.smoothstep(t, dismissStartRef.current, dismissStartRef.current + .72);
+      const breathing = Math.sin(t * 1.35) * .006;
+      genie.position.y = -3.05 + intro * 3.42 * (1 - dismissal) + breathing;
+      genie.rotation.y = Math.sin(t * .27) * .035;
+      genie.rotation.z = Math.sin(t * .42) * .006;
+      genie.scale.setScalar(.78 + intro * .04 - dismissal * .025);
+      headGroup.rotation.y = Math.sin(t * .21) * .012;
+      headGroup.rotation.x = Math.sin(t * .31) * .006;
+      // One brief, natural blink at irregularly spaced intervals.
+      const blinkPulse = (at: number) => Math.exp(-Math.pow((t - at) / .075, 2));
+      const blink = Math.max(blinkPulse(3.1), blinkPulse(7.8), blinkPulse(12.6), blinkPulse(18.2));
       headGroup.children.forEach((part: any) => {
         if (part.geometry?.type === 'SphereGeometry' && part.material === eyeWhite) part.scale.y = .62 * (1 - blink * .88);
       });
-      arms[0].rotation.z = -.18 + Math.sin(t * 1.3) * .035;
-      arms[1].rotation.z = .18 - Math.sin(t * 1.3) * .035;
-      bottle.visible = intro < .92;
+      arms[0].rotation.z = -.18 + Math.sin(t * .55) * .012;
+      arms[1].rotation.z = .18 - Math.sin(t * .55) * .012;
+      bottle.visible = intro < .92 || dismissal > .04;
       bottle.rotation.y = Math.sin(t * .8) * .08;
       bottle.position.y = Math.sin(t * 1.2) * .025;
-      bottleBody.material.opacity = .72 * (1 - THREE.MathUtils.smoothstep(intro, .72, .94));
-      smoke.visible = intro < .99;
+      bottleBody.material.opacity = .72 * Math.max(1 - THREE.MathUtils.smoothstep(intro, .72, .94), dismissal);
+      smoke.visible = intro < .99 || dismissal < .98;
       smoke.rotation.y = t * .24;
-      smoke.scale.setScalar(1 + Math.sin(t * 2) * .04);
+      smoke.scale.setScalar((1 + Math.sin(t * 2) * .04) * (1 + dismissal * .45));
       for (const spark of sparks) {
         const d = spark.userData;
         const a = t * d.speed + d.phase;
         spark.position.set(Math.cos(a) * d.radius * (1 - intro * .45), -2.1 + d.height + Math.sin(t * 1.5 + d.phase) * .12, Math.sin(a) * .42);
-        spark.material.opacity = (1 - intro) * .9 + (stateRef.current === 'listening' ? .22 : .04);
+        spark.material.opacity = (1 - intro) * .28 + (stateRef.current === 'listening' ? .07 : .012);
       }
-      halo.material.opacity = .24 + (stateRef.current === 'listening' ? .22 : .05);
+      halo.material.opacity = 0;
       halo.scale.setScalar(1 + Math.sin(t * 1.2) * .025);
       halo.rotation.z = t * .12;
-      warm.intensity = stateRef.current === 'listening' ? 26 : stateRef.current === 'speaking' ? 32 : 20;
+      warm.intensity = stateRef.current === 'listening' ? 7.5 : stateRef.current === 'speaking' ? 8.5 : 5.5;
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
     tick();
     return () => {
       alive = false; cancelAnimationFrame(raf); observer.disconnect();
+      root.removeEventListener('pointerdown', onPointerDown); root.removeEventListener('pointermove', onPointerMove);
+      root.removeEventListener('pointerup', onPointerUp); root.removeEventListener('pointercancel', onPointerUp);
+      root.removeEventListener('dblclick', onDoubleClick);
       scene.traverse((obj: any) => {
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m: any) => m.dispose());
@@ -312,6 +382,7 @@ export function SmartKacunaAgent() {
   const [supported, setSupported] = useState(false);
   const stateRef = useRef<AgentState>(state);
   const requestController = useRef<AbortController | null>(null);
+  const dismissTimer = useRef<number | null>(null);
   stateRef.current = state;
   const copy = COPY[lang];
 
@@ -342,6 +413,19 @@ export function SmartKacunaAgent() {
     }, 1150);
   };
 
+  const dismissAgent = useCallback((animated = true) => {
+    if (openTimer.current !== null) { window.clearTimeout(openTimer.current); openTimer.current = null; }
+    recognition.current?.stop?.();
+    requestController.current?.abort(); requestController.current = null;
+    window.speechSynthesis?.cancel?.();
+    if (dismissTimer.current !== null) window.clearTimeout(dismissTimer.current);
+    if (!animated) { setOpen(false); setState('idle'); return; }
+    setState('dismissing');
+    dismissTimer.current = window.setTimeout(() => {
+      dismissTimer.current = null; setOpen(false); setState('idle');
+    }, 980);
+  }, []);
+
   const runNavigation = useCallback((command: string) => {
     const q = command.normalize('NFKC').toLocaleLowerCase();
     const map = [
@@ -365,6 +449,9 @@ export function SmartKacunaAgent() {
   const ask = useCallback(async (question: string) => {
     const clean = question.trim();
     if (!clean) return;
+    const normalized = clean.normalize('NFKC').toLocaleLowerCase();
+    const dismissWords = ['გაქრი', 'დაიმალე', 'წადი', 'დამემშვიდობე', 'ნახვამდის', 'აღარ მჭირდები', 'გეყოფა', 'תיעלם', 'תתחבא', 'לך', 'להתראות', 'סיימנו', 'מספיק', 'disappear', 'go away', 'goodbye', 'hide yourself', 'close yourself', 'dismiss'];
+    if (dismissWords.some(word => normalized.includes(word))) { dismissAgent(true); return; }
     setTranscript(clean); setText(''); setAnswer(''); setError(''); setState('thinking');
     const nav = /^(გადამიყვანე|გადადი|გახსენი|פתח|פתחי|עבור|עברי|קח אותי אל|open|go to|navigate to)/i.test(clean);
     if (nav) {
@@ -413,7 +500,7 @@ export function SmartKacunaAgent() {
     } finally {
       if (requestController.current === controller) requestController.current = null;
     }
-  }, [lang, runNavigation]);
+  }, [lang, runNavigation, dismissAgent]);
 
   const startListening = () => {
     const w = window as any;
@@ -433,7 +520,7 @@ export function SmartKacunaAgent() {
       if (finalText.trim()) void ask(finalText);
     };
     rec.onerror = (event: any) => { if (event.error !== 'no-speech') setError('მიკროფონის შეცდომა: ' + event.error); setState('listening'); };
-    rec.onend = () => { if (stateRef.current !== 'thinking' && stateRef.current !== 'speaking' && stateRef.current !== 'idle') setState('listening'); };
+    rec.onend = () => { if (stateRef.current !== 'thinking' && stateRef.current !== 'speaking' && stateRef.current !== 'dismissing' && stateRef.current !== 'idle') setState('listening'); };
     try { rec.start(); setError(''); setState('listening'); } catch { setError('მიკროფონი ვერ ჩაირთო.'); }
   };
 
@@ -443,18 +530,7 @@ export function SmartKacunaAgent() {
     return () => window.removeEventListener('smart-kacuna:open', handleOpenRequest);
   }, []);
 
-  const close = () => {
-    if (openTimer.current !== null) {
-      window.clearTimeout(openTimer.current);
-      openTimer.current = null;
-    }
-    recognition.current?.stop?.();
-    requestController.current?.abort();
-    requestController.current = null;
-    window.speechSynthesis?.cancel?.();
-    setOpen(false);
-    setState('idle');
-  };
+  const close = () => dismissAgent(false);
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -465,9 +541,10 @@ export function SmartKacunaAgent() {
   }, [open]);
 
   return <>
-    {open && <div className="fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-transparent" role="dialog" aria-modal="true" aria-label="ჭკვიანი კაცუნა">
-      <div className="h-[min(68vh,600px)] w-full max-w-[420px]">
-        <GenieScene state={state}/>
+    {open && <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-transparent" role="dialog" aria-modal="false" aria-label="ჭკვიანი კაცუნა">
+      <button type="button" onClick={close} aria-label="ჭკვიანი კაცუნას დახურვა" title="დახურვა" className="pointer-events-auto absolute left-[calc(50%+112px)] top-[calc(50%-158px)] z-20 flex h-6 w-6 items-center justify-center rounded-full border border-amber-200/25 bg-slate-950/45 text-amber-100/75 shadow-sm backdrop-blur-sm transition hover:border-amber-200/60 hover:bg-slate-900/80 hover:text-amber-100 focus:outline-none focus:ring-1 focus:ring-amber-200/50"><X className="h-3 w-3" /></button>
+      <div className="pointer-events-none h-[min(68vh,600px)] w-full max-w-[420px]">
+        <GenieScene state={state} onDismiss={() => dismissAgent(true)}/>
       </div>
       <span className="sr-only" aria-live="polite">{state === 'thinking' ? copy.thinking : state === 'speaking' ? copy.speaking : copy.listen}</span>
     </div>}
