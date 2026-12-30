@@ -172,6 +172,35 @@ describe('Georgian-to-Sefaria retrieval mappings & searchTermsOverride', () => {
   });
 });
 
+describe('pgvector source provenance is fail-closed', () => {
+  it('does not label database-indexed text as a verified primary source without provenance metadata', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'שבת טלטול',
+      scope: 'halacha',
+      searchTermsOverride: 'שבת טלטול',
+      deps: {
+        embedQuery: async () => [0.1, 0.2],
+        pgvectorQuery: async () => [{
+          canonical_ref: 'Shabbat 123a',
+          corpus: 'talmud',
+          book: 'Shabbat',
+          he_text: 'משנה שבת',
+          source_url: 'https://www.sefaria.org/Shabbat.123a',
+        }],
+        sefariaLookup: async () => ({ found: false }),
+      },
+    });
+
+    const pgvectorSource = result.sources.find((source) => source.retrievalOrigin === 'pgvector');
+    expect(pgvectorSource).toBeDefined();
+    expect(pgvectorSource?.verificationLevel).toBe('unverified_reference');
+    expect(pgvectorSource?.evidenceStatus).toBe('UNVERIFIED_REFERENCE');
+    expect(pgvectorSource?.attributionVerified).toBe(false);
+    expect(pgvectorSource?.directCaseMatch).toBe(false);
+    expect(pgvectorSource?.conclusionVerified).toBe(false);
+  });
+});
+
 describe('Query translation sanitization & fallback orchestrator', () => {
   it('validates concise Hebrew/Aramaic terms and rejects English, mixed, internal, and Georgian outputs', () => {
     expect(sanitizeTranslatedSearchQuery('תפילין מצוות תפילין')).toBe('תפילין מצוות תפילין');
