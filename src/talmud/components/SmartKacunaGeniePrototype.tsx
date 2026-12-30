@@ -118,7 +118,7 @@ export function SmartKacunaGeniePrototype() {
     }, 3050);
   };
 
-  // Phase 2: play a dedicated return-to-bottle motion before removing the genie.
+  // Phase 2: play the supplied three-second closing GIF before removing the genie.
   // All hide paths (voice, close button, Escape, drag/flick) use this same exit phase.
   const hide = () => {
     if (!openRef.current || closingRef.current) return;
@@ -132,7 +132,7 @@ export function SmartKacunaGeniePrototype() {
       closeTimerRef.current = null;
       closingRef.current = false;
       setOpen(false);
-    }, 3000);
+    }, 3100);
   };
 
   const startVoiceHide = () => {
@@ -261,12 +261,6 @@ export function SmartKacunaGeniePrototype() {
             @keyframes kacuna-pop-in {
               0% { opacity: 0; }
               100% { opacity: 1; }
-            }
-            /* Phase 2: the settled genie travels down into the bottle and vanishes. */
-            @keyframes kacuna-genie-return {
-              0% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-              48% { opacity: 1; transform: translateY(42px) scale(.68); filter: blur(.4px); }
-              100% { opacity: 0; transform: translateY(116px) scale(.12); filter: blur(2px); }
             }
             @media (prefers-reduced-motion: reduce) {
               [data-smart-kacuna-genie-prototype] section { animation: none !important; }
