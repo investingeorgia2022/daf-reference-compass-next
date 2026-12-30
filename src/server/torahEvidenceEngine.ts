@@ -588,12 +588,14 @@ export function runClaimLevelValidation(params: {
     params.citations.some(
       (c) =>
         c.retrievalOrigin === 'offline_reference' ||
-        c.verificationLevel === 'unverified_reference',
+        (c.verificationLevel !== 'verified_primary_text' &&
+          c.verificationLevel !== 'verified_editorial_summary'),
     ) ||
     params.retrievedSources.some(
       (s) =>
         s.retrievalOrigin === 'offline_reference' ||
-        s.verificationLevel === 'unverified_reference',
+        (s.verificationLevel !== 'verified_primary_text' &&
+          s.verificationLevel !== 'verified_editorial_summary'),
     );
   const isModernTevilatSubcase =
     params.caseClassification.domain === 'tevilat_keilim' &&
@@ -604,7 +606,10 @@ export function runClaimLevelValidation(params: {
   // Record claim validation entries for each cited source
   for (const cit of params.citations) {
     const isOffline = cit.retrievalOrigin === 'offline_reference';
-    const isUnverified = isOffline || cit.verificationLevel === 'unverified_reference';
+    const isUnverified =
+      isOffline ||
+      (cit.verificationLevel !== 'verified_primary_text' &&
+        cit.verificationLevel !== 'verified_editorial_summary');
     const isAnalogy = Boolean(cit.isAnalogyExtension);
     const hasOrigText = Boolean(!isUnverified && cit.heText && cit.heText.trim().length > 0);
     const evidenceStatus = resolveEvidenceStatus({
