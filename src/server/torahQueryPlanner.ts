@@ -340,6 +340,12 @@ export function buildAdaptiveMethodologyInstructions(
     '  (3) Separate facts verbatim from verified text, interpretations/commentaries, analogies/extensions, and AI synthesis.',
     '  (4) Answer strictly at the appropriate depth: concise for simple questions, layered for textual/comparative/practical questions, full chronological trace for deep sugyot.',
     '  (5) Disclose uncertainties, missing facts, unverified references, and pending print verifications honestly — never fabricate quotes, simanim, seifim, or false consensus.',
+    '  (6) DERIVE THE SOURCE PATH FROM THE QUESTION, not from a fixed topic list: identify the relevant corpus and historical/legal period, then choose the appropriate primary text and its genuine interpretive chain. Do not force every question into Shabbat or Shulchan Arukh sources.',
+    '  (7) SEARCH CONCEPTUALLY, NOT JUST LITERALLY: translate the user\'s meaning into standard Hebrew/Aramaic terminology used in the relevant classical literature; include precise technical terms and a few genuine synonyms while preserving the actual facts of the case.',
+    '  (8) FOLLOW SEARCH LEADS TO FULL TEXT: a search-result title or reference is only a lead. Fetch the cited passage, inspect its surrounding context and relevant glosses, and reject results whose actual text does not address the claim.',
+    '  (9) BUILD THE EVIDENCE CHAIN: distinguish the earliest available primary source, codification, major commentaries, later responsa, and contemporary application where those layers exist. Do not invent missing links or imply that every layer exists for every subject.',
+    '  (10) TEST EACH CLAIM AGAINST ITS SOURCE: record whether the source states the rule explicitly, whether the conclusion is an interpretation, or whether it is only an analogy. A source that mentions the topic does not automatically support the proposed ruling.',
+    '  (11) HANDLE DISAGREEMENT AND CUSTOM ONLY WHEN EVIDENCED: identify the named authorities and their actual positions; never manufacture Sephardic/Ashkenazic differences or a consensus from incomplete retrieval.',
   ];
 
   if (plan.requiresConditionalAnalysis) {
