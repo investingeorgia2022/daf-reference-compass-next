@@ -130,6 +130,7 @@ export function SmartKacunaAgent() {
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
   const recognition = useRef<any>(null);
+  const openTimer = useRef<number | null>(null);
   const [supported, setSupported] = useState(false);
   const copy = COPY[lang];
 
@@ -138,12 +139,21 @@ export function SmartKacunaAgent() {
     setSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
     const stored = localStorage.getItem('smart-kacuna-lang');
     if (stored === 'ka' || stored === 'he' || stored === 'en') setLang(stored);
-    return () => { recognition.current?.stop?.(); window.speechSynthesis?.cancel?.(); };
+    return () => {
+      if (openTimer.current !== null) window.clearTimeout(openTimer.current);
+      recognition.current?.stop?.();
+      window.speechSynthesis?.cancel?.();
+    };
   }, []);
 
   const openAgent = () => {
     setOpen(true); setError(''); setAnswer(''); setState('emerging');
-    window.setTimeout(() => { setState('listening'); speak(COPY[lang].listen, lang); }, 1150);
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current);
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null;
+      setState('listening');
+      speak(COPY[lang].listen, lang);
+    }, 1150);
   };
 
   const runNavigation = useCallback((command: string) => {
@@ -233,7 +243,16 @@ export function SmartKacunaAgent() {
     try { rec.start(); setError(''); setState('listening'); } catch { setError('მიკროფონი ვერ ჩაირთო.'); }
   };
 
-  const close = () => { recognition.current?.stop?.(); window.speechSynthesis?.cancel?.(); setOpen(false); setState('idle'); };
+  const close = () => {
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+    recognition.current?.stop?.();
+    window.speechSynthesis?.cancel?.();
+    setOpen(false);
+    setState('idle');
+  };
   return <>
     <button type="button" onClick={openAgent} className="fixed bottom-5 right-5 z-[120] group flex items-center gap-2 rounded-full border border-[#d6b568]/70 bg-[#101827]/95 px-4 py-3 text-sm font-semibold text-[#f3d995] shadow-[0_10px_40px_rgba(0,0,0,.4)] backdrop-blur-xl hover:scale-[1.03] transition" aria-label="ჭკვიანი კაცუნა">
       <span className="relative flex h-8 w-8 items-center justify-center rounded-full border border-[#e7c77b]/60 bg-gradient-to-br from-[#f6d58b] via-[#b98131] to-[#25344c] text-[#172033]"><Sparkles size={18}/></span>
