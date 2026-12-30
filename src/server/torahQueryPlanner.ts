@@ -29,7 +29,7 @@ export interface TorahResearchPlan {
 }
 
 const EXPLICIT_CANONICAL_REF_RE =
-  /\b(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel|Mishneh Torah|Mishnah Berurah|Mishnah|Pirkei Avot|Shulchan Aru?kh|Tur)\s+\d{1,4}/i;
+  /\b(?:Berakhot|Shabbat|Eruvin|Pesachim|Yoma|Sukkah|Beitzah|Rosh Hashanah|Taanit|Megillah|Moed Katan|Chagigah|Yevamot|Ketubot|Nedarim|Nazir|Sotah|Gittin|Kiddushin|Bava Kamma|Bava Metzia|Bava Batra|Sanhedrin|Makkot|Shevuot|Avodah Zarah|Horayot|Zevachim|Menachot|Chullin|Bekhorot|Arakhin|Temurah|Keritot|Meilah|Niddah|Orach Chayim|Yoreh De'?ah|Even HaEzer|Choshen Mishpat|Peninei Halakhah|Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Psalms|Proverbs|Isaiah|Jeremiah|Ezekiel|Mishneh Torah|Mishnah Berurah|Mishnah|Pirkei Avot|Shulchan Aru?kh|Tur)\s+\d{1,4}/i;
 
 const HEBREW_CANONICAL_REF_RE =
   /(?:שולחן\s+ערוך|שו״ע|משנה\s+ברורה|רמב״ם|משנה\s+תורה|בראשית|שמות|ויקרא|במדבר|דברים|תהילים|משלי|ברכות|שבת|פסחים|יומא|סוכה|ביצה|מגילה|כתובות|גיטין|קידושין|חולין|עבודה\s+זרה|סנהדრიן)\s+[\u0590-\u05FF"״׳'\d]+/;
@@ -62,6 +62,7 @@ const NAMED_AUTHORITY_FOLLOW_UP_RE =
   /or\s*le?tzion|ohr\s*le?tzion|yabia\s*omer|igrot\s*moshe|iggerot\s*moshe|minchat\s*shlomo|avnei\s*nezer|chelkat\s*yaakov|yalkut\s*yosef|tzitz\s*eliez|chazon\s*ish|arukh\s*hashulchan|aruch\s*hashulchan|mishnah\s*berurah|eliyah?\s*rabbah|kaf\s*ha-?chay?im|ben\s*ish\s*chai|shach|taz|rema|rambam|rashi|tosafot|ორ\s*ლეციონ|იაბია\s*ომერ|იგროთ\s*მოშე|მინხათ\s*შლომო|ავნე\s*ნეზერ|ხელკათ\s*იაკოვ|იალკუტ\s*იოსეფ|ხაზონ\s*იშ|მიშნა\s*ბრურა|ელია\s*რაბა|ქაფ\s*ჰახაიმ|רמ״א|ש״ך|ט״ז|אור\s*לציון|יביע\s*אומר|אגרות\s*משה|מנחת\s*שלמה|אבני\s*נזר|חלקת\s*יעקב/i;
 
 const DISTINCT_TOPIC_KEYWORDS: ReadonlyArray<RegExp> = [
+  /ტანსაცმ[^\n]{0,140}(?:წყალ|სველ|დასველ|გადატან)|(?:სველ|დასველ|წყალ)[^\n]{0,100}ტანსაცმ|wet\s+(?:clothes|clothing)|soaked\s+(?:clothes|clothing)|(?:בגד|בגדים)[^\n]{0,80}(?:מים|רטוב|שרוי)|(?:מים|רטוב|שרוי)[^\n]{0,80}(?:בגד|בגדים)/i,
   /შაბათ[^\n]{0,20}სანთ|shabbat\s+candles|נרות\s+שבת|oc\s*263|orach\s+chayim\s+263/i,
   /მეზუზ|mezuz|מזוזה|yd\s*285|yoreh\s+de'?ah\s+285/i,
   /ხანუკ|ჰანუკ|chanukah|hanukkah|חנוכה|oc\s*670/i,
@@ -208,7 +209,14 @@ function buildGenericMissingFactChecks(query: string, archetype: TorahQueryArche
     'lechatchila (in advance) vs. bediavad (after the fact)',
     'extenuating circumstances (shaat hadachak, health, or significant loss)',
   ];
-  if (/vessel|keilim|bottle|jar|glass|metal|plastic|ceramic|ჭურჭ|ბოთლ|ქილ|כלי|בקבוק|טבילת/i.test(query)) {
+  if (/wet|soak|drench|clothing|garment|ტანსაცმ|დასველ|სველ|წყალში|בגד|בגדים|רטוב|שרוי|מים/i.test(query)) {
+    checks.push(
+      'whether the garment is soaked through or only has a small amount of water on it',
+      'whether the person is particular about the water remaining in the garment (makpid al meimav)',
+      'whether the intent is to wear the garment, move it, hang it to dry, or wring it out',
+      'whether the garment was submerged/soaked or merely exposed to rain or a few drops',
+    );
+  } else if (/vessel|keilim|bottle|jar|glass|metal|plastic|ceramic|ჭურჭ|ბოთლ|ქილ|כלי|בקבוק|טבילת/i.test(query)) {
     checks.push(
       'material composition (glass, metal, plastic, ceramic, coated)',
       'packaging vs. standalone vessel & original manufacturing purpose',
