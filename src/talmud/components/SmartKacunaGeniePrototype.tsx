@@ -23,7 +23,8 @@ export function SmartKacunaGeniePrototype() {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const [listening, setListening] = useState(false);
-  const [emerged, setEmerged] = useState(false);
+  const [frozenFrame, setFrozenFrame] = useState<string | null>(null);
+  const genieGifRef = useRef<HTMLImageElement>(null);
   const openRef = useRef(open);
   const dragRef = useRef<DragState | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -37,7 +38,7 @@ export function SmartKacunaGeniePrototype() {
       }
       setOpen(true);
       setPosition(null);
-      setEmerged(false);
+      setFrozenFrame(null);
       // The toggle is triggered by a user gesture, so request microphone access immediately.
       startVoiceHide();
     };
@@ -58,9 +59,23 @@ export function SmartKacunaGeniePrototype() {
 
   useEffect(() => {
     if (!open) return;
-    setEmerged(false);
-    // Reveal the local rabbi portrait from the bottle, then hold the final pose.
-    const freezeTimer = window.setTimeout(() => setEmerged(true), 3200);
+    setFrozenFrame(null);
+    // Snapshot the GIF at the completed bottle-emergence pose so it cannot loop.
+    const freezeTimer = window.setTimeout(() => {
+      const gif = genieGifRef.current;
+      if (!gif || !gif.complete || !gif.naturalWidth) return;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = gif.naturalWidth;
+        canvas.height = gif.naturalHeight;
+        const context = canvas.getContext('2d');
+        if (!context) return;
+        context.drawImage(gif, 0, 0);
+        setFrozenFrame(canvas.toDataURL('image/png'));
+      } catch (error) {
+        console.error('Smart Kacuna GIF frame could not be frozen:', error);
+      }
+    }, 3200);
     return () => window.clearTimeout(freezeTimer);
   }, [open]);
 
@@ -226,7 +241,9 @@ export function SmartKacunaGeniePrototype() {
           </div>
           <div className="absolute inset-0 flex items-end justify-center" aria-hidden="true">
             <img
-              src="https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"
+              ref={genieGifRef}
+              crossOrigin="anonymous"
+              src={frozenFrame || "https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"}
               alt="Smart Kacuna — genie emerging from a bottle"
               draggable={false}
               className="h-full w-full select-none object-contain"
