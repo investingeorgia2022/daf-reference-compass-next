@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 type DragState = {
   pointerId: number;
@@ -146,7 +147,9 @@ export function SmartKacunaGeniePrototype() {
     if (atEdge || fastFlickToEdge) hide();
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div data-smart-kacuna-genie-prototype className="pointer-events-none fixed inset-0 z-[160]">
       {open ? (
         <section
@@ -204,6 +207,7 @@ export function SmartKacunaGeniePrototype() {
           />
         </section>
       ) : null}
-    </div>
+    </div>,
+    document.body,
   );
 }
