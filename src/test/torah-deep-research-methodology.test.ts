@@ -110,6 +110,44 @@ describe('Deep Torah research methodology', () => {
     expect(result.prose).toContain(result.unresolvedReason);
   });
 
+  it('does not treat a direct case match as proof that the source supports the proposed outcome', () => {
+    const caseClassification = classifyHalachicCase({
+      question: 'May I carry this item on Shabbat?',
+      lang: 'en',
+    });
+    const result = runClaimLevelValidation({
+      prose: 'The item is permitted to carry.',
+      citations: [{
+        sourceId: 'S1',
+        index: 1,
+        canonicalRef: 'Shabbat 123a',
+        book: 'Shabbat',
+        corpus: 'talmud',
+        tradition: 'all',
+        rulingKind: 'din',
+        quoteType: 'paraphrase',
+        verified: true,
+        retrievalOrigin: 'sefaria',
+        verificationLevel: 'verified_primary_text',
+        directCaseMatch: true,
+        conclusionVerified: false,
+        isAnalogyExtension: false,
+        sourceUrl: 'https://www.sefaria.org/Shabbat.123a',
+        heText: 'טקסט מקור לדוגמה',
+      } as never],
+      retrievedSources: [],
+      caseClassification,
+      requestedOutcome: 'exempt',
+      lang: 'en',
+    });
+
+    expect(result.practicalOutcome).toBe('unresolved');
+    expect(result.forcedUnresolved).toBe(true);
+    expect(result.claimValidations[0]?.directCaseMatch).toBe(true);
+    expect(result.claimValidations[0]?.conclusionVerified).toBe(false);
+    expect(result.claimValidations[0]?.supportsPracticalOutcome).toBe(false);
+  });
+
   it('keeps the topic-neutral unresolved wording free of tevilat-specific terminology', () => {
     const caseClassification = classifyHalachicCase({
       question: 'May I cook chicken together with milk?',
