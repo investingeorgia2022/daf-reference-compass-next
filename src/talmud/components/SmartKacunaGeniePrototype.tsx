@@ -24,6 +24,7 @@ export function SmartKacunaGeniePrototype() {
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const [listening, setListening] = useState(false);
   const [frozenImage, setFrozenImage] = useState<string | null>(null);
+  const [emerged, setEmerged] = useState(false);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const openRef = useRef(open);
   const dragRef = useRef<DragState | null>(null);
@@ -39,6 +40,7 @@ export function SmartKacunaGeniePrototype() {
       setOpen(true);
       setPosition(null);
       setFrozenImage(null);
+      setEmerged(false);
       // The toggle is triggered by a user gesture, so request microphone access immediately.
       startVoiceHide();
     };
@@ -60,7 +62,8 @@ export function SmartKacunaGeniePrototype() {
   useEffect(() => {
     if (!open) return;
     setFrozenImage(null);
-    // Let the genie complete its bottle-emergence motion, then capture that frame.
+    setEmerged(false);
+    // Animate the genie visibly out of the bottle, then freeze the final GIF frame.
     const freezeTimer = window.setTimeout(() => {
       const image = imageRef.current;
       if (!image || !image.complete || !image.naturalWidth) return;
@@ -75,6 +78,7 @@ export function SmartKacunaGeniePrototype() {
       } catch {
         // If the image host disallows canvas capture, keep the original GIF visible.
       }
+      setEmerged(true);
     }, 3200);
     return () => window.clearTimeout(freezeTimer);
   }, [open]);
@@ -202,6 +206,13 @@ export function SmartKacunaGeniePrototype() {
           }}
         >
           <style>{`
+            @keyframes kacuna-genie-emerge {
+              0% { opacity: 0; transform: translateY(72px) scale(.68); filter: blur(3px); }
+              22% { opacity: 1; }
+              68% { transform: translateY(-10px) scale(1.04); filter: blur(0); }
+              84% { transform: translateY(3px) scale(.99); }
+              100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+            }
             @keyframes kacuna-pop-in {
               0% { opacity: 0; }
               100% { opacity: 1; }
@@ -239,6 +250,7 @@ export function SmartKacunaGeniePrototype() {
             alt="Animated rabbi emerging from an ornate bottle"
             draggable={false}
             className="h-full w-full select-none object-contain"
+            style={{ animation: emerged ? 'none' : 'kacuna-genie-emerge 3200ms cubic-bezier(.18,.82,.24,1) both' }}
           />
         </section>
       ) : null}
