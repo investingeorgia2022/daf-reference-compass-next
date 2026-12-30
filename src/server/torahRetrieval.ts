@@ -1080,8 +1080,10 @@ function mapPgvectorRow(row: PgvectorRow, index: number): RetrievedTorahSource |
     kaText,
     sourceUrl: sanitizeSefariaUrl(row.source_url, ref),
     retrievalOrigin: 'pgvector',
-    verificationLevel: 'verified_primary_text',
-    evidenceStatus: classifySourceLayer(ref, corpus) === 'interpretation' ? 'VERIFIED_SECONDARY' : 'VERIFIED_PRIMARY',
+    verificationLevel: 'unverified_reference',
+    // The pgvector row schema has no independently auditable source/version provenance.
+    // Text indexed in the database is a retrieval lead, not a verified primary-text witness.
+    evidenceStatus: 'UNVERIFIED_REFERENCE',
     // Retrieval and reference matching establish provenance, not case applicability.
     directCaseMatch: false,
     // Source retrieval verifies text provenance, not independent author attribution.
@@ -1170,7 +1172,9 @@ function mapSefariaResult(
     evidenceStatus: classifySourceLayer(ref, inferredCorpus) === 'interpretation' ? 'VERIFIED_SECONDARY' : 'VERIFIED_PRIMARY',
     // Even a direct Sefaria ref (high retrieval score) is not proof it decides the user's case.
     directCaseMatch: false,
-    attributionVerified: true,
+    // Sefaria text retrieval confirms the referenced text payload, but this adapter does not
+    // independently validate the work's author/attribution metadata.
+    attributionVerified: false,
     conclusionVerified: false,
     score: computeSefariaRelevanceScore({
       canonicalRef: ref,
