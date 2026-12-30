@@ -113,6 +113,21 @@ export interface EngineRetrievalFallbackDeps {
   translate?: typeof translateTorahSearchQuery;
 }
 
+const MIN_CASE_RELEVANCE_SCORE = 0.72;
+
+function hasRelevantVerifiedTextSource(result: RetrievalOutput): boolean {
+  return result.sources.some((source) => {
+    const hasText = Boolean(source.heText?.trim() || source.enText?.trim() || source.kaText?.trim());
+    const isVerified = source.retrievalOrigin !== 'offline_reference' && source.verificationLevel !== 'unverified_reference';
+    return hasText && isVerified && (source.directCaseMatch === true || source.score >= MIN_CASE_RELEVANCE_SCORE);
+  });
+}
+
+function bestRetrievalPass(first: RetrievalOutput, alternate: RetrievalOutput): RetrievalOutput {
+  const bestScore = (result: RetrievalOutput) => result.sources.reduce((max, source) => Math.max(max, source.score), 0);
+  return bestScore(alternate) > bestScore(first) ? alternate : first;
+}
+
 export async function retrieveEngineSourcesWithFallback(params: {
   query: string;
   scope: TorahTopicScope;
@@ -176,10 +191,10 @@ export async function retrieveEngineSourcesWithFallback(params: {
     ...retrievalArgs,
     searchTermsOverride: searchTermsOverride ?? undefined,
   });
-  const hasVerifiedTextSource = firstPass.sources.some(
-    (source) => source.retrievalOrigin !== 'offline_reference' && source.verificationLevel !== 'unverified_reference',
-  );
-  if (hasVerifiedTextSource || !canTranslate || params.signal?.aborted) {
+  // A fetched text is not automatically evidence for this case. Require either
+  // an explicit direct-case match or a strong retrieval relevance score before
+  // suppressing the bounded alternate formulation.
+  if (hasRelevantVerifiedTextSource(firstPass) || !canTranslate || params.signal?.aborted) {
     return firstPass;
   }
 
@@ -197,10 +212,11 @@ export async function retrieveEngineSourcesWithFallback(params: {
     });
     const alternate = sanitizeHebrewSearchText(alternateRaw);
     if (alternate && alternate !== searchTermsOverride && !params.signal?.aborted) {
-      return await retrieveFn({
+      const alternatePass = await retrieveFn({
         ...retrievalArgs,
         searchTermsOverride: alternate,
       });
+      return bestRetrievalPass(firstPass, alternatePass);
     }
   } catch {
     // Keep the honest first-pass empty result if alternate translation is unavailable.
