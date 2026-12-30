@@ -201,6 +201,29 @@ describe('pgvector source provenance is fail-closed', () => {
   });
 });
 
+describe('Sefaria original-language verification', () => {
+  it('does not call an English-only translation a verified primary text', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Berakhot 2a',
+      scope: 'talmud',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async () => ({
+          found: true,
+          ref: 'Berakhot 2a',
+          textEn: 'From when may one recite the evening Shema?',
+        }),
+      },
+    });
+
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0]?.verificationLevel).toBe('unverified_reference');
+    expect(result.sources[0]?.evidenceStatus).toBe('UNVERIFIED_REFERENCE');
+    expect(result.sources[0]?.attributionVerified).toBe(false);
+  });
+});
+
 describe('Query translation sanitization & fallback orchestrator', () => {
   it('validates concise Hebrew/Aramaic terms and rejects English, mixed, internal, and Georgian outputs', () => {
     expect(sanitizeTranslatedSearchQuery('תפילין מצוות תפילין')).toBe('תפילין מצוות תפילין');
