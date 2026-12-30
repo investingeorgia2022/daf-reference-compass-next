@@ -224,21 +224,13 @@ export function SmartKacunaGeniePrototype() {
               ×
             </button>
           </div>
-          <div className="absolute inset-x-0 bottom-0 h-full" aria-hidden="true">
+          <div className="absolute inset-0 flex items-end justify-center" aria-hidden="true">
             <img
-              src="/assets/rabbi/portrait.webp"
-              alt="Torah AI Rabbi"
+              src="https://github.com/user-attachments/assets/3ff7ee12-9bab-4564-bce6-786ad61c1314"
+              alt="Smart Kacuna — genie emerging from a bottle"
               draggable={false}
-              className="absolute bottom-[42px] left-1/2 z-[1] h-[218px] w-[214px] -translate-x-1/2 select-none object-contain"
-              style={{ animation: emerged ? 'none' : 'kacuna-genie-emerge 3200ms cubic-bezier(.18,.82,.24,1) both' }}
+              className="h-full w-full select-none object-contain"
             />
-            <svg className="absolute bottom-0 left-1/2 z-[2] h-[116px] w-[190px] -translate-x-1/2 drop-shadow-[0_10px_16px_rgba(0,0,0,.5)]" viewBox="0 0 190 116" fill="none">
-              <path d="M76 5h38v17c0 8 5 12 13 17 14 9 24 24 24 43 0 18-14 29-37 29H76c-23 0-37-11-37-29 0-19 10-34 24-43 8-5 13-9 13-17V5Z" fill="#102522" fillOpacity=".94" stroke="#C69E4B" strokeWidth="2.4"/>
-              <path d="M76 5h38v13H76z" fill="#C69E4B" fillOpacity=".85"/>
-              <path d="M65 54c15-10 45-10 60 0M56 82c18 10 60 10 78 0" stroke="#DFC27C" strokeOpacity=".7" strokeWidth="2"/>
-              <path d="M85 31h20" stroke="#E4CFA3" strokeWidth="2" strokeLinecap="round"/>
-              <circle cx="95" cy="68" r="8" fill="#C69E4B" fillOpacity=".25" stroke="#DFC27C"/>
-            </svg>
           </div>
         </section>
       ) : null}
