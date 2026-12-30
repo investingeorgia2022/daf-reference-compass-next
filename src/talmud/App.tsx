@@ -6350,7 +6350,7 @@ export function App() {
                   setAiChavrutaRatio(resetRatio);
                   saveChavrutaSplitRatio(resetRatio);
                 }}
-                className="hidden md:flex relative z-30 w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center md:sticky md:top-16 md:h-[calc(100dvh-88px)] group focus:outline-none"
+                className={`hidden md:flex relative z-30 w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center ${isDafMobileFullscreen ? "md:sticky md:top-0 md:h-dvh" : "md:sticky md:top-16 md:h-[calc(100dvh-88px)]"} group focus:outline-none`}
                 title="გადაათრიეთ მარჯვნივ/მარცხნივ დაფისა და ხავრუთას ზომის შესაცვლელად (ორმაგი კლიკი — განულება)"
               >
                 <span
@@ -6389,7 +6389,7 @@ export function App() {
                     ? `w-full min-w-0 max-w-full min-h-0 overflow-hidden ${
                         isDraggingMobileSplit ? 'pointer-events-none' : ''
                       }`
-                    : `w-full min-w-0 max-w-full overflow-x-clip md:min-w-[280px] md:sticky md:top-16 md:h-[calc(100dvh-88px)] ${
+                     : `w-full min-w-0 max-w-full overflow-x-clip md:min-w-[280px] ${isDafMobileFullscreen ? 'md:sticky md:top-0 md:h-dvh' : 'md:sticky md:top-16 md:h-[calc(100dvh-88px)]'} ${
                         isDraggingAiSplit ? 'pointer-events-none' : ''
                       }`
               }
@@ -6398,6 +6398,7 @@ export function App() {
                 open={isAiChavrutaOpen}
                 isWide={isAiChavrutaWide}
                 compactMobileSplit={isMobileChavrutaSplitActive}
+                fullViewport={isDafMobileFullscreen}
                 onToggleWide={handleToggleGlobalAiChavrutaWide}
                 onFloatingChange={setIsAiChavrutaFloating}
                 onClose={() => {
