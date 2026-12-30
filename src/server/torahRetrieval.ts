@@ -1219,8 +1219,13 @@ export async function retrieveVerifiedTorahSources(params: {
   const candidateRefs = extractCandidateRefs(query);
   const overrideClean = sanitizeHebrewSearchText(params.searchTermsOverride);
   const directHebrewQuery = sanitizeHebrewSearchText(query);
+  // Model-translated or native Hebrew/Aramaic search is the universal path.
+  // Deterministic topic shortcuts are a last-resort fallback only when no validated
+  // source-language query is available; they must never override a fresh translation.
   const conceptMapped =
-    candidateRefs.length === 0 ? matchGeorgianConceptQuery(query) : null;
+    candidateRefs.length === 0 && !overrideClean && !directHebrewQuery
+      ? matchGeorgianConceptQuery(query)
+      : null;
   const conceptSplit = conceptMapped ? splitConceptQuery(conceptMapped) : null;
   const conceptHebrewQuery = buildKnownHebrewConceptSearchQuery(conceptMapped);
   const searchQuery = overrideClean || directHebrewQuery || conceptHebrewQuery || '';
