@@ -711,7 +711,6 @@ const GEORGIAN_CONCEPT_MAPPINGS: ReadonlyArray<{ pattern: RegExp; query: string 
   },
   {
     pattern: /შაბათ|shabbat|sabbath|השהיה|חזרה/i,
-    query: 'Shabbat cooking shehiyah chazarah Orach Chayim 253',
   },
   {
     pattern: /კრიათ შემა|ქრიათ შემა|შემა ისრაელ|\bშემა\b|shema|קריאת שמע/i,
