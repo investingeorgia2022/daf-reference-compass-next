@@ -25,6 +25,13 @@ export const UNRESOLVED_CONCLUSIONS: Record<TorahAiLang, string> = {
   en: UNRESOLVED_ENGLISH_CONCLUSION,
 };
 
+/** Topic-neutral wording used when a practical ruling lacks verified direct-case primary evidence. */
+export const GENERAL_UNRESOLVED_CONCLUSIONS: Record<TorahAiLang, string> = {
+  ka: 'ამ კონკრეტულ შემთხვევაზე პირდაპირი და გადამოწმებული პირველწყარო, რომელიც ამ პრაქტიკულ დასკვნას ამყარებს, ჯერ არ დადასტურებულა. ამიტომ საბოლოო ჰალახური გადაწყვეტილების გამოტანა არსებული მტკიცებულებებით შეუძლებელია.',
+  he: 'טרם אומת מקור ראשוני ישיר למקרה המסוים התומך במסקנה המעשית הזאת. לכן אין די בראיות הקיימות כדי לקבוע פסיקה מעשית סופית.',
+  en: 'No verified direct primary source supporting this practical conclusion has yet been established for this specific case. The available evidence is therefore insufficient for a definitive practical ruling.',
+};
+
 /** Georgian-safe canonical work name replacements (removes English names and debug tags from prose/metadata). */
 const EN_TO_KA_WORK_MAP: ReadonlyArray<[RegExp, string]> = [
   [/\s*\([^)]*(?:unverified\s+print\s+lead|siman\s+unverified|needs\s+print\s+verification|pending\s+print\s+verification|טרם\s+אומת\s+מול\s+דפוס|סימן\s+טרם\s+אומת)[^)]*\)/gi, ''],
@@ -702,7 +709,7 @@ export function runClaimLevelValidation(params: {
   // Non-negotiable evidence lock: if no verified direct-case primary source backs a practical ruling,
   // refuse to manufacture required_with_bracha / stringent_without_bracha / exempt!
   if (
-    (params.citations.length === 0 || (isModernTevilatSubcase && !hasVerifiedDirectCaseSource)) &&
+    (params.citations.length === 0 || !hasVerifiedDirectCaseSource) &&
     (practicalOutcome === 'required_with_bracha' ||
       practicalOutcome === 'stringent_without_bracha' ||
       practicalOutcome === 'exempt' ||
@@ -710,8 +717,10 @@ export function runClaimLevelValidation(params: {
   ) {
     practicalOutcome = 'unresolved';
     forcedUnresolved = true;
-    unresolvedReason = UNRESOLVED_CONCLUSIONS[params.lang];
-    const conclusionLine = UNRESOLVED_CONCLUSIONS[params.lang];
+    unresolvedReason = isModernTevilatSubcase
+      ? UNRESOLVED_CONCLUSIONS[params.lang]
+      : GENERAL_UNRESOLVED_CONCLUSIONS[params.lang];
+    const conclusionLine = unresolvedReason;
     if (!finalProse.includes(conclusionLine.slice(0, 48))) {
       finalProse = finalProse ? `${finalProse}\n\n${conclusionLine}` : conclusionLine;
     }
