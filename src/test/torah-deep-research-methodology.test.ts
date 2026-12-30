@@ -107,6 +107,7 @@ describe('Deep Torah research methodology', () => {
     expect(result.practicalOutcome).toBe('unresolved');
     expect(result.forcedUnresolved).toBe(true);
     expect(result.unresolvedReason).toContain('პირდაპირი და გადამოწმებული პირველწყარო');
+    expect(result.claimValidations[0]?.attributionVerified).toBe(false);
     expect(result.prose).toContain(result.unresolvedReason);
   });
 
