@@ -20,97 +20,241 @@ function GenieScene({ state }: { state: AgentState }) {
     const root = host.current;
     if (!root) return;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-    camera.position.set(0, 0.45, 8.8);
-    camera.lookAt(0, -0.2, 0);
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
-    renderer.setSize(root.clientWidth || 360, root.clientHeight || 420);
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+    camera.position.set(0, 0.05, 9.2);
+    camera.lookAt(0, -0.45, 0);
+
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(root.clientWidth || 360, root.clientHeight || 520);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
     root.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xffe8bf, 2.0));
-    const key = new THREE.PointLight(0xffc45e, 32, 18);
-    key.position.set(3, 4, 5); scene.add(key);
-    const fill = new THREE.PointLight(0x7c9cff, 12, 14);
-    fill.position.set(-4, 1, 3); scene.add(fill);
+    scene.add(new THREE.HemisphereLight(0xffe8ca, 0x111a2c, 2.1));
+    const key = new THREE.DirectionalLight(0xffd58a, 3.4);
+    key.position.set(3, 5, 6); scene.add(key);
+    const rim = new THREE.PointLight(0x70bfff, 26, 16);
+    rim.position.set(-4, 1, -2); scene.add(rim);
+    const warm = new THREE.PointLight(0xffa52e, 34, 12);
+    warm.position.set(0, -2.1, 2); scene.add(warm);
 
-    const gold = new THREE.MeshStandardMaterial({ color: 0xc69e4b, metalness: .72, roughness: .26 });
-    const robe = new THREE.MeshStandardMaterial({ color: 0x18253a, metalness: .28, roughness: .48 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xe8bd91, roughness: .82 });
-    const beardMat = new THREE.MeshStandardMaterial({ color: 0xe8e0cf, roughness: .92 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x172033, metalness: .25, roughness: .4 });
+    const mat = (color: number, roughness = .55, metalness = 0) =>
+      new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    const gold = mat(0xc99b45, .24, .82);
+    const goldLight = mat(0xffd98a, .22, .72);
+    const robe = mat(0x101d32, .42, .22);
+    const robeBlue = mat(0x203858, .38, .3);
+    const skin = mat(0xd6a77f, .78);
+    const skinLight = mat(0xf0c69b, .7);
+    const hair = mat(0xded8c9, .88);
+    const hairShadow = mat(0xaaa391, .9);
+    const dark = mat(0x101522, .5);
+    const eyeWhite = mat(0xfff2df, .3);
+    const iris = mat(0x4c3829, .3);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffc45d, transparent: true, opacity: .65 });
+
+    const sphere = (parent: THREE.Object3D, radius: number, material: THREE.Material, pos: [number, number, number], scale: [number, number, number] = [1,1,1]) => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), material);
+      mesh.position.set(...pos); mesh.scale.set(...scale); parent.add(mesh); return mesh;
+    };
+    const tube = (parent: THREE.Object3D, points: THREE.Vector3[], radius: number, material: THREE.Material, segments = 32) => {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, segments, radius, 8, false), material);
+      parent.add(mesh); return mesh;
+    };
+
+    // The sage is built as a smooth, layered character rather than a stack of primitive blocks.
     const genie = new THREE.Group(); scene.add(genie);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(.48, .78, 1.5, 32), robe);
-    body.position.y = -.65; genie.add(body);
-    const trim = new THREE.Mesh(new THREE.TorusGeometry(.57, .055, 10, 48), gold);
-    trim.rotation.x = Math.PI / 2; trim.position.y = -1.24; genie.add(trim);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(.48, 32, 24), skin);
-    head.position.y = .55; genie.add(head);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(.51, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), dark);
-    cap.position.y = .83; genie.add(cap);
-    const capBand = new THREE.Mesh(new THREE.TorusGeometry(.45, .045, 10, 40), gold);
-    capBand.position.y = .83; capBand.rotation.x = Math.PI / 2; genie.add(capBand);
-    const beard = new THREE.Mesh(new THREE.ConeGeometry(.38, .95, 32), beardMat);
-    beard.position.set(0, -.15, .3); beard.rotation.x = -.12; genie.add(beard);
+    const robeShape = new THREE.LatheGeometry([
+      new THREE.Vector2(.18, -1.75), new THREE.Vector2(.42, -1.58),
+      new THREE.Vector2(.66, -1.15), new THREE.Vector2(.62, -.55),
+      new THREE.Vector2(.48, -.12), new THREE.Vector2(.34, .02)
+    ], 48);
+    const torso = new THREE.Mesh(robeShape, robe); torso.position.y = -.15; genie.add(torso);
+    const frontPanel = new THREE.Mesh(new THREE.ConeGeometry(.33, 1.55, 32), robeBlue);
+    frontPanel.position.set(0, -.86, .34); frontPanel.scale.set(.8, 1, .22); genie.add(frontPanel);
+    const sash = new THREE.Mesh(new THREE.TorusGeometry(.48, .055, 12, 64), gold);
+    sash.rotation.x = Math.PI / 2; sash.position.set(0, -1.12, .02); genie.add(sash);
+    for (let i = 0; i < 7; i++) {
+      const stitch = new THREE.Mesh(new THREE.SphereGeometry(.025, 10, 8), goldLight);
+      stitch.position.set(Math.sin(i * .52) * .42, -.35 - i * .17, .34 - Math.abs(Math.sin(i * .52)) * .06);
+      genie.add(stitch);
+    }
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(.34, .09, 12, 48), gold);
+    collar.rotation.x = Math.PI / 2; collar.position.set(0, -.02, .04); genie.add(collar);
+
+    // Sleeves, forearms and open welcoming hands.
+    const arms: THREE.Group[] = [];
     for (const side of [-1, 1]) {
-      const curl = new THREE.Mesh(new THREE.SphereGeometry(.2, 20, 16), beardMat);
-      curl.position.set(side * .37, .28, .2); genie.add(curl);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(.035, 12, 12), dark);
-      eye.position.set(side * .17, .59, .43); genie.add(eye);
-      const brow = new THREE.Mesh(new THREE.TorusGeometry(.1, .025, 8, 20, Math.PI), beardMat);
-      brow.position.set(side * .17, .72, .42); genie.add(brow);
+      const arm = new THREE.Group(); arm.position.set(side * .43, -.28, .02); genie.add(arm); arms.push(arm);
+      const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(.19, .72, 8, 16), robeBlue);
+      sleeve.rotation.z = side * -.72; sleeve.position.set(side * .22, -.25, 0); arm.add(sleeve);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(.17, .035, 10, 32), gold);
+      cuff.rotation.z = side * -.72; cuff.position.set(side * .46, -.49, 0); arm.add(cuff);
+      const hand = sphere(arm, .17, skinLight, [side * .53, -.59, .04], [.72, 1.18, .62]);
+      for (let f = 0; f < 4; f++) {
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(.035, .13, 4, 8), skinLight);
+        finger.position.set(side * (.45 + f * .075), -.78 - (f === 1 || f === 2 ? .02 : 0), .07);
+        finger.rotation.z = side * -.12; arm.add(finger);
+      }
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(.04, .12, 4, 8), skinLight);
+      thumb.position.set(side * .37, -.65, .14); thumb.rotation.z = side * -.8; arm.add(thumb);
     }
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 12), skin);
-    nose.position.set(0, .47, .47); genie.add(nose);
+
+    // Head and a warm, expressive elderly face.
+    const headGroup = new THREE.Group(); headGroup.position.set(0, .72, .08); genie.add(headGroup);
+    sphere(headGroup, .49, skin, [0, 0, 0], [.9, 1.08, .82]);
+    sphere(headGroup, .18, skinLight, [0, -.22, .35], [1.15, .7, .5]);
+    for (const side of [-1, 1]) {
+      sphere(headGroup, .105, skin, [side * .43, -.02, .02], [.72, 1.1, .7]);
+      sphere(headGroup, .105, eyeWhite, [side * .19, .07, .395], [1, .75, .45]);
+      sphere(headGroup, .047, iris, [side * .19, .065, .43], [.85, .9, .5]);
+      sphere(headGroup, .022, dark, [side * .19, .065, .45], [1,1,.6]);
+      const brow = tube(headGroup, [
+        new THREE.Vector3(side * .08, .22, .42),
+        new THREE.Vector3(side * .2, .27, .44),
+        new THREE.Vector3(side * .32, .22, .39)
+      ], .035, hairShadow, 16);
+      brow.scale.set(1, .8, 1);
+      // Long white peyot curling beside the ears.
+      const peyah = tube(headGroup, [
+        new THREE.Vector3(side * .43, .05, .08),
+        new THREE.Vector3(side * .53, -.18, .2),
+        new THREE.Vector3(side * .49, -.42, .24),
+        new THREE.Vector3(side * .39, -.5, .3)
+      ], .075, hair, 28);
+      peyah.rotation.z = side * -.08;
+    }
+    // Nose, smile and cheek warmth.
+    sphere(headGroup, .095, skinLight, [0, -.03, .48], [.7, 1.35, .7]);
+    tube(headGroup, [new THREE.Vector3(-.13, -.24, .43), new THREE.Vector3(0, -.28, .47), new THREE.Vector3(.13, -.24, .43)], .018, hairShadow, 18);
+    sphere(headGroup, .11, new THREE.MeshStandardMaterial({ color: 0xc98272, roughness: .9, transparent: true, opacity: .24 }), [-.31, -.13, .32], [1, .65, .3]);
+    sphere(headGroup, .11, new THREE.MeshStandardMaterial({ color: 0xc98272, roughness: .9, transparent: true, opacity: .24 }), [.31, -.13, .32], [1, .65, .3]);
+
+    // Full flowing silver beard, with individual sculpted locks and moustache.
+    const beardBase = new THREE.Mesh(new THREE.SphereGeometry(.34, 32, 24), hair);
+    beardBase.position.set(0, -.43, .29); beardBase.scale.set(1.08, 1.45, .72); headGroup.add(beardBase);
+    const beardTip = new THREE.Mesh(new THREE.ConeGeometry(.32, .9, 32), hair);
+    beardTip.position.set(0, -.91, .3); beardTip.rotation.x = -.06; beardTip.scale.set(1, 1, .62); headGroup.add(beardTip);
+    for (let i = 0; i < 11; i++) {
+      const x = (i - 5) * .052;
+      const lock = tube(headGroup, [
+        new THREE.Vector3(x, -.34 - Math.abs(x) * .12, .53 - Math.abs(x) * .12),
+        new THREE.Vector3(x * 1.08, -.62, .55 - Math.abs(x) * .1),
+        new THREE.Vector3(x * .72, -1.03 - (5 - Math.abs(i - 5)) * .012, .48)
+      ], .025 + (1 - Math.abs(x)) * .012, i % 3 === 0 ? hairShadow : hair, 20);
+      lock.rotation.z = x * .16;
+    }
+    for (const side of [-1, 1]) {
+      const moustache = new THREE.Mesh(new THREE.CapsuleGeometry(.075, .23, 6, 12), hair);
+      moustache.position.set(side * .13, -.29, .56); moustache.rotation.z = side * -.35; moustache.scale.set(1, .8, .7); headGroup.add(moustache);
+    }
+
+    // Traditional dark velvet kippah with an embroidered gold rim.
+    const kippah = new THREE.Mesh(new THREE.SphereGeometry(.43, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), dark);
+    kippah.position.set(0, .43, -.01); kippah.scale.set(1, .58, .9); headGroup.add(kippah);
+    const capRim = new THREE.Mesh(new THREE.TorusGeometry(.38, .025, 10, 48), gold);
+    capRim.position.set(0, .43, 0); capRim.rotation.x = Math.PI / 2; headGroup.add(capRim);
+    for (let i = 0; i < 8; i++) {
+      const bead = sphere(headGroup, .025, goldLight, [Math.cos(i * Math.PI / 4) * .34, .45, Math.sin(i * Math.PI / 4) * .32]);
+    }
+
+    // Ornate antique bottle with a real glass-like silhouette.
     const bottle = new THREE.Group(); scene.add(bottle);
-    const bottleMat = new THREE.MeshStandardMaterial({ color: 0x8b5d22, metalness: .85, roughness: .2, transparent: true, opacity: .85 });
-    const vessel = new THREE.Mesh(new THREE.SphereGeometry(.62, 32, 24), bottleMat);
-    vessel.scale.set(1, .82, .8); vessel.position.y = -1.85; bottle.add(vessel);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(.2, .3, .48, 24), bottleMat);
-    neck.position.y = -1.22; bottle.add(neck);
-    const stopper = new THREE.Mesh(new THREE.SphereGeometry(.22, 20, 16), gold);
-    stopper.position.y = -.91; bottle.add(stopper);
-    const smokeMat = new THREE.MeshBasicMaterial({ color: 0xe9bb60, transparent: true, opacity: .32 });
-    const smoke = new THREE.Group(); scene.add(smoke);
-    for (let i = 0; i < 18; i++) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(.12 + Math.random() * .12, 10, 8), smokeMat.clone());
-      puff.position.set(Math.sin(i * 2.4) * (.3 + i * .018), -1.05 + i * .105, Math.cos(i * 2.1) * .25);
-      smoke.add(puff);
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x4b7c83, metalness: .18, roughness: .12, transmission: .35, transparent: true, opacity: .72, thickness: .7, ior: 1.35 });
+    const bottleShape = new THREE.LatheGeometry([
+      new THREE.Vector2(0, -.72), new THREE.Vector2(.32, -.72), new THREE.Vector2(.54, -.53),
+      new THREE.Vector2(.58, -.18), new THREE.Vector2(.48, .18), new THREE.Vector2(.27, .36),
+      new THREE.Vector2(.19, .4), new THREE.Vector2(.17, .67), new THREE.Vector2(.23, .7),
+      new THREE.Vector2(.23, .78), new THREE.Vector2(.14, .8), new THREE.Vector2(.14, .68),
+      new THREE.Vector2(0, .68)
+    ], 64);
+    const bottleBody = new THREE.Mesh(bottleShape, glass); bottleBody.position.y = -2.1; bottle.add(bottleBody);
+    const bottleFoot = new THREE.Mesh(new THREE.TorusGeometry(.36, .045, 12, 64), gold);
+    bottleFoot.position.y = -2.78; bottle.add(bottleFoot);
+    const neckRing = new THREE.Mesh(new THREE.TorusGeometry(.2, .045, 12, 48), goldLight);
+    neckRing.position.y = -1.42; bottle.add(neckRing);
+    const stopper = new THREE.Mesh(new THREE.SphereGeometry(.19, 24, 16), gold);
+    stopper.scale.set(.8, 1.25, .8); stopper.position.y = -1.3; bottle.add(stopper);
+    for (let i = 0; i < 6; i++) {
+      const jewel = sphere(bottle, .045, goldLight, [Math.cos(i * Math.PI / 3) * .5, -2.1 + Math.sin(i * Math.PI / 3) * .35, .43]);
     }
-    let frame = 0, raf = 0, alive = true;
+
+    // Magical smoke: layered curling ribbons and warm sparks.
+    const smoke = new THREE.Group(); scene.add(smoke);
+    const smokeMaterial = new THREE.MeshBasicMaterial({ color: 0x8dd8dc, transparent: true, opacity: .3, depthWrite: false });
+    for (let strand = 0; strand < 4; strand++) {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < 22; i++) {
+        const t = i / 21;
+        const a = t * Math.PI * 3 + strand * Math.PI / 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * (.16 + t * .58), -1.72 + t * 2.4, Math.sin(a) * (.14 + t * .22)));
+      }
+      tube(smoke, pts, .035 + strand * .006, smokeMaterial, 80);
+    }
+    const sparks: THREE.Mesh[] = [];
+    for (let i = 0; i < 34; i++) {
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(.025 + Math.random() * .025, 8, 8), i % 3 ? glowMat : new THREE.MeshBasicMaterial({ color: 0x9de7ff }));
+      spark.userData = { phase: Math.random() * Math.PI * 2, radius: .45 + Math.random() * .85, speed: .55 + Math.random() * .75, height: Math.random() * 2.8 };
+      sparks.push(spark); scene.add(spark);
+    }
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.05, .018, 8, 96), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .0 }));
+    halo.position.set(0, .25, -0.25); scene.add(halo);
+
+    const clock = new THREE.Clock();
+    let raf = 0, alive = true;
     const resize = () => {
-      if (!root) return;
       const w = Math.max(1, root.clientWidth), h = Math.max(1, root.clientHeight);
       camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
     };
     const observer = new ResizeObserver(resize); observer.observe(root);
     const tick = () => {
       if (!alive) return;
-      frame += .016;
-      const emerged = stateRef.current !== 'idle' && stateRef.current !== 'emerging';
-      const reveal = stateRef.current === 'emerging' ? Math.min(1, frame * 1.5) : emerged ? 1 : Math.max(0, Math.min(1, (frame - 1) * 1.5));
-      genie.position.y = -2.55 + reveal * 2.9 + Math.sin(frame * 1.8) * .045;
-      genie.rotation.y = Math.sin(frame * .55) * .12;
-      genie.scale.setScalar(.88 + reveal * .12);
-      bottle.visible = reveal < .95;
-      smoke.visible = reveal < 1;
-      smoke.rotation.y += .008;
-      smoke.position.y = Math.sin(frame * 2) * .08;
-      key.intensity = stateRef.current === 'listening' ? 42 : 28;
+      const t = clock.getElapsedTime();
+      const intro = THREE.MathUtils.smoothstep(t, .08, 2.05);
+      const float = Math.sin(t * 1.65) * .045;
+      genie.position.y = -3.05 + intro * 3.42 + float;
+      genie.rotation.y = Math.sin(t * .48) * .1;
+      genie.rotation.z = Math.sin(t * .9) * .018;
+      genie.scale.setScalar(.94 + intro * .06);
+      headGroup.rotation.y = Math.sin(t * .7) * .035;
+      headGroup.rotation.x = Math.sin(t * .9) * .018;
+      arms[0].rotation.z = -.18 + Math.sin(t * 1.3) * .035;
+      arms[1].rotation.z = .18 - Math.sin(t * 1.3) * .035;
+      bottle.visible = intro < .92;
+      bottle.rotation.y = Math.sin(t * .8) * .08;
+      bottle.position.y = Math.sin(t * 1.2) * .025;
+      bottleBody.material.opacity = .72 * (1 - THREE.MathUtils.smoothstep(intro, .72, .94));
+      smoke.visible = intro < .99;
+      smoke.rotation.y = t * .24;
+      smoke.scale.setScalar(1 + Math.sin(t * 2) * .04);
+      for (const spark of sparks) {
+        const d = spark.userData;
+        const a = t * d.speed + d.phase;
+        spark.position.set(Math.cos(a) * d.radius * (1 - intro * .45), -2.1 + d.height + Math.sin(t * 1.5 + d.phase) * .12, Math.sin(a) * .42);
+        spark.material.opacity = (1 - intro) * .9 + (stateRef.current === 'listening' ? .22 : .04);
+      }
+      halo.material.opacity = .24 + (stateRef.current === 'listening' ? .22 : .05);
+      halo.scale.setScalar(1 + Math.sin(t * 1.2) * .025);
+      halo.rotation.z = t * .12;
+      warm.intensity = stateRef.current === 'listening' ? 44 : stateRef.current === 'speaking' ? 58 : 30;
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
     tick();
     return () => {
       alive = false; cancelAnimationFrame(raf); observer.disconnect();
-      renderer.dispose(); scene.traverse((obj: any) => { if (obj.geometry) obj.geometry.dispose(); if (obj.material) (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m: any) => m.dispose()); });
-      renderer.domElement.remove();
+      scene.traverse((obj: any) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m: any) => m.dispose());
+      });
+      renderer.dispose(); renderer.domElement.remove();
     };
   }, []);
-  return <div ref={host} className="h-full min-h-[320px] w-full max-w-[560px] mx-auto" aria-label="3D wise assistant emerging from a bottle" />;
+  return <div ref={host} className="h-full min-h-[420px] w-full max-w-[560px] mx-auto" aria-label="3D wise bearded sage emerging from an ornate magical bottle" />;
 }
-
 function speak(text: string, lang: string, onEnd?: () => void) {
   if (!('speechSynthesis' in window) || !text.trim()) { onEnd?.(); return; }
   window.speechSynthesis.cancel();
