@@ -221,10 +221,10 @@ export function SmartKacunaAgent() {
           } catch (e) { if (e instanceof Error && e.message !== 'Unexpected end of JSON input') throw e; }
         }
       }
-      if (controller.signal.aborted || !open) return;
+      if (controller.signal.aborted || stateRef.current === 'idle') return;
       if (!collected.trim()) collected = lang === 'he' ? 'התשובה ריקה. אנא נסו לשאול שוב.' : lang === 'en' ? 'The answer was empty. Please ask again.' : 'პასუხი ცარიელია. გთხოვთ, კითხვა კიდევ ერთხელ დამისვათ.';
       setAnswer(collected); setState('speaking');
-      speak(collected, lang, () => { if (open) setState('listening'); });
+      speak(collected, lang, () => { if (stateRef.current !== 'idle') setState('listening'); });
     } catch (e: any) {
       if (controller.signal.aborted || e?.name === 'AbortError') return;
       const message = e?.message || (lang === 'he' ? 'אירעה שגיאה.' : lang === 'en' ? 'Something went wrong.' : 'დაფიქსირდა შეცდომა.');
