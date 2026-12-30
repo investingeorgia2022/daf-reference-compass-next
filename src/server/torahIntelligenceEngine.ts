@@ -156,6 +156,7 @@ export async function retrieveEngineSourcesWithFallback(params: {
     scope: params.scope,
     lang: params.lang,
     maxSources: Math.min(params.maxSources ?? 10, 10),
+    allowTopicFallbackMappings: !canTranslate,
     geminiApiKey: params.geminiApiKey,
     runtimeEnv: params.runtimeEnv,
     deps: params.retrievalDeps,
