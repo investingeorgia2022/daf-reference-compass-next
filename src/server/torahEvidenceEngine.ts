@@ -551,8 +551,13 @@ const UNVERIFIED_CLAIM_ASSERTION_RE =
 const UNSUPPORTED_CONSENSUS_RE =
   /(?:ყველა\s+(?:სეფარდ|აშკენაზ|პოსეკ|ავტორიტეტ)|საერთო\s+(?:სეფარდული|აშკენაზური|ჰალახური)\s+კონსენსუსი|ერთსულოვნად\s+თანხმდებიან|all\s+(?:sephardic|ashkenazic|authorities|poskim)\s+agree|universal\s+consensus|unanimous(?:ly)?\s+(?:agree|rule)|כל\s+(?:הספרדים|האשכנזים|הפוסקים)\s+מסכימים|קונצנזוס\s+מוחלט)/i;
 
+/**
+ * Detects explicit practical permission, prohibition, or obligation language
+ * across topics and supported response languages. Questions and explanations
+ * are not treated as rulings.
+ */
 const DEFINITIVE_RULING_WITHOUT_PRIMARY_RE =
-  /(?:საბოლოო\s+დასკვნა[ა:]?\s*.*(?:თავისუფალია|არ\s+სჭირდება\s+ტვილა|აუცილებელია\s+ტვილა\s+ბრახით)|ჩაძირეთ\s+ბრახის\s+გარეშე|გამოიყენეთ\s+ტვილის\s+გარეშე|definitely\s+(?:exempt|required\s+with\s+a?\s*bracha|immerse\s+without\s+a?\s*bracha))/i;
+  /(?:\b(?:is|are|is not|are not)\s+(?:permitted|allowed|prohibited|forbidden|required|obligatory|exempt)\b|\b(?:may|must|shall)\s+(?:be\s+)?(?:carried|used|eaten|cooked|moved|handled|performed|immersed|done)\b|\b(?:does not|do not|does|do)\s+require\b|\bthere is no need to\b|\bdefinitely\s+(?:permitted|allowed|prohibited|forbidden|required|exempt)\b|מותר|אסור|חייב(?:תים|ות|ים)?|פטור(?:ים|ה)?|צריך|צריכים|חובה|אין צורך|ניתן|נאסר|נדרש|(?:არ არის|არის)\s+ნებადართული|ნებადართულია|აკრძალულია|დაუშვებელია|ვალდებულია|თავისუფალია|აუცილებელია|სავალდებულოა|არ\s+სჭირდება|საჭირო\s+არ\s+არის|შეიძლება\s+(?:გადატანა|გამოყენება|ჭამა|მომზადება|შესრულება|ჩაძირვა|შეხება|ტარება)|არ\s+შეიძლება\s+(?:გადატანა|გამოყენება|ჭამა|მომზადება|შესრულება|ჩაძირვა|შეხება|ტარება))/i;
 
 /**
  * Deterministic post-generation claim-level evidence validator.
@@ -707,7 +712,7 @@ export function runClaimLevelValidation(params: {
         });
         continue;
       }
-      if (isModernTevilatSubcase && !hasVerifiedDirectCaseSource && DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sent)) {
+      if (!hasVerifiedDirectCaseSource && DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sent)) {
         claims.push({
           claimText: sent.slice(0, 180),
           verificationLevel: 'unsupported',
@@ -719,7 +724,7 @@ export function runClaimLevelValidation(params: {
           isAnalogy: false,
           supportsPracticalOutcome: false,
           action: 'stripped_unsupported',
-          reason: 'Definitive practical ruling claim blocked without verified direct primary evidence.',
+          reason: 'Topic-neutral definitive practical ruling claim blocked without verified direct primary evidence.',
         });
         continue;
       }
@@ -742,7 +747,8 @@ export function runClaimLevelValidation(params: {
     (practicalOutcome === 'required_with_bracha' ||
       practicalOutcome === 'stringent_without_bracha' ||
       practicalOutcome === 'exempt' ||
-      (isModernTevilatSubcase && !practicalOutcome))
+      (isModernTevilatSubcase && !practicalOutcome) ||
+      params.prose.split(/(?<=[.!?])\s+/).some((sentence) => DEFINITIVE_RULING_WITHOUT_PRIMARY_RE.test(sentence)))
   ) {
     practicalOutcome = 'unresolved';
     forcedUnresolved = true;
