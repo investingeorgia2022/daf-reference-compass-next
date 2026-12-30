@@ -2,6 +2,7 @@
 import { installGeminiFetchHeaders } from './utils/geminiSettings';
 installGeminiFetchHeaders();
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { SmartKacunaGeniePrototype } from './components/SmartKacunaGeniePrototype';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { loadAppSettings, readPreference, writePreference } from './utils/appPreferences';
 import {
@@ -9920,6 +9921,8 @@ export function App() {
 
       {/* SUBTLE CELEBRATORY CONFETTI ANIMATION WHEN A DAF IS MARKED COMPLETED */}
       <DafCompletionConfetti />
+      {/* Isolated new Smart Kacuna genie entry point; legacy agent remains untouched. */}
+      <SmartKacunaGeniePrototype />
 
       {/* FULL SHAS-WIDE TEXT SEARCH MODAL (MISHNAH · GEMARA · RASHI · TOSAFOT) */}
       <ShasSearchModal
