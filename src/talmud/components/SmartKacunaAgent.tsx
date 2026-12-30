@@ -20,8 +20,8 @@ function GenieScene({ state }: { state: AgentState }) {
     const root = host.current;
     if (!root) return;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-    camera.position.set(0, 0.05, 9.2);
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+    camera.position.set(0, 0.05, 10.4);
     camera.lookAt(0, -0.45, 0);
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
@@ -32,27 +32,27 @@ function GenieScene({ state }: { state: AgentState }) {
     renderer.toneMappingExposure = 1.2;
     root.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xffe8ca, 0x111a2c, 2.1));
-    const key = new THREE.DirectionalLight(0xffd58a, 3.4);
+    scene.add(new THREE.HemisphereLight(0xffe8ca, 0x111a2c, 1.55));
+    const key = new THREE.DirectionalLight(0xffd9ae, 2.5);
     key.position.set(3, 5, 6); scene.add(key);
-    const rim = new THREE.PointLight(0x70bfff, 26, 16);
+    const rim = new THREE.PointLight(0x70bfff, 15, 16);
     rim.position.set(-4, 1, -2); scene.add(rim);
-    const warm = new THREE.PointLight(0xffa52e, 34, 12);
+    const warm = new THREE.PointLight(0xffa52e, 20, 12);
     warm.position.set(0, -2.1, 2); scene.add(warm);
 
     const mat = (color: number, roughness = .55, metalness = 0) =>
       new THREE.MeshStandardMaterial({ color, roughness, metalness });
     const gold = mat(0xc99b45, .24, .82);
     const goldLight = mat(0xffd98a, .22, .72);
-    const robe = mat(0x101d32, .42, .22);
-    const robeBlue = mat(0x203858, .38, .3);
-    const skin = mat(0xd6a77f, .78);
-    const skinLight = mat(0xf0c69b, .7);
-    const hair = mat(0xded8c9, .88);
+    const robe = mat(0x111b2b, .72, .08);
+    const robeBlue = mat(0x1c2e46, .68, .1);
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc99570, roughness: .88 });
+    const skinLight = new THREE.MeshStandardMaterial({ color: 0xe2b58e, roughness: .82 });
+    const hair = new THREE.MeshStandardMaterial({ color: 0xd4d0c5, roughness: .96 });
     const hairShadow = mat(0xaaa391, .9);
     const dark = mat(0x101522, .5);
-    const eyeWhite = mat(0xfff2df, .3);
-    const iris = mat(0x4c3829, .3);
+    const eyeWhite = mat(0xe8dfd0, .55);
+    const iris = mat(0x55402f, .48);
     const glowMat = new THREE.MeshBasicMaterial({ color: 0xffc45d, transparent: true, opacity: .65 });
 
     const sphere = (parent: THREE.Object3D, radius: number, material: THREE.Material, pos: [number, number, number], scale: [number, number, number] = [1,1,1]) => {
@@ -127,6 +127,16 @@ function GenieScene({ state }: { state: AgentState }) {
       ], .075, hair, 28);
       peyah.rotation.z = side * -.08;
     }
+    // Subtle eyelids, age lines and natural facial definition.
+    for (const side of [-1, 1]) {
+      tube(headGroup, [new THREE.Vector3(side * .105, .135, .425), new THREE.Vector3(side * .19, .16, .45), new THREE.Vector3(side * .275, .13, .425)], .014, hairShadow, 14);
+      tube(headGroup, [new THREE.Vector3(side * .12, -.015, .414), new THREE.Vector3(side * .2, -.035, .42), new THREE.Vector3(side * .28, -.015, .39)], .009, hairShadow, 12);
+      tube(headGroup, [new THREE.Vector3(side * .31, -.22, .37), new THREE.Vector3(side * .35, -.28, .35), new THREE.Vector3(side * .31, -.33, .36)], .012, hairShadow, 12);
+    }
+    // A softly modeled nose bridge and nostrils give the face more natural depth.
+    sphere(headGroup, .055, skin, [0, .015, .445], [.72, 1.6, .62]);
+    for (const side of [-1, 1]) sphere(headGroup, .025, hairShadow, [side * .055, -.105, .485], [.8, .45, .45]);
+
     // Nose, smile and cheek warmth.
     sphere(headGroup, .095, skinLight, [0, -.03, .48], [.7, 1.35, .7]);
     tube(headGroup, [new THREE.Vector3(-.13, -.24, .43), new THREE.Vector3(0, -.28, .47), new THREE.Vector3(.13, -.24, .43)], .018, hairShadow, 18);
@@ -138,6 +148,15 @@ function GenieScene({ state }: { state: AgentState }) {
     beardBase.position.set(0, -.43, .29); beardBase.scale.set(1.08, 1.45, .72); headGroup.add(beardBase);
     const beardTip = new THREE.Mesh(new THREE.ConeGeometry(.32, .9, 32), hair);
     beardTip.position.set(0, -.91, .3); beardTip.rotation.x = -.06; beardTip.scale.set(1, 1, .62); headGroup.add(beardTip);
+    // Layered, finer beard strands soften the silhouette and catch the rim light.
+    for (let i = 0; i < 19; i++) {
+      const x = (i - 9) * .032;
+      tube(headGroup, [
+        new THREE.Vector3(x, -.38, .535 - Math.abs(x) * .16),
+        new THREE.Vector3(x * 1.12, -.68, .535 - Math.abs(x) * .13),
+        new THREE.Vector3(x * .78, -1.08, .455)
+      ], .009 + (1 - Math.abs(x)) * .004, i % 4 === 0 ? hairShadow : hair, 18);
+    }
     for (let i = 0; i < 11; i++) {
       const x = (i - 5) * .052;
       const lock = tube(headGroup, [
@@ -218,7 +237,7 @@ function GenieScene({ state }: { state: AgentState }) {
       genie.position.y = -3.05 + intro * 3.42 + float;
       genie.rotation.y = Math.sin(t * .48) * .1;
       genie.rotation.z = Math.sin(t * .9) * .018;
-      genie.scale.setScalar(.94 + intro * .06);
+      genie.scale.setScalar(.78 + intro * .04);
       headGroup.rotation.y = Math.sin(t * .7) * .035;
       headGroup.rotation.x = Math.sin(t * .9) * .018;
       arms[0].rotation.z = -.18 + Math.sin(t * 1.3) * .035;
@@ -239,7 +258,7 @@ function GenieScene({ state }: { state: AgentState }) {
       halo.material.opacity = .24 + (stateRef.current === 'listening' ? .22 : .05);
       halo.scale.setScalar(1 + Math.sin(t * 1.2) * .025);
       halo.rotation.z = t * .12;
-      warm.intensity = stateRef.current === 'listening' ? 44 : stateRef.current === 'speaking' ? 58 : 30;
+      warm.intensity = stateRef.current === 'listening' ? 26 : stateRef.current === 'speaking' ? 32 : 20;
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
@@ -253,7 +272,7 @@ function GenieScene({ state }: { state: AgentState }) {
       renderer.dispose(); renderer.domElement.remove();
     };
   }, []);
-  return <div ref={host} className="h-full min-h-[420px] w-full max-w-[560px] mx-auto" aria-label="3D wise bearded sage emerging from an ornate magical bottle" />;
+  return <div ref={host} className="h-full min-h-[340px] w-full max-w-[420px] mx-auto" aria-label="3D wise bearded sage emerging from an ornate magical bottle" />;
 }
 function speak(text: string, lang: string, onEnd?: () => void) {
   if (!('speechSynthesis' in window) || !text.trim()) { onEnd?.(); return; }
@@ -433,7 +452,7 @@ export function SmartKacunaAgent() {
 
   return <>
     {open && <div className="fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-transparent" role="dialog" aria-modal="true" aria-label="ჭკვიანი კაცუნა">
-      <div className="h-[min(82vh,760px)] w-full max-w-[560px]">
+      <div className="h-[min(68vh,600px)] w-full max-w-[420px]">
         <GenieScene state={state}/>
       </div>
       <span className="sr-only" aria-live="polite">{state === 'thinking' ? copy.thinking : state === 'speaking' ? copy.speaking : copy.listen}</span>
