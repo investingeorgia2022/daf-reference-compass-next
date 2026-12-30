@@ -475,9 +475,9 @@ export function SmartKacunaAgent() {
   }, [open]);
 
   return <>
-    {open && <div className="fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-transparent" role="dialog" aria-modal="true" aria-label="ჭკვიანი კაცუნა">
-      <button type="button" onClick={close} aria-label="ჭკვიანი კაცუნას დახურვა" title="დახურვა" className="absolute right-4 top-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/40 bg-slate-950/80 text-amber-100 shadow-lg backdrop-blur transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-300"><X className="h-5 w-5" /></button>
-      <div className="h-[min(68vh,600px)] w-full max-w-[420px]">
+    {open && <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-transparent" role="dialog" aria-modal="false" aria-label="ჭკვიანი კაცუნა">
+      <button type="button" onClick={close} aria-label="ჭკვიანი კაცუნას დახურვა" title="დახურვა" className="pointer-events-auto absolute right-4 top-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/40 bg-slate-950/80 text-amber-100 shadow-lg backdrop-blur transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-300"><X className="h-5 w-5" /></button>
+      <div className="pointer-events-none h-[min(68vh,600px)] w-full max-w-[420px]">
         <GenieScene state={state}/>
       </div>
       <span className="sr-only" aria-live="polite">{state === 'thinking' ? copy.thinking : state === 'speaking' ? copy.speaking : copy.listen}</span>
