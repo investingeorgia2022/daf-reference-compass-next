@@ -113,19 +113,42 @@ export interface EngineRetrievalFallbackDeps {
   translate?: typeof translateTorahSearchQuery;
 }
 
-const MIN_CASE_RELEVANCE_SCORE = 0.72;
-
 function hasRelevantVerifiedTextSource(result: RetrievalOutput): boolean {
+  // Retrieval scores measure search similarity, not whether a source decides this
+  // concrete case. Only an explicit case-match assessment may stop the alternate pass.
   return result.sources.some((source) => {
     const hasText = Boolean(source.heText?.trim() || source.enText?.trim() || source.kaText?.trim());
     const isVerified = source.retrievalOrigin !== 'offline_reference' && source.verificationLevel !== 'unverified_reference';
-    return hasText && isVerified && (source.directCaseMatch === true || source.score >= MIN_CASE_RELEVANCE_SCORE);
+    return hasText && isVerified && source.directCaseMatch === true;
   });
 }
 
 function bestRetrievalPass(first: RetrievalOutput, alternate: RetrievalOutput): RetrievalOutput {
-  const bestScore = (result: RetrievalOutput) => result.sources.reduce((max, source) => Math.max(max, source.score), 0);
-  return bestScore(alternate) > bestScore(first) ? alternate : first;
+  // If neither pass has an explicit case-match assessment, retain leads from both
+  // formulations rather than pretending a higher search score proves applicability.
+  const firstHasDirectMatch = hasRelevantVerifiedTextSource(first);
+  const alternateHasDirectMatch = hasRelevantVerifiedTextSource(alternate);
+  if (alternateHasDirectMatch && !firstHasDirectMatch) return alternate;
+  if (firstHasDirectMatch && !alternateHasDirectMatch) return first;
+
+  const seen = new Set<string>();
+  const sources = [...first.sources, ...alternate.sources]
+    .filter((source) => {
+      const key = source.canonicalRef.trim().toLowerCase().replace(/'/g, '');
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 10)
+    .map((source, index) => ({ ...source, sourceId: `S${index + 1}` }));
+
+  return {
+    sources,
+    pgvectorCount: first.pgvectorCount + alternate.pgvectorCount,
+    sefariaCount: first.sefariaCount + alternate.sefariaCount,
+    offlineReferenceCount: first.offlineReferenceCount + alternate.offlineReferenceCount,
+    usedFallback: first.usedFallback || alternate.usedFallback,
+  };
 }
 
 export async function retrieveEngineSourcesWithFallback(params: {
