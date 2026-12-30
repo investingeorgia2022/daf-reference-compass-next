@@ -4,7 +4,7 @@ import {
 } from '../server/torahIntelligenceEngine';
 import type { ResolvedTorahProvider } from '../server/torahAiStream';
 import type { RetrievedTorahSource } from '../features/torahAi/torahAiTypes';
-import type { RetrievalOutput, retrieveVerifiedTorahSources } from '../server/torahRetrieval';
+import { retrieveVerifiedTorahSources, type RetrievalOutput } from '../server/torahRetrieval';
 import type { translateTorahSearchQuery } from '../server/torahAiStream';
 
 const PROVIDER: ResolvedTorahProvider = {
@@ -53,6 +53,28 @@ function dependencies(
 }
 
 describe('shared Torah intelligence retrieval fallback', () => {
+  it('does not confuse an exact reference or high retrieval score with a direct case match', async () => {
+    const result = await retrieveVerifiedTorahSources({
+      query: 'Shabbat 123a',
+      scope: 'talmud',
+      deps: {
+        embedQuery: async () => null,
+        pgvectorQuery: async () => [],
+        sefariaLookup: async (args) => ({
+          found: true,
+          ref: args.ref ?? 'Shabbat 123a',
+          textHe: 'משנה שבת',
+          textEn: 'Mishnah Shabbat',
+        }),
+      },
+    });
+
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0]?.score).toBeGreaterThan(0.9);
+    expect(result.sources[0]?.directCaseMatch).toBe(false);
+    expect(result.sources[0]?.conclusionVerified).toBe(false);
+  });
+
   it('runs one alternate search when the first pass has text but no explicit case match', async () => {
     const first = output([source('Shabbat 123a', false)]);
     const alternate = output([source('Shulchan Arukh, Orach Chayim 301:45', true)]);
