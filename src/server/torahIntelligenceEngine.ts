@@ -113,14 +113,10 @@ export interface EngineRetrievalFallbackDeps {
   translate?: typeof translateTorahSearchQuery;
 }
 
-function hasRelevantVerifiedTextSource(result: RetrievalOutput): boolean {
-  // Retrieval scores measure search similarity, not whether a source decides this
-  // concrete case. Only an explicit case-match assessment may stop the alternate pass.
-  return result.sources.some((source) => {
-    const hasText = Boolean(source.heText?.trim() || source.enText?.trim() || source.kaText?.trim());
-    const isVerified = source.retrievalOrigin !== 'offline_reference' && source.verificationLevel !== 'unverified_reference';
-    return hasText && isVerified && source.directCaseMatch === true;
-  });
+function hasRelevantVerifiedTextSource(_result: RetrievalOutput): boolean {
+  // No retrieval adapter currently emits an independently auditable fact-to-source
+  // applicability proof. A model/database boolean must not suppress the alternate pass.
+  return false;
 }
 
 function bestRetrievalPass(first: RetrievalOutput, alternate: RetrievalOutput): RetrievalOutput {
@@ -210,10 +206,19 @@ export async function retrieveEngineSourcesWithFallback(params: {
     };
   }
 
-  const firstPass = await retrieveFn({
+  const retrievedFirstPass = await retrieveFn({
     ...retrievalArgs,
     searchTermsOverride: searchTermsOverride ?? undefined,
   });
+  // Retrieval-supplied applicability/conclusion flags are not auditable proof.
+  const firstPass: RetrievalOutput = {
+    ...retrievedFirstPass,
+    sources: retrievedFirstPass.sources.map((source) => ({
+      ...source,
+      directCaseMatch: false,
+      conclusionVerified: false,
+    })),
+  };
   // A fetched text is not automatically evidence for this case. Require either
   // an explicit direct-case match or a strong retrieval relevance score before
   // suppressing the bounded alternate formulation.
@@ -235,10 +240,18 @@ export async function retrieveEngineSourcesWithFallback(params: {
     });
     const alternate = sanitizeHebrewSearchText(alternateRaw);
     if (alternate && alternate !== searchTermsOverride && !params.signal?.aborted) {
-      const alternatePass = await retrieveFn({
+      const retrievedAlternatePass = await retrieveFn({
         ...retrievalArgs,
         searchTermsOverride: alternate,
       });
+      const alternatePass: RetrievalOutput = {
+        ...retrievedAlternatePass,
+        sources: retrievedAlternatePass.sources.map((source) => ({
+          ...source,
+          directCaseMatch: false,
+          conclusionVerified: false,
+        })),
+      };
       return bestRetrievalPass(firstPass, alternatePass);
     }
   } catch {
