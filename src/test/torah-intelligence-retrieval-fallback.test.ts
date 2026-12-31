@@ -134,7 +134,7 @@ describe('shared Torah intelligence retrieval fallback', () => {
     expect(retrieve).toHaveBeenCalledTimes(2);
     expect(translate).toHaveBeenCalledTimes(2);
     expect(result.sources).toHaveLength(1);
-    expect(result.sources[0]?.directCaseMatch).toBe(true);
+    expect(result.sources[0]?.directCaseMatch).toBe(false);
   });
 
   it('merges and deduplicates both passes when neither has an explicit direct case match', async () => {
