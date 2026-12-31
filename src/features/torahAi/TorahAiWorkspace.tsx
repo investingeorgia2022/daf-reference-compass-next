@@ -43,6 +43,15 @@ import {
 } from 'lucide-react';
 import torahScrollHeroImg from '../../assets/images/torah_scroll_hero_1798407568228.jpg';
 import torahOpenBookEmblemImg from '../../assets/images/torah_open_book_emblem_1798407567144.jpg';
+import {
+  KACUNA_ANALYSIS_ERROR_EVENT,
+  KACUNA_ANALYSIS_RESULT_EVENT,
+  KACUNA_ANALYSIS_START_EVENT,
+  KACUNA_ASK_EVENT,
+  KACUNA_ENSURE_OPEN_EVENT,
+  mapKacunaAnalysisToTorahMessage,
+  type KacunaAnalysisBroadcastPayload,
+} from '../../talmud/utils/kacunaBridge';
 import { supabase } from '@/integrations/supabase/client';
 import { hasBrowserSupabaseConfig } from './supabaseAuthSafe';
 import { DAILY_HALACHA_TOPICS, TEACHER_STARTER_PROMPTS, type DailyHalachaTopic } from './dailyHalachotCatalog';
@@ -236,6 +245,8 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
   const [bookmarkedMsgIds, setBookmarkedMsgIds] = useState<Record<string, boolean>>({});
   const [revealedTeacherMsgIds, setRevealedTeacherMsgIds] = useState<Record<string, boolean>>({});
   const [activeCitationMsgId, setActiveCitationMsgId] = useState<string | null>(null);
+  const [kacunaModeEnabled, setKacunaModeEnabled] = useState(false);
+  const kacunaPendingMsgIdRef = useRef<string | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'history' | 'sources' | 'saved' | 'bookmarks' | 'progress'>('history');
@@ -569,9 +580,144 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
   const handleStopStream = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    if (kacunaPendingMsgIdRef.current && typeof window !== 'undefined') {
+      kacunaPendingMsgIdRef.current = null;
+      window.dispatchEvent(new CustomEvent('talmud-kacuna-stop-audio'));
+    }
     setIsStreaming(false);
     setRetrievalStatus(null);
   }, []);
+
+  const handleToggleKacunaMode = useCallback(() => {
+    setKacunaModeEnabled((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        if (next) {
+          voice.stopSpeaking();
+          window.dispatchEvent(
+            new CustomEvent(KACUNA_ENSURE_OPEN_EVENT, { detail: { compact: true } }),
+          );
+        } else {
+          kacunaPendingMsgIdRef.current = null;
+          setIsStreaming(false);
+          setRetrievalStatus(null);
+          window.dispatchEvent(new CustomEvent('talmud-kacuna-hide'));
+        }
+      }
+      return next;
+    });
+  }, [voice]);
+
+  useEffect(() => {
+    if (!kacunaModeEnabled || typeof window === 'undefined') return;
+
+    const handleKacunaStart = (event: Event) => {
+      const detail = (event as CustomEvent<{ question?: string; origin?: string }>).detail;
+      const question = String(detail?.question || '').trim();
+      if (!question || detail?.origin === 'chavruta') return;
+      if (kacunaPendingMsgIdRef.current) return;
+      const userMsgId = `kacuna-u-${Date.now()}`;
+      const assistantMsgId = `kacuna-a-${Date.now() + 1}`;
+      kacunaPendingMsgIdRef.current = assistantMsgId;
+      setIsStreaming(true);
+      setRetrievalStatus(
+        lang === 'he'
+          ? 'חכם קצונה מכין תשובה...'
+          : lang === 'en'
+            ? 'Smart Kacuna is preparing an answer...'
+            : 'ჭკვიანი კაცუნა ამზადებს პასუხს...',
+      );
+      setActiveView('chat');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: userMsgId,
+          sessionId: activeSessionId,
+          role: 'user',
+          content: question,
+          citations: [],
+          followUps: [],
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: assistantMsgId,
+          sessionId: activeSessionId,
+          role: 'assistant',
+          content: '',
+          citations: [],
+          followUps: [],
+          provider: 'ჭკვიანი კაცუნა',
+          createdAt: new Date().toISOString(),
+          isStreaming: true,
+        },
+      ]);
+    };
+
+    const handleKacunaResult = (event: Event) => {
+      const payload = (event as CustomEvent<KacunaAnalysisBroadcastPayload>).detail;
+      if (!payload || payload.origin === 'chavruta') return;
+      const targetId = kacunaPendingMsgIdRef.current || `kacuna-a-${Date.now()}`;
+      kacunaPendingMsgIdRef.current = null;
+      const mapped = mapKacunaAnalysisToTorahMessage(payload, targetId, activeSessionId);
+      setIsStreaming(false);
+      setRetrievalStatus(null);
+      setActiveCitationMsgId(mapped.id);
+      setActiveView('chat');
+      setMessages((prev) => {
+        const idx = prev.findIndex((m) => m.id === targetId);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = mapped;
+          return next;
+        }
+        return [
+          ...prev,
+          {
+            id: `kacuna-u-${Date.now() - 1}`,
+            sessionId: activeSessionId,
+            role: 'user',
+            content: payload.question,
+            citations: [],
+            followUps: [],
+            createdAt: new Date().toISOString(),
+          },
+          mapped,
+        ];
+      });
+    };
+
+    const handleKacunaError = (event: Event) => {
+      const detail = (event as CustomEvent<{ question?: string; messageKa?: string }>).detail;
+      const targetId = kacunaPendingMsgIdRef.current;
+      kacunaPendingMsgIdRef.current = null;
+      setIsStreaming(false);
+      setRetrievalStatus(null);
+      if (targetId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === targetId
+              ? {
+                  ...m,
+                  content:
+                    detail?.messageKa ||
+                    'ჭკვიანი კაცუნას პასუხის მიღება ვერ მოხერხდა. სცადეთ კიდევ ერთხელ.',
+                  isStreaming: false,
+                }
+              : m,
+          ),
+        );
+      }
+    };
+
+    window.addEventListener(KACUNA_ANALYSIS_START_EVENT, handleKacunaStart);
+    window.addEventListener(KACUNA_ANALYSIS_RESULT_EVENT, handleKacunaResult);
+    window.addEventListener(KACUNA_ANALYSIS_ERROR_EVENT, handleKacunaError);
+    return () => {
+      window.removeEventListener(KACUNA_ANALYSIS_START_EVENT, handleKacunaStart);
+      window.removeEventListener(KACUNA_ANALYSIS_RESULT_EVENT, handleKacunaResult);
+      window.removeEventListener(KACUNA_ANALYSIS_ERROR_EVENT, handleKacunaError);
+    };
+  }, [kacunaModeEnabled, activeSessionId, lang]);
 
   const handleNewSession = useCallback(() => {
     handleStopStream();
@@ -593,6 +739,55 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
     ) => {
       const trimmed = (questionOverride ?? input).trim();
       if (!trimmed || isStreaming || inFlightRef.current) return;
+      if (kacunaModeEnabled && typeof window !== 'undefined') {
+        const userMsgId = `kacuna-u-${Date.now()}`;
+        const assistantMsgId = `kacuna-a-${Date.now() + 1}`;
+        kacunaPendingMsgIdRef.current = assistantMsgId;
+        setInput('');
+        setStreamError(null);
+        setLastFailedQuestion(null);
+        setIsStreaming(true);
+        setRetrievalStatus(
+          lang === 'he'
+            ? 'חכם קצונה מכין תשובה...'
+            : lang === 'en'
+              ? 'Smart Kacuna is preparing an answer...'
+              : 'ჭკვიანი კაცუნა ამზადებს პასუხს...',
+        );
+        setActiveView('chat');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: userMsgId,
+            sessionId: activeSessionId,
+            role: 'user',
+            content: trimmed,
+            citations: [],
+            followUps: [],
+            createdAt: new Date().toISOString(),
+          },
+          {
+            id: assistantMsgId,
+            sessionId: activeSessionId,
+            role: 'assistant',
+            content: '',
+            citations: [],
+            followUps: [],
+            provider: 'ჭკვიანი კაცუნა',
+            createdAt: new Date().toISOString(),
+            isStreaming: true,
+          },
+        ]);
+        window.dispatchEvent(
+          new CustomEvent(KACUNA_ENSURE_OPEN_EVENT, { detail: { compact: true } }),
+        );
+        window.dispatchEvent(
+          new CustomEvent(KACUNA_ASK_EVENT, {
+            detail: { question: trimmed, origin: 'torah-ai', playInstantAck: false },
+          }),
+        );
+        return;
+      }
       inFlightRef.current = true;
       const effectiveMode = opts?.modeOverride ?? mode;
       const effectiveLessonKey = opts?.lessonKeyOverride ?? activeDailyTopic.lessonKey;
@@ -791,6 +986,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       providerPref,
       accessToken,
       refreshAuthedData,
+      kacunaModeEnabled,
     ],
   );
 
@@ -1204,11 +1400,19 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       key: 'ai-rabbi',
       label: s.navAiRabbi,
       icon: <Crown className="h-3.5 w-3.5 shrink-0" />,
-      active: activeNavKey === 'ai-rabbi',
+      active: activeNavKey === 'ai-rabbi' && !kacunaModeEnabled,
       onClick: () => {
         setActiveView('chat');
         setScope('all');
       },
+    },
+    {
+      key: 'kacuna',
+      label: lang === 'he' ? 'קצונה' : lang === 'en' ? 'Kacuna' : 'კაცუნა',
+      icon: <Sparkles className="h-3.5 w-3.5 shrink-0" />,
+      active: kacunaModeEnabled,
+      testId: 'torah-kacuna-toggle',
+      onClick: handleToggleKacunaMode,
     },
     {
       key: 'halacha',
@@ -1296,7 +1500,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
             : 'border-[#C69E4B]/20 bg-[#070A10]/96'
         }`}
       >
-        <div className="mx-auto flex w-full max-w-[1920px] items-center justify-between gap-1.5 px-2.5 py-1.5 sm:gap-4 sm:px-5 lg:px-6">
+        <div className="mx-auto flex w-full max-w-[1920px] min-w-0 items-center justify-between gap-1.5 px-2 py-1.5 sm:gap-4 sm:px-5 lg:px-6">
           {/* Left: Open Torah emblem + Torah AI display wordmark */}
           <button
             type="button"
@@ -1304,9 +1508,9 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               setActiveView('chat');
               setScope('all');
             }}
-            className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C47A]/60 rounded-lg"
+            className="flex min-w-0 shrink items-center gap-1.5 sm:gap-2.5 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C47A]/60 rounded-lg overflow-hidden"
           >
-            <span className="relative flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+            <span className="relative flex h-7 w-7 sm:h-10 sm:w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg">
               {!emblemImgFailed ? (
                 <img
                   src={torahOpenBookEmblemImg}
@@ -1318,20 +1522,20 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                   }`}
                 />
               ) : (
-                <BookOpen className="h-5 w-5 text-[#E5C47A]" />
+                <BookOpen className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-[#E5C47A]" />
               )}
             </span>
-            <span className="flex flex-col leading-none">
+            <span className="flex min-w-0 flex-col leading-none">
               <span
                 style={{ fontFamily: '"Cormorant Garamond", "Noto Serif Georgian", Georgia, serif' }}
-                className={`text-[18px] sm:text-[23px] font-bold tracking-[0.02em] whitespace-nowrap ${
+                className={`text-[15px] min-[400px]:text-[17px] sm:text-[23px] font-bold tracking-[0.01em] sm:tracking-[0.02em] whitespace-nowrap truncate ${
                   isLight ? 'text-[#7A5915]' : 'text-[#F6EFE0]'
                 }`}
               >
                 {lang === 'ka' ? 'თორა AI' : lang === 'he' ? 'תורה AI' : 'Torah AI'}
               </span>
               <span
-                className={`mt-0.5 text-[9.5px] sm:text-[10px] font-medium tracking-[0.06em] sm:tracking-[0.08em] whitespace-nowrap ${
+                className={`mt-0.5 hidden min-[420px]:block text-[9px] sm:text-[10px] font-medium tracking-[0.04em] sm:tracking-[0.08em] whitespace-nowrap truncate ${
                   isLight ? 'text-[#8A6D2F]' : 'text-[#C69E4B]/85'
                 }`}
               >
@@ -1383,7 +1587,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
           </nav>
 
           {/* Right: Appearance toggle + Language dropdown + User Profile */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {/* Appearance toggle (Light / Dark) */}
             <button
               type="button"
@@ -1398,7 +1602,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
               }`}
             >
               <span
-                className={`flex h-6.5 w-6.5 sm:h-7 sm:w-7 items-center justify-center rounded-full transition-colors ${
+                className={`flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full transition-colors ${
                   isLight
                     ? 'bg-gradient-to-b from-[#E5C47A] to-[#B78B35] text-[#090C11]'
                     : 'text-[#E5C47A]'
@@ -1407,7 +1611,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                 <Sun className="h-3.5 w-3.5" />
               </span>
               <span
-                className={`flex h-6.5 w-6.5 sm:h-7 sm:w-7 items-center justify-center rounded-full transition-colors ${
+                className={`flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full transition-colors ${
                   !isLight
                     ? 'bg-[#1D273A] text-[#F6EFE0] ring-1 ring-[#C69E4B]/45'
                     : 'text-[#777D89]'
@@ -1426,7 +1630,7 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
                 aria-expanded={langMenuOpen}
                 aria-label="Language"
                 onClick={() => setLangMenuOpen((open) => !open)}
-                className={`inline-flex h-8 sm:h-9 items-center gap-1 sm:gap-1.5 rounded-full border px-2 sm:px-3 text-[11.5px] sm:text-[12px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C47A]/60 ${
+                className={`inline-flex h-8 sm:h-9 items-center gap-1 sm:gap-1.5 rounded-full border px-2 sm:px-3 text-[11px] sm:text-[12px] font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C47A]/60 ${
                   isLight
                     ? 'border-[#C69E4B]/40 bg-white text-[#4E390B] hover:border-[#B0842A] hover:bg-[#FAF4E4]'
                     : 'border-[#C69E4B]/32 bg-[#101725] text-[#F6EFE0] hover:border-[#E5C47A]/65 hover:bg-[#161F2C]'
@@ -1548,18 +1752,34 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
             <button
               key={`m-${item.key}`}
               type="button"
+              data-testid={
+                item.key === 'kacuna'
+                  ? 'torah-kacuna-mobile-toggle'
+                  : item.testId
+                    ? `mobile-${item.testId}`
+                    : undefined
+              }
+              aria-pressed={item.key === 'kacuna' ? kacunaModeEnabled : undefined}
               onClick={item.onClick}
               className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer ${
                 item.active
-                  ? isLight
-                    ? 'border-[#B0842A] bg-[#F5ECD4] text-[#4E390B]'
-                    : 'border-[#E5C47A]/60 bg-[#151D2B] text-[#F6EFE0]'
+                  ? item.key === 'kacuna'
+                    ? 'border-emerald-400/75 bg-emerald-500/20 text-emerald-100'
+                    : isLight
+                      ? 'border-[#B0842A] bg-[#F5ECD4] text-[#4E390B]'
+                      : 'border-[#E5C47A]/60 bg-[#151D2B] text-[#F6EFE0]'
                   : isLight
                     ? 'border-[#C69E4B]/24 bg-white text-[#493E2F]'
                     : 'border-[#C69E4B]/18 bg-[#101725]/80 text-[#B8B2A5]'
               }`}
             >
-              <span className="text-[#C69E4B]">{item.icon}</span>
+              <span
+                className={
+                  item.key === 'kacuna' && item.active ? 'text-emerald-300' : 'text-[#C69E4B]'
+                }
+              >
+                {item.icon}
+              </span>
               <span>{item.label}</span>
             </button>
           ))}

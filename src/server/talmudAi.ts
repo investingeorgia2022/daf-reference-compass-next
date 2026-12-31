@@ -103,6 +103,122 @@ export async function askJson(
   return {};
 }
 
+export interface GroundedWebSource {
+  title: string;
+  uri: string;
+}
+
+function extractGroundingWebSources(response: unknown): GroundedWebSource[] {
+  const out: GroundedWebSource[] = [];
+  const seen = new Set<string>();
+  const r = response as {
+    candidates?: Array<{
+      groundingMetadata?: {
+        groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+      };
+    }>;
+  };
+  for (const cand of r.candidates ?? []) {
+    for (const chunk of cand.groundingMetadata?.groundingChunks ?? []) {
+      const uri = chunk.web?.uri?.trim();
+      if (!uri || !/^https?:\/\//i.test(uri) || seen.has(uri)) continue;
+      seen.add(uri);
+      out.push({
+        title: (chunk.web?.title || uri).trim().slice(0, 140),
+        uri,
+      });
+    }
+  }
+  return out.slice(0, 8);
+}
+
+/**
+ * Ask Gemini with live Google Search grounding enabled, returning both the parsed JSON
+ * answer and verified clickable web sources from grounding metadata.
+ */
+export async function askGroundedJson(
+  task: string,
+  shape: string,
+  payload: unknown,
+  ctx?: AiCtx,
+  systemOverride?: string,
+): Promise<{ data: Record<string, unknown>; webSources: GroundedWebSource[] }> {
+  const systemText = systemOverride || BASE_SYSTEM;
+  const prompt = `${task}\n\nReturn a single valid JSON object only (no markdown fences), with exactly this shape:\n${shape}\n\nInput:\n${JSON.stringify(payload)}`;
+
+  if (ctx?.user) {
+    // Try BYOK with Google Search grounding first, then fall back to standard JSON generation.
+    try {
+      const models = serverModelsForTier(ctx.tier);
+      for (const model of [ctx.user.fixedModel, ...models].filter(Boolean).slice(0, 2)) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-goog-api-key": ctx.user.key },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemText }] },
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              tools: [{ googleSearch: {} }],
+            }),
+          },
+        );
+        if (res.status === 401 || res.status === 403) {
+          throw new GeminiKeyError(res.status === 403 ? "forbidden_key" : "invalid_key", res.status);
+        }
+        if (!res.ok) continue;
+        const j = (await res.json()) as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+        };
+        const text = (j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+        const parsed = parseJson(text);
+        if (Object.keys(parsed).length > 0) {
+          return { data: parsed, webSources: extractGroundingWebSources(j) };
+        }
+      }
+    } catch (e) {
+      if (e instanceof GeminiKeyError) throw e;
+    }
+    const fallback = await askJson(task, shape, payload, ctx);
+    return { data: fallback, webSources: [] };
+  }
+
+  const ai = getServerGeminiClient();
+  const tier = ctx?.tier ?? "deep";
+  const isDeepTier = tier === "deep" || tier === "complex";
+  let lastErr: unknown;
+  for (const model of serverModelsForTier(tier)) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          systemInstruction: systemText,
+          tools: [{ googleSearch: {} }],
+          ...(isDeepTier ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } } : {}),
+        },
+      });
+      const parsed = parseJson(response.text ?? "");
+      if (Object.keys(parsed).length > 0) {
+        return { data: parsed, webSources: extractGroundingWebSources(response) };
+      }
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+
+  // Fallback without googleSearch tool if grounding is unavailable on this tier/quota.
+  try {
+    const fallback = await askJson(task, shape, payload, ctx);
+    return { data: fallback, webSources: [] };
+  } catch (e) {
+    if (lastErr) throw lastErr;
+    throw e;
+  }
+}
+
 export function parseJson(text: string): Record<string, unknown> {
   const raw = text.trim();
   try {
@@ -123,6 +239,11 @@ export function parseJson(text: string): Record<string, unknown> {
 export interface TalmudBody {
   question?: unknown;
   scope?: unknown;
+  history?: unknown;
+  activeDaf?: unknown;
+  interruptionContext?: unknown;
+  followUpMode?: unknown;
+  userLocation?: unknown;
   query?: unknown;
   word?: unknown;
   localContext?: unknown;

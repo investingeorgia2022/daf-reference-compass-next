@@ -1,9 +1,9 @@
-import type React from 'react';
-import type { RabbiExpressionSnapshot } from './rabbiExpressionMachine';
+import type React from "react";
+import type { RabbiExpressionSnapshot } from "./rabbiExpressionMachine";
 
-export type AvatarMode = '2d' | '3d';
+export type AvatarMode = "2d" | "3d" | "kacuna";
 
-export const AVATAR_MODE_STORAGE_KEY = 'chavruta-avatar-mode-v1';
+export const AVATAR_MODE_STORAGE_KEY = "chavruta-avatar-mode-v1";
 
 export interface AvatarVisemes {
   /** Combined jaw opening (0..1). */
@@ -48,22 +48,24 @@ export interface AvatarSyncHandle {
   getMode?: () => AvatarMode;
   setMode?: (mode: AvatarMode) => void;
   subscribe: (
-    listener: (snapshot: RabbiExpressionSnapshot, audioLevel: number) => void
+    listener: (snapshot: RabbiExpressionSnapshot, audioLevel: number) => void,
   ) => () => void;
 }
 
 export function readStoredAvatarMode(): AvatarMode {
-  if (typeof window === 'undefined') return '2d';
+  if (typeof window === "undefined") return "2d";
   try {
     const raw = window.sessionStorage.getItem(AVATAR_MODE_STORAGE_KEY);
-    return raw === '3d' ? '3d' : '2d';
+    if (raw === "3d") return "3d";
+    if (raw === "kacuna") return "kacuna";
+    return "2d";
   } catch {
-    return '2d';
+    return "2d";
   }
 }
 
 export function writeStoredAvatarMode(mode: AvatarMode): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === "undefined") return;
   try {
     window.sessionStorage.setItem(AVATAR_MODE_STORAGE_KEY, mode);
   } catch {

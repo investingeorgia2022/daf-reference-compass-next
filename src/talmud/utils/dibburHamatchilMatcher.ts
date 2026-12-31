@@ -242,6 +242,18 @@ export function wordsMatch(a: string, b: string): boolean {
   // Restricted strictly to 'ו' so other prefixes never merge unrelated 2-letter stems (דבר ≠ בר, שבת ≠ בת).
   if (pa.length >= 3 && pb.length >= 2 && pa.length === pb.length + 1 && pa[0] === 'ו' && pa.slice(1) === pb) return true;
   if (pb.length >= 3 && pa.length >= 2 && pb.length === pa.length + 1 && pb[0] === 'ו' && pb.slice(1) === pa) return true;
+  // High-frequency 2-letter function words may carry ד-/ש-/ב- on one side (דלא ↔ לא, שלא ↔ לא, דכי ↔ כי)
+  // without ever collapsing distinct lexical stems (דבר ≠ בר, שבת ≠ בת).
+  const isFuncProclitic = (longer: string, shorter: string): boolean =>
+    shorter.length === 2 &&
+    longer.length === 3 &&
+    (longer[0] === 'ד' || longer[0] === 'ש' || longer[0] === 'ב') &&
+    longer.slice(1) === shorter &&
+    (shorter === 'לא' || shorter === 'כי' || shorter === 'על' || shorter === 'אל' ||
+      shorter === 'אם' || shorter === 'כל' || shorter === 'מי' || shorter === 'מה' ||
+      shorter === 'בו' || shorter === 'לו' || shorter === 'בה' || shorter === 'לה' ||
+      shorter === 'הא' || shorter === 'עד' || shorter === 'או' || shorter === 'זה');
+  if (isFuncProclitic(pa, pb) || isFuncProclitic(pb, pa)) return true;
   if (isNumeralMatch(a, b)) return true;
   // ר' = רבי, דר' = דרבי: a geresh-shortened word matches the full word it begins.
   if (isTruncated(a) && !isTruncated(b) && !isAbbreviation(b) && pb.length > pa.length && pb.startsWith(pa)) return true;
@@ -839,7 +851,7 @@ function wordsMatchRelaxedInContext(
   const pb = plainWord(b);
   if (!pa || !pb) return { match: false, strict: false };
   const trimPluralVowel = (w: string) =>
-    w.length >= 5 && (w.endsWith('י') || w.endsWith('ו')) ? w.slice(0, -1) : w;
+    w.length >= 5 && (w.endsWith('י') || w.endsWith('ו') || w.endsWith('א')) ? w.slice(0, -1) : w;
   const ta = trimPluralVowel(pa);
   const tb = trimPluralVowel(pb);
   if ((ta !== pa || tb !== pb) && ta.length >= 4 && tb.length >= 4 && wordsMatch(ta, tb)) {
@@ -1041,6 +1053,100 @@ function findGlossParaphraseInWindow(
       out.push({ start: s, end: p - 1 });
       s = p - 1;
     }
+  }
+  return out;
+}
+
+/**
+ * Matches a commentary opening strictly inside a chronological prev..next bracket when Rashi:
+ *  - prepends 1 contextual topic/subject word before a >=2-word verbatim quotation
+ *    (e.g. "גשמים ברביעה ראשונה." ↔ "רביעה ראשונה"), and/or
+ *  - inserts 1 clarifying word inside a strongly anchored quotation
+ *    (e.g. "אבל ירדו קודם ועצר דצפרא..." ↔ "אבל קודם ועצר דצפרא...",
+ *     "הא דאתא מיטרא טובא." ↔ "דאתא טובא").
+ * Requires >= 2 matched main words with strong length/anchor evidence so short filler words
+ * never trigger false links on any page.
+ */
+function findTopicLeadOrInsertionInWindow(
+  tokens: string[],
+  main: string[],
+  winLo: number,
+  winHi: number,
+  claimed: Set<number>
+): Array<{ start: number; end: number }> {
+  if (tokens.length < 3 || main.length < 2) return [];
+  const lo = Math.max(0, winLo);
+  const hi = Math.min(main.length - 1, winHi);
+  if (lo > hi) return [];
+
+  const matchesWord = (dhTok: string, mainTok: string): boolean =>
+    wordsMatchRelaxedInContext(dhTok, mainTok).match;
+
+  const out: Array<{ start: number; end: number }> = [];
+  // Try leadSkip = 0 (interior clarifying word only) first, then leadSkip = 1 (prepended subject word).
+  for (const leadSkip of [0, 1]) {
+    if (tokens.length - leadSkip < 2) continue;
+    for (let s = lo; s <= hi; s++) {
+      if (claimed.has(s)) continue;
+      if (!matchesWord(tokens[leadSkip], main[s])) continue;
+
+      let i = leadSkip + 1;
+      let p = s + 1;
+      let matched = 1;
+      let strongLenCount = plainWord(tokens[leadSkip]).length >= 3 ? 1 : 0;
+      let insertedSkips = 0;
+      let ok = true;
+
+      while (i < tokens.length) {
+        if (p > hi || claimed.has(p)) {
+          ok = false;
+          break;
+        }
+        if (matchesWord(tokens[i], main[p])) {
+          matched++;
+          if (plainWord(tokens[i]).length >= 3) strongLenCount++;
+          i++;
+          p++;
+          continue;
+        }
+        const mUsed = abbreviationSpan(tokens[i], main, p);
+        if (mUsed > 0 && p + mUsed - 1 <= hi && free(p, p + mUsed - 1, claimed)) {
+          matched++;
+          strongLenCount++;
+          i++;
+          p += mUsed;
+          continue;
+        }
+        // Allow exactly 1 interpolated clarifying word inside the DH when the next DH word aligns
+        // directly at main[p] (not at the final DH word).
+        if (
+          insertedSkips === 0 &&
+          i < tokens.length - 1 &&
+          matchesWord(tokens[i + 1], main[p])
+        ) {
+          insertedSkips = 1;
+          i++;
+          continue;
+        }
+        ok = false;
+        break;
+      }
+
+      const validMatch =
+        ok &&
+        (leadSkip === 1 || insertedSkips === 1) &&
+        matched >= 2 &&
+        (leadSkip === 0
+          ? strongLenCount >= 2 || matched >= 3
+          : insertedSkips === 0
+            ? strongLenCount >= 1 && matched >= 2
+            : strongLenCount >= 2 && matched >= 2);
+      if (validMatch && p > s && free(s, p - 1, claimed)) {
+        out.push({ start: s, end: p - 1 });
+        s = p - 1;
+      }
+    }
+    if (out.length > 0) return out;
   }
   return out;
 }
@@ -1762,6 +1868,25 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
           if (qGlossHits.length > 0) {
             resolved = pickCandidateByContextOrChronology(
               qGlossHits,
+              item.piece.bodyWords || [],
+              main,
+              winLo,
+              prevEnd,
+              nextStart
+            );
+          }
+        }
+        if (!resolved && item.toks.length >= 3) {
+          const topicHits = findTopicLeadOrInsertionInWindow(
+            tokTexts,
+            mainWords,
+            winLo,
+            winHi,
+            claimed[commentator]
+          );
+          if (topicHits.length > 0) {
+            resolved = pickCandidateByContextOrChronology(
+              topicHits,
               item.piece.bodyWords || [],
               main,
               winLo,

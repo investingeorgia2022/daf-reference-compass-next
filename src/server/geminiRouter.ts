@@ -252,49 +252,121 @@ export async function geminiGenerateJson(
   throw lastErr ?? new Error('gemini_failed');
 }
 
-/** Gemini TTS with a male voice; returns a WAV file. */
-export async function geminiSpeak(key: string, text: string, voice = 'Iapetus'): Promise<Uint8Array> {
-  let lastErr = 'tts_failed';
-  for (const model of TTS_MODELS) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
-          },
-        }),
-      },
-    );
-    if (res.status === 401 || res.status === 403) {
-      throw new GeminiKeyError(res.status === 403 ? 'forbidden_key' : 'invalid_key', res.status);
-    }
-    if (res.status === 429) {
-      throw new GeminiBusyError(429);
-    }
-    if (!res.ok) {
-      lastErr = `tts ${res.status}`;
-      continue;
-    }
-    const j = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string } }> } }>;
-    };
-    const b64 = j.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!b64) {
-      lastErr = 'tts_empty';
-      continue;
-    }
-    const pcm = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    return pcmToWav(pcm, 24000);
-  }
-  throw new Error(lastErr);
+const TTS_MODELS = [
+  'gemini-3.1-flash-tts-preview',
+  'gemini-2.5-flash-preview-tts',
+  'gemini-3.8-flash-lite-tts',
+  'gemini-3.8-flash-tts',
+  'gemini-2.5-pro-preview-tts',
+];
+
+const TTS_CACHE_MAX_ENTRIES = 48;
+const ttsAudioCache = new Map<string, Uint8Array>();
+
+function readCachedTts(cacheKey: string): Uint8Array | undefined {
+  const hit = ttsAudioCache.get(cacheKey);
+  if (!hit) return undefined;
+  // Refresh LRU recency
+  ttsAudioCache.delete(cacheKey);
+  ttsAudioCache.set(cacheKey, hit);
+  return hit;
 }
 
-const TTS_MODELS = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
+function writeCachedTts(cacheKey: string, wav: Uint8Array): void {
+  if (ttsAudioCache.size >= TTS_CACHE_MAX_ENTRIES) {
+    const oldest = ttsAudioCache.keys().next().value;
+    if (oldest !== undefined) ttsAudioCache.delete(oldest);
+  }
+  ttsAudioCache.set(cacheKey, wav);
+}
+
+/** Gemini TTS with a male voice; returns a WAV file. */
+export async function geminiSpeak(
+  key: string,
+  text: string,
+  voice = 'Iapetus',
+  options?: { useCache?: boolean; retried?: boolean },
+): Promise<Uint8Array> {
+  const trimmed = text.trim();
+  const useCache = options?.useCache === true && trimmed.length <= 240;
+  const cacheKey = `${voice}\0${trimmed}`;
+  if (useCache) {
+    const cached = readCachedTts(cacheKey);
+    if (cached) return cached;
+  }
+
+  let lastErr: unknown = new Error('tts_failed');
+  let busy: 0 | 429 | 503 = 0;
+
+  for (const model of TTS_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: trimmed }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+            },
+          }),
+        },
+      );
+      if (res.status === 401 || res.status === 403) {
+        throw new GeminiKeyError(res.status === 403 ? 'forbidden_key' : 'invalid_key', res.status);
+      }
+      if (res.status === 429 || res.status === 503) {
+        busy = res.status;
+        lastErr = new GeminiBusyError(res.status);
+        continue;
+      }
+      if (!res.ok) {
+        lastErr = new Error(`tts ${res.status}`);
+        continue;
+      }
+      const j = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+        }>;
+      };
+      const inline = j.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      const b64 = inline?.data;
+      if (!b64) {
+        lastErr = new Error('tts_empty');
+        continue;
+      }
+      const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const isRiffWav =
+        raw.length >= 12 &&
+        raw[0] === 0x52 &&
+        raw[1] === 0x49 &&
+        raw[2] === 0x46 &&
+        raw[3] === 0x46 &&
+        raw[8] === 0x57 &&
+        raw[9] === 0x41 &&
+        raw[10] === 0x56 &&
+        raw[11] === 0x45;
+      const rateMatch = (inline?.mimeType || '').toLowerCase().match(/rate=(\d{4,6})/);
+      const parsedRate = rateMatch?.[1] ? Number.parseInt(rateMatch[1], 10) : 24000;
+      const sampleRate = Number.isFinite(parsedRate) && parsedRate >= 8000 ? parsedRate : 24000;
+      const wav = isRiffWav ? raw : pcmToWav(raw, sampleRate);
+      if (useCache) writeCachedTts(cacheKey, wav);
+      return wav;
+    } catch (e) {
+      if (e instanceof GeminiKeyError) throw e;
+      lastErr = e;
+    }
+  }
+
+  if (busy && !options?.retried) {
+    await new Promise((r) => setTimeout(r, 750));
+    return geminiSpeak(key, trimmed, voice, { useCache, retried: true });
+  }
+  if (busy) throw new GeminiBusyError(busy);
+  throw lastErr instanceof Error ? lastErr : new Error('tts_failed');
+}
 
 function pcmToWav(pcm: Uint8Array, rate: number): Uint8Array {
   const out = new Uint8Array(44 + pcm.length);

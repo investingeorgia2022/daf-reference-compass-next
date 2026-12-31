@@ -31,6 +31,7 @@ import {
   RefreshCw,
   Send,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   Trophy,
@@ -65,12 +66,21 @@ import {
   type ChavrutaVoiceName,
 } from './chavrutaTypes';
 import { RabbiAvatarStage } from './RabbiAvatarStage';
+import { SmartKacunaEmbeddedStage } from './SmartKacunaEmbeddedStage';
 import {
   readStoredAvatarMode,
   writeStoredAvatarMode,
   type AvatarMode,
 } from './avatarTypes';
 import { useAvatarSync } from './useAvatarSync';
+import {
+  KACUNA_ANALYSIS_RESULT_EVENT,
+  KACUNA_ASK_EVENT,
+  KACUNA_EMBEDDED_MIC_STATE_EVENT,
+  KACUNA_EMBEDDED_MIC_TOGGLE_EVENT,
+  type KacunaAnalysisBroadcastPayload,
+  type KacunaAskEventDetail,
+} from '../../talmud/utils/kacunaBridge';
 import {
   clearRabbiCache,
   downloadRabbiAssetsOffline,
@@ -333,6 +343,12 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   });
   const [avatarMode, setAvatarMode] = useState<AvatarMode>(() => readStoredAvatarMode());
   const [avatarFallbackNotice, setAvatarFallbackNotice] = useState<string | null>(null);
+  const [kacunaSessionActive, setKacunaSessionActive] = useState(false);
+  const [kacunaSpeaking, setKacunaSpeaking] = useState(false);
+  const [kacunaMicActive, setKacunaMicActive] = useState(false);
+  const [kacunaTranscript, setKacunaTranscript] = useState<
+    Array<{ id: string; role: 'user' | 'rabbi'; text: string }>
+  >([]);
   const [cacheStatus, setCacheStatus] = useState<RabbiCacheStatus>({
     supported: true,
     cachedCount: 0,
@@ -967,21 +983,96 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
 
   const isDriverConnected =
     live.connectionStatus === 'connected' || live.connectionStatus === 'go_away';
+  const isKacunaMode = avatarMode === 'kacuna';
+  const kacunaLang: 'ka' | 'he' | 'en' =
+    activeLang === 'he' ? 'he' : activeLang === 'en' ? 'en' : 'ka';
   const avatarSync = useAvatarSync({
     state: live.rabbiState,
     isLive: isDriverConnected,
-    active: open,
-    mode: avatarMode,
+    active: open && !isKacunaMode,
+    mode: avatarMode === 'kacuna' ? '2d' : avatarMode,
     subscribeAudioLevel: live.subscribeAudioLevel,
     subscribeBargeIn: live.subscribeBargeIn,
     subscribeAnalyser: live.subscribeAnalyser,
   });
 
-  const handleSelectAvatarMode = useCallback((next: AvatarMode) => {
-    setAvatarFallbackNotice(null);
-    setAvatarMode(next);
-    writeStoredAvatarMode(next);
-  }, []);
+  const handleSelectAvatarMode = useCallback(
+    (next: AvatarMode) => {
+      setAvatarFallbackNotice(null);
+      if (next === 'kacuna') {
+        if (
+          live.connectionStatus !== 'disconnected' &&
+          live.connectionStatus !== 'idle_timeout'
+        ) {
+          void live.disconnect();
+        }
+        setKacunaSessionActive(true);
+      } else if (avatarMode === 'kacuna') {
+        setKacunaSessionActive(false);
+        setKacunaSpeaking(false);
+        setKacunaMicActive(false);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('talmud-kacuna-stop-audio'));
+          window.dispatchEvent(new CustomEvent('talmud-kacuna-genie-close'));
+        }
+      }
+      setAvatarMode(next);
+      writeStoredAvatarMode(next);
+    },
+    [avatarMode, live.connectionStatus, live.disconnect]
+  );
+
+  // Disconnect Gemini Live whenever Kacuna owns Chavruta Live, and silence Kacuna when panel closes
+  useEffect(() => {
+    if (!open) {
+      setKacunaSessionActive(false);
+      setKacunaSpeaking(false);
+      setKacunaMicActive(false);
+      return;
+    }
+    if (isKacunaMode && isDriverConnected) {
+      void live.disconnect();
+    }
+  }, [open, isKacunaMode, isDriverConnected, live.disconnect]);
+
+  // Mirror Smart Kacuna speaking state, mic state, and Q&A turns into Chavruta Live chrome/transcript
+  useEffect(() => {
+    if (!open || !isKacunaMode || typeof window === 'undefined') return;
+
+    const onSpeakingState = (event: Event) => {
+      const speaking = Boolean((event as CustomEvent<{ speaking?: boolean }>).detail?.speaking);
+      setKacunaSpeaking(speaking);
+    };
+    const onMicState = (event: Event) => {
+      const listening = Boolean((event as CustomEvent<{ listening?: boolean }>).detail?.listening);
+      setKacunaMicActive(listening);
+    };
+    const onAnalysisResult = (event: Event) => {
+      const payload = (event as CustomEvent<KacunaAnalysisBroadcastPayload>).detail;
+      if (!payload || !payload.answerKa) return;
+      if (payload.origin !== 'chavruta') return;
+      const now = Date.now();
+      setKacunaTranscript((prev) => {
+        const next = [...prev];
+        const q = payload.question?.trim();
+        const last = next[next.length - 1];
+        if (q && (!last || last.role !== 'user' || last.text !== q)) {
+          next.push({ id: `ku-${now}`, role: 'user', text: q });
+        }
+        next.push({ id: `kr-${now}`, role: 'rabbi', text: payload.answerKa.trim() });
+        return next.slice(-40);
+      });
+    };
+
+    window.addEventListener('talmud-kacuna-speaking-state', onSpeakingState);
+    window.addEventListener(KACUNA_EMBEDDED_MIC_STATE_EVENT, onMicState);
+    window.addEventListener(KACUNA_ANALYSIS_RESULT_EVENT, onAnalysisResult);
+    return () => {
+      window.removeEventListener('talmud-kacuna-speaking-state', onSpeakingState);
+      window.removeEventListener(KACUNA_EMBEDDED_MIC_STATE_EVENT, onMicState);
+      window.removeEventListener(KACUNA_ANALYSIS_RESULT_EVENT, onAnalysisResult);
+    };
+  }, [open, isKacunaMode]);
 
   const handle3DUnavailable = useCallback((reason: string) => {
     setAvatarMode('2d');
@@ -1238,6 +1329,10 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   const isConnected =
     live.connectionStatus === 'connected' || live.connectionStatus === 'go_away';
   const isBusyConnecting = live.connectionStatus === 'connecting';
+  const effectiveConnected = isKacunaMode ? kacunaSessionActive : isConnected;
+  const effectiveBusyConnecting = isKacunaMode ? false : isBusyConnecting;
+  const effectiveMicActive = isKacunaMode ? kacunaMicActive : live.isMicActive;
+  const effectiveSpeaking = isKacunaMode ? kacunaSpeaking : live.isRabbiSpeaking;
 
   const handleCopyCompanion = async () => {
     try {
@@ -1264,6 +1359,18 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
     const text = draftText.trim();
     if (!text) return;
     setDraftText('');
+    if (isKacunaMode) {
+      setKacunaSessionActive(true);
+      setKacunaTranscript((prev) =>
+        [...prev, { id: `ku-${Date.now()}`, role: 'user' as const, text }].slice(-40)
+      );
+      window.dispatchEvent(
+        new CustomEvent<KacunaAskEventDetail>(KACUNA_ASK_EVENT, {
+          detail: { question: text, origin: 'chavruta', playInstantAck: true },
+        })
+      );
+      return;
+    }
     const ok = await live.sendTextMessage(text);
     if (!ok) {
       setDraftText(text);
@@ -1315,6 +1422,19 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   };
 
   const handleStudyPassage = async () => {
+    if (isKacunaMode) {
+      const prompt = `ღრმად გაანალიზე მიმდინარე დაფი ${passageContext.folioLabel}: სუგიას აგებულება, გეონიმ, რიშონიმ, ახარონიმ და ახარონე ახარონიმი.`;
+      setKacunaSessionActive(true);
+      setKacunaTranscript((prev) =>
+        [...prev, { id: `ku-${Date.now()}`, role: 'user' as const, text: prompt }].slice(-40)
+      );
+      window.dispatchEvent(
+        new CustomEvent<KacunaAskEventDetail>(KACUNA_ASK_EVENT, {
+          detail: { question: prompt, origin: 'chavruta', playInstantAck: true },
+        })
+      );
+      return;
+    }
     await live.studyPassage(passageContext);
   };
 
@@ -1330,11 +1450,48 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
   };
 
   const handleConnectClick = async () => {
+    if (isKacunaMode) {
+      setKacunaSessionActive((prev) => {
+        const next = !prev;
+        if (!next && typeof window !== 'undefined') {
+          setKacunaSpeaking(false);
+          setKacunaMicActive(false);
+          window.dispatchEvent(new CustomEvent('talmud-kacuna-stop-audio'));
+        }
+        return next;
+      });
+      return;
+    }
     if (isConnected) {
       await live.disconnect();
     } else {
       await live.connect();
     }
+  };
+
+  const handleInterruptAction = () => {
+    if (isKacunaMode) {
+      setKacunaSpeaking(false);
+      window.dispatchEvent(
+        new CustomEvent('talmud-kacuna-barge-in', {
+          detail: { text: '', isFinal: false, origin: 'chavruta' },
+        })
+      );
+      return;
+    }
+    live.interruptRabbi();
+  };
+
+  const handleMicToggleAction = () => {
+    if (isKacunaMode) {
+      if (!kacunaSessionActive) {
+        setKacunaSessionActive(true);
+        return;
+      }
+      window.dispatchEvent(new CustomEvent(KACUNA_EMBEDDED_MIC_TOGGLE_EVENT));
+      return;
+    }
+    void live.toggleMic();
   };
 
   const hasPassageLine = Boolean(
@@ -1380,45 +1537,47 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       <button
         type="button"
         onClick={() => void handleConnectClick()}
-        disabled={isBusyConnecting}
-        aria-label={isConnected ? 'End' : 'Start'}
-        title={isConnected ? 'End live session' : 'Start live session'}
+        disabled={effectiveBusyConnecting}
+        aria-label={effectiveConnected ? 'End' : 'Start'}
+        title={effectiveConnected ? 'End live session' : 'Start live session'}
         className={`${railSlotBase} ${railIconSize} ${
-          isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
+          effectiveConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
         }`}
       >
-        {isConnected ? (
+        {effectiveConnected ? (
           <PhoneOff className="h-5 w-5 shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]" />
         ) : (
           <Phone className="h-5 w-5 shrink-0 fill-white text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]" />
         )}
-        <span className="sr-only">{isConnected ? 'End' : isBusyConnecting ? 'Connecting' : 'Start'}</span>
+        <span className="sr-only">
+          {effectiveConnected ? 'End' : effectiveBusyConnecting ? 'Connecting' : 'Start'}
+        </span>
       </button>
 
       {/* Row 2 Left: Mic */}
       <button
         type="button"
-        onClick={() => void live.toggleMic()}
-        aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-        aria-pressed={live.isMicActive}
-        title={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-        className={`${railSlotBase} ${railIconSize} ${live.isMicActive ? railActive : railNeutral}`}
+        onClick={handleMicToggleAction}
+        aria-label={effectiveMicActive ? 'Mute microphone' : 'Unmute microphone'}
+        aria-pressed={effectiveMicActive}
+        title={effectiveMicActive ? 'Mute microphone' : 'Unmute microphone'}
+        className={`${railSlotBase} ${railIconSize} ${effectiveMicActive ? railActive : railNeutral}`}
       >
-        {live.isMicActive ? (
+        {effectiveMicActive ? (
           <Mic className="h-5 w-5 shrink-0 text-[#ffe08a]" />
         ) : (
           <MicOff className="h-5 w-5 shrink-0 text-[#f5f3ec]" />
         )}
-        <span className="sr-only">{live.isMicActive ? 'Mute' : 'Mic'}</span>
+        <span className="sr-only">{effectiveMicActive ? 'Mute' : 'Mic'}</span>
       </button>
 
       {/* Row 3 Left: Stop (solid warm gold square) */}
       <button
         type="button"
-        onClick={live.interruptRabbi}
-        disabled={!live.isRabbiSpeaking}
-        aria-label="Interrupt Rabbi Avraham"
-        title="Stop / Interrupt Rabbi Avraham"
+        onClick={handleInterruptAction}
+        disabled={!effectiveSpeaking}
+        aria-label={isKacunaMode ? 'Interrupt Smart Kacuna' : 'Interrupt Rabbi Avraham'}
+        title={isKacunaMode ? 'Stop / Interrupt Smart Kacuna' : 'Stop / Interrupt Rabbi Avraham'}
         className={`${railSlotBase} ${railIconSize} ${railNeutral}`}
       >
         <Square className="h-3.5 w-3.5 shrink-0 rounded-[2px] fill-[#ffe29e] text-[#ffe29e] drop-shadow-[0_0_8px_rgba(255,214,120,0.45)]" />
@@ -1660,13 +1819,13 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       <button
         type="button"
         onClick={() => void handleConnectClick()}
-        disabled={isBusyConnecting}
-        aria-label={isConnected ? 'End' : 'Start'}
+        disabled={effectiveBusyConnecting}
+        aria-label={effectiveConnected ? 'End' : 'Start'}
         className={`chavruta-medallion !w-auto !flex-row h-9 gap-1.5 px-3.5 text-xs font-bold whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55 ${
-          isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
+          effectiveConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
         }`}
       >
-        {isConnected ? (
+        {effectiveConnected ? (
           <>
             <PhoneOff className="h-3.5 w-3.5 shrink-0" />
             <span>End</span>
@@ -1674,16 +1833,16 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
         ) : (
           <>
             <Phone className="h-3.5 w-3.5 shrink-0 fill-white text-white" />
-            <span>{isBusyConnecting ? '…' : 'Start'}</span>
+            <span>{effectiveBusyConnecting ? '…' : 'Start'}</span>
           </>
         )}
       </button>
 
       <button
         type="button"
-        onClick={live.interruptRabbi}
-        disabled={!live.isRabbiSpeaking}
-        aria-label="Interrupt Rabbi Avraham"
+        onClick={handleInterruptAction}
+        disabled={!effectiveSpeaking}
+        aria-label={isKacunaMode ? 'Interrupt Smart Kacuna' : 'Interrupt Rabbi Avraham'}
         className="chavruta-medallion chavruta-medallion-gold-edge !w-auto !flex-row h-9 gap-1.5 px-3.5 text-xs font-bold whitespace-nowrap text-[#ffeaad] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55"
       >
         <Square className="h-3 w-3 shrink-0 rounded-[2px] fill-[#ffe29e] text-[#ffe29e]" />
@@ -1692,14 +1851,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
 
       <button
         type="button"
-        onClick={() => void live.toggleMic()}
-        aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-        aria-pressed={live.isMicActive}
+        onClick={handleMicToggleAction}
+        aria-label={effectiveMicActive ? 'Mute microphone' : 'Unmute microphone'}
+        aria-pressed={effectiveMicActive}
         className={`chavruta-medallion !w-auto !flex-row h-9 gap-1.5 px-3.5 text-xs font-bold whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
-          live.isMicActive ? 'chavruta-medallion-gold' : ''
+          effectiveMicActive ? 'chavruta-medallion-gold' : ''
         }`}
       >
-        {live.isMicActive ? (
+        {effectiveMicActive ? (
           <>
             <Mic className="h-3.5 w-3.5 shrink-0 text-[#ffe08a]" />
             <span>Live</span>
@@ -1736,10 +1895,10 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
       <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-200/15">
         <span className="text-[11px] font-bold text-[#f3cb77]">Session Transcript</span>
         <div className="flex items-center gap-2">
-          {live.transcript.length > 0 && (
+          {(isKacunaMode ? kacunaTranscript.length : live.transcript.length) > 0 && (
             <button
               type="button"
-              onClick={live.clearTranscript}
+              onClick={isKacunaMode ? () => setKacunaTranscript([]) : live.clearTranscript}
               className="text-[10px] font-semibold text-amber-100/60 hover:text-amber-100 cursor-pointer"
             >
               Clear
@@ -1755,12 +1914,12 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           </button>
         </div>
       </div>
-      {live.transcript.length === 0 ? (
+      {(isKacunaMode ? kacunaTranscript : live.transcript).length === 0 ? (
         <p className="py-2 text-center text-[11px] text-amber-100/55">
           Spoken and typed turns will appear here live.
         </p>
       ) : (
-        live.transcript.map((entry) => (
+        (isKacunaMode ? kacunaTranscript : live.transcript).map((entry) => (
           <div
             key={entry.id}
             className={`rounded-lg px-2 py-1 text-xs leading-snug ${
@@ -1773,7 +1932,9 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           >
             <div className="mb-0.5 text-[9.5px] font-bold uppercase tracking-wider opacity-65">
               {entry.role === 'rabbi'
-                ? 'Rabbi Avraham'
+                ? isKacunaMode
+                  ? 'ჭკვიანი კაცუნა'
+                  : 'Rabbi Avraham'
                 : entry.role === 'user'
                   ? 'You'
                   : 'Context'}
@@ -1840,18 +2001,30 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           value={draftText}
           onChange={(e) => setDraftText(e.target.value)}
           placeholder={
-            activeLang === 'he'
-              ? 'שאלו את הרב אברהם בעברית, גאורגית או אנגלית…'
-              : activeLang === 'en'
-                ? 'Ask Rabbi Avraham in Hebrew, English, or Georgian…'
-                : 'ჰკითხეთ რაბი ავრაჰამს ქართულად ან ებრაულად…'
+            isKacunaMode
+              ? activeLang === 'he'
+                ? 'שאלו את חכם קצונה בעברית, גאורגית או אנגלית…'
+                : activeLang === 'en'
+                  ? 'Ask Smart Kacuna anything…'
+                  : 'ჰკითხეთ ჭკვიან კაცუნას ნებისმიერი რამ…'
+              : activeLang === 'he'
+                ? 'שאלו את הרב אברהם בעברית, גאורגית או אנגלית…'
+                : activeLang === 'en'
+                  ? 'Ask Rabbi Avraham in Hebrew, English, or Georgian…'
+                  : 'ჰკითხეთ რაბი ავრაჰამს ქართულად ან ებრაულად…'
           }
           aria-label={
-            activeLang === 'he'
-              ? 'הודעה לרב אברהם'
-              : activeLang === 'en'
-                ? 'Message Rabbi Avraham'
-                : 'შეტყობინება რაბი ავრაჰამს'
+            isKacunaMode
+              ? activeLang === 'he'
+                ? 'הודעה לחכם קצונה'
+                : activeLang === 'en'
+                  ? 'Message Smart Kacuna'
+                  : 'შეტყობინება ჭკვიან კაცუნას'
+              : activeLang === 'he'
+                ? 'הודעה לרב אברהם'
+                : activeLang === 'en'
+                  ? 'Message Rabbi Avraham'
+                  : 'შეტყობინება რაბი ავრაჰამს'
           }
           className="min-h-[34px] flex-1 min-w-0 rounded-full border border-amber-300/30 bg-[#060a14]/95 px-3 text-xs text-amber-50 placeholder:text-amber-100/45 focus:border-[#f3cb77]/75 focus:outline-none"
         />
@@ -2025,6 +2198,25 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
+              data-testid="chavruta-quick-kacuna-btn"
+              onClick={() => handleSelectAvatarMode(isKacunaMode ? '2d' : 'kacuna')}
+              aria-pressed={isKacunaMode}
+              title={
+                isKacunaMode
+                  ? 'რაბი ავრაჰამზე დაბრუნება'
+                  : 'ჭკვიანი კაცუნას ჩართვა ხავრუთა ლაივში'
+              }
+              className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                isKacunaMode
+                  ? 'border-emerald-400/75 bg-emerald-500/25 text-emerald-100'
+                  : 'border-[#D4A44A]/55 bg-[#111319]/95 text-[#F5E6BE] hover:brightness-115'
+              }`}
+            >
+              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{activeLang === 'he' ? 'קצונה' : activeLang === 'en' ? 'Kacuna' : 'კაცუნა'}</span>
+            </button>
+            <button
+              type="button"
               data-testid="chavruta-open-full-sefaria-btn"
               onClick={handleOpenFullSefaria}
               aria-label="სეფარია"
@@ -2084,7 +2276,14 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
           style={{ contain: 'layout style paint', isolation: 'isolate' }}
           className="relative flex min-h-0 flex-1 flex-col p-1.5"
         >
-          {avatarMode === '3d' ? (
+          {isKacunaMode ? (
+            <SmartKacunaEmbeddedStage
+              active={open && isKacunaMode}
+              sessionRunning={kacunaSessionActive}
+              compact={true}
+              lang={kacunaLang}
+            />
+          ) : avatarMode === '3d' ? (
             <Avatar3DErrorBoundary
               onError={handle3DUnavailable}
               fallback={
@@ -2163,24 +2362,24 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             <button
               type="button"
               onClick={() => void handleConnectClick()}
-              disabled={isBusyConnecting}
-              aria-label={isConnected ? 'End' : 'Start'}
+              disabled={effectiveBusyConnecting}
+              aria-label={effectiveConnected ? 'End' : 'Start'}
               className={`chavruta-medallion !flex-row h-8 gap-1 px-1.5 text-[10.5px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55 ${
-                isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
+                effectiveConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
               }`}
             >
-              {isConnected ? (
+              {effectiveConnected ? (
                 <PhoneOff className="h-3 w-3 shrink-0" />
               ) : (
                 <Phone className="h-3 w-3 shrink-0 fill-white text-white" />
               )}
-              {!isFloatChromeCompact && <span>{isConnected ? 'End' : 'Start'}</span>}
+              {!isFloatChromeCompact && <span>{effectiveConnected ? 'End' : 'Start'}</span>}
             </button>
             <button
               type="button"
-              onClick={live.interruptRabbi}
-              disabled={!live.isRabbiSpeaking}
-              aria-label="Interrupt Rabbi Avraham"
+              onClick={handleInterruptAction}
+              disabled={!effectiveSpeaking}
+              aria-label={isKacunaMode ? 'Interrupt Smart Kacuna' : 'Interrupt Rabbi Avraham'}
               className="chavruta-medallion chavruta-medallion-gold-edge !flex-row h-8 gap-1 px-1.5 text-[10.5px] font-bold text-[#ffeaad] disabled:opacity-55 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85"
             >
               <Square className="h-2.5 w-2.5 shrink-0 rounded-[1.5px] fill-[#ffe29e] text-[#ffe29e]" />
@@ -2188,19 +2387,19 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => void live.toggleMic()}
-              aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-              aria-pressed={live.isMicActive}
+              onClick={handleMicToggleAction}
+              aria-label={effectiveMicActive ? 'Mute microphone' : 'Unmute microphone'}
+              aria-pressed={effectiveMicActive}
               className={`chavruta-medallion !flex-row h-8 gap-1 px-1.5 text-[10.5px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
-                live.isMicActive ? 'chavruta-medallion-gold' : ''
+                effectiveMicActive ? 'chavruta-medallion-gold' : ''
               }`}
             >
-              {live.isMicActive ? (
+              {effectiveMicActive ? (
                 <Mic className="h-3 w-3 shrink-0 text-[#ffe08a]" />
               ) : (
                 <MicOff className="h-3 w-3 shrink-0 text-[#f5f3ec]" />
               )}
-              {!isFloatChromeCompact && <span>{live.isMicActive ? 'Live' : 'Mic'}</span>}
+              {!isFloatChromeCompact && <span>{effectiveMicActive ? 'Live' : 'Mic'}</span>}
             </button>
             <button
               type="button"
@@ -2544,6 +2743,25 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               <>
                 <button
                   type="button"
+                  data-testid="chavruta-quick-kacuna-btn"
+                  onClick={() => handleSelectAvatarMode(isKacunaMode ? '2d' : 'kacuna')}
+                  aria-pressed={isKacunaMode}
+                  title={
+                    isKacunaMode
+                      ? 'რაბი ავრაჰამზე დაბრუნება'
+                      : 'ჭკვიანი კაცუნას ჩართვა ხავრუთა ლაივში'
+                  }
+                  className={`mr-1.5 inline-flex h-[30px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/80 ${
+                    isKacunaMode
+                      ? 'border-emerald-400/75 bg-emerald-500/25 text-emerald-100'
+                      : 'border-[#D4A44A]/60 bg-[#111319]/95 text-[#F5E6BE] hover:brightness-115'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{activeLang === 'he' ? 'קצונה' : activeLang === 'en' ? 'Kacuna' : 'კაცუნა'}</span>
+                </button>
+                <button
+                  type="button"
                   data-testid="chavruta-open-full-sefaria-btn"
                   onClick={handleOpenFullSefaria}
                   aria-label="სეფარია"
@@ -2733,8 +2951,16 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               <span className="px-1.5 text-[10px] font-semibold text-amber-100/70">
                 {activeLang === 'he' ? 'דמות' : activeLang === 'en' ? 'Avatar' : 'ავატარი'}
               </span>
-              {(['2d', '3d'] as const).map((option) => {
+              {(['2d', '3d', 'kacuna'] as const).map((option) => {
                 const selected = avatarMode === option;
+                const label =
+                  option === 'kacuna'
+                    ? activeLang === 'he'
+                      ? 'קצונה'
+                      : activeLang === 'en'
+                        ? 'Kacuna'
+                        : 'კაცუნა'
+                    : option.toUpperCase();
                 return (
                   <button
                     key={option}
@@ -2742,13 +2968,15 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                     data-testid={`chavruta-avatar-mode-${option}`}
                     aria-pressed={selected}
                     onClick={() => handleSelectAvatarMode(option)}
-                    className={`h-6 rounded-md px-2 text-[10px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+                    className={`h-6 rounded-md px-2 text-[10px] font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
                       selected
-                        ? 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
+                        ? option === 'kacuna'
+                          ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/55'
+                          : 'bg-amber-400/25 text-amber-100 border border-amber-300/45'
                         : 'text-amber-100/60 hover:text-amber-100 border border-transparent'
                     }`}
                   >
-                    {option.toUpperCase()}
+                    {label}
                   </button>
                 );
               })}
@@ -2974,6 +3202,35 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
             })()}
           </div>
           <ChavrutaActionRail isRtl={activeLang === 'he'} ariaLabel="Chavruta quick actions">
+            <button
+              type="button"
+              data-testid="chavruta-rail-kacuna-btn"
+              aria-pressed={isKacunaMode}
+              title={
+                isKacunaMode
+                  ? activeLang === 'he'
+                    ? 'חזרה לרב אברהם'
+                    : activeLang === 'en'
+                      ? 'Return to Rabbi Avraham'
+                      : 'რაბი ავრაჰამზე დაბრუნება'
+                  : activeLang === 'he'
+                    ? 'הפעלת חכם קצונה בחברותא לייב'
+                    : activeLang === 'en'
+                      ? 'Switch to Smart Kacuna in Chavruta Live'
+                      : 'ჭკვიანი კაცუნას ჩართვა ხავრუთა ლაივში'
+              }
+              onClick={() => handleSelectAvatarMode(isKacunaMode ? '2d' : 'kacuna')}
+              className={`chavruta-medallion-chip text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f3cb77] ${
+                isKacunaMode ? 'chavruta-medallion-chip-gold ring-1 ring-emerald-400/60' : ''
+              }`}
+            >
+              <Sparkles
+                className={`h-3 w-3 shrink-0 ${isKacunaMode ? 'text-emerald-300' : 'text-amber-300'}`}
+              />
+              <span>
+                {activeLang === 'he' ? 'קצונה' : activeLang === 'en' ? 'Kacuna' : 'კაცუნა'}
+              </span>
+            </button>
             <button
               type="button"
               data-testid="chavruta-context-btn"
@@ -3328,7 +3585,18 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
                   compactMobileSplit ? 'min-h-0' : 'min-h-[340px]'
                 }`}
               >
-                {avatarMode === '3d' ? (
+                {isKacunaMode ? (
+                  <SmartKacunaEmbeddedStage
+                    active={open && isKacunaMode}
+                    sessionRunning={kacunaSessionActive}
+                    compact={!isWide}
+                    lang={kacunaLang}
+                    onStageClick={
+                      stageFullscreen ? () => setIsStageHovered((v) => !v) : undefined
+                    }
+                    expandOverlay={stageFullscreen ? expandedFloatingDockEl : undefined}
+                  />
+                ) : avatarMode === '3d' ? (
                   <Avatar3DErrorBoundary
                     onError={handle3DUnavailable}
                     fallback={
@@ -3653,24 +3921,24 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleConnectClick()}
-                disabled={isBusyConnecting}
-                aria-label={isConnected ? 'End' : 'Start'}
+                disabled={effectiveBusyConnecting}
+                aria-label={effectiveConnected ? 'End' : 'Start'}
                 className={`chavruta-medallion !flex-row h-9 gap-1 px-1.5 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 disabled:opacity-55 ${
-                  isConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
+                  effectiveConnected ? 'chavruta-medallion-crimson' : 'chavruta-medallion-emerald'
                 }`}
               >
-                {isConnected ? (
+                {effectiveConnected ? (
                   <PhoneOff className="h-3.5 w-3.5 shrink-0" />
                 ) : (
                   <Phone className="h-3.5 w-3.5 shrink-0 fill-white text-white" />
                 )}
-                <span>{isConnected ? 'End' : 'Start'}</span>
+                <span>{effectiveConnected ? 'End' : 'Start'}</span>
               </button>
               <button
                 type="button"
-                onClick={live.interruptRabbi}
-                disabled={!live.isRabbiSpeaking}
-                aria-label="Interrupt Rabbi Avraham"
+                onClick={handleInterruptAction}
+                disabled={!effectiveSpeaking}
+                aria-label={isKacunaMode ? 'Interrupt Smart Kacuna' : 'Interrupt Rabbi Avraham'}
                 className="chavruta-medallion chavruta-medallion-gold-edge !flex-row h-9 gap-1 px-1.5 text-[11px] font-bold text-[#ffeaad] disabled:opacity-55 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85"
               >
                 <Square className="h-3 w-3 shrink-0 rounded-[1.5px] fill-[#ffe29e] text-[#ffe29e]" />
@@ -3678,19 +3946,19 @@ export const ChavrutaPanel: React.FC<ChavrutaPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => void live.toggleMic()}
-                aria-label={live.isMicActive ? 'Mute microphone' : 'Unmute microphone'}
-                aria-pressed={live.isMicActive}
+                onClick={handleMicToggleAction}
+                aria-label={effectiveMicActive ? 'Mute microphone' : 'Unmute microphone'}
+                aria-pressed={effectiveMicActive}
                 className={`chavruta-medallion !flex-row h-9 gap-1 px-1.5 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffe29e]/85 ${
-                  live.isMicActive ? 'chavruta-medallion-gold' : ''
+                  effectiveMicActive ? 'chavruta-medallion-gold' : ''
                 }`}
               >
-                {live.isMicActive ? (
+                {effectiveMicActive ? (
                   <Mic className="h-3.5 w-3.5 shrink-0 text-[#ffe08a]" />
                 ) : (
                   <MicOff className="h-3.5 w-3.5 shrink-0 text-[#f5f3ec]" />
                 )}
-                <span>{live.isMicActive ? 'Live' : 'Mic'}</span>
+                <span>{effectiveMicActive ? 'Live' : 'Mic'}</span>
               </button>
               <button
                 type="button"

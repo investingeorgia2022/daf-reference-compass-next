@@ -2,6 +2,11 @@
 import { installGeminiFetchHeaders } from './utils/geminiSettings';
 installGeminiFetchHeaders();
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+const SmartKacunaGeniePrototype = React.lazy(() =>
+  import('./components/SmartKacunaGeniePrototype').then((module) => ({
+    default: module.SmartKacunaGeniePrototype,
+  }))
+);
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { loadAppSettings, readPreference, writePreference } from './utils/appPreferences';
 import {
@@ -692,6 +697,35 @@ const searchResultItemVariants: Variants = {
 };
 
 export function App() {
+  const [isGenieMounted, setIsGenieMounted] = useState(false);
+  const [genieOpenOnMount, setGenieOpenOnMount] = useState(false);
+  const isGenieMountedRef = useRef(false);
+  isGenieMountedRef.current = isGenieMounted;
+
+  // Warm-preload the genie bundle so the opening animation appears immediately on the first tap.
+  useEffect(() => {
+    if (isGenieMounted) return;
+    const timer = window.setTimeout(() => {
+      void import('./components/SmartKacunaGeniePrototype');
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [isGenieMounted]);
+
+  // Allow the main 3D orbs Kacuna orb button to launch/toggle the miniature genie above itself.
+  useEffect(() => {
+    const handleRequestGenie = () => {
+      if (!isGenieMountedRef.current) {
+        setGenieOpenOnMount(true);
+        setIsGenieMounted(true);
+        window.dispatchEvent(new CustomEvent('talmud-kacuna-genie-open'));
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna-genie'));
+    };
+    window.addEventListener('talmud-request-kacuna-genie', handleRequestGenie);
+    return () => window.removeEventListener('talmud-request-kacuna-genie', handleRequestGenie);
+  }, []);
+
   const [theme, setTheme] = useState<AppTheme>(() => {
     const saved = readPreference('talmud_theme_3d');
     return (saved as AppTheme) || 'sanctuary-3d';
@@ -6493,6 +6527,32 @@ export function App() {
         onlineCount={onlineCount}
         enableAutoSpeak={settings.enableKacunaAutoSpeak ?? false}
         onToggleAutoSpeak={handleToggleKacunaAutoSpeak}
+        activeDafContext={
+          currentTractate && selectedDafId
+            ? {
+                tractateId: currentTractate.id,
+                tractateKa: currentTractate.nameKa,
+                tractateHe: currentTractate.nameHe,
+                dafId: selectedDafId,
+                excerpt: [
+                  ...(dafData.mishnah || []).slice(0, 2).map((s) => s.hebrew || s.hebrewText || ''),
+                  ...(dafData.gemara || []).slice(0, 4).map((s) => s.hebrew || s.hebrewText || ''),
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+                  .slice(0, 1500),
+              }
+            : undefined
+        }
+        onFocusSource={(src) => {
+          setIsGlobeOpen(false);
+          handleNavigateFromVoiceOrAi(
+            src.tractateId || currentTractate.id,
+            src.dafId || selectedDafId || '2a',
+            src.section || 'daf-section-gemara',
+            src.quoteHe || undefined
+          );
+        }}
       />
 
       {/* AUTH / ONLINE USERS, STUDY DEDICATION, AND FINANCE/ALIYOT MODALS */}
@@ -7854,7 +7914,17 @@ export function App() {
                 }
                 aria-label="AI ასისტენტი"
                 title="AI ასისტენტი"
-                onClick={() => window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna'))}
+                onClick={() => {
+                  if (!isGenieMounted) {
+                    setGenieOpenOnMount(true);
+                    setIsGenieMounted(true);
+                    // Dispatch inside the direct user tap gesture so mobile unlocks audio
+                    // and starts "გისმენთ" in parallel with the opening animation.
+                    window.dispatchEvent(new CustomEvent('talmud-kacuna-genie-open'));
+                    return;
+                  }
+                  window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna-genie'));
+                }}
                 onTouchStart={() => {
                   if (isCollapsedDockVisible && collapsedDockElRefs.current[0]) {
                     lastCollapsedOpacitiesRef.current[0] = 1;
@@ -9920,6 +9990,12 @@ export function App() {
 
       {/* SUBTLE CELEBRATORY CONFETTI ANIMATION WHEN A DAF IS MARKED COMPLETED */}
       <DafCompletionConfetti />
+      {/* Load the isolated genie chunk only after the user opens the assistant. */}
+      {isGenieMounted ? (
+        <React.Suspense fallback={null}>
+          <SmartKacunaGeniePrototype openOnMount={genieOpenOnMount} orbsMode={isGlobeOpen} />
+        </React.Suspense>
+      ) : null}
 
       {/* FULL SHAS-WIDE TEXT SEARCH MODAL (MISHNAH · GEMARA · RASHI · TOSAFOT) */}
       <ShasSearchModal

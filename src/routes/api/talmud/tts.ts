@@ -253,16 +253,29 @@ export const Route = createFileRoute("/api/talmud/tts")({
           if (resolved.source === "none") return Response.json({ error: "no_key" }, { status: 503 });
           const text = str(b["text"], 1200).trim();
           if (!text) return Response.json({ error: "no_text" }, { status: 400 });
+          const rawVoice = str(b["voice"], 24).trim();
+          const voice = ALLOWED_VOICES.has(rawVoice) ? rawVoice : "Iapetus";
           try {
-            const wav = await geminiSpeak(resolved.apiKey, text);
+            const wav = await geminiSpeak(resolved.apiKey, text, voice, {
+              useCache: resolved.source === "system",
+            });
             const buf = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer;
             return new Response(buf, {
-              headers: { "content-type": "audio/wav", "cache-control": "no-store" },
+              headers: {
+                "content-type": "audio/wav",
+                "cache-control": resolved.source === "system" ? "private, max-age=1800" : "no-store",
+              },
             });
           } catch (e) {
             if (isByok) {
               const mapped = byokErrorResponse(e);
               if (mapped) return mapped;
+            }
+            if (e instanceof GeminiBusyError) {
+              return Response.json(
+                { error: "tts_rate_limit" },
+                { status: 429, headers: { "Retry-After": "15" } },
+              );
             }
             console.warn("[tts] Gemini speech unavailable:", e instanceof Error ? e.name : "unknown_error");
             return Response.json({ error: "tts_unavailable" }, { status: 424 });
@@ -285,7 +298,7 @@ export const Route = createFileRoute("/api/talmud/tts")({
         const rawLang = str(b["lang"], 8).toLowerCase();
         const lang = rawLang === "he" || rawLang === "en" ? rawLang : "ka";
         const rawVoice = str(b["voice"], 24).trim();
-        const voice = ALLOWED_VOICES.has(rawVoice) ? rawVoice : "Kore";
+        const voice = ALLOWED_VOICES.has(rawVoice) ? rawVoice : "Iapetus";
         const quality = str(b["quality"], 16) === "hd" ? "hd" : "standard";
 
         try {
