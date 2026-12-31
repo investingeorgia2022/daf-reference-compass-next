@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   buildFullAnalysisSpeechText,
+  doesDiscussionRelateToActiveScreen,
   getLiveAckPhrase,
   isDirectVoiceModeCommand,
   isInterruptCue,
+  isKacunaPromptEcho,
   isLikelyEcho,
   isShortKacunaCommand,
   parseKacunaVoiceCommand,
@@ -156,6 +158,62 @@ describe("kacunaVoiceCommands", () => {
     expect(isInterruptCue("მოიცა, არ გეთანხმები")).toBe(true);
     expect(isInterruptCue("უფრო ღრმად ამიხსენი")).toBe(true);
     expect(isInterruptCue("მშვენიერი ამინდია დღეს")).toBe(false);
+  });
+
+  it("blocks 'გისმენთ' self-trigger loops and detects whether discussion relates to the open daf", () => {
+    expect(isKacunaPromptEcho("გისმენთ")).toBe(true);
+    expect(isKacunaPromptEcho("გისმენ")).toBe(true);
+    expect(parseKacunaVoiceCommand("გისმენთ")).toEqual({ type: "none" });
+    expect(isShortKacunaCommand("გისმენთ")).toBe(false);
+    expect(isShortKacunaCommand("გამარჯობა")).toBe(true);
+
+    const openShabbatDaf = {
+      tractateId: "Shabbat",
+      tractateKa: "შაბათი",
+      tractateHe: "שבת",
+      dafId: "147a",
+    };
+
+    // Directly about the open Gemara daf -> true
+    expect(
+      doesDiscussionRelateToActiveScreen({
+        isGlobeOpen: false,
+        activeDaf: openShabbatDaf,
+        question: "რას ამბობს რაში ამ დაფზე?",
+      }),
+    ).toBe(true);
+    expect(
+      doesDiscussionRelateToActiveScreen({
+        isGlobeOpen: false,
+        activeDaf: openShabbatDaf,
+        question: "ახსენი შაბათის 147a გემარა",
+      }),
+    ).toBe(true);
+
+    // Unrelated general question while Shabbat 147a is open -> false
+    expect(
+      doesDiscussionRelateToActiveScreen({
+        isGlobeOpen: false,
+        activeDaf: openShabbatDaf,
+        question: "როდის არის დღეს მზის ჩასვლა თბილისში?",
+      }),
+    ).toBe(false);
+    expect(
+      doesDiscussionRelateToActiveScreen({
+        isGlobeOpen: false,
+        activeDaf: openShabbatDaf,
+        question: "რა არის კვანტური ფიზიკა?",
+      }),
+    ).toBe(false);
+
+    // On 3D Orbs screen -> always false
+    expect(
+      doesDiscussionRelateToActiveScreen({
+        isGlobeOpen: true,
+        activeDaf: openShabbatDaf,
+        question: "რას ამბობს რაში ამ დაფზე?",
+      }),
+    ).toBe(false);
   });
 });
 

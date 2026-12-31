@@ -463,18 +463,76 @@ describe("SmartKacunaGeniePrototype v2", () => {
     window.removeEventListener("talmud-kacuna-barge-in", onBargeIn);
   });
 
-  it("shrinks to top-right corner when speaking, clamps slow edge drags without closing, and hides in embedded mode", () => {
+  it("stays centered for opening prompts and unrelated topics, glides to top-right ONLY for active screen topics with center transformOrigin, clamps drags, and hides in embedded mode", () => {
     let nowMs = 2000;
     vi.spyOn(performance, "now").mockImplementation(() => nowMs);
+    const onVoiceCommand = vi.fn();
+    window.addEventListener("talmud-kacuna-voice-command", onVoiceCommand);
 
     render(<SmartKacunaGeniePrototype openOnMount />);
     const dialog = screen.getByRole("dialog");
 
-    // Start speaking a response -> automatically glides compact to top-right corner
+    // 1. Opening "გისმენთ" prompt -> MUST stay centered and keep mic disarmed (no loop!)
     act(() => {
       window.dispatchEvent(
         new CustomEvent("talmud-kacuna-current-speech", {
-          detail: { text: "რაში განმარტავს ამ სუგიას დეტალურად და საფუძვლიანად." },
+          detail: {
+            text: "",
+            spokenText: "გისმენთ",
+            kind: "prompt",
+            relatesToScreenTopic: false,
+          },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: true } }),
+      );
+    });
+    expect(dialog.getAttribute("data-kacuna-compact")).toBe("false");
+    expect(MockSpeechRecognition.instances).toHaveLength(0);
+
+    // Prompt finishes -> mic arms after cooldown, but any residual "გისმენთ" echo is strictly ignored
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
+      );
+      vi.advanceTimersByTime(600);
+    });
+    const recAfterPrompt = MockSpeechRecognition.instances[0];
+    expect(recAfterPrompt).toBeDefined();
+    act(() => {
+      recAfterPrompt?.onresult?.({ resultIndex: 0, results: [[{ transcript: "გისმენთ" }]] });
+      recAfterPrompt?.onresult?.({ resultIndex: 0, results: [[{ transcript: "გისმენ" }]] });
+    });
+    expect(onVoiceCommand).not.toHaveBeenCalled();
+
+    // 2. Speaking about an UNRELATED topic (relatesToScreenTopic: false) -> MUST stay centered
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-current-speech", {
+          detail: {
+            text: "დღეს თბილისში მზის ჩასვლა არის 17:42 საათზე.",
+            kind: "answer",
+            relatesToScreenTopic: false,
+          },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: true } }),
+      );
+    });
+    expect(dialog.getAttribute("data-kacuna-compact")).toBe("false");
+
+    // 3. Speaking about the open Gemara daf (relatesToScreenTopic: true) -> glides to top-right
+    //    with transformOrigin: "center center" so it is never clipped off-screen
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-current-speech", {
+          detail: {
+            text: "რაში განმარტავს ამ სუგიას დეტალურად და საფუძვლიანად.",
+            kind: "answer",
+            relatesToScreenTopic: true,
+          },
         }),
       );
       window.dispatchEvent(
@@ -482,6 +540,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
       );
     });
     expect(dialog.getAttribute("data-kacuna-compact")).toBe("true");
+    expect(dialog.style.transformOrigin).toBe("center center");
 
     // Slow drag to the screen edge -> MUST clamp and stay open (never close!)
     const makePointer = (type: string, clientX: number, clientY: number) => {
@@ -526,6 +585,38 @@ describe("SmartKacunaGeniePrototype v2", () => {
       );
     });
     expect(screen.queryByRole("dialog")).toBeNull();
+    window.removeEventListener("talmud-kacuna-voice-command", onVoiceCommand);
+  });
+
+  it("commits meaningful interim speech on recognition onend for Android Chrome compatibility", () => {
+    const onVoiceCommand = vi.fn();
+    window.addEventListener("talmud-kacuna-voice-command", onVoiceCommand);
+
+    render(<SmartKacunaGeniePrototype openOnMount />);
+    fireEvent.load(screen.getByRole("img"));
+    act(() => {
+      vi.advanceTimersByTime(3000);
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: true } }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
+      );
+      vi.advanceTimersByTime(600);
+    });
+
+    const rec = MockSpeechRecognition.instances[0];
+    expect(rec).toBeDefined();
+    const interimOnly = Object.assign([{ transcript: "ამიხსენი ეს გემარა" }], { isFinal: false });
+    act(() => {
+      rec?.onresult?.({ resultIndex: 0, results: [interimOnly] });
+      rec?.onend?.();
+    });
+    expect(onVoiceCommand).toHaveBeenCalledTimes(1);
+    const detail = (onVoiceCommand.mock.calls[0]?.[0] as CustomEvent<{ text: string }>)?.detail;
+    expect(detail?.text).toBe("ამიხსენი ეს გემარა");
+
+    window.removeEventListener("talmud-kacuna-voice-command", onVoiceCommand);
   });
 
   it("renders above the orbs overlay in the top-left corner in orbsMode without covering central orbs", () => {
@@ -548,11 +639,15 @@ describe("SmartKacunaGeniePrototype v2", () => {
       );
       expect(dialog.style.transform).toContain("scale(1)");
 
-      // Moving to compact top-right corner in orbsMode uses 0.86 instead of double-shrinking to 0.42
+      // Moving to compact top-right corner in orbsMode (when relatesToScreenTopic=true) uses 0.86
       act(() => {
         window.dispatchEvent(
           new CustomEvent("talmud-kacuna-current-speech", {
-            detail: { text: "საღამოს კრიათ შმას განმარტება." },
+            detail: {
+              text: "საღამოს კრიათ შმას განმარტება.",
+              kind: "answer",
+              relatesToScreenTopic: true,
+            },
           }),
         );
         window.dispatchEvent(

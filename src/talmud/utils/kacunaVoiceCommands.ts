@@ -78,8 +78,6 @@ const RESUME_PHRASES = [
 ];
 
 const SPEAK_NOW_PHRASES = [
-  "გისმენ",
-  "გისმენთ",
   "ილაპარაკე",
   "დაიწყე ლაპარაკი",
   "რატომ არ ლაპარაკობ",
@@ -92,7 +90,6 @@ const SPEAK_NOW_PHRASES = [
   "თქვი ხმამაღლა",
   "read aloud",
   "speak",
-  "i am listening",
   "why aren't you speaking",
 ];
 
@@ -247,12 +244,16 @@ const SHORT_FOLLOWUP_TOKENS = new Set([
   "შეაჯამე",
   "განსხვავება",
   "წყარო",
-  "გისმენ",
-  "გისმენთ",
   "ილაპარაკე",
   "წაიკითხე",
   "ხმა",
   "ხმამაღლა",
+  "გამარჯობა",
+  "სალამი",
+  "შალომ",
+  "ამიხსენი",
+  "მომიყევი",
+  "დავიწყოთ",
   "პირველი",
   "მეორე",
   "მესამე",
@@ -276,6 +277,9 @@ const SHORT_FOLLOWUP_TOKENS = new Set([
   "resume",
   "continue",
   "summary",
+  "hello",
+  "shalom",
+  "explain",
 ]);
 
 const INTERRUPT_CUES = [
@@ -523,4 +527,88 @@ export function buildFullAnalysisSpeechText(result: KacunaSpeechAnalysisFields |
   pushSection("გადამოწმების შენიშვნა", result.unverifiedNotesKa);
 
   return segments.join(" ");
+}
+
+const KACUNA_PROMPT_ECHO_RE =
+  /^(?:გისმენთ?|გისმენთ?\s+დამისვით\s+კითხვა|გავჩერდი\s+გისმენთ?|კარგი\s+მოიცა\s+ახლავე\s+განვიხილოთ|მზად\s+ვარ)$/iu;
+
+/**
+ * Returns true when a speech transcript is just Kacuna's own short opening/ack prompt
+ * bleeding back through the microphone (prevents "გისმენთ" feedback loops).
+ */
+export function isKacunaPromptEcho(raw: string): boolean {
+  const normalized = normalizeText(raw);
+  if (!normalized) return false;
+  return KACUNA_PROMPT_ECHO_RE.test(normalized);
+}
+
+export interface ActiveScreenDafSummary {
+  tractateId?: string;
+  tractateKa?: string;
+  tractateHe?: string;
+  dafId?: string;
+}
+
+const EXPLICIT_SCREEN_REF_RE =
+  /(ამ\s+დაფ|ეს\s+დაფ|ამ\s+გემარ|ეს\s+გემარ|ამ\s+მიშნ|ეს\s+მიშნ|ამ\s+რაშ|ამ\s+თოსაფოთ|ამ\s+სუგი|ეს\s+სუგი|ამ\s+გვერდ|ეს\s+გვერდ|გახსნილ\s+დაფ|გახსნილ\s+გვერდ|ეკრანზე|აქ\s+რა\s+წერია|აქ\s+რას|this\s+daf|this\s+page|open\s+daf|open\s+page|on\s+screen|בדף\s+הזה|כאן\s+בדף|בעמוד\s+הזה)/iu;
+
+const DAF_SECTION_REF_RE =
+  /(?:^|[^\p{L}])(?:რაშ\p{L}*|თოსაფოთ\p{L}*|მიშნ\p{L}*|გემარ\p{L}*|დაფ\p{L}*|სუგი\p{L}*|rashi|tosafot|mishnah|gemara|sugya|רש["״׳']י|תוספות|משנה|גמרא|דף|סוגיא)/iu;
+
+/**
+ * Determines whether Kacuna's discussion directly pertains to the topic currently open
+ * on screen (e.g., the open Gemara daf). Kacuna ONLY moves to the compact top-right corner
+ * when this returns true so the user can read the open page unobstructed while listening.
+ */
+export function doesDiscussionRelateToActiveScreen(params: {
+  isGlobeOpen?: boolean;
+  activeDaf?: ActiveScreenDafSummary | null;
+  question?: string;
+  modelRelatesToActiveScreen?: boolean;
+  sources?: Array<{ tractateId?: string; dafId?: string }>;
+}): boolean {
+  if (params.isGlobeOpen) return false;
+  const daf = params.activeDaf;
+  if (!daf?.tractateId && !daf?.dafId) return false;
+
+  if (typeof params.modelRelatesToActiveScreen === "boolean") {
+    return params.modelRelatesToActiveScreen;
+  }
+
+  const q = normalizeText(params.question || "");
+  if (q && EXPLICIT_SCREEN_REF_RE.test(q)) {
+    return true;
+  }
+
+  const tractateIdNorm = normalizeText(daf.tractateId || "");
+  const tractateKaNorm = normalizeText(daf.tractateKa || "");
+  const tractateHeNorm = (daf.tractateHe || "").trim();
+  const dafIdNorm = normalizeText(daf.dafId || "");
+  const dafIdKaNorm = dafIdNorm.replace(/a$/, "ა").replace(/b$/, "ბ");
+
+  if (q) {
+    if (tractateIdNorm && tractateIdNorm.length >= 3 && q.includes(tractateIdNorm)) return true;
+    if (tractateKaNorm && tractateKaNorm.length >= 3) {
+      const stem = tractateKaNorm.slice(0, Math.max(4, tractateKaNorm.length - 1));
+      if (q.includes(stem)) return true;
+    }
+    if (tractateHeNorm && (params.question || "").includes(tractateHeNorm)) return true;
+    if (dafIdNorm && (q.includes(dafIdNorm) || (dafIdKaNorm && q.includes(dafIdKaNorm)))) {
+      return true;
+    }
+    if (DAF_SECTION_REF_RE.test(q)) {
+      return true;
+    }
+  }
+
+  if (Array.isArray(params.sources) && params.sources.length > 0 && tractateIdNorm) {
+    return params.sources.some((src) => {
+      const srcTr = normalizeText(src.tractateId || "");
+      if (!srcTr || srcTr !== tractateIdNorm) return false;
+      if (!dafIdNorm || !src.dafId) return true;
+      return normalizeText(src.dafId) === dafIdNorm;
+    });
+  }
+
+  return false;
 }

@@ -4,6 +4,7 @@ import { Hand, Mic, MicOff, X } from "lucide-react";
 import {
   isDirectVoiceModeCommand,
   isInterruptCue,
+  isKacunaPromptEcho,
   isLikelyEcho,
   isShortKacunaCommand,
 } from "../utils/kacunaVoiceCommands";
@@ -92,10 +93,11 @@ const CLOSE_FADE_IN_MS = 120;
 const CLOSE_FADE_OUT_AT_MS = 3060;
 const ERROR_CLOSE_DELAY_MS = 400;
 const REDUCED_MOTION_CLOSE_DELAY_MS = 180;
-const GREETING_MAX_WAIT_MS = 4500;
+const GREETING_MAX_WAIT_MS = 2600;
 const ECHO_COOLDOWN_MS = 550;
+const TRAILING_ECHO_WINDOW_MS = 2500;
 const MIC_RESTART_DELAY_MS = 350;
-const MAX_MIC_FAST_RETRIES = 4;
+const MAX_MIC_FAST_RETRIES = 6;
 const TAP_MOVEMENT_THRESHOLD_PX = 8;
 const DEFAULT_BASE_WIDTH_PX = 318;
 const DEFAULT_BASE_HEIGHT_PX = 360;
@@ -257,6 +259,13 @@ export function SmartKacunaGeniePrototype({
   const micArmedRef = useRef(false);
   const assistantSpeakingRef = useRef(false);
   const currentAssistantSpeechRef = useRef("");
+  const currentSpeechKindRef = useRef<"prompt" | "ack" | "answer" | "none">("none");
+  const currentSpeechRelatesToScreenRef = useRef(false);
+  const lastAssistantSpeechRef = useRef<{ text: string; endedAt: number }>({
+    text: "",
+    endedAt: 0,
+  });
+  const pendingInterimRef = useRef("");
   const userMutedMicRef = useRef(false);
   const lastToggleAtRef = useRef(-Infinity);
   const dragRef = useRef<DragState | null>(null);
@@ -441,6 +450,7 @@ export function SmartKacunaGeniePrototype({
         // ignore abort failures from stopped recognizers
       }
     }
+    pendingInterimRef.current = "";
     setListening(false);
     setLiveInterimText("");
   }, []);
@@ -554,6 +564,52 @@ export function SmartKacunaGeniePrototype({
         if (recognitionRef.current !== recognition) return;
         recognitionRef.current = null;
         setListening(false);
+        // Android Chrome frequently ends recognition right after an interim result without ever
+        // emitting isFinal=true; commit a meaningful non-echo interim query so speech is never lost.
+        const pendingInterim = pendingInterimRef.current.trim();
+        pendingInterimRef.current = "";
+        if (
+          pendingInterim &&
+          phaseRef.current !== "hidden" &&
+          phaseRef.current !== "closing" &&
+          micArmedRef.current &&
+          !assistantSpeakingRef.current &&
+          !isKacunaPromptEcho(pendingInterim)
+        ) {
+          const now = performance.now();
+          const isTrailingEcho =
+            Boolean(lastAssistantSpeechRef.current.text) &&
+            now - lastAssistantSpeechRef.current.endedAt < TRAILING_ECHO_WINDOW_MS &&
+            isLikelyEcho(pendingInterim, lastAssistantSpeechRef.current.text);
+          const normPending = pendingInterim.toLocaleLowerCase();
+          if (!isTrailingEcho && HIDE_WORDS.some((word) => normPending.includes(word))) {
+            emitLiveTranscript("", true);
+            hideGenie();
+            return;
+          }
+          if (
+            !isTrailingEcho &&
+            isMeaningfulVoiceQuery(pendingInterim) &&
+            !(
+              pendingInterim === lastTranscriptRef.current.text &&
+              now - lastTranscriptRef.current.at < 1500
+            ) &&
+            !(
+              now - lastBargeInRef.current.at < 1500 &&
+              (lastBargeInRef.current.text === normPending ||
+                normPending.includes(lastBargeInRef.current.text) ||
+                lastBargeInRef.current.text.includes(normPending))
+            )
+          ) {
+            emitLiveTranscript("", true);
+            lastTranscriptRef.current = { text: pendingInterim, at: now };
+            window.dispatchEvent(
+              new CustomEvent("talmud-kacuna-voice-command", {
+                detail: { text: pendingInterim },
+              }),
+            );
+          }
+        }
         // Self-heal continuous recognition when browsers end a session after silence or a query,
         // so the 2nd, 3rd, and subsequent voice questions always work cleanly.
         const elapsed = performance.now() - startedAt;
@@ -567,10 +623,20 @@ export function SmartKacunaGeniePrototype({
         ) {
           if (elapsed < 600) {
             fastMicRetriesRef.current += 1;
-            if (fastMicRetriesRef.current > MAX_MIC_FAST_RETRIES) return;
+            if (fastMicRetriesRef.current > MAX_MIC_FAST_RETRIES) {
+              emitMicStatus(
+                "paused",
+                "მიკროფონი შეჩერდა — შეეხეთ მიკროფონის ღილაკს გასაგრძელებლად.",
+              );
+              return;
+            }
           } else {
             fastMicRetriesRef.current = 0;
           }
+          const retryDelay =
+            fastMicRetriesRef.current <= 1
+              ? MIC_RESTART_DELAY_MS
+              : Math.min(2000, MIC_RESTART_DELAY_MS * fastMicRetriesRef.current);
           if (micRestartTimerRef.current !== null) {
             window.clearTimeout(micRestartTimerRef.current);
           }
@@ -587,7 +653,7 @@ export function SmartKacunaGeniePrototype({
             ) {
               startVoiceListening();
             }
-          }, MIC_RESTART_DELAY_MS);
+          }, retryDelay);
         }
       };
 
@@ -632,8 +698,9 @@ export function SmartKacunaGeniePrototype({
             }
             continue;
           }
-          if (!primaryTranscript && result[0]?.transcript) {
-            primaryTranscript = String(result[0].transcript).trim();
+          const finalPart = String(result[0]?.transcript || "").trim();
+          if (finalPart) {
+            primaryTranscript = primaryTranscript ? `${primaryTranscript} ${finalPart}` : finalPart;
           }
           for (let j = 0; j < result.length; j += 1) {
             const alt = result[j]?.transcript;
@@ -645,8 +712,10 @@ export function SmartKacunaGeniePrototype({
         // triggers an immediate mid-sentence interruption. Direct voice mode commands ("დააზუსტე",
         // "შევეკამათოთ", "გააგრძელე", "გაიმეორე", etc.) fire instantly on interim recognition.
         if (assistantSpeakingRef.current) {
+          pendingInterimRef.current = "";
           const candidate = (primaryTranscript || interimTranscript).trim();
           if (!candidate) return;
+          if (isKacunaPromptEcho(candidate)) return;
           if (isLikelyEcho(candidate, currentAssistantSpeechRef.current)) return;
 
           const isDirectModeCmd = isDirectVoiceModeCommand(candidate);
@@ -692,13 +761,31 @@ export function SmartKacunaGeniePrototype({
         }
 
         if (interimTranscript && !primaryTranscript) {
-          emitLiveTranscript(interimTranscript, false);
+          if (!isKacunaPromptEcho(interimTranscript)) {
+            pendingInterimRef.current = interimTranscript;
+            emitLiveTranscript(interimTranscript, false);
+          }
         }
 
         const combined = alternatives.join(" ").trim();
         if (!combined) return;
 
+        pendingInterimRef.current = "";
         emitLiveTranscript("", true);
+
+        if (isKacunaPromptEcho(primaryTranscript || combined)) {
+          return;
+        }
+
+        const now = performance.now();
+        if (
+          primaryTranscript &&
+          lastAssistantSpeechRef.current.text &&
+          now - lastAssistantSpeechRef.current.endedAt < TRAILING_ECHO_WINDOW_MS &&
+          isLikelyEcho(primaryTranscript, lastAssistantSpeechRef.current.text)
+        ) {
+          return;
+        }
 
         if (HIDE_WORDS.some((word) => combined.includes(word))) {
           hideGenie();
@@ -706,7 +793,6 @@ export function SmartKacunaGeniePrototype({
         }
 
         if (primaryTranscript && isMeaningfulVoiceQuery(primaryTranscript)) {
-          const now = performance.now();
           const normPrimary = primaryTranscript.toLocaleLowerCase();
           if (
             (primaryTranscript === lastTranscriptRef.current.text &&
@@ -779,6 +865,10 @@ export function SmartKacunaGeniePrototype({
       clearTimers();
       micArmedRef.current = false;
       assistantSpeakingRef.current = false;
+      currentAssistantSpeechRef.current = "";
+      currentSpeechKindRef.current = "none";
+      currentSpeechRelatesToScreenRef.current = false;
+      pendingInterimRef.current = "";
       userMutedMicRef.current = false;
       fatalMicErrorRef.current = false;
       fastMicRetriesRef.current = 0;
@@ -915,9 +1005,15 @@ export function SmartKacunaGeniePrototype({
       }
     };
 
-    const handleAnalysisStart = () => {
+    const handleAnalysisStart = (event: Event) => {
       if (embeddedActiveRef.current) return;
-      if (phaseRef.current !== "hidden" && phaseRef.current !== "closing") {
+      const detail = (event as CustomEvent<{ relatesToScreenTopic?: boolean }>).detail;
+      // Only glide to top-right corner when discussing the topic currently open on screen (e.g. Gemara daf).
+      if (
+        detail?.relatesToScreenTopic === true &&
+        phaseRef.current !== "hidden" &&
+        phaseRef.current !== "closing"
+      ) {
         enterCompactCorner();
       }
     };
@@ -949,8 +1045,25 @@ export function SmartKacunaGeniePrototype({
     };
 
     const handleCurrentSpeech = (event: Event) => {
-      const detail = (event as CustomEvent<{ text?: string }>).detail;
-      currentAssistantSpeechRef.current = String(detail?.text || "");
+      const detail = (
+        event as CustomEvent<{
+          text?: string;
+          spokenText?: string;
+          kind?: "prompt" | "ack" | "answer" | "none";
+          relatesToScreenTopic?: boolean;
+        }>
+      ).detail;
+      const text = String(detail?.text || "");
+      const spokenText = String(detail?.spokenText || text || "");
+      currentAssistantSpeechRef.current = text;
+      currentSpeechKindRef.current = detail?.kind || (text.trim() ? "answer" : "none");
+      currentSpeechRelatesToScreenRef.current = detail?.relatesToScreenTopic === true;
+      if (spokenText.trim()) {
+        lastAssistantSpeechRef.current = {
+          text: spokenText,
+          endedAt: performance.now(),
+        };
+      }
     };
 
     const handleSpeakingState = (event: Event) => {
@@ -959,6 +1072,7 @@ export function SmartKacunaGeniePrototype({
       if (!detail) return;
       if (detail.speaking) {
         assistantSpeakingRef.current = true;
+        pendingInterimRef.current = "";
         setIsAssistantSpeaking(true);
         if (greetingWaitTimerRef.current !== null) {
           window.clearTimeout(greetingWaitTimerRef.current);
@@ -968,13 +1082,21 @@ export function SmartKacunaGeniePrototype({
           window.clearTimeout(echoCooldownTimerRef.current);
           echoCooldownTimerRef.current = null;
         }
-        // Automatically move to compact top-right corner when discussing an answer so reading stays unobstructed.
-        const hasSpokenBody = currentAssistantSpeechRef.current.trim().length > 0;
-        if (hasSpokenBody && phaseRef.current !== "hidden" && phaseRef.current !== "closing") {
+        const isPromptOrAck =
+          currentSpeechKindRef.current === "prompt" || currentSpeechKindRef.current === "ack";
+        const hasSpokenBody = !isPromptOrAck && currentAssistantSpeechRef.current.trim().length > 0;
+        // Move to compact top-right corner ONLY when speaking about the topic currently open on screen
+        // (e.g. the open Gemara daf), never on opening prompts ("გისმენთ") or unrelated topics.
+        if (
+          hasSpokenBody &&
+          currentSpeechRelatesToScreenRef.current &&
+          phaseRef.current !== "hidden" &&
+          phaseRef.current !== "closing"
+        ) {
           enterCompactCorner();
         }
-        // Always keep microphone armed with echo-guard during any active spoken response so the user
-        // can interrupt hands-free with any command or objection.
+        // Keep microphone armed with echo-guard during a spoken answer body for barge-in,
+        // while keeping it strictly disarmed during short prompts ("გისმენთ") so it never hears itself.
         if (
           phaseRef.current !== "hidden" &&
           phaseRef.current !== "closing" &&
@@ -995,6 +1117,10 @@ export function SmartKacunaGeniePrototype({
       } else {
         const wasSpeaking = assistantSpeakingRef.current;
         assistantSpeakingRef.current = false;
+        pendingInterimRef.current = "";
+        if (lastAssistantSpeechRef.current.text) {
+          lastAssistantSpeechRef.current.endedAt = performance.now();
+        }
         setIsAssistantSpeaking(false);
         if (phaseRef.current === "speaking") {
           phaseRef.current = "listening";
@@ -1395,12 +1521,7 @@ export function SmartKacunaGeniePrototype({
         } aspect-[480/544] touch-none select-none overflow-visible bg-transparent`}
         style={{
           transform: `translate3d(calc(-50% + ${dragOffset.x}px), calc(-50% + ${dragOffset.y}px), 0) scale(${isCompactCorner ? activeCompactScale : 1})`,
-          transformOrigin:
-            orbsMode && !isCompactCorner
-              ? "top left"
-              : isCompactCorner
-                ? "top right"
-                : "center center",
+          transformOrigin: "center center",
           willChange: "transform, opacity",
           contain: "layout style",
           transition: isDragging
@@ -1428,8 +1549,8 @@ export function SmartKacunaGeniePrototype({
             className={
               isCompactCorner
                 ? orbsMode
-                  ? "pointer-events-auto absolute right-0 -bottom-11 z-20 flex items-center gap-1.5"
-                  : "pointer-events-auto absolute right-0 -bottom-24 z-20 flex items-center gap-2"
+                  ? "pointer-events-auto absolute right-0 top-full mt-1.5 z-20 flex items-center gap-1.5"
+                  : "pointer-events-auto absolute right-0 top-full mt-2 z-20 flex items-center gap-2"
                 : orbsMode
                   ? "pointer-events-auto absolute left-0 -bottom-9 z-20 flex items-center gap-1.5"
                   : "pointer-events-auto absolute left-1/2 -top-12 z-20 flex -translate-x-1/2 items-center gap-2.5"
