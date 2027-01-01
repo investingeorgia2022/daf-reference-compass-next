@@ -389,8 +389,8 @@ describe("SmartKacunaGeniePrototype v2", () => {
       );
     });
 
-    // Dedicated floating interrupt button appears while speaking a response
-    expect(screen.getByRole("button", { name: "საუბარში ჩაჭრა" })).toBeDefined();
+    // Natural hands-free voice barge-in only — floating interrupt button must NOT render
+    expect(screen.queryByRole("button", { name: "საუბარში ჩაჭრა" })).toBeNull();
 
     const rec = MockSpeechRecognition.instances[0];
     expect(rec).toBeDefined();
@@ -662,5 +662,78 @@ describe("SmartKacunaGeniePrototype v2", () => {
       Object.defineProperty(window, "innerWidth", { value: origW, configurable: true });
       Object.defineProperty(window, "innerHeight", { value: origH, configurable: true });
     }
+  });
+
+  it("stays full-size and keeps mic disarmed during opening greeting, then compacts cleanly with center transform-origin on real on-screen answers", () => {
+    render(<SmartKacunaGeniePrototype openOnMount />);
+    const dialog = screen.getByRole("dialog");
+
+    // Opening greeting ("გისმენთ") must NEVER jump to the top-right corner or arm the mic early
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-current-speech", {
+          detail: { text: "გისმენთ", isAnswer: false, compactOnSpeak: false },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", {
+          detail: { speaking: true, isAnswer: false, compactOnSpeak: false },
+        }),
+      );
+    });
+    expect(dialog.getAttribute("data-kacuna-compact")).toBe("false");
+    expect(dialog.style.transformOrigin).toBe("center center");
+    expect(MockSpeechRecognition.instances).toHaveLength(0);
+
+    // Greeting finishes -> mic arms only after cooldown
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", {
+          detail: { speaking: false, isAnswer: false, compactOnSpeak: false },
+        }),
+      );
+      vi.advanceTimersByTime(650);
+    });
+    expect(MockSpeechRecognition.instances).toHaveLength(1);
+
+    // Real answer discussing the open daf -> compacts cleanly with center center transform-origin
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-current-speech", {
+          detail: {
+            text: "გემარა ბერახოთის მეორე დაფზე განმარტავს კრიათ შმას დროს.",
+            isAnswer: true,
+            compactOnSpeak: true,
+          },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", {
+          detail: { speaking: true, isAnswer: true, compactOnSpeak: true },
+        }),
+      );
+    });
+    expect(dialog.getAttribute("data-kacuna-compact")).toBe("true");
+    expect(dialog.style.transformOrigin).toBe("center center");
+
+    // Subsequent off-screen answer -> expands back to full-size center
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-current-speech", {
+          detail: {
+            text: "კვანტური ფიზიკა სწავლობს ატომურ და სუბატომურ ნაწილაკებს.",
+            isAnswer: true,
+            compactOnSpeak: false,
+          },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", {
+          detail: { speaking: true, isAnswer: true, compactOnSpeak: false },
+        }),
+      );
+    });
+    expect(dialog.getAttribute("data-kacuna-compact")).toBe("false");
+    expect(dialog.style.transformOrigin).toBe("center center");
   });
 });

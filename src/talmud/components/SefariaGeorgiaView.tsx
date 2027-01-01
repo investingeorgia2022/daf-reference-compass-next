@@ -1445,7 +1445,15 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setContextualAnchor(null);
+      if (e.key === 'Escape') {
+        if (contextualAnchor) {
+          setContextualAnchor(null);
+        } else if (settingsPopoverOpen) {
+          setSettingsPopoverOpen(false);
+        } else if (onReturnToDaf) {
+          onReturnToDaf();
+        }
+      }
     };
 
     document.addEventListener('selectionchange', scheduleEval);
@@ -1460,7 +1468,7 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
       document.removeEventListener('touchend', scheduleEval);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [readerPage, translationsMap]);
+  }, [readerPage, translationsMap, contextualAnchor, settingsPopoverOpen, onReturnToDaf]);
 
   // Select a segment in Reader -> open Connections sidebar/drawer
   const handleSelectSegment = (seg: SefariaTextSegment) => {
@@ -1859,19 +1867,35 @@ export const SefariaGeorgiaView: React.FC<SefariaGeorgiaViewProps> = ({
             </button>
 
             {onReturnToDaf && (
-              <button
-                type="button"
-                data-sefaria-return-to-daf="true"
-                onClick={onReturnToDaf}
-                aria-label={returnToDafLabel ? `უკან · ${returnToDafLabel}` : 'წინა ინტერფეისში დაბრუნება'}
-                title={returnToDafLabel ? `უკან · ${returnToDafLabel}` : 'წინა ინტერფეისში დაბრუნება'}
-                className="crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none"
-              >
-                <AxialRotatingSphereCanvas accentColor="#DFC27C" idx={4} />
-                <AnimatedGlobeIconWrapper duration={5.2}>
-                  <ArrowLeft className="w-4 h-4 shrink-0" />
-                </AnimatedGlobeIconWrapper>
-              </button>
+              <div className="inline-flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-sefaria-return-to-daf="true"
+                  onClick={onReturnToDaf}
+                  aria-label={returnToDafLabel ? `უკან · ${returnToDafLabel}` : 'წინა ინტერფეისში დაბრუნება'}
+                  title={returnToDafLabel ? `უკან · ${returnToDafLabel}` : 'წინა ინტერფეისში დაბრუნება'}
+                  className="crystal-orb relative overflow-hidden w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none"
+                >
+                  <AxialRotatingSphereCanvas accentColor="#DFC27C" idx={4} />
+                  <AnimatedGlobeIconWrapper duration={5.2}>
+                    <ArrowLeft className="w-4 h-4 shrink-0" />
+                  </AnimatedGlobeIconWrapper>
+                </button>
+                <button
+                  type="button"
+                  data-sefaria-full-close-btn="true"
+                  onClick={onReturnToDaf}
+                  aria-label="სეფარიას დახურვა"
+                  title="სეფარიას დახურვა (Esc)"
+                  className={`min-w-[34px] min-h-[34px] sm:w-[38px] sm:h-[38px] rounded-full border inline-flex items-center justify-center shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                    isDark
+                      ? 'bg-[#2A2018] border-[#D4A44A]/55 text-[#F6EFE4] hover:bg-[#3A2A1E]'
+                      : 'bg-[#FFFDF8] border-[#8B5A2B]/45 text-[#22170E] hover:bg-[#F3E9D8]'
+                  }`}
+                >
+                  <X className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
             )}
 
             {/* Display & 3-Mode Reading Settings Popover */}

@@ -12,6 +12,10 @@ import {
   KACUNA_EMBEDDED_MODE_EVENT,
   type KacunaEmbeddedModeDetail,
 } from "../../talmud/utils/kacunaBridge";
+import {
+  getInstantLocalKacunaReply,
+  isLightConversationalQuery,
+} from "../../talmud/utils/kacunaQuickReply";
 
 const RABBI_OPEN_WEBP = "/kacuna-v2-open.webp";
 const RABBI_LISTEN_WEBP = "/kacuna-v2-listen.webp";
@@ -79,7 +83,14 @@ function isMeaningfulEmbeddedQuery(raw: string): boolean {
     .replace(/\s+/g, " ")
     .trim();
   if (!cleaned) return false;
-  if (isShortKacunaCommand(cleaned) || isDirectVoiceModeCommand(cleaned)) return true;
+  if (
+    isShortKacunaCommand(cleaned) ||
+    isDirectVoiceModeCommand(cleaned) ||
+    Boolean(getInstantLocalKacunaReply(cleaned)) ||
+    isLightConversationalQuery(cleaned)
+  ) {
+    return true;
+  }
   const words = cleaned
     .split(" ")
     .filter((w) => w.length >= 2 && !NOISE_FILLERS.has(w.toLocaleLowerCase()));
@@ -98,10 +109,12 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
   const [liveInterim, setLiveInterim] = useState("");
+  const [micNotice, setMicNotice] = useState("");
   const [imageFailed, setImageFailed] = useState(false);
 
   const openTimerRef = useRef<number | null>(null);
   const restartTimerRef = useRef<number | null>(null);
+  const micRetriesRef = useRef(0);
   const recRef = useRef<SpeechRecLike | null>(null);
   const userMutedRef = useRef(false);
   const assistantSpeakingRef = useRef(false);
@@ -158,7 +171,18 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
         webkitSpeechRecognition?: SpeechRecCtor;
       };
       const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-      if (!SpeechRec || recRef.current) return;
+      if (!SpeechRec) {
+        setMicNotice(
+          lang === "he"
+            ? "המיקרופון אינו נתמך בדפדפן זה — אפשר לכתוב שאלה בצ׳אט."
+            : lang === "en"
+              ? "Voice mic unavailable in this browser — you can type your question."
+              : "ხმოვანი მიკროფონი ამ ბრაუზერში მიუწვდომელია — შეგიძლიათ კითხვა ჩაწეროთ.",
+        );
+        emitMicState(false);
+        return;
+      }
+      if (recRef.current) return;
 
       const rec = new SpeechRec();
       rec.lang = lang === "he" ? "he-IL" : lang === "en" ? "en-US" : "ka-GE";
@@ -168,15 +192,60 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
 
       rec.onstart = () => {
         if (recRef.current !== rec) return;
+        micRetriesRef.current = 0;
+        setMicNotice("");
         setListening(true);
         emitMicState(true);
       };
 
-      rec.onerror = () => {
+      rec.onerror = (event) => {
         if (recRef.current !== rec) return;
         recRef.current = null;
         setListening(false);
         emitMicState(false);
+        const errCode = String(event?.error || "");
+        if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+          setMicNotice(
+            lang === "he"
+              ? "אין הרשאה למיקרופון — אשרו גישה או כתבו שאלה."
+              : lang === "en"
+                ? "Mic permission denied — allow access or type a question."
+                : "მიკროფონზე წვდომა აკრძალულია — მიეცით ნებართვა ან ჩაწერეთ კითხვა.",
+          );
+          return;
+        }
+        if (errCode === "audio-capture") {
+          setMicNotice(
+            lang === "he"
+              ? "לא נמצא מיקרופון פעיל במכשיר."
+              : lang === "en"
+                ? "No active microphone detected."
+                : "აქტიური მიკროფონი ვერ მოიძებნა.",
+          );
+          return;
+        }
+        if (
+          activeRef.current &&
+          sessionRunningRef.current &&
+          !userMutedRef.current &&
+          micRetriesRef.current < 4
+        ) {
+          micRetriesRef.current += 1;
+          if (errCode === "network") {
+            setMicNotice(
+              lang === "he"
+                ? "תקלת רשת במיקרופון — מנסה להתחבר מחדש..."
+                : lang === "en"
+                  ? "Mic network issue — reconnecting..."
+                  : "მიკროფონის ქსელის შეფერხება — თავიდან ვუკავშირდები...",
+            );
+          }
+          if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+          restartTimerRef.current = window.setTimeout(() => {
+            restartTimerRef.current = null;
+            startMic();
+          }, MIC_RESTART_DELAY_MS * micRetriesRef.current);
+        }
       };
 
       rec.onend = () => {
@@ -283,7 +352,9 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
     [emitMicState, lang],
   );
 
-  // Claim ownership of Kacuna animation/mic while embedded inside Chavruta Live
+  // Claim ownership of Kacuna animation/mic while embedded inside Chavruta Live.
+  // Never emit destructive genie-close on effect cleanup (StrictMode / re-renders);
+  // ChavrutaPanel explicitly closes Kacuna when the user switches away or turns it off.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const detail: KacunaEmbeddedModeDetail = {
@@ -298,7 +369,6 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
           detail: { active: false, owner: null } satisfies KacunaEmbeddedModeDetail,
         }),
       );
-      window.dispatchEvent(new CustomEvent("talmud-kacuna-genie-close"));
     };
   }, [active, stopMic]);
 
@@ -447,13 +517,18 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
         </span>
       </div>
 
-      {liveInterim && (
+      {(liveInterim || micNotice) && (
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute bottom-12 left-2 right-2 mx-auto max-w-[92%] rounded-lg border border-emerald-300/40 bg-[#0F1A15]/92 px-2.5 py-1 text-center text-[11px] font-semibold text-emerald-100"
+          data-testid={micNotice ? "chavruta-kacuna-mic-notice" : undefined}
+          className={`pointer-events-none absolute bottom-12 left-2 right-2 mx-auto max-w-[92%] rounded-lg border px-2.5 py-1 text-center text-[11px] font-semibold ${
+            micNotice && !liveInterim
+              ? "border-amber-300/45 bg-[#22170C]/92 text-amber-100"
+              : "border-emerald-300/40 bg-[#0F1A15]/92 text-emerald-100"
+          }`}
         >
-          {liveInterim}
+          {liveInterim || micNotice}
         </div>
       )}
 

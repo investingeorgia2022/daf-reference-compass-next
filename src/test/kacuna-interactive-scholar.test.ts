@@ -10,11 +10,16 @@ import {
   isShortKacunaCommand,
   parseKacunaVoiceCommand,
 } from "../talmud/utils/kacunaVoiceCommands";
+import { ThinkingLevel } from "@google/genai/web";
 import {
   resolveZmanimLocation,
   shouldRunBookLookup,
   shouldRunZmanimLookup,
 } from "../server/universalScholarTools";
+import {
+  selectThinkingLevelForQuery,
+  shouldUseWebSearchForQuery,
+} from "../routes/api/talmud/ask-gemini";
 
 describe("kacunaVoiceCommands", () => {
   it("parses Georgian source navigation and section focus voice commands accurately", () => {
@@ -235,5 +240,79 @@ describe("universalScholarTools", () => {
       resolveZmanimLocation("როდის არის კრიათ შმა?", { timezone: "America/New_York" }).cityEn,
     ).toBe("New York");
     expect(resolveZmanimLocation("როდის არის მზის ჩასვლა?").cityEn).toBe("Tbilisi");
+  });
+
+  it("gates Google Search grounding and selects balanced ThinkingLevel without losing depth", () => {
+    // Open active-daf question -> skip web search, MEDIUM thinking
+    expect(
+      shouldUseWebSearchForQuery({
+        question: "რას ამბობს რაში ამ დაფზე?",
+        hasActiveDafExcerpt: true,
+      }),
+    ).toBe(false);
+    expect(selectThinkingLevelForQuery({ useWebSearch: false })).toBe(ThinkingLevel.MEDIUM);
+
+    // Quick follow-ups -> skip web search, LOW thinking
+    expect(
+      shouldUseWebSearchForQuery({
+        question: "დააზუსტე",
+        followUpMode: "clarify",
+      }),
+    ).toBe(false);
+    expect(selectThinkingLevelForQuery({ followUpMode: "clarify", useWebSearch: false })).toBe(
+      ThinkingLevel.LOW,
+    );
+    expect(selectThinkingLevelForQuery({ followUpMode: "summary", useWebSearch: false })).toBe(
+      ThinkingLevel.LOW,
+    );
+    expect(selectThinkingLevelForQuery({ followUpMode: "example", useWebSearch: false })).toBe(
+      ThinkingLevel.LOW,
+    );
+
+    // Deep complex non-web debate/deeper/compare -> skip web search, keep HIGH thinking
+    expect(
+      shouldUseWebSearchForQuery({
+        question: "შევეკამათოთ რაშის არგუმენტზე",
+        followUpMode: "debate",
+        hasActiveDafExcerpt: true,
+      }),
+    ).toBe(false);
+    expect(selectThinkingLevelForQuery({ followUpMode: "debate", useWebSearch: false })).toBe(
+      ThinkingLevel.HIGH,
+    );
+
+    // Live Zmanim already fetched -> skip web search, LOW thinking
+    expect(
+      shouldUseWebSearchForQuery({
+        question: "როდის არის მზის ჩასვლა თბილისში?",
+        hasLiveZmanim: true,
+      }),
+    ).toBe(false);
+    expect(selectThinkingLevelForQuery({ useWebSearch: false, hasLiveZmanim: true })).toBe(
+      ThinkingLevel.LOW,
+    );
+
+    // General web / news / explicit more-sources / online books -> enable web search, MEDIUM thinking
+    expect(
+      shouldUseWebSearchForQuery({
+        question: "რა სიახლეებია კვანტურ ფიზიკაში 2026 წელს?",
+      }),
+    ).toBe(true);
+    expect(
+      shouldUseWebSearchForQuery({
+        question: "მეტი წყარო",
+        followUpMode: "more-sources",
+        hasActiveDafExcerpt: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldUseWebSearchForQuery({
+        question: "მირჩიე წიგნი",
+        hasOnlineBooks: true,
+      }),
+    ).toBe(true);
+    expect(selectThinkingLevelForQuery({ followUpMode: "debate", useWebSearch: true })).toBe(
+      ThinkingLevel.MEDIUM,
+    );
   });
 });

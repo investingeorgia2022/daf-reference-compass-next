@@ -615,7 +615,6 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       const detail = (event as CustomEvent<{ question?: string; origin?: string }>).detail;
       const question = String(detail?.question || '').trim();
       if (!question || detail?.origin === 'chavruta') return;
-      if (kacunaPendingMsgIdRef.current) return;
       const userMsgId = `kacuna-u-${Date.now()}`;
       const assistantMsgId = `kacuna-a-${Date.now() + 1}`;
       kacunaPendingMsgIdRef.current = assistantMsgId;
@@ -1402,6 +1401,15 @@ export const TorahAiWorkspace: React.FC<TorahAiWorkspaceProps> = ({
       icon: <Crown className="h-3.5 w-3.5 shrink-0" />,
       active: activeNavKey === 'ai-rabbi' && !kacunaModeEnabled,
       onClick: () => {
+        if (kacunaModeEnabled) {
+          kacunaPendingMsgIdRef.current = null;
+          setKacunaModeEnabled(false);
+          setIsStreaming(false);
+          setRetrievalStatus(null);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('talmud-kacuna-hide'));
+          }
+        }
         setActiveView('chat');
         setScope('all');
       },

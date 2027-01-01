@@ -221,6 +221,7 @@ interface DafSefariaSlideUpDrawerProps {
   request: DafSefariaDrawerRequest | null;
   isDark: boolean;
   isChavrutaOpen?: boolean;
+  variant?: 'sheet' | 'inline-split';
   onClose: () => void;
   onOpenFullSefaria: (ref: string) => void;
   onJumpToVilnaDaf?: (jump: DafSefariaVilnaJump) => void;
@@ -238,6 +239,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   request,
   isDark,
   isChavrutaOpen = false,
+  variant = 'sheet',
   onClose,
   onOpenFullSefaria,
   onJumpToVilnaDaf,
@@ -268,8 +270,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     sefariaTtsEngine.getSnapshot()
   );
 
-  // Resizable half-height bottom-sheet state (active for both daf & Chavruta Live origins)
-  const isResizableSheetMode = Boolean(request);
+  // Resizable half-height bottom-sheet state (active only in bottom-sheet mode)
+  const isInlineSplit = variant === 'inline-split';
+  const isResizableSheetMode = Boolean(request) && !isInlineSplit;
   const sheetOpenKey = isResizableSheetMode ? 'open' : 'closed';
   const resizableSheet = useResizableSheet({
     snapPoints: SEFARIA_SHEET_SNAP_POINTS,
@@ -304,9 +307,9 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [request, onClose]);
 
-  // Measure active Chavruta panel geometry so Sefaria opens side-by-side without overlapping it
+  // Measure active Chavruta panel geometry so bottom-sheet Sefaria never overlaps it
   useEffect(() => {
-    if (!activeReq || typeof window === 'undefined') {
+    if (!activeReq || isInlineSplit || typeof window === 'undefined') {
       setChavrutaDockLayout({ mode: 'none' });
       return;
     }
@@ -598,94 +601,17 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
   const mutedText = isDark ? 'text-[#A8A095]' : 'text-[#6B655E]';
 
   const isSideDocked =
-    chavrutaDockLayout.mode === 'beside' || chavrutaDockLayout.mode === 'floating-safe';
+    !isInlineSplit &&
+    (chavrutaDockLayout.mode === 'beside' || chavrutaDockLayout.mode === 'floating-safe');
 
-  return createPortal(
-    <AnimatePresence>
-      {activeReq && (
-        <div
-          data-daf-sefaria-drawer-overlay="true"
-          data-sefaria-docked-beside-chavruta={isSideDocked ? 'true' : 'false'}
-          data-sefaria-sheet-mode={isResizableSheetMode ? 'true' : 'false'}
-          style={
-            isSideDocked && chavrutaDockLayout.widthPx
-              ? {
-                  top: '0px',
-                  bottom: '0px',
-                  left: '0px',
-                  width: `${chavrutaDockLayout.widthPx}px`,
-                }
-              : undefined
-          }
-          className={
-            isSideDocked
-              ? 'fixed z-[340] flex flex-col justify-end pointer-events-none'
-              : 'fixed inset-0 z-[340] flex flex-col justify-end pointer-events-none'
-          }
-          onClick={undefined}
-        >
-          <motion.section
-            role="dialog"
-            aria-modal="false"
-            aria-label={`სეფარია — ${displayTitleKa}`}
-            data-daf-sefaria-drawer="true"
-            data-sefaria-layout-mode={isSideDocked ? 'side-by-side-resizable' : 'resizable-half-sheet'}
-            data-sefaria-sheet-height={String(Math.round(resizableSheet.ratio * 100))}
-            style={{
-              height: resizableSheet.heightCss,
-              maxHeight: `${Math.round(SEFARIA_SHEET_MAX_RATIO * 100)}dvh`,
-              minHeight: `${Math.round(SEFARIA_SHEET_MIN_RATIO * 100)}dvh`,
-              transition: prefersReducedMotion
-                ? 'none'
-                : resizableSheet.isDragging
-                  ? SMOOTH_SHEET_DRAG_TRANSITION
-                  : SMOOTH_SHEET_SETTLE_TRANSITION,
-              willChange: 'height, transform',
-            }}
-            initial={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { y: '100%', opacity: 0.92 }
-            }
-            animate={
-              prefersReducedMotion
-                ? { opacity: 1 }
-                : { y: 0, opacity: 1 }
-            }
-            exit={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { y: '100%', opacity: 0.92 }
-            }
-            transition={
-              prefersReducedMotion
-                ? { duration: 0.01 }
-                : { duration: 0.42, ease: [0.22, 1, 0.36, 1] }
-            }
-            onClick={(e) => e.stopPropagation()}
-            className={`pointer-events-auto w-full ${
-              isSideDocked ? 'border-r' : 'max-w-3xl mx-auto'
-            } rounded-t-3xl border-t border-x shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] ${surfaceBg}`}
-          >
-            {/* Resizable pull-up / pull-down drag handle bar */}
-            <SheetResizeHandle
-              {...resizableSheet.handleProps}
-              data-sefaria-drag-handle="true"
-              isDragging={resizableSheet.isDragging}
-              isDark={isDark}
-              label="სეფარიის ფანჯრის სიმაღლის შეცვლა"
-              className="min-h-[40px]"
-              barClassName={
-                resizableSheet.isDragging
-                  ? 'bg-[#1E4E79] dark:bg-[#7CB8F8]'
-                  : isDark
-                    ? 'bg-white/30 hover:bg-white/50'
-                    : 'bg-black/22 hover:bg-black/40'
-              }
-            />
-
+  const headerAndBody = activeReq ? (
+    <>
             {/* Header Bar */}
-            <header className="flex items-start justify-between gap-2 px-4 pb-3 pt-1 border-b border-black/10 dark:border-white/10 shrink-0">
+            <header
+              className={`flex items-start justify-between gap-2 px-3.5 pb-2.5 border-b shrink-0 ${
+                isInlineSplit ? 'pt-3' : 'pt-1'
+              } ${isDark ? 'border-white/10' : 'border-black/10'}`}
+            >
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {navStack.length > 0 && (
@@ -700,7 +626,7 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                   )}
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1E4E79] dark:text-[#7CB8F8]">
                     <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                    <span>{activeReq.sourceKindLabelKa || 'სეფარია დაფზე'}</span>
+                    <span>{activeReq?.sourceKindLabelKa || 'სეფარია დაფზე'}</span>
                   </span>
                 </div>
                 <h2 className="text-sm sm:text-base font-bold truncate leading-snug">
@@ -714,12 +640,13 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {activeReq.vilnaJump && (
+                {activeReq?.vilnaJump && (
                   <button
                     type="button"
                     data-daf-sefaria-jump-vilna="true"
                     onClick={() => {
-                      const jump = activeReq.vilnaJump!;
+                      const jump = activeReq?.vilnaJump;
+                      if (!jump) return;
                       onClose();
                       if (jump.onJumpVilna) jump.onJumpVilna();
                       else onJumpToVilnaDaf?.(jump);
@@ -749,9 +676,15 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
 
                 <button
                   type="button"
-                  aria-label="დახურვა"
+                  data-sefaria-close-btn="true"
+                  aria-label="სეფარიას დახურვა"
+                  title="სეფარიას დახურვა"
                   onClick={onClose}
-                  className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer"
+                  className={`min-h-[38px] min-w-[38px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                    isDark
+                      ? 'border-white/12 bg-white/5 text-[#F2EDE6] hover:bg-white/12'
+                      : 'border-black/10 bg-black/[0.03] text-[#1C1917] hover:bg-black/10'
+                  }`}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1056,6 +989,108 @@ export const DafSefariaSlideUpDrawer: React.FC<DafSefariaSlideUpDrawerProps> = (
                 </>
               )}
             </div>
+    </>
+  ) : null;
+
+  if (isInlineSplit) {
+    if (!activeReq) return null;
+    return (
+      <aside
+        role="complementary"
+        aria-label={`სეფარია — ${displayTitleKa}`}
+        data-daf-sefaria-drawer="true"
+        data-sefaria-layout-mode="right-side-split"
+        className={`w-full h-full min-h-0 min-w-0 rounded-xl border shadow-lg flex flex-col overflow-hidden ${surfaceBg}`}
+      >
+        {headerAndBody}
+      </aside>
+    );
+  }
+
+  return createPortal(
+    <AnimatePresence>
+      {activeReq && (
+        <div
+          data-daf-sefaria-drawer-overlay="true"
+          data-sefaria-docked-beside-chavruta={isSideDocked ? 'true' : 'false'}
+          data-sefaria-sheet-mode={isResizableSheetMode ? 'true' : 'false'}
+          style={
+            isSideDocked && chavrutaDockLayout.widthPx
+              ? {
+                  top: '0px',
+                  bottom: '0px',
+                  left: '0px',
+                  width: `${chavrutaDockLayout.widthPx}px`,
+                }
+              : undefined
+          }
+          className={
+            isSideDocked
+              ? 'fixed z-[340] flex flex-col justify-end pointer-events-none'
+              : 'fixed inset-0 z-[340] flex flex-col justify-end pointer-events-none'
+          }
+          onClick={undefined}
+        >
+          <motion.section
+            role="dialog"
+            aria-modal="false"
+            aria-label={`სეფარია — ${displayTitleKa}`}
+            data-daf-sefaria-drawer="true"
+            data-sefaria-layout-mode={isSideDocked ? 'side-by-side-resizable' : 'resizable-half-sheet'}
+            data-sefaria-sheet-height={String(Math.round(resizableSheet.ratio * 100))}
+            style={{
+              height: resizableSheet.heightCss,
+              maxHeight: `${Math.round(SEFARIA_SHEET_MAX_RATIO * 100)}dvh`,
+              minHeight: `${Math.round(SEFARIA_SHEET_MIN_RATIO * 100)}dvh`,
+              transition: prefersReducedMotion
+                ? 'none'
+                : resizableSheet.isDragging
+                  ? SMOOTH_SHEET_DRAG_TRANSITION
+                  : SMOOTH_SHEET_SETTLE_TRANSITION,
+              willChange: 'height, transform',
+            }}
+            initial={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { y: '100%', opacity: 0.92 }
+            }
+            animate={
+              prefersReducedMotion
+                ? { opacity: 1 }
+                : { y: 0, opacity: 1 }
+            }
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { y: '100%', opacity: 0.92 }
+            }
+            transition={
+              prefersReducedMotion
+                ? { duration: 0.01 }
+                : { duration: 0.42, ease: [0.22, 1, 0.36, 1] }
+            }
+            onClick={(e) => e.stopPropagation()}
+            className={`pointer-events-auto w-full ${
+              isSideDocked ? 'border-r' : 'max-w-3xl mx-auto'
+            } rounded-t-3xl border-t border-x shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] ${surfaceBg}`}
+          >
+            {/* Resizable pull-up / pull-down drag handle bar */}
+            <SheetResizeHandle
+              {...resizableSheet.handleProps}
+              data-sefaria-drag-handle="true"
+              isDragging={resizableSheet.isDragging}
+              isDark={isDark}
+              label="სეფარიის ფანჯრის სიმაღლის შეცვლა"
+              className="min-h-[40px]"
+              barClassName={
+                resizableSheet.isDragging
+                  ? 'bg-[#1E4E79] dark:bg-[#7CB8F8]'
+                  : isDark
+                    ? 'bg-white/30 hover:bg-white/50'
+                    : 'bg-black/22 hover:bg-black/40'
+              }
+            />
+            {headerAndBody}
           </motion.section>
         </div>
       )}

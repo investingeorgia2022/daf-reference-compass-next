@@ -24,6 +24,7 @@ import {
   buildWordCitationIndexMap,
   DetectedSacredCitation,
 } from '../utils/talmudCitationDetector';
+import { dispatchActiveSacredRef } from '../utils/sefariaCompanionLayout';
 
 export interface TurDafInterfaceProps {
   bookId: string;
@@ -192,6 +193,16 @@ export const TurDafInterface: React.FC<TurDafInterfaceProps> = React.memo(({
       // ignore storage errors
     }
   }, [storageKey, stoppedIdx]);
+
+  useEffect(() => {
+    dispatchActiveSacredRef({
+      realmId: 'tur',
+      ref: `${currentBook.sefariaRef}.${siman}`,
+      titleKa: `${currentBook.nameKa} ${siman}`,
+      titleHe: currentBook.nameHe,
+      sourceKindLabelKa: 'სეფარია · ტური',
+    });
+  }, [currentBook.sefariaRef, currentBook.nameKa, currentBook.nameHe, siman]);
 
   // Fetch live Siman + Beit Yosef, Darkhei Moshe, Bach, Perisha, Drisha from Sefaria API with graceful fallback
   useEffect(() => {

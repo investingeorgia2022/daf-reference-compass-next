@@ -45,6 +45,21 @@ import {
   type KacunaEmbeddedModeDetail,
   type KacunaRequestOrigin,
 } from '../utils/kacunaBridge';
+import {
+  detectKacunaInputLang,
+  getInstantLocalKacunaReply,
+  isLightConversationalQuery,
+  pickStrictMaleSpeechVoice,
+  type KacunaLang,
+} from '../utils/kacunaQuickReply';
+import {
+  KacunaTtsHttpError,
+  classifyTtsFailureResponse,
+  speakWithBrowserFallbackChain,
+  type KacunaVoiceRecoveryReason,
+  type KacunaVoiceRecoveryState,
+} from '../utils/kacunaVoiceRecovery';
+import { KacunaVoiceRecoverySheet } from './KacunaVoiceRecoverySheet';
 import type { AppTheme, UILang } from '../types/talmud';
 import { getBackendUrl } from '../utils/georgianTranslator';
 
@@ -1590,22 +1605,21 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
   const [hasSavedReplay, setHasSavedReplay] = useState<boolean>(false);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const kacunaAudioRef = useRef<HTMLAudioElement | null>(null);
-  const persistentAudioElRef = useRef<HTMLAudioElement | null>(null);
-  const audioUnlockedRef = useRef<boolean>(false);
-  const activeAudioObjectUrlRef = useRef<string | null>(null);
+  const kacunaSharedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const kacunaAudioUnlockedRef = useRef<boolean>(false);
   const kacunaTtsBlobCacheRef = useRef<Map<string, Blob>>(new Map());
   const speechSessionIdRef = useRef<number>(0);
   const kacunaSearchAbortRef = useRef<AbortController | null>(null);
   const kacunaHistoryRef = useRef<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
   const spokenSoFarRef = useRef<string>('');
   const lastFullSpeechRef = useRef<string>('');
-  const lastRelatesToScreenRef = useRef<boolean>(false);
   const lastChunksRef = useRef<string[]>([]);
   const lastChunkIndexRef = useRef<number>(0);
+  const lastCompactOnSpeakRef = useRef<boolean>(false);
   const ackPlayingRef = useRef<boolean>(false);
-  const pendingAfterAckSpeechRef = useRef<{ text: string; relatesToScreenTopic: boolean } | null>(
-    null
-  );
+  const pendingAfterAckSpeechRef = useRef<string | null>(null);
+  const pendingAfterAckCompactRef = useRef<boolean>(false);
+  const bargeInResumeTimerRef = useRef<number | null>(null);
   const pendingInterruptionRef = useRef<{
     wasInterrupted: boolean;
     spokenSoFar: string;
@@ -1698,29 +1712,38 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     }
   };
 
-  const pendingAutoSpeakRef = useRef<{
-    text?: string;
-    preset?: string;
-    force?: boolean;
-    startChunkIndex?: number;
-    isAck?: boolean;
-    isPrompt?: boolean;
-    relatesToScreenTopic?: boolean;
-    onComplete?: () => void;
-  } | null>(null);
+  const pendingAutoSpeakRef = useRef<{ text?: string; preset?: string } | null>(null);
   const hasAutoGreetedGlobeRef = useRef<boolean>(false);
   const hasTouchedGlobeScreenRef = useRef<boolean>(false);
   const touchReminderTimerRef = useRef<number | null>(null);
   const lastGenieGreetingAtRef = useRef<number>(-Infinity);
+  const lastOrbsTapAtRef = useRef<number>(0);
+  const [voiceRecoveryState, setVoiceRecoveryState] = useState<KacunaVoiceRecoveryState | null>(
+    null
+  );
+  const [allowAnyBrowserVoiceSession, setAllowAnyBrowserVoiceSession] = useState<boolean>(false);
+  const allowAnyBrowserVoiceSessionRef = useRef<boolean>(false);
+  allowAnyBrowserVoiceSessionRef.current = allowAnyBrowserVoiceSession;
+  const activeBrowserUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const browserSpeechCancelRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      browserSpeechCancelRef.current?.();
+      browserSpeechCancelRef.current = null;
+      activeBrowserUtteranceRef.current = null;
+    };
+  }, []);
   const speakKacunaVoiceRef = useRef<
     | ((options: {
         text?: string;
         preset?: string;
+        lang?: KacunaLang;
         force?: boolean;
         startChunkIndex?: number;
         isAck?: boolean;
-        isPrompt?: boolean;
-        relatesToScreenTopic?: boolean;
+        isGreeting?: boolean;
+        compactOnSpeak?: boolean;
         onComplete?: () => void;
       }) => void)
     | null
@@ -1745,6 +1768,17 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
   isGlobeOpenRef.current = isGlobeOpen;
 
   const greetingInfo = useMemo(() => getTimeBasedGeorgianGreeting(), []);
+
+  // Preload current time-based greeting WAV and prompt WAV when the 3D Orbs screen is active.
+  useEffect(() => {
+    if (!isGlobeOpen || typeof window === 'undefined' || typeof fetch !== 'function') return;
+    const urls = [`/tts-cache/${greetingInfo.presetAudio}.wav`, '/tts-cache/kacuna-prompt.wav'];
+    urls.forEach((url) => {
+      void fetch(url).catch(() => {
+        // Best-effort cache warm
+      });
+    });
+  }, [isGlobeOpen, greetingInfo.presetAudio]);
 
   // Auto-close Kacuna dialog smoothly when user taps/clicks outside the window (single listener)
   useEffect(() => {
@@ -1775,60 +1809,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     };
   }, [kacunaExpanded]);
 
-  // Reuse a single HTMLAudioElement unlocked inside a user tap so mobile Chrome / Safari never
-  // block async TTS playback with NotAllowedError after ask-gemini + /api/talmud/tts fetches.
-  const getOrCreatePersistentAudio = () => {
-    if (!persistentAudioElRef.current && typeof Audio !== 'undefined') {
-      const el = new Audio();
-      el.preload = 'auto';
-      el.setAttribute('playsinline', 'true');
-      persistentAudioElRef.current = el;
-    }
-    return persistentAudioElRef.current;
-  };
-
-  const unlockPersistentAudio = () => {
-    if (audioUnlockedRef.current || typeof Audio === 'undefined') return;
-    const el = getOrCreatePersistentAudio();
-    if (!el) return;
-    // Never interrupt already playing speech
-    if (!el.paused && !el.ended && el.currentTime > 0) {
-      audioUnlockedRef.current = true;
-      return;
-    }
-    try {
-      el.muted = true;
-      el.src =
-        'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-      const p = el.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          el.pause();
-          el.muted = false;
-          audioUnlockedRef.current = true;
-        }).catch(() => {
-          el.muted = false;
-        });
-      } else {
-        el.muted = false;
-      }
-    } catch {
-      el.muted = false;
-    }
-  };
-
-  const releaseActiveAudioUrl = () => {
-    const prev = activeAudioObjectUrlRef.current;
-    activeAudioObjectUrlRef.current = null;
-    if (prev && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-      try {
-        URL.revokeObjectURL(prev);
-      } catch {
-        // ignore
-      }
-    }
-  };
-
   useEffect(() => {
     const stopActiveKacunaAudio = () => {
       speechSessionIdRef.current += 1;
@@ -1837,7 +1817,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       pendingAfterAckSpeechRef.current = null;
       try {
         if (kacunaAudioRef.current) {
-          kacunaAudioRef.current.onplay = null;
           kacunaAudioRef.current.onended = null;
           kacunaAudioRef.current.onerror = null;
           kacunaAudioRef.current.onpause = null;
@@ -1845,7 +1824,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
           kacunaAudioRef.current.currentTime = 0;
           kacunaAudioRef.current = null;
         }
-        releaseActiveAudioUrl();
         if ('speechSynthesis' in window) {
           window.speechSynthesis.cancel();
         }
@@ -1856,13 +1834,11 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     };
 
     const handleToggleKacuna = () => {
-      unlockPersistentAudio();
       setKacunaStopped(false);
       setKacunaExpanded((prev) => !prev);
     };
 
     const handleGenieOpen = () => {
-      unlockPersistentAudio();
       genieSessionActiveRef.current = true;
       setMicStatusNote('');
       setLiveTranscript('');
@@ -1878,15 +1854,16 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         speakKacunaVoiceRef.current?.({
           preset: greetingInfo.presetAudio,
           text: greetingInfo.spokenTextKa,
-          isPrompt: true,
+          isGreeting: true,
+          compactOnSpeak: false,
         });
       } else {
-        // Outside the main 3D Orbs screen, opening always says only "გისმენთ" once as a prompt
-        // (never saved as replayable answer and never triggers compact top-right corner).
+        // Outside the main 3D Orbs screen, opening always says only "გისმენთ" without shrinking.
         setKacunaMessage('გისმენთ');
         speakKacunaVoiceRef.current?.({
           text: 'გისმენთ',
-          isPrompt: true,
+          isGreeting: true,
+          compactOnSpeak: false,
         });
       }
     };
@@ -1894,6 +1871,11 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     const handleGenieClose = () => {
       // Immediately lock the session and abort any pending Gemini analysis so delayed responses never speak after folding.
       genieSessionActiveRef.current = false;
+      lastGenieGreetingAtRef.current = 0;
+      if (bargeInResumeTimerRef.current !== null) {
+        window.clearTimeout(bargeInResumeTimerRef.current);
+        bargeInResumeTimerRef.current = null;
+      }
       if (kacunaSearchAbortRef.current) {
         kacunaSearchAbortRef.current.abort();
         kacunaSearchAbortRef.current = null;
@@ -1912,6 +1894,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     };
 
     const handleStopAudioOnly = () => {
+      if (bargeInResumeTimerRef.current !== null) {
+        window.clearTimeout(bargeInResumeTimerRef.current);
+        bargeInResumeTimerRef.current = null;
+      }
       stopActiveKacunaAudio();
     };
 
@@ -1922,12 +1908,22 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     };
 
     const handleGenieVoiceCommand = (event: Event) => {
-      if (!genieSessionActiveRef.current) return;
       const detail = (event as CustomEvent<{ text?: string; origin?: KacunaRequestOrigin }>).detail;
       const text = String(detail?.text || '').trim();
       if (!text) return;
       const origin: KacunaRequestOrigin =
         detail?.origin || (kacunaEmbeddedOwnerRef.current === 'chavruta' ? 'chavruta' : 'global');
+      if (!genieSessionActiveRef.current) {
+        if (origin === 'chavruta' || kacunaEmbeddedOwnerRef.current === 'chavruta') {
+          genieSessionActiveRef.current = true;
+        } else {
+          return;
+        }
+      }
+      if (bargeInResumeTimerRef.current !== null) {
+        window.clearTimeout(bargeInResumeTimerRef.current);
+        bargeInResumeTimerRef.current = null;
+      }
       setLiveTranscript('');
       setKacunaStopped(false);
       setUserCommandInput(text);
@@ -1981,12 +1977,23 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       if (detail.status === 'listening') {
         setMicStatusNote('');
       } else {
+        if (
+          (detail.status === 'paused' || detail.status === 'muted') &&
+          bargeInResumeTimerRef.current !== null
+        ) {
+          window.clearTimeout(bargeInResumeTimerRef.current);
+          bargeInResumeTimerRef.current = null;
+        }
         setMicStatusNote(String(detail.messageKa || ''));
       }
     };
 
     const handleBargeIn = (event: Event) => {
       if (!genieSessionActiveRef.current) return;
+      if (bargeInResumeTimerRef.current !== null) {
+        window.clearTimeout(bargeInResumeTimerRef.current);
+        bargeInResumeTimerRef.current = null;
+      }
       const detail = (
         event as CustomEvent<{ text?: string; isFinal?: boolean; origin?: KacunaRequestOrigin }>
       ).detail;
@@ -2012,6 +2019,21 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         handleProcessUserAnswerRef.current?.(spokenText, origin);
       } else {
         setKacunaMessage('გავჩერდი — გისმენთ, განაგრძეთ დისკუსია!');
+        // If user pauses after interrupting without finishing a new question, auto-resume after 2.5s.
+        if (lastFullSpeechRef.current && lastChunksRef.current.length > 0) {
+          bargeInResumeTimerRef.current = window.setTimeout(() => {
+            bargeInResumeTimerRef.current = null;
+            if (
+              genieSessionActiveRef.current &&
+              !kacunaSearchAbortRef.current &&
+              lastFullSpeechRef.current &&
+              lastChunksRef.current.length > 0
+            ) {
+              pendingInterruptionRef.current = null;
+              handlePlaybackActionRef.current?.('resume');
+            }
+          }, 2500);
+        }
       }
     };
 
@@ -2028,6 +2050,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     window.addEventListener(KACUNA_EMBEDDED_MODE_EVENT, handleEmbeddedModeEvent);
     window.addEventListener(KACUNA_PLAYBACK_CONTROL_EVENT, handlePlaybackControlEvent);
     return () => {
+      if (bargeInResumeTimerRef.current !== null) {
+        window.clearTimeout(bargeInResumeTimerRef.current);
+        bargeInResumeTimerRef.current = null;
+      }
       window.removeEventListener('talmud-toggle-kacuna', handleToggleKacuna);
       window.removeEventListener('talmud-kacuna-genie-close', handleGenieClose);
       window.removeEventListener('talmud-kacuna-genie-open', handleGenieOpen);
@@ -2061,31 +2087,38 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     );
   }, [kacunaExpanded]);
 
-  // Speak Kacuna's full Georgian/Hebrew voice using pre-cached WAVs + prefetched male-only chunk queue
+  // Speak Kacuna's full Georgian/Hebrew/English voice using pre-cached WAVs + prefetched male-only chunk queue
   const speakKacunaVoice = (options: {
     text?: string;
     preset?: string;
+    lang?: KacunaLang;
     force?: boolean;
     startChunkIndex?: number;
     isAck?: boolean;
-    isPrompt?: boolean;
-    relatesToScreenTopic?: boolean;
+    isGreeting?: boolean;
+    compactOnSpeak?: boolean;
     onComplete?: () => void;
   }) => {
     if (typeof window === 'undefined') return;
     const {
       text,
       preset,
+      lang,
       force,
       startChunkIndex,
       isAck,
-      isPrompt,
-      relatesToScreenTopic,
+      isGreeting,
+      compactOnSpeak,
       onComplete,
     } = options;
+    const isNonAnswer = Boolean(isAck || isGreeting);
+    const shouldCompact = isNonAnswer ? false : compactOnSpeak !== false;
     if (!force && !genieSessionActiveRef.current) return;
     const sessionId = speechSessionIdRef.current + 1;
     speechSessionIdRef.current = sessionId;
+    browserSpeechCancelRef.current?.();
+    browserSpeechCancelRef.current = null;
+    setVoiceRecoveryState(null);
     ackPlayingRef.current = Boolean(isAck);
     if (!isAck) {
       pendingAfterAckSpeechRef.current = null;
@@ -2093,7 +2126,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
 
     try {
       if (kacunaAudioRef.current) {
-        kacunaAudioRef.current.onplay = null;
         kacunaAudioRef.current.onended = null;
         kacunaAudioRef.current.onerror = null;
         kacunaAudioRef.current.onpause = null;
@@ -2101,7 +2133,6 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         kacunaAudioRef.current.currentTime = 0;
         kacunaAudioRef.current = null;
       }
-      releaseActiveAudioUrl();
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -2115,49 +2146,118 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       return;
     }
 
-    const speechKind: 'prompt' | 'ack' | 'answer' = isPrompt
-      ? 'prompt'
-      : isAck
-        ? 'ack'
-        : 'answer';
-    const effectiveRelatesToScreen = Boolean(
-      speechKind === 'answer' && relatesToScreenTopic
-    );
+    const isAbortError = (err: unknown): boolean => {
+      if (!err) return false;
+      if (typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') {
+        return true;
+      }
+      return String(err).includes('AbortError');
+    };
+
+    const parseTtsErrorResponse = async (r: Response): Promise<KacunaTtsHttpError> => {
+      let errorCode: string | undefined;
+      try {
+        const j = (await r.json()) as { error?: unknown; code?: unknown };
+        if (typeof j?.code === 'string') errorCode = j.code;
+        else if (typeof j?.error === 'string') errorCode = j.error;
+      } catch {
+        // non-JSON response body
+      }
+      const { reason, retryAfterSec } = classifyTtsFailureResponse(
+        r.status,
+        r.headers.get('retry-after'),
+        errorCode
+      );
+      return new KacunaTtsHttpError(reason, retryAfterSec, r.status, errorCode);
+    };
 
     // Preset greetings are pre-recorded (male). Free text uses the server-side Gemini male voice endpoint.
     const primarySrc = preset ? `/tts-cache/${preset}.wav` : '';
-    const fallbackApiSrc = '';
 
-    const playWithBrowserSpeechFallback = (phrase: string, onDone?: () => void) => {
+    const playWithBrowserSpeechFallback = (
+      phrase: string,
+      onDone?: () => void,
+      targetLang?: KacunaLang,
+      failureMeta?: { reason: KacunaVoiceRecoveryReason; retryAfterSec: number; chunkIdx?: number }
+    ) => {
       if (speechSessionIdRef.current !== sessionId) return;
+      const resolvedLang = targetLang ?? detectKacunaInputLang(phrase, 'ka');
+      const allowAnyVoice = allowAnyBrowserVoiceSessionRef.current;
+
+      const openRecovery = () => {
+        if (speechSessionIdRef.current !== sessionId) return;
+        const reason = failureMeta?.reason ?? 'unavailable';
+        const retryAfterSec = failureMeta?.retryAfterSec ?? 0;
+        setMicStatusNote(
+          reason === 'rate-limit'
+            ? 'სერვერის მამაკაცის ხმა დროებით გადატვირთულია — პასუხი ეკრანზეა.'
+            : 'მამაკაცის ხმოვანი სინთეზი დროებით მიუწვდომელია — პასუხი ეკრანზეა.'
+        );
+        setKacunaSpeaking(false);
+        setVoiceRecoveryState({
+          reason,
+          retryAfterSec,
+          text: spokenPhrase,
+          lang: resolvedLang,
+          startChunkIndex: failureMeta?.chunkIdx,
+          isAck,
+          isGreeting,
+          compactOnSpeak,
+        });
+      };
+
       if (!('speechSynthesis' in window)) {
-        if (onDone) onDone();
-        else setKacunaSpeaking(false);
+        openRecovery();
         return;
       }
+      if (allowAnyVoice) {
+        browserSpeechCancelRef.current?.();
+        setMicStatusNote('ხმა ირთვება…');
+        browserSpeechCancelRef.current = speakWithBrowserFallbackChain({
+          text: phrase,
+          lang: resolvedLang,
+          synth: window.speechSynthesis,
+          isActive: () => speechSessionIdRef.current === sessionId,
+          onUtteranceChange: (u) => {
+            activeBrowserUtteranceRef.current = u;
+          },
+          onStart: () => {
+            setMicStatusNote('ჩართულია ბრაუზერის ხმა ამ სესიაში.');
+            setKacunaStopped(false);
+            setKacunaSpeaking(true);
+          },
+          onComplete: () => {
+            browserSpeechCancelRef.current = null;
+            if (onDone) onDone();
+            else setKacunaSpeaking(false);
+          },
+          onAllFailed: () => {
+            browserSpeechCancelRef.current = null;
+            setKacunaSpeaking(false);
+            setMicStatusNote(
+              'ბრაუზერის ხმა ამ ფანჯარაში დაბლოკილია ან ქართული ხმა არ მოიძებნა — სცადეთ ცალკე ჩანართში გახსნა ან ჩაწერილი მოკლე აუდიო.'
+            );
+          },
+        });
+        return;
+      }
+
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(phrase);
         const voices = window.speechSynthesis.getVoices();
-        const femaleRe =
-          /female|woman|girl|zira|samantha|victoria|karen|tessa|moira|fiona|veena|melina|carmit|maria|anna|elena|olga|katya|irina|marina|natasha|svetlana|milena|nino|tamar|salome|ana|mariam|ekaterine|kore|aoede|leda|zephyr/i;
-        const maleRe =
-          /\b(male|man|giorgi|david|daniel|asaf|avri|dmitri|pavel|yuri|alexey|maxim|sergei|ivan|nikolay|artur|levan|zurab|irakli|nika|davit|guy|george|mark|alex|aaron|fred)\b/i;
-        const byLang = (pfx: string[]) =>
-          voices.filter((v) => pfx.some((p) => v.lang.toLowerCase().startsWith(p)));
-        const pool = [...byLang(['ka']), ...byLang(['he', 'iw']), ...byLang(['ru'])];
-        const preferred =
-          pool.find((v) => maleRe.test(v.name) && !femaleRe.test(v.name)) ||
-          pool.find((v) => !femaleRe.test(v.name));
+        // Strict lock by default; only allow any browser voice after explicit user opt-in.
+        const preferred = pickStrictMaleSpeechVoice(voices, resolvedLang);
         if (!preferred) {
-          if (onDone) onDone();
-          else setKacunaSpeaking(false);
+          openRecovery();
           return;
         }
+        const utter = new SpeechSynthesisUtterance(phrase);
+        activeBrowserUtteranceRef.current = utter;
         utter.voice = preferred;
-        utter.lang = preferred.lang || 'ka-GE';
-        utter.rate = 0.94;
-        utter.pitch = 0.85;
+        utter.lang = preferred.lang;
+        utter.rate = 0.96;
+        utter.pitch = 0.9;
+        utter.volume = 1;
         utter.onstart = () => {
           if (speechSessionIdRef.current !== sessionId) return;
           setKacunaStopped(false);
@@ -2165,24 +2265,37 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         };
         utter.onend = () => {
           if (speechSessionIdRef.current !== sessionId) return;
+          activeBrowserUtteranceRef.current = null;
           if (onDone) onDone();
           else setKacunaSpeaking(false);
         };
         utter.onerror = () => {
           if (speechSessionIdRef.current !== sessionId) return;
+          activeBrowserUtteranceRef.current = null;
           if (onDone) onDone();
           else setKacunaSpeaking(false);
         };
         window.speechSynthesis.speak(utter);
       } catch {
         if (speechSessionIdRef.current !== sessionId) return;
-        if (onDone) onDone();
-        else setKacunaSpeaking(false);
+        activeBrowserUtteranceRef.current = null;
+        openRecovery();
       }
     };
 
     if (!primarySrc) {
-      const chunks = splitIntoSpeechChunks(spokenPhrase, 820);
+      const rawChunks = splitIntoSpeechChunks(spokenPhrase, 440);
+      // Split the very first chunk shorter so Gemini TTS starts speaking much sooner (~2-4s).
+      const chunks: string[] = [];
+      if (rawChunks.length > 0) {
+        const first = rawChunks[0] || '';
+        if (!isNonAnswer && first.length > 200) {
+          const leadChunks = splitIntoSpeechChunks(first, 190);
+          chunks.push(...leadChunks, ...rawChunks.slice(1));
+        } else {
+          chunks.push(...rawChunks);
+        }
+      }
       if (chunks.length === 0) {
         ackPlayingRef.current = false;
         setKacunaSpeaking(false);
@@ -2190,15 +2303,15 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         return;
       }
 
-      if (!isAck && !isPrompt) {
+      if (!isNonAnswer) {
         lastChunksRef.current = chunks;
         lastFullSpeechRef.current = spokenPhrase;
-        lastRelatesToScreenRef.current = effectiveRelatesToScreen;
+        lastCompactOnSpeakRef.current = shouldCompact;
         setHasSavedReplay(true);
       }
 
       const safeStart =
-        !isAck && !isPrompt && typeof startChunkIndex === 'number'
+        !isNonAnswer && typeof startChunkIndex === 'number'
           ? Math.max(0, Math.min(chunks.length - 1, Math.floor(startChunkIndex)))
           : 0;
 
@@ -2219,7 +2332,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ text: chunkText, voice: 'Iapetus' }),
         })
-          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('tts'))))
+          .then(async (r) => {
+            if (!r.ok) throw await parseTtsErrorResponse(r);
+            return r.blob();
+          })
           .then((blob) => {
             if (cacheKey && cacheKey.length <= 220 && blob.size > 0) {
               if (kacunaTtsBlobCacheRef.current.size >= 24) {
@@ -2238,36 +2354,33 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         if (speechSessionIdRef.current !== sessionId) return;
         if (idx >= chunks.length) {
           kacunaAudioRef.current = null;
-          releaseActiveAudioUrl();
           if (isAck) {
             ackPlayingRef.current = false;
           }
           setKacunaSpeaking(false);
           window.dispatchEvent(
             new CustomEvent('talmud-kacuna-current-speech', {
-              detail: { text: '', spokenText: '', kind: 'none', relatesToScreenTopic: false },
+              detail: { text: '', isAnswer: false, compactOnSpeak: false },
             })
           );
           onComplete?.();
           return;
         }
         const chunkText = chunks[idx] || '';
-        if (!isAck && !isPrompt) {
+        if (!isNonAnswer) {
           lastChunkIndexRef.current = idx;
           if (idx === safeStart) {
             spokenSoFarRef.current =
               safeStart > 0 ? chunks.slice(0, safeStart).join(' ').trim() : '';
           }
         }
-        // Broadcast metadata before speaking: prompts/acks keep text='' so mic stays strictly
-        // disarmed and Kacuna never jumps to top-right corner on "გისმენთ".
+        // Broadcast active chunk before speaking so the genie knows whether this is a greeting or an on-screen answer.
         window.dispatchEvent(
           new CustomEvent('talmud-kacuna-current-speech', {
             detail: {
-              text: speechKind === 'answer' ? chunkText : '',
-              spokenText: chunkText,
-              kind: speechKind,
-              relatesToScreenTopic: effectiveRelatesToScreen,
+              text: chunkText,
+              isAnswer: !isNonAnswer,
+              compactOnSpeak: shouldCompact,
             },
           })
         );
@@ -2279,7 +2392,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         }
         const advance = () => {
           if (speechSessionIdRef.current !== sessionId) return;
-          if (!isAck && !isPrompt) {
+          if (!isNonAnswer) {
             spokenSoFarRef.current = `${spokenSoFarRef.current} ${chunkText}`.trim();
           }
           playChunkAt(idx + 1);
@@ -2288,64 +2401,75 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         void fetchChunkBlob(idx)
           .then((blob) => {
             if (speechSessionIdRef.current !== sessionId) return;
-            releaseActiveAudioUrl();
             const objUrl = URL.createObjectURL(blob);
-            activeAudioObjectUrlRef.current = objUrl;
-            const a = getOrCreatePersistentAudio() || new Audio();
+            // Reuse gesture-unlocked audio element so Android Chrome never blocks async TTS after Gemini fetch.
+            const a = kacunaSharedAudioRef.current || new Audio();
+            kacunaSharedAudioRef.current = a;
             a.onplay = null;
             a.onended = null;
             a.onerror = null;
             a.onpause = null;
-            a.muted = false;
             a.src = objUrl;
+            a.currentTime = 0;
             kacunaAudioRef.current = a;
+            let released = false;
+            const releaseUrl = () => {
+              if (released) return;
+              released = true;
+              try {
+                URL.revokeObjectURL(objUrl);
+              } catch {
+                // ignore
+              }
+            };
             a.onplay = () => {
               if (speechSessionIdRef.current !== sessionId) {
                 a.pause();
+                releaseUrl();
                 return;
               }
-              pendingAutoSpeakRef.current = null;
-              audioUnlockedRef.current = true;
               setKacunaStopped(false);
               setKacunaSpeaking(true);
             };
             a.onended = () => {
-              if (speechSessionIdRef.current !== sessionId) return;
-              releaseActiveAudioUrl();
+              releaseUrl();
               advance();
             };
             a.onerror = () => {
+              releaseUrl();
               if (speechSessionIdRef.current !== sessionId) return;
-              releaseActiveAudioUrl();
-              playWithBrowserSpeechFallback(chunkText, advance);
+              if (isAck) ackPlayingRef.current = false;
+              playWithBrowserSpeechFallback(chunkText, advance, lang);
             };
             return a.play().catch((err) => {
-              if (speechSessionIdRef.current !== sessionId) return;
-              releaseActiveAudioUrl();
+              releaseUrl();
+              if (speechSessionIdRef.current !== sessionId || isAbortError(err)) return;
+              if (isAck) ackPlayingRef.current = false;
               if (err && (err.name === 'NotAllowedError' || String(err).includes('NotAllowedError'))) {
-                if (isAck) {
-                  ackPlayingRef.current = false;
-                  setKacunaSpeaking(false);
-                  onComplete?.();
-                  return;
-                }
                 pendingAutoSpeakRef.current = {
                   text: spokenPhrase,
                   force: true,
                   startChunkIndex: idx,
                   isAck,
-                  isPrompt,
-                  relatesToScreenTopic,
+                  isGreeting,
+                  compactOnSpeak,
                   onComplete,
                 };
                 setKacunaSpeaking(false);
+                setKacunaMessage('ხმის დასაწყებად დააჭირეთ ეკრანს ან მიკროფონს.');
                 return;
               }
-              playWithBrowserSpeechFallback(chunkText, advance);
+              playWithBrowserSpeechFallback(chunkText, advance, lang);
             });
           })
-          .catch(() => {
-            playWithBrowserSpeechFallback(chunkText, advance);
+          .catch((err) => {
+            if (speechSessionIdRef.current !== sessionId || isAbortError(err)) return;
+            if (isAck) ackPlayingRef.current = false;
+            const meta =
+              err instanceof KacunaTtsHttpError
+                ? { reason: err.reason, retryAfterSec: err.retryAfterSec, chunkIdx: idx }
+                : { reason: 'unavailable' as const, retryAfterSec: 0, chunkIdx: idx };
+            playWithBrowserSpeechFallback(chunkText, advance, lang, meta);
           });
       };
 
@@ -2353,38 +2477,102 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       return;
     }
 
-    // Preset greeting WAV path (e.g. Orbs time-based greeting)
+    // Preset greeting WAVs are NEVER on-screen answers and must not shrink Kacuna or arm the mic mid-greeting.
     window.dispatchEvent(
       new CustomEvent('talmud-kacuna-current-speech', {
         detail: {
-          text: '',
-          spokenText: spokenPhrase,
-          kind: 'prompt',
-          relatesToScreenTopic: false,
+          text: isNonAnswer ? '' : spokenPhrase,
+          isAnswer: !isNonAnswer,
+          compactOnSpeak: shouldCompact,
         },
       })
     );
-    const audio = getOrCreatePersistentAudio() || new Audio();
-    audio.onplay = null;
-    audio.onended = null;
-    audio.onerror = null;
-    audio.onpause = null;
-    audio.muted = false;
+
+    const audio = new Audio(primarySrc);
     audio.preload = 'auto';
-    audio.src = primarySrc;
     kacunaAudioRef.current = audio;
 
-    let triedApiFallback = false;
+    let triedServerFallback = false;
     const triggerNextFallback = () => {
       if (speechSessionIdRef.current !== sessionId) return;
-      if (!triedApiFallback && fallbackApiSrc && primarySrc !== fallbackApiSrc) {
-        triedApiFallback = true;
-        audio.src = fallbackApiSrc;
-        audio.play().catch(() => {
-          playWithBrowserSpeechFallback(spokenPhrase);
-        });
+      if (!triedServerFallback && spokenPhrase) {
+        triedServerFallback = true;
+        void fetch(getBackendUrl('/api/talmud/tts'), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text: spokenPhrase, voice: 'Iapetus' }),
+        })
+          .then(async (r) => {
+            if (!r.ok) throw await parseTtsErrorResponse(r);
+            return r.blob();
+          })
+          .then((blob) => {
+            if (speechSessionIdRef.current !== sessionId || blob.size === 0) return;
+            const objUrl = URL.createObjectURL(blob);
+            const fallbackAudio = kacunaSharedAudioRef.current || new Audio();
+            kacunaSharedAudioRef.current = fallbackAudio;
+            fallbackAudio.onplay = null;
+            fallbackAudio.onended = null;
+            fallbackAudio.onerror = null;
+            fallbackAudio.onpause = null;
+            fallbackAudio.src = objUrl;
+            fallbackAudio.currentTime = 0;
+            kacunaAudioRef.current = fallbackAudio;
+            let released = false;
+            const releaseUrl = () => {
+              if (released) return;
+              released = true;
+              try {
+                URL.revokeObjectURL(objUrl);
+              } catch {
+                // ignore
+              }
+            };
+            fallbackAudio.onplay = () => {
+              if (speechSessionIdRef.current !== sessionId) {
+                fallbackAudio.pause();
+                releaseUrl();
+                return;
+              }
+              pendingAutoSpeakRef.current = null;
+              setKacunaStopped(false);
+              setKacunaSpeaking(true);
+            };
+            fallbackAudio.onended = () => {
+              releaseUrl();
+              if (speechSessionIdRef.current !== sessionId) return;
+              setKacunaSpeaking(false);
+            };
+            fallbackAudio.onerror = () => {
+              releaseUrl();
+              if (speechSessionIdRef.current !== sessionId) return;
+              playWithBrowserSpeechFallback(spokenPhrase, undefined, lang, {
+                reason: 'unavailable',
+                retryAfterSec: 0,
+              });
+            };
+            return fallbackAudio.play().catch((err) => {
+              releaseUrl();
+              if (speechSessionIdRef.current !== sessionId || isAbortError(err)) return;
+              playWithBrowserSpeechFallback(spokenPhrase, undefined, lang, {
+                reason: 'unavailable',
+                retryAfterSec: 0,
+              });
+            });
+          })
+          .catch((err) => {
+            if (speechSessionIdRef.current !== sessionId || isAbortError(err)) return;
+            const meta =
+              err instanceof KacunaTtsHttpError
+                ? { reason: err.reason, retryAfterSec: err.retryAfterSec }
+                : { reason: 'unavailable' as const, retryAfterSec: 0 };
+            playWithBrowserSpeechFallback(spokenPhrase, undefined, lang, meta);
+          });
       } else {
-        playWithBrowserSpeechFallback(spokenPhrase);
+        playWithBrowserSpeechFallback(spokenPhrase, undefined, lang, {
+          reason: 'unavailable',
+          retryAfterSec: 0,
+        });
       }
     };
 
@@ -2394,19 +2582,12 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         return;
       }
       pendingAutoSpeakRef.current = null;
-      audioUnlockedRef.current = true;
       setKacunaStopped(false);
       setKacunaSpeaking(true);
     };
     audio.onended = () => {
       if (speechSessionIdRef.current !== sessionId) return;
       setKacunaSpeaking(false);
-      window.dispatchEvent(
-        new CustomEvent('talmud-kacuna-current-speech', {
-          detail: { text: '', spokenText: '', kind: 'none', relatesToScreenTopic: false },
-        })
-      );
-      onComplete?.();
     };
     audio.onpause = () => {
       if (speechSessionIdRef.current !== sessionId) return;
@@ -2415,11 +2596,12 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       }
     };
     audio.onerror = () => {
+      if (speechSessionIdRef.current !== sessionId) return;
       triggerNextFallback();
     };
 
     audio.play().catch((err) => {
-      if (speechSessionIdRef.current !== sessionId) return;
+      if (speechSessionIdRef.current !== sessionId || isAbortError(err)) return;
       // If browser blocked un-interacted autoplay, queue for the very first touch/click anywhere
       if (err && (err.name === 'NotAllowedError' || String(err).includes('NotAllowedError'))) {
         pendingAutoSpeakRef.current = options;
@@ -2431,18 +2613,38 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
   };
   speakKacunaVoiceRef.current = speakKacunaVoice;
 
-  // Unlock pending Kacuna greeting or deferred TTS response on user's very first pointer/key interaction
+  // Unlock reusable HTMLAudioElement + any pending Kacuna speech on the user's first pointer/key gesture
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!enableAutoSpeak && !genieSessionActiveRef.current) {
       pendingAutoSpeakRef.current = null;
     }
     const unlockAudioOnFirstGesture = (e: Event) => {
-      unlockPersistentAudio();
-      if (!pendingAutoSpeakRef.current || kacunaStopped) return;
-      if (!enableAutoSpeak && !genieSessionActiveRef.current) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('[data-kacuna-mute="true"]')) return;
+      if (!kacunaAudioUnlockedRef.current && typeof Audio !== 'undefined') {
+        try {
+          const el = kacunaSharedAudioRef.current || new Audio();
+          kacunaSharedAudioRef.current = el;
+          // Prime playback permission synchronously inside user gesture with a tiny silent WAV.
+          if (el.paused && !el.currentSrc) {
+            el.src =
+              'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+            const p = el.play();
+            if (p && typeof p.then === 'function') {
+              p.then(() => {
+                kacunaAudioUnlockedRef.current = true;
+              }).catch(() => {
+                // ignore blocked probe
+              });
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (!pendingAutoSpeakRef.current || kacunaStopped) return;
+      if (!enableAutoSpeak && !genieSessionActiveRef.current) return;
       const pending = pendingAutoSpeakRef.current;
       pendingAutoSpeakRef.current = null;
       speakKacunaVoice(pending);
@@ -2481,6 +2683,8 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         speakKacunaVoice({
           preset: greetingInfo.presetAudio,
           text: greetingInfo.spokenTextKa,
+          isGreeting: true,
+          compactOnSpeak: false,
         });
       }
     }
@@ -2573,6 +2777,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     speechSessionIdRef.current += 1;
     ackPlayingRef.current = false;
     pendingAfterAckSpeechRef.current = null;
+    if (bargeInResumeTimerRef.current !== null) {
+      window.clearTimeout(bargeInResumeTimerRef.current);
+      bargeInResumeTimerRef.current = null;
+    }
     if (kacunaSearchAbortRef.current) {
       kacunaSearchAbortRef.current.abort();
       kacunaSearchAbortRef.current = null;
@@ -2737,7 +2945,12 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     const controller = new AbortController();
     kacunaSearchAbortRef.current = controller;
 
+    if (bargeInResumeTimerRef.current !== null) {
+      window.clearTimeout(bargeInResumeTimerRef.current);
+      bargeInResumeTimerRef.current = null;
+    }
     pendingAfterAckSpeechRef.current = null;
+    pendingAfterAckCompactRef.current = false;
     setKacunaStopped(false);
     if (origin !== 'global') {
       setKacunaExpanded(false);
@@ -2746,51 +2959,98 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     setActiveDialogueModeLabel(
       options?.followUpMode ? KACUNA_MODE_LABELS[options.followUpMode] : ''
     );
-    const initialRelatesToScreen = doesDiscussionRelateToActiveScreen({
-      isGlobeOpen: isGlobeOpenRef.current,
-      activeDaf: activeDafContextRef.current,
-      question: cleanQ,
-    });
     window.dispatchEvent(
       new CustomEvent(KACUNA_ANALYSIS_START_EVENT, {
-        detail: {
-          question: cleanQ,
-          origin,
-          relatesToScreenTopic: initialRelatesToScreen,
-        },
+        detail: { question: cleanQ, origin },
       })
     );
     const interruptionContext = pendingInterruptionRef.current;
     pendingInterruptionRef.current = null;
 
-    const shouldPlayInstantAck = Boolean(
-      options?.playInstantAck === true ||
-        interruptionContext?.wasInterrupted ||
-        (origin === 'global' && options?.playInstantAck !== false)
-    );
+    // 0ms instant local reply for mic checks, greetings, readiness, wellbeing, and thanks.
+    if (!options?.followUpMode && !interruptionContext?.wasInterrupted) {
+      const instantReply = getInstantLocalKacunaReply(cleanQ);
+      if (instantReply) {
+        kacunaSearchAbortRef.current = null;
+        const instantResult: KacunaGeminiSearchResult = {
+          question: cleanQ,
+          topicKind: 'general',
+          interruptionAckKa: '',
+          answerKa: instantReply.answerKa,
+          summaryHe: '',
+          sugyaAnalysisKa: '',
+          geonimKa: '',
+          rishonimKa: '',
+          acharonimKa: '',
+          acharoneiAcharonimKa: '',
+          unverifiedNotesKa: '',
+          keyPointsKa: [],
+          halachaTakeawayKa: '',
+          sources: [],
+          webSources: [],
+        };
+        kacunaHistoryRef.current = [
+          ...kacunaHistoryRef.current,
+          { role: 'user', text: cleanQ },
+          { role: 'assistant', text: instantReply.answerKa },
+        ].slice(-14);
+        setHistoryCount(Math.floor(kacunaHistoryRef.current.length / 2));
+        setKacunaSearchResult(instantResult);
+        setKacunaSearchLoading(false);
+        setKacunaMessage(instantReply.answerKa);
+        const broadcastPayload: KacunaAnalysisBroadcastPayload = {
+          question: cleanQ,
+          origin,
+          answerKa: instantReply.answerKa,
+          keyPointsKa: [],
+          sources: [],
+          webSources: [],
+        };
+        window.dispatchEvent(
+          new CustomEvent(KACUNA_ANALYSIS_RESULT_EVENT, { detail: broadcastPayload })
+        );
+        if (genieSessionActiveRef.current) {
+          speakKacunaVoice({
+            text: instantReply.speechKa,
+            lang: instantReply.lang,
+            compactOnSpeak: false,
+          });
+        }
+        return;
+      }
+    }
+
+    const isFastChat =
+      !interruptionContext?.wasInterrupted &&
+      isLightConversationalQuery(cleanQ, options?.followUpMode);
+
+    const shouldPlayInstantAck =
+      !isFastChat && Boolean(options?.playInstantAck || interruptionContext?.wasInterrupted);
     const liveAckPhrase = shouldPlayInstantAck
       ? getLiveAckPhrase(options?.followUpMode ?? 'general')
       : '';
 
     setKacunaMessage(
       liveAckPhrase ||
-        (interruptionContext
-          ? `🔍 ვითვალისწინებ თქვენს ჩაჭრას და ვამზადებ პასუხს: „${cleanQ}“...`
-          : `🔍 ვეძებ თორაში, ვებში და წიგნებში: „${cleanQ}“...`)
+        (isFastChat
+          ? 'გისმენთ...'
+          : interruptionContext
+            ? `🔍 ვითვალისწინებ თქვენს ჩაჭრას და ვამზადებ პასუხს: „${cleanQ}“...`
+            : `🔍 ვეძებ თორაში, ვებში და წიგნებში: „${cleanQ}“...`)
     );
 
     if (shouldPlayInstantAck && genieSessionActiveRef.current) {
       speakKacunaVoice({
         text: liveAckPhrase,
         isAck: true,
+        compactOnSpeak: false,
         onComplete: () => {
           if (pendingAfterAckSpeechRef.current && genieSessionActiveRef.current) {
             const nextSpeech = pendingAfterAckSpeechRef.current;
+            const nextCompact = pendingAfterAckCompactRef.current;
             pendingAfterAckSpeechRef.current = null;
-            speakKacunaVoice({
-              text: nextSpeech.text,
-              relatesToScreenTopic: nextSpeech.relatesToScreenTopic,
-            });
+            pendingAfterAckCompactRef.current = false;
+            speakKacunaVoice({ text: nextSpeech, compactOnSpeak: nextCompact });
           }
         },
       });
@@ -2920,7 +3180,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         window.dispatchEvent(
           new CustomEvent(KACUNA_ANALYSIS_RESULT_EVENT, { detail: broadcastPayload })
         );
-        const finalRelatesToScreen = doesDiscussionRelateToActiveScreen({
+        const shouldCompactOnSpeak = doesDiscussionRelateToActiveScreen({
           isGlobeOpen: isGlobeOpenRef.current,
           activeDaf: activeDafContextRef.current,
           question: cleanQ,
@@ -2931,15 +3191,18 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
           sources: mappedSources,
         });
         if (genieSessionActiveRef.current) {
-          if (ackPlayingRef.current) {
-            pendingAfterAckSpeechRef.current = {
-              text: fullSpeechText,
-              relatesToScreenTopic: finalRelatesToScreen,
-            };
+          const ackActivelyPlaying =
+            ackPlayingRef.current &&
+            Boolean(kacunaAudioRef.current) &&
+            !kacunaAudioRef.current?.paused;
+          if (ackActivelyPlaying) {
+            pendingAfterAckSpeechRef.current = fullSpeechText;
+            pendingAfterAckCompactRef.current = shouldCompactOnSpeak;
           } else {
+            ackPlayingRef.current = false;
             speakKacunaVoice({
               text: fullSpeechText,
-              relatesToScreenTopic: finalRelatesToScreen,
+              compactOnSpeak: shouldCompactOnSpeak,
             });
           }
         }
@@ -2973,16 +3236,14 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         detail: { question: cleanQ, messageKa: fallbackResult.answerKa },
       })
     );
-    if (genieSessionActiveRef.current) {
-      speakKacunaVoice({
-        text: 'ბოდიში, ამ წუთას პასუხის მიღება ვერ მოხერხდა. სცადეთ კიდევ ერთხელ.',
-        isPrompt: true,
-      });
-    }
   };
   handleAskKacunaGeminiRef.current = handleAskKacunaGemini;
 
   const handlePlaybackAction = (action: 'repeat' | 'resume') => {
+    if (bargeInResumeTimerRef.current !== null) {
+      window.clearTimeout(bargeInResumeTimerRef.current);
+      bargeInResumeTimerRef.current = null;
+    }
     const savedText = lastFullSpeechRef.current;
     if (!savedText || lastChunksRef.current.length === 0) {
       setKacunaMessage('ჯერ არ არის შენახული პასუხი გასამეორებლად.');
@@ -2996,7 +3257,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         text: savedText,
         startChunkIndex: 0,
         force: true,
-        relatesToScreenTopic: lastRelatesToScreenRef.current,
+        compactOnSpeak: lastCompactOnSpeakRef.current,
       });
     } else {
       const targetIdx = Math.max(
@@ -3008,7 +3269,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         text: savedText,
         startChunkIndex: targetIdx,
         force: true,
-        relatesToScreenTopic: lastRelatesToScreenRef.current,
+        compactOnSpeak: lastCompactOnSpeakRef.current,
       });
     }
   };
@@ -3030,7 +3291,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
     if (voiceCmd.type === 'reset-history') {
       handleResetConversationHistory();
       if (genieSessionActiveRef.current) {
-        speakKacunaVoice({ text: 'საუბრის ისტორია გასუფთავდა. თავიდან დავიწყოთ!', isPrompt: true });
+        speakKacunaVoice({ text: 'საუბრის ისტორია გასუფთავდა. თავიდან დავიწყოთ!' });
       }
       return;
     }
@@ -3059,12 +3320,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
           text: saved,
           startChunkIndex: 0,
           force: true,
-          relatesToScreenTopic: lastRelatesToScreenRef.current,
+          compactOnSpeak: lastCompactOnSpeakRef.current,
         });
       } else {
-        const readyMsg = 'ჯერ კითხვა არ დაგისვამთ — მკითხეთ ნებისმიერი თემა.';
-        setKacunaMessage(readyMsg);
-        speakKacunaVoice({ text: readyMsg, force: true, isPrompt: true });
+        setKacunaMessage('ჯერ კითხვა არ დაგისვამთ — დამისვით კითხვა და ხმამაღლა გიპასუხებთ.');
       }
       return;
     }
@@ -3084,17 +3343,14 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         setKacunaMessage(`გადავდივარ წყაროზე: ${targetSrc.labelKa}`);
         handleSelectGeminiSource(targetSrc);
         if (genieSessionActiveRef.current) {
-          speakKacunaVoice({
-            text: `გადავდივარ წყაროზე: ${targetSrc.labelKa}`,
-            relatesToScreenTopic: true,
-          });
+          speakKacunaVoice({ text: `გადავდივარ წყაროზე: ${targetSrc.labelKa}` });
         }
         return;
       }
       const noSourceMsg = `ამ პასუხში მე-${voiceCmd.index + 1} წყარო არ არის.`;
       setKacunaMessage(noSourceMsg);
       if (genieSessionActiveRef.current) {
-        speakKacunaVoice({ text: noSourceMsg, isPrompt: true });
+        speakKacunaVoice({ text: noSourceMsg });
       }
       return;
     }
@@ -3116,7 +3372,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       const focusMsg = `ვფოკუსირდები: ${secLabel} (${activeDafContextRef.current.tractateKa} ${activeDafContextRef.current.dafId}).`;
       setKacunaMessage(focusMsg);
       if (genieSessionActiveRef.current) {
-        speakKacunaVoice({ text: focusMsg, relatesToScreenTopic: true });
+        speakKacunaVoice({ text: focusMsg });
       }
       return;
     }
@@ -4564,9 +4820,24 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                             {liveTranscript}
                           </div>
                         )}
-                        {micStatusNote && (
-                          <div className="relative z-10 rounded-xl border border-rose-400/50 bg-[#2B1414]/90 px-3 py-1.5 text-[11px] font-bold text-rose-100">
-                            {micStatusNote}
+                        {(micStatusNote || allowAnyBrowserVoiceSession) && (
+                          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/35 bg-[#241810]/90 px-3 py-1.5 text-[11px] font-medium text-amber-100">
+                            <span>
+                              {micStatusNote || 'ჩართულია ბრაუზერის ხმა ამ სესიაში.'}
+                            </span>
+                            {allowAnyBrowserVoiceSession && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  allowAnyBrowserVoiceSessionRef.current = false;
+                                  setAllowAnyBrowserVoiceSession(false);
+                                  setMicStatusNote('');
+                                }}
+                                className="cursor-pointer text-[11px] font-medium text-amber-300 underline-offset-4 hover:text-amber-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/70"
+                              >
+                                მამაკაცის ხმაზე დაბრუნება
+                              </button>
+                            )}
                           </div>
                         )}
 
@@ -4613,16 +4884,16 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                             data-raw-btn="true"
                             onClick={handleToggleVoiceListening}
                             title="ხმოვანი კითხვა / ბრძანება"
-                            className={`h-8 w-8 rounded-xl border flex items-center justify-center cursor-pointer transition-all shrink-0 ${
+                            className={`h-8 w-8 rounded-full border backdrop-blur-md flex items-center justify-center cursor-pointer transition-all duration-200 active:scale-90 shrink-0 ${
                               isListeningVoice
-                                ? 'bg-rose-600 border-rose-500 text-white animate-pulse'
-                                : 'bg-[#2B1B11]/90 border-amber-500/45 text-amber-300 hover:text-amber-100'
+                                ? 'bg-rose-400/22 border-rose-300/50 text-rose-100 ring-1 ring-rose-300/40 shadow-[0_0_12px_rgba(251,113,133,0.28)]'
+                                : 'bg-white/6 border-white/15 text-amber-100/80 hover:bg-white/12 hover:text-white'
                             }`}
                           >
                             {isListeningVoice ? (
-                              <MicOff className="w-3.5 h-3.5" />
+                              <MicOff strokeWidth={1.65} className="w-3.5 h-3.5 animate-pulse" />
                             ) : (
-                              <Mic className="w-3.5 h-3.5" />
+                              <Mic strokeWidth={1.65} className="w-3.5 h-3.5" />
                             )}
                           </button>
                           <button
@@ -4682,6 +4953,9 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                     whileHover={{ scale: 1.07 }}
                     whileTap={{ scale: 0.94 }}
                     onClick={() => {
+                      const now = Date.now();
+                      if (now - lastOrbsTapAtRef.current < 220) return;
+                      lastOrbsTapAtRef.current = now;
                       setKacunaStopped(false);
                       window.dispatchEvent(new CustomEvent('talmud-request-kacuna-genie'));
                     }}
@@ -4921,9 +5195,22 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                         {liveTranscript}
                       </div>
                     )}
-                    {micStatusNote && (
-                      <div className="rounded-xl border border-rose-400/50 bg-[#2B1414]/90 px-3 py-1.5 text-[11px] font-bold text-rose-100">
-                        {micStatusNote}
+                    {(micStatusNote || allowAnyBrowserVoiceSession) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/35 bg-[#241810]/90 px-3 py-1.5 text-[11px] font-medium text-amber-100">
+                        <span>{micStatusNote || 'ჩართულია ბრაუზერის ხმა ამ სესიაში.'}</span>
+                        {allowAnyBrowserVoiceSession && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              allowAnyBrowserVoiceSessionRef.current = false;
+                              setAllowAnyBrowserVoiceSession(false);
+                              setMicStatusNote('');
+                            }}
+                            className="cursor-pointer text-[11px] font-medium text-amber-300 underline-offset-4 hover:text-amber-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/70"
+                          >
+                            მამაკაცის ხმაზე დაბრუნება
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -4985,17 +5272,17 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                           data-raw-btn="true"
                           data-flat-btn="true"
                           onClick={handleToggleVoiceListening}
-                          className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-all shrink-0 ${
+                          className={`w-7 h-7 rounded-full border backdrop-blur-md flex items-center justify-center cursor-pointer transition-all duration-200 active:scale-90 shrink-0 ${
                             isListeningVoice
-                              ? 'bg-rose-500/20 text-rose-600 ring-1 ring-rose-400 animate-pulse'
-                              : 'bg-[#2B1B11]/90 border border-amber-500/40 text-amber-300 hover:text-amber-100'
+                              ? 'bg-rose-400/22 border-rose-300/50 text-rose-100 ring-1 ring-rose-300/40 shadow-[0_0_10px_rgba(251,113,133,0.28)]'
+                              : 'bg-white/6 border-white/15 text-amber-100/80 hover:bg-white/12 hover:text-white'
                           }`}
                           title="ხმოვანი ჩაწერა"
                         >
                           {isListeningVoice ? (
-                            <MicOff className="w-3.5 h-3.5" />
+                            <MicOff strokeWidth={1.65} className="w-3.5 h-3.5 animate-pulse" />
                           ) : (
-                            <Mic className="w-3.5 h-3.5" />
+                            <Mic strokeWidth={1.65} className="w-3.5 h-3.5" />
                           )}
                         </button>
                       </div>
@@ -5065,6 +5352,114 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       isDark={isDark}
       kacunaAutoSpeak={enableAutoSpeak}
       onToggleKacunaAutoSpeak={onToggleAutoSpeak}
+    />
+    <KacunaVoiceRecoverySheet
+      state={voiceRecoveryState}
+      onDismiss={() => setVoiceRecoveryState(null)}
+      onRetryNow={(recovery) => {
+        setVoiceRecoveryState(null);
+        setMicStatusNote('');
+        speakKacunaVoice({
+          text: recovery.text,
+          lang: recovery.lang,
+          force: true,
+          startChunkIndex: recovery.startChunkIndex,
+          isAck: recovery.isAck,
+          isGreeting: recovery.isGreeting,
+          compactOnSpeak: recovery.compactOnSpeak,
+        });
+      }}
+      onPlayLocalClip={(recovery) => {
+        setVoiceRecoveryState(null);
+        setMicStatusNote('');
+        browserSpeechCancelRef.current?.();
+        browserSpeechCancelRef.current = null;
+        const clipName = recovery.isGreeting ? greetingInfo.presetAudio : 'kacuna-prompt';
+        const sessionId = speechSessionIdRef.current + 1;
+        speechSessionIdRef.current = sessionId;
+        try {
+          if (kacunaAudioRef.current) {
+            kacunaAudioRef.current.pause();
+            kacunaAudioRef.current = null;
+          }
+          const clip = new Audio(`/tts-cache/${clipName}.wav`);
+          kacunaAudioRef.current = clip;
+          clip.onplay = () => {
+            if (speechSessionIdRef.current !== sessionId) return;
+            setKacunaStopped(false);
+            setKacunaSpeaking(true);
+          };
+          clip.onended = () => {
+            if (speechSessionIdRef.current !== sessionId) return;
+            setKacunaSpeaking(false);
+          };
+          clip.onerror = () => {
+            if (speechSessionIdRef.current !== sessionId) return;
+            setKacunaSpeaking(false);
+          };
+          void clip.play().catch(() => {
+            if (speechSessionIdRef.current !== sessionId) return;
+            setKacunaSpeaking(false);
+          });
+        } catch {
+          setKacunaSpeaking(false);
+        }
+      }}
+      onOpenSettings={onOpenSettings}
+      onUseAnyBrowserVoice={(recovery, rememberForSession) => {
+        setVoiceRecoveryState(null);
+        browserSpeechCancelRef.current?.();
+        browserSpeechCancelRef.current = null;
+        if (rememberForSession) {
+          allowAnyBrowserVoiceSessionRef.current = true;
+          setAllowAnyBrowserVoiceSession(true);
+        }
+        if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+          setKacunaSpeaking(false);
+          setMicStatusNote(
+            'ბრაუზერის ხმა ამ ფანჯარაში დაბლოკილია ან ქართული ხმა არ მოიძებნა — სცადეთ ცალკე ჩანართში გახსნა ან ჩაწერილი მოკლე აუდიო.'
+          );
+          return;
+        }
+        try {
+          if (kacunaAudioRef.current) {
+            kacunaAudioRef.current.pause();
+            kacunaAudioRef.current = null;
+          }
+        } catch {
+          // ignore
+        }
+        const sessionId = speechSessionIdRef.current + 1;
+        speechSessionIdRef.current = sessionId;
+        setMicStatusNote('ხმა ირთვება…');
+        browserSpeechCancelRef.current = speakWithBrowserFallbackChain({
+          text: recovery.text,
+          lang: recovery.lang,
+          synth: window.speechSynthesis,
+          isActive: () => speechSessionIdRef.current === sessionId,
+          onUtteranceChange: (u) => {
+            activeBrowserUtteranceRef.current = u;
+          },
+          onStart: () => {
+            setMicStatusNote(
+              rememberForSession ? 'ჩართულია ბრაუზერის ხმა ამ სესიაში.' : ''
+            );
+            setKacunaStopped(false);
+            setKacunaSpeaking(true);
+          },
+          onComplete: () => {
+            browserSpeechCancelRef.current = null;
+            setKacunaSpeaking(false);
+          },
+          onAllFailed: () => {
+            browserSpeechCancelRef.current = null;
+            setKacunaSpeaking(false);
+            setMicStatusNote(
+              'ბრაუზერის ხმა ამ ფანჯარაში დაბლოკილია ან ქართული ხმა არ მოიძებნა — სცადეთ ცალკე ჩანართში გახსნა ან ჩაწერილი მოკლე აუდიო.'
+            );
+          },
+        });
+      }}
     />
   </>
   );

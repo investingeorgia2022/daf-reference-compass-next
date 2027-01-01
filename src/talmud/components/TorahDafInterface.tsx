@@ -1,5 +1,6 @@
 // @ts-nocheck
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BookOpen,
@@ -18,7 +19,36 @@ import {
   Maximize2,
   Minimize2,
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Sun,
+  Moon,
 } from 'lucide-react';
+import { dispatchActiveSacredRef } from '../utils/sefariaCompanionLayout';
+import {
+  DEFAULT_CHUMASH_ZONE_SIZES,
+  DEFAULT_TORAH_FONT,
+  TORAH_FONT_OPTIONS,
+  canCollapseChumashZone,
+  clampOnkelosWidthPct,
+  clampRashiHeightPct,
+  clampUpperHeightPct,
+  findActiveAliyahForPosition,
+  getAliyahLabel,
+  getAliyahStartsInChapter,
+  getSteppedPasuk,
+  getTorahFontFamily,
+  isDefaultChumashZoneSizes,
+  isValidTorahFontId,
+  sanitizeChumashZoneSizes,
+  type ChumashZoneSizes,
+  type ParashaAliyahEntryClient,
+  type ParashaAliyotRecordClient,
+  type TorahFontId,
+} from '../utils/torahLayoutAndAliyot';
 import {
   AnalysisMode,
   SelectedDafTarget,
@@ -45,6 +75,7 @@ import {
   setTranslationEngine,
   fetchTranslateProfessional,
   normalizeGeorgianJewishTerms,
+  getBackendUrl,
 } from '../utils/georgianTranslator';
 
 export interface TorahDafInterfaceProps {
@@ -164,6 +195,11 @@ interface SavedTorahPrefs {
   showNikud: boolean;
   showTaamim: boolean;
   bottomMeforesh?: BottomMeforeshId;
+  collapsedZones?: Partial<Record<ChumashZoneKey, boolean>>;
+  zoneSizes?: ChumashZoneSizes;
+  globalFont?: TorahFontId;
+  zoneFonts?: Partial<Record<ChumashZoneKey, TorahFontId>>;
+  torahTheme?: 'light' | 'dark';
 }
 
 const TORAH_STATE_KEY = 'torah_sefaria_state_v4';
@@ -299,6 +335,7 @@ const COMMENTARY_FILTERS: Array<{ id: CommentaryFilterId; labelKa: string; label
 const chapterPageCache = new Map<string, SefariaReaderPage>();
 const onkelosPageCache = new Map<string, SefariaReaderPage>();
 const verseLinksCache = new Map<string, SefariaLinkItem[]>();
+const bookAliyotCache = new Map<string, ParashaAliyotRecordClient[]>();
 
 function loadPersistedDualTranslations(): Record<string, { ai?: string; google?: string }> {
   try {
@@ -605,7 +642,7 @@ async function fetchSefariaCommentaryChapter(
 export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
   initialBookId,
   initialChapter,
-  isDark,
+  isDark: appIsDark,
   dafFontSizeScale,
   onSelectWordOrSentence,
   searchHighlightQuery,
@@ -635,6 +672,20 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
     const chapter = Math.max(1, Math.min(bookObj.chaptersCount, rawChapter));
     const pasuk = typeof saved.pasuk === 'number' && saved.pasuk >= 1 ? saved.pasuk : 1;
 
+    const sanitizedCollapsed: Partial<Record<ChumashZoneKey, boolean>> = {};
+    if (saved.collapsedZones && typeof saved.collapsedZones === 'object') {
+      for (const k of ['mikra', 'onkelos', 'rashi', 'bottom'] as ChumashZoneKey[]) {
+        if (saved.collapsedZones[k] === true) sanitizedCollapsed[k] = true;
+      }
+    }
+    const sanitizedZoneFonts: Partial<Record<ChumashZoneKey, TorahFontId>> = {};
+    if (saved.zoneFonts && typeof saved.zoneFonts === 'object') {
+      for (const k of ['mikra', 'onkelos', 'rashi', 'bottom'] as ChumashZoneKey[]) {
+        const f = saved.zoneFonts[k];
+        if (isValidTorahFontId(f)) sanitizedZoneFonts[k] = f;
+      }
+    }
+
     return {
       bookId,
       chapter,
@@ -645,6 +696,11 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
       showNikud: typeof saved.showNikud === 'boolean' ? saved.showNikud : true,
       showTaamim: typeof saved.showTaamim === 'boolean' ? saved.showTaamim : true,
       bottomMeforesh: saved.bottomMeforesh || 'siftei',
+      collapsedZones: sanitizedCollapsed,
+      zoneSizes: sanitizeChumashZoneSizes(saved.zoneSizes),
+      globalFont: isValidTorahFontId(saved.globalFont) ? saved.globalFont : DEFAULT_TORAH_FONT,
+      zoneFonts: sanitizedZoneFonts,
+      torahTheme: saved.torahTheme === 'dark' || saved.torahTheme === 'light' ? saved.torahTheme : undefined,
     };
   }, [initialBookId, initialChapter]);
 
@@ -659,6 +715,49 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
   const [bottomMeforesh, setBottomMeforesh] = useState<BottomMeforeshId>(
     initialPrefs.bottomMeforesh || 'siftei'
   );
+  const [collapsedZones, setCollapsedZones] = useState<Partial<Record<ChumashZoneKey, boolean>>>(
+    initialPrefs.collapsedZones || {}
+  );
+  const [zoneSizes, setZoneSizes] = useState<ChumashZoneSizes>(
+    initialPrefs.zoneSizes || { ...DEFAULT_CHUMASH_ZONE_SIZES }
+  );
+  const [globalFont, setGlobalFont] = useState<TorahFontId>(
+    initialPrefs.globalFont || DEFAULT_TORAH_FONT
+  );
+  const [zoneFonts, setZoneFonts] = useState<Partial<Record<ChumashZoneKey, TorahFontId>>>(
+    initialPrefs.zoneFonts || {}
+  );
+  const [torahTheme, setTorahTheme] = useState<'light' | 'dark' | undefined>(
+    initialPrefs.torahTheme
+  );
+  const isDark = torahTheme ? torahTheme === 'dark' : appIsDark;
+  const toggleTorahTheme = useCallback(() => {
+    setTorahTheme((prev) => {
+      const currentDark = prev ? prev === 'dark' : appIsDark;
+      return currentDark ? 'light' : 'dark';
+    });
+  }, [appIsDark]);
+  const [openFontMenu, setOpenFontMenu] = useState<ChumashZoneKey | 'global' | null>(null);
+  const [fontMenuAnchor, setFontMenuAnchor] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+  const [aliyahMenuOpen, setAliyahMenuOpen] = useState<boolean>(false);
+  const [bookAliyot, setBookAliyot] = useState<ParashaAliyotRecordClient[]>([]);
+  const [draggingDivider, setDraggingDivider] = useState<
+    'onkelos-width' | 'upper-height' | 'rashi-height' | null
+  >(null);
+  const dividerDragRef = useRef<{
+    kind: 'onkelos-width' | 'upper-height' | 'rashi-height';
+    startX: number;
+    startY: number;
+    startSizes: ChumashZoneSizes;
+    containerW: number;
+    containerH: number;
+  } | null>(null);
+  const chumashBodyRef = useRef<HTMLDivElement | null>(null);
+  const upperTierRowRef = useRef<HTMLDivElement | null>(null);
   const [chumashFocus, setChumashFocus] = useState<ChumashActiveSelection | null>(null);
   // Slide-up parallel AI + Google Translate drawer (opens on demand when tapping text or bottom dock button)
   const [isTranslationSheetOpen, setIsTranslationSheetOpen] = useState<boolean>(false);
@@ -764,21 +863,272 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
     [focusLinkedVerseInPanes]
   );
 
+  const resolveZoneFontId = useCallback(
+    (zone: ChumashZoneKey): TorahFontId => zoneFonts[zone] || globalFont,
+    [zoneFonts, globalFont]
+  );
+
+  const toggleZoneCollapse = useCallback(
+    (zone: ChumashZoneKey) => {
+      setCollapsedZones((prev) => {
+        if (!canCollapseChumashZone(zone, prev, showOnkelos)) return prev;
+        return { ...prev, [zone]: !prev[zone] };
+      });
+    },
+    [showOnkelos]
+  );
+
+  const handleResetChumashLayout = useCallback(() => {
+    setZoneSizes({ ...DEFAULT_CHUMASH_ZONE_SIZES });
+    setCollapsedZones({});
+    setZoneZoom({ mikra: 1, onkelos: 1, rashi: 1, bottom: 1 });
+    setFullscreenZone(null);
+  }, []);
+
+  const isDefaultLayout = useMemo(() => {
+    const anyCollapsed = Object.values(collapsedZones).some(Boolean);
+    const anyZoomed = (['mikra', 'onkelos', 'rashi', 'bottom'] as ChumashZoneKey[]).some(
+      (z) => Math.abs((zoneZoom[z] ?? 1) - 1) > 0.02
+    );
+    return !anyCollapsed && !anyZoomed && isDefaultChumashZoneSizes(zoneSizes);
+  }, [collapsedZones, zoneZoom, zoneSizes]);
+
+  const startDividerDrag = useCallback(
+    (
+      kind: 'onkelos-width' | 'upper-height' | 'rashi-height',
+      event: React.PointerEvent<HTMLDivElement>
+    ) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const bodyEl = chumashBodyRef.current;
+      const upperEl = upperTierRowRef.current;
+      const containerW = upperEl?.getBoundingClientRect().width || window.innerWidth;
+      const containerH = bodyEl?.getBoundingClientRect().height || window.innerHeight * 0.7;
+      dividerDragRef.current = {
+        kind,
+        startX: event.clientX,
+        startY: event.clientY,
+        startSizes: { ...zoneSizes },
+        containerW: Math.max(120, containerW),
+        containerH: Math.max(180, containerH),
+      };
+      setDraggingDivider(kind);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // ignore if unsupported
+      }
+    },
+    [zoneSizes]
+  );
+
+  const handleDividerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dividerDragRef.current;
+    if (!drag) return;
+    event.preventDefault();
+    if (drag.kind === 'onkelos-width') {
+      // RTL upper row: Onkelos is on the left column, so dragging right increases its width
+      const deltaPct = ((event.clientX - drag.startX) / drag.containerW) * 100;
+      setZoneSizes((prev) => ({
+        ...prev,
+        onkelosWidthPct: clampOnkelosWidthPct(drag.startSizes.onkelosWidthPct + deltaPct),
+      }));
+    } else if (drag.kind === 'upper-height') {
+      const deltaPct = ((event.clientY - drag.startY) / drag.containerH) * 100;
+      setZoneSizes((prev) => ({
+        ...prev,
+        upperHeightPct: clampUpperHeightPct(
+          drag.startSizes.upperHeightPct + deltaPct,
+          prev.rashiHeightPct
+        ),
+      }));
+    } else if (drag.kind === 'rashi-height') {
+      const deltaPct = ((event.clientY - drag.startY) / drag.containerH) * 100;
+      setZoneSizes((prev) => ({
+        ...prev,
+        rashiHeightPct: clampRashiHeightPct(
+          drag.startSizes.rashiHeightPct + deltaPct,
+          prev.upperHeightPct
+        ),
+      }));
+    }
+  }, []);
+
+  const endDividerDrag = useCallback((event?: React.PointerEvent<HTMLDivElement>) => {
+    if (event) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    dividerDragRef.current = null;
+    setDraggingDivider(null);
+  }, []);
+
+  const toggleFontMenuAtButton = useCallback(
+    (target: ChumashZoneKey | 'global', el: HTMLElement | null) => {
+      if (openFontMenu === target) {
+        setOpenFontMenu(null);
+        setFontMenuAnchor(null);
+        return;
+      }
+      if (el && typeof window !== 'undefined') {
+        const rect = el.getBoundingClientRect();
+        const menuW = 196;
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
+        const openUp = window.innerHeight - rect.bottom < 270 && rect.top > 200;
+        setFontMenuAnchor(
+          openUp
+            ? { left, bottom: Math.max(8, window.innerHeight - rect.top + 4) }
+            : { left, top: rect.bottom + 4 }
+        );
+      } else {
+        setFontMenuAnchor({ left: 12, top: 64 });
+      }
+      setAliyahMenuOpen(false);
+      setOpenFontMenu(target);
+    },
+    [openFontMenu]
+  );
+
+  const renderFontMenu = (target: ChumashZoneKey | 'global') => {
+    if (openFontMenu !== target || !fontMenuAnchor || typeof document === 'undefined') return null;
+    const activeId = target === 'global' ? globalFont : resolveZoneFontId(target);
+    return createPortal(
+      <div
+        dir="ltr"
+        role="menu"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'fixed',
+          left: fontMenuAnchor.left,
+          ...(fontMenuAnchor.top !== undefined ? { top: fontMenuAnchor.top } : {}),
+          ...(fontMenuAnchor.bottom !== undefined ? { bottom: fontMenuAnchor.bottom } : {}),
+        }}
+        className={`z-[950] w-48 max-h-[70vh] overflow-y-auto rounded-lg border p-1.5 shadow-xl text-left font-sans ${
+          isDark
+            ? 'border-[#DFC27C]/30 bg-[#1A1D24] text-[#EFE8D8] shadow-black/70'
+            : 'border-[#C8BCA6] bg-[#FCFBF7] text-[#141414]'
+        }`}
+      >
+        <div
+          className={`px-2 py-1 text-[9.5px] font-bold tracking-wide border-b mb-1 ${
+            isDark
+              ? 'text-[#B8AF9B] border-white/10'
+              : 'text-neutral-500 border-black/10'
+          }`}
+        >
+          {target === 'global' ? 'საერთო ფონტი (ყველა სექცია)' : 'სექციის ფონტი'}
+        </div>
+        {TORAH_FONT_OPTIONS.map((opt) => {
+          const isSelected = activeId === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={isSelected}
+              data-raw-btn="true"
+              data-flat-btn="true"
+              onClick={() => {
+                if (target === 'global') {
+                  setGlobalFont(opt.id);
+                  setZoneFonts({});
+                } else {
+                  setZoneFonts((prev) => ({ ...prev, [target]: opt.id }));
+                }
+                setOpenFontMenu(null);
+                setFontMenuAnchor(null);
+              }}
+              className={`w-full flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] cursor-pointer transition-colors ${
+                isSelected
+                  ? isDark
+                    ? 'bg-[#986F1D]/40 text-[#FFF9EC] font-bold'
+                    : 'bg-[#E4CFA3]/65 text-black font-bold'
+                  : isDark
+                    ? 'hover:bg-white/10 text-[#E6DFD0]'
+                    : 'hover:bg-black/5 text-neutral-800'
+              }`}
+            >
+              <span className="truncate">{opt.labelKa}</span>
+              <span
+                style={{ fontFamily: opt.family }}
+                className={`text-xs shrink-0 ${isDark ? 'text-[#DFC27C]' : 'text-neutral-700'}`}
+              >
+                אבג
+              </span>
+            </button>
+          );
+        })}
+        {target !== 'global' && (
+          <button
+            type="button"
+            data-raw-btn="true"
+            data-flat-btn="true"
+            onClick={() => {
+              setGlobalFont(activeId);
+              setZoneFonts({});
+              setOpenFontMenu(null);
+              setFontMenuAnchor(null);
+            }}
+            className={`mt-1 w-full rounded-md border px-2 py-1 text-[10px] font-bold cursor-pointer transition-colors text-center ${
+              isDark
+                ? 'border-[#DFC27C]/40 bg-[#2A2417] text-[#E6C981] hover:bg-[#3A301D]'
+                : 'border-[#986F1D]/40 bg-[#F3EBD8] text-[#6E4F12] hover:bg-[#EBDDBB]'
+            }`}
+          >
+            ყველა სექციაზე გამოყენება
+          </button>
+        )}
+      </div>,
+      document.body
+    );
+  };
+
   const renderZoneZoomBar = (zone: ChumashZoneKey) => {
     const pct = Math.round(zoneZoom[zone] * 100);
     const isZoneFs = fullscreenZone === zone;
+    const isCollapsed = Boolean(collapsedZones[zone]);
+    const canCollapse = canCollapseChumashZone(zone, collapsedZones, showOnkelos);
     return (
       <div
         dir="ltr"
         onClick={(e) => e.stopPropagation()}
-        className="inline-flex items-center gap-0.5 rounded-md border border-black/15 bg-white/85 px-1 py-0.5 font-sans text-[9.5px] font-bold text-neutral-700 shrink-0 select-none"
+        className={`relative inline-flex items-center gap-0.5 rounded-md border px-1 py-0.5 font-sans text-[9.5px] font-bold shrink-0 select-none ${
+          isDark
+            ? 'border-white/15 bg-[#12151B]/90 text-[#DCD3BE]'
+            : 'border-black/15 bg-white/85 text-neutral-700'
+        }`}
       >
         <button
           type="button"
           data-raw-btn="true"
           data-flat-btn="true"
+          data-zone-font-btn={zone}
+          aria-expanded={openFontMenu === zone}
+          onClick={(e) => toggleFontMenuAtButton(zone, e.currentTarget)}
+          className={`px-1 leading-none cursor-pointer ${
+            isDark ? 'hover:text-[#FFF8E8]' : 'hover:text-black'
+          } ${
+            openFontMenu === zone
+              ? isDark
+                ? 'text-[#DFC27C]'
+                : 'text-[#7B5915]'
+              : ''
+          }`}
+          title="ფონტის შეცვლა"
+          aria-label="ფონტის შეცვლა"
+        >
+          <span className="font-serif text-[10.5px]">א</span>
+        </button>
+        <span className={`w-px h-2.5 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-black/15'}`} aria-hidden="true" />
+        <button
+          type="button"
+          data-raw-btn="true"
+          data-flat-btn="true"
           onClick={() => adjustZoneZoom(zone, -0.15)}
-          className="px-1 leading-none hover:text-black cursor-pointer"
+          className={`px-0.5 leading-none cursor-pointer ${isDark ? 'hover:text-[#FFF8E8]' : 'hover:text-black'}`}
           title="დაპატარავება"
           aria-label="დაპატარავება"
         >
@@ -789,7 +1139,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           data-raw-btn="true"
           data-flat-btn="true"
           onClick={() => resetZoneZoom(zone)}
-          className="px-0.5 tabular-nums leading-none hover:text-black cursor-pointer"
+          className={`px-0.5 tabular-nums leading-none cursor-pointer ${isDark ? 'hover:text-[#FFF8E8]' : 'hover:text-black'}`}
           title="100%-ზე დაბრუნება"
         >
           {pct}%
@@ -799,26 +1149,64 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           data-raw-btn="true"
           data-flat-btn="true"
           onClick={() => adjustZoneZoom(zone, 0.15)}
-          className="px-1 leading-none hover:text-black cursor-pointer"
+          className={`px-0.5 leading-none cursor-pointer ${isDark ? 'hover:text-[#FFF8E8]' : 'hover:text-black'}`}
           title="გადიდება"
           aria-label="გადიდება"
         >
           +
         </button>
-        <span className="w-px h-2.5 bg-black/15 mx-0.5" aria-hidden="true" />
+        {!isZoneFs && (
+          <>
+            <span className={`w-px h-2.5 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-black/15'}`} aria-hidden="true" />
+            <button
+              type="button"
+              data-raw-btn="true"
+              data-flat-btn="true"
+              data-zone-collapse-btn={zone}
+              aria-expanded={!isCollapsed}
+              disabled={!canCollapse}
+              onClick={() => toggleZoneCollapse(zone)}
+              className={`px-0.5 leading-none cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center ${
+                isDark ? 'hover:text-[#FFF8E8]' : 'hover:text-black'
+              }`}
+              title={isCollapsed ? 'სექციის გაშლა' : 'სექციის დაკეცვა'}
+              aria-label={isCollapsed ? 'სექციის გაშლა' : 'სექციის დაკეცვა'}
+            >
+              {zone === 'onkelos' ? (
+                isCollapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />
+              ) : zone === 'mikra' ? (
+                isCollapsed ? <ChevronLeft className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />
+              ) : isCollapsed ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronUp className="w-3 h-3" />
+              )}
+            </button>
+          </>
+        )}
+        <span className={`w-px h-2.5 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-black/15'}`} aria-hidden="true" />
         <button
           type="button"
           data-raw-btn="true"
           data-flat-btn="true"
           data-zone-fullscreen-btn={zone}
           aria-pressed={isZoneFs}
-          onClick={() => setFullscreenZone((prev) => (prev === zone ? null : zone))}
-          className="px-0.5 leading-none hover:text-black cursor-pointer inline-flex items-center justify-center"
-          title={isZoneFs ? 'სექციის ჩაკეცვა' : 'სექციის მთლიან ეკრანზე გაშლა'}
-          aria-label={isZoneFs ? 'სექციის ჩაკეცვა' : 'სექციის მთლიან ეკრანზე გაშლა'}
+          onClick={() => {
+            setFullscreenZone((prev) => {
+              if (prev === zone) return null;
+              setCollapsedZones((c) => (c[zone] ? { ...c, [zone]: false } : c));
+              return zone;
+            });
+          }}
+          className={`px-0.5 leading-none cursor-pointer inline-flex items-center justify-center ${
+            isDark ? 'hover:text-[#FFF8E8]' : 'hover:text-black'
+          }`}
+          title={isZoneFs ? 'მთელი ეკრანიდან გამოსვლა' : 'სექციის მთლიან ეკრანზე გაშლა'}
+          aria-label={isZoneFs ? 'მთელი ეკრანიდან გამოსვლა' : 'სექციის მთლიან ეკრანზე გაშლა'}
         >
           {isZoneFs ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
         </button>
+        {renderFontMenu(zone)}
       </div>
     );
   };
@@ -932,6 +1320,11 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
           showNikud,
           showTaamim,
           bottomMeforesh,
+          collapsedZones,
+          zoneSizes,
+          globalFont,
+          zoneFonts,
+          ...(torahTheme ? { torahTheme } : {}),
         };
         localStorage.setItem(TORAH_STATE_KEY, JSON.stringify(payload));
       }
@@ -948,6 +1341,11 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
     showNikud,
     showTaamim,
     bottomMeforesh,
+    collapsedZones,
+    zoneSizes,
+    globalFont,
+    zoneFonts,
+    torahTheme,
   ]);
 
   const currentBook: SacredBookItem = useMemo(
@@ -958,6 +1356,98 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
   const currentParasha = useMemo(
     () => findParashaForRef(currentBook.id, selectedChapter, selectedPasuk),
     [currentBook.id, selectedChapter, selectedPasuk]
+  );
+
+  // Close open font/aliyah popovers on Escape, resize, or outside click
+  useEffect(() => {
+    if (!openFontMenu && !aliyahMenuOpen) return;
+    const closeAll = () => {
+      setOpenFontMenu(null);
+      setFontMenuAnchor(null);
+      setAliyahMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAll();
+    };
+    window.addEventListener('click', closeAll);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', closeAll);
+    return () => {
+      window.removeEventListener('click', closeAll);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', closeAll);
+    };
+  }, [openFontMenu, aliyahMenuOpen]);
+
+  // Load canonical Sefaria Aliyot ranges for the active Chumash book (cached per book)
+  useEffect(() => {
+    const bookId = currentBook.id;
+    const cached = bookAliyotCache.get(bookId);
+    if (cached) {
+      setBookAliyot(cached);
+      return;
+    }
+    let cancelled = false;
+    fetch(getBackendUrl(`/api/talmud/parasha-aliyot?book=${encodeURIComponent(bookId)}`))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; parashot?: ParashaAliyotRecordClient[] } | null) => {
+        if (cancelled || !data?.ok || !Array.isArray(data.parashot)) return;
+        bookAliyotCache.set(bookId, data.parashot);
+        setBookAliyot(data.parashot);
+      })
+      .catch(() => {
+        if (!cancelled) setBookAliyot([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentBook.id]);
+
+  const currentParashaAliyotRecord = useMemo(() => {
+    if (bookAliyot.length === 0) return null;
+    const normHe = (s: string) => s.replace(/[\u0591-\u05C7\s"״׳'-]/g, '');
+    const targetHe = normHe(currentParasha.nameHe || '');
+    if (targetHe) {
+      const byHe = bookAliyot.find((r) => normHe(r.titleHe) === targetHe);
+      if (byHe) return byHe;
+    }
+    const pos = selectedChapter * 1000 + selectedPasuk;
+    return (
+      bookAliyot.find((r) => {
+        const first = r.aliyot[0];
+        const last = r.aliyot.filter((a) => a.number <= 7).slice(-1)[0];
+        if (!first || !last) return false;
+        return (
+          pos >= first.startChapter * 1000 + first.startVerse &&
+          pos <= last.endChapter * 1000 + last.endVerse
+        );
+      }) || null
+    );
+  }, [bookAliyot, currentParasha.nameHe, selectedChapter, selectedPasuk]);
+
+  const activeAliyah = useMemo(
+    () => findActiveAliyahForPosition(currentParashaAliyotRecord, selectedChapter, selectedPasuk),
+    [currentParashaAliyotRecord, selectedChapter, selectedPasuk]
+  );
+
+  const aliyahStartsInChapter = useMemo(
+    () => getAliyahStartsInChapter(bookAliyot, selectedChapter),
+    [bookAliyot, selectedChapter]
+  );
+
+  const handleJumpToAliyah = useCallback(
+    (entry: ParashaAliyahEntryClient) => {
+      manualNavRef.current = true;
+      setAliyahMenuOpen(false);
+      setCollapsedZones((prev) => (prev.mikra ? { ...prev, mikra: false } : prev));
+      setSelectedChapter(entry.startChapter);
+      setSelectedPasuk(entry.startVerse);
+      setTimeout(() => {
+        verseRefs.current[entry.startVerse]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        focusLinkedVerseInPanes(entry.startVerse, 'mikra');
+      }, 120);
+    },
+    [focusLinkedVerseInPanes]
   );
 
   // Sefaria Chapter Data
@@ -1524,6 +2014,70 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
     }, 80);
   }, []);
 
+  // PageUp / PageDown steps pasuk-by-pasuk inside any Torah section with the same
+  // cross-section highlight, scroll, Aliyah indicator, and header update as a mouse click.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPageStepKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'PageDown' && e.key !== 'PageUp') return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (isTranslationSheetOpen || openFontMenu || aliyahMenuOpen) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+        if (target.closest('[role="dialog"], [role="menu"]')) {
+          return;
+        }
+      }
+
+      const verseNums = (chapterPage?.segments || []).map((s) => s.segmentNumber);
+      if (verseNums.length === 0) return;
+
+      const direction = e.key === 'PageDown' ? 'next' : 'prev';
+      const step = getSteppedPasuk(verseNums, selectedPasuk, direction);
+      if (step.kind === 'none') return;
+
+      e.preventDefault();
+
+      if (step.kind === 'next-chapter') {
+        setChumashFocus(null);
+        handleNextChapter();
+        return;
+      }
+      if (step.kind === 'prev-chapter') {
+        setChumashFocus(null);
+        handlePrevChapter();
+        return;
+      }
+
+      if (displayMode === 'chumash') {
+        setSelectedPasuk(step.verse);
+        setChumashFocus(null);
+        focusLinkedVerseInPanes(step.verse);
+      } else {
+        scrollToVerse(step.verse);
+      }
+    };
+
+    window.addEventListener('keydown', onPageStepKeyDown);
+    return () => window.removeEventListener('keydown', onPageStepKeyDown);
+  }, [
+    chapterPage,
+    selectedPasuk,
+    displayMode,
+    isTranslationSheetOpen,
+    openFontMenu,
+    aliyahMenuOpen,
+    focusLinkedVerseInPanes,
+    scrollToVerse,
+    handleNextChapter,
+    handlePrevChapter,
+  ]);
+
   // Live Sefaria Search inside Torah
   const handleRunSefariaSearch = useCallback(
     async (queryOverride?: string) => {
@@ -1662,7 +2216,16 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     window.dispatchEvent(new CustomEvent('torah-state-sync', { detail: buildSyncPayload() }));
-  }, [buildSyncPayload]);
+    if (currentBook?.sefariaRef) {
+      dispatchActiveSacredRef({
+        realmId: 'torah',
+        ref: `${currentBook.sefariaRef} ${selectedChapter}:${selectedPasuk}`,
+        titleKa: `${currentBook.nameKa} ${selectedChapter}:${selectedPasuk}`,
+        titleHe: currentBook.nameHe,
+        sourceKindLabelKa: 'სეფარია · თორა',
+      });
+    }
+  }, [buildSyncPayload, currentBook.sefariaRef, currentBook.nameKa, currentBook.nameHe, selectedChapter, selectedPasuk]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1864,6 +2427,216 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
     }
     return map;
   }, [onkelosPage]);
+
+  const buildZoneTranslationFocus = useCallback(
+    (zone: ChumashZoneKey): ChumashActiveSelection | null => {
+      const bookShortKa = currentBook.nameKa.split(' ')[0];
+      const chapterHe = numberToHebrewGematria(selectedChapter);
+      const segs = chapterPage?.segments || [];
+
+      if (zone === 'mikra') {
+        const seg = segs.find((s) => s.segmentNumber === selectedPasuk) || segs[0];
+        if (!seg) return null;
+        return {
+          kind: 'pasuk',
+          verse: seg.segmentNumber,
+          labelKa: `${bookShortKa} ${selectedChapter}:${seg.segmentNumber}`,
+          labelHe: `${currentBook.nameHe} ${chapterHe}:${numberToHebrewGematria(seg.segmentNumber)}`,
+          cacheKey: `torah:${seg.ref}`,
+          hebrew: seg.hebrewText,
+          english: seg.englishText,
+          sectionType: 'torah',
+        };
+      }
+
+      if (zone === 'onkelos') {
+        let targetVerse = selectedPasuk;
+        let onkText = onkelosByVerse.get(targetVerse);
+        if (!onkText) {
+          const firstSeg = segs.find((s) => onkelosByVerse.has(s.segmentNumber));
+          if (!firstSeg) return null;
+          targetVerse = firstSeg.segmentNumber;
+          onkText = onkelosByVerse.get(targetVerse);
+        }
+        if (!onkText) return null;
+        const matchingSeg = segs.find((s) => s.segmentNumber === targetVerse);
+        return {
+          kind: 'onkelos',
+          verse: targetVerse,
+          labelKa: `თარგუმ ონკელოსი · ${bookShortKa} ${selectedChapter}:${targetVerse}`,
+          labelHe: `אונקלוס ${currentBook.nameHe} ${chapterHe}:${numberToHebrewGematria(targetVerse)}`,
+          cacheKey: `onkelos:${currentBook.sefariaRef}:${selectedChapter}:${targetVerse}`,
+          hebrew: onkText,
+          english: matchingSeg?.englishText,
+          sectionType: 'commentary',
+        };
+      }
+
+      if (zone === 'rashi') {
+        if (rashiChapterComments.length === 0) return null;
+        if (
+          chumashFocus?.kind === 'rashi' &&
+          chumashFocus.verse === selectedPasuk &&
+          rashiChapterComments.some((c) => `rashi:${c.ref}` === chumashFocus.cacheKey)
+        ) {
+          return chumashFocus;
+        }
+        const forVerse = rashiChapterComments.filter((c) => c.verse === selectedPasuk);
+        const list = forVerse.length > 0 ? forVerse : [rashiChapterComments[0]];
+        const targetVerse = list[0].verse;
+        if (list.length === 1) {
+          const c = list[0];
+          return {
+            kind: 'rashi',
+            verse: targetVerse,
+            labelKa: `რაში · ${bookShortKa} ${selectedChapter}:${targetVerse}`,
+            labelHe: `רש"י ${currentBook.nameHe} ${chapterHe}:${numberToHebrewGematria(targetVerse)}`,
+            cacheKey: `rashi:${c.ref}`,
+            hebrew: c.hebrewText,
+            english: c.englishText,
+            sectionType: 'commentary',
+          };
+        }
+        return {
+          kind: 'rashi',
+          verse: targetVerse,
+          labelKa: `რაში · ${bookShortKa} ${selectedChapter}:${targetVerse}`,
+          labelHe: `רש"י ${currentBook.nameHe} ${chapterHe}:${numberToHebrewGematria(targetVerse)}`,
+          cacheKey: `rashi:${currentBook.sefariaRef}:${selectedChapter}:${targetVerse}:all`,
+          hebrew: list.map((c) => c.hebrewText).join('\n\n'),
+          english: list
+            .map((c) => c.englishText)
+            .filter(Boolean)
+            .join('\n\n'),
+          sectionType: 'commentary',
+        };
+      }
+
+      // bottom switchable meforesh
+      if (bottomChapterComments.length === 0) return null;
+      if (
+        chumashFocus?.kind === 'bottom' &&
+        chumashFocus.verse === selectedPasuk &&
+        chumashFocus.cacheKey.startsWith(`${bottomMeforesh}:`)
+      ) {
+        return chumashFocus;
+      }
+      const forVerse = bottomChapterComments.filter((c) => c.verse === selectedPasuk);
+      const list = forVerse.length > 0 ? forVerse : [bottomChapterComments[0]];
+      const targetVerse = list[0].verse;
+      if (list.length === 1) {
+        const c = list[0];
+        return {
+          kind: 'bottom',
+          verse: targetVerse,
+          labelKa: `${activeBottomMeforeshMeta.labelKa} · ${bookShortKa} ${selectedChapter}:${targetVerse}`,
+          labelHe: `${activeBottomMeforeshMeta.labelHe} ${currentBook.nameHe} ${chapterHe}:${numberToHebrewGematria(targetVerse)}`,
+          cacheKey: `${bottomMeforesh}:${c.ref}`,
+          hebrew: c.hebrewText,
+          english: c.englishText,
+          sectionType: 'commentary',
+        };
+      }
+      return {
+        kind: 'bottom',
+        verse: targetVerse,
+        labelKa: `${activeBottomMeforeshMeta.labelKa} · ${bookShortKa} ${selectedChapter}:${targetVerse}`,
+        labelHe: `${activeBottomMeforeshMeta.labelHe} ${currentBook.nameHe} ${chapterHe}:${numberToHebrewGematria(targetVerse)}`,
+        cacheKey: `${bottomMeforesh}:${currentBook.sefariaRef}:${selectedChapter}:${targetVerse}:all`,
+        hebrew: list.map((c) => c.hebrewText).join('\n\n'),
+        english: list
+          .map((c) => c.englishText)
+          .filter(Boolean)
+          .join('\n\n'),
+        sectionType: 'commentary',
+      };
+    },
+    [
+      currentBook.nameKa,
+      currentBook.nameHe,
+      currentBook.sefariaRef,
+      selectedChapter,
+      selectedPasuk,
+      chapterPage,
+      onkelosByVerse,
+      rashiChapterComments,
+      bottomChapterComments,
+      bottomMeforesh,
+      activeBottomMeforeshMeta,
+      chumashFocus,
+    ]
+  );
+
+  const handleTranslateZone = useCallback(
+    (zone: ChumashZoneKey) => {
+      const focus = buildZoneTranslationFocus(zone);
+      if (!focus) return;
+      setSelectedPasuk(focus.verse);
+      setChumashFocus(focus);
+      focusLinkedVerseInPanes(focus.verse, zone);
+      setIsTranslationSheetOpen(true);
+    },
+    [buildZoneTranslationFocus, focusLinkedVerseInPanes]
+  );
+
+  const renderZoneTranslateButton = (zone: ChumashZoneKey) => {
+    const hasContent =
+      zone === 'mikra'
+        ? (chapterPage?.segments || []).length > 0
+        : zone === 'onkelos'
+          ? onkelosByVerse.size > 0
+          : zone === 'rashi'
+            ? rashiChapterComments.length > 0
+            : bottomChapterComments.length > 0;
+    const focusKind = zone === 'mikra' ? 'pasuk' : zone;
+    const isActiveInSheet =
+      isTranslationSheetOpen &&
+      (chumashFocus
+        ? chumashFocus.kind === focusKind &&
+          (zone !== 'bottom' || chumashFocus.cacheKey.startsWith(`${bottomMeforesh}:`))
+        : zone === 'mikra');
+    const activeEntry =
+      isActiveInSheet && chumashFocus ? translations[chumashFocus.cacheKey] : undefined;
+    const isBusy = Boolean(activeEntry?.loadingAi || activeEntry?.loadingGoogle);
+    const titleKa =
+      zone === 'mikra'
+        ? 'ხუმაშის მუხლის თარგმნა'
+        : zone === 'onkelos'
+          ? 'ონკელოსის თარგმნა'
+          : zone === 'rashi'
+            ? 'რაშის კომენტარის თარგმნა'
+            : `${activeBottomMeforeshMeta.labelKa}-ის თარგმნა`;
+    const isNarrowCol = zone === 'onkelos';
+    return (
+      <button
+        type="button"
+        dir="ltr"
+        data-raw-btn="true"
+        data-flat-btn="true"
+        data-zone-translate-btn={zone}
+        disabled={!hasContent}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleTranslateZone(zone);
+        }}
+        title={titleKa}
+        aria-label={titleKa}
+        aria-pressed={isActiveInSheet}
+        className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 h-[20px] font-sans text-[9.5px] font-bold leading-none whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 shadow-[0_1px_2px_rgba(26,28,34,0.14)] disabled:opacity-35 disabled:cursor-not-allowed ${
+          isActiveInSheet
+            ? 'bg-gradient-to-b from-[#986F1D] to-[#745110] text-[#FCFBF7] ring-1 ring-[#C9A455]/80'
+            : 'bg-gradient-to-b from-[#262933] to-[#171920] text-[#E6C981] border border-[#986F1D]/45 hover:from-[#343846] hover:to-[#1F222B] hover:border-[#C9A455]/80'
+        }`}
+      >
+        {isBusy ? (
+          <Loader2 className="w-2.5 h-2.5 shrink-0 animate-spin" />
+        ) : (
+          <Languages className="w-2.5 h-2.5 shrink-0" />
+        )}
+        <span className={isNarrowCol ? 'hidden xl:inline' : 'hidden sm:inline'}>თარგმნა</span>
+      </button>
+    );
+  };
 
   // Font sizing derived cleanly from dafFontSizeScale
   const hebrewFontPx = Math.round(22 * Math.max(0.75, Math.min(1.5, dafFontSizeScale || 1)));
@@ -2281,48 +3054,233 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
               <article
                 ref={chumashArticleRef}
                 aria-label="რეალური ხუმაშის ფურცელი"
+                data-torah-theme={isDark ? 'dark' : 'light'}
                 style={{
-                  background:
-                    'linear-gradient(90deg, #E8E3D8 0%, #F8F5EE 3.5%, #FCFBF7 9%, #FFFFFF 55%, #FCFBF7 94%, #EFEAE0 100%)',
-                  fontFamily:
-                    "'Frank Ruhl Libre', 'SBL Hebrew', 'Ezra SIL', 'David', 'Times New Roman', serif",
-                  touchAction: 'pan-y',
+                  background: isDark
+                    ? 'linear-gradient(90deg, #0D0F13 0%, #15181F 4%, #1A1D24 10%, #1E222A 55%, #1A1D24 92%, #111318 100%)'
+                    : 'linear-gradient(90deg, #E8E3D8 0%, #F8F5EE 3.5%, #FCFBF7 9%, #FFFFFF 55%, #FCFBF7 94%, #EFEAE0 100%)',
+                  fontFamily: getTorahFontFamily(globalFont),
+                  touchAction: draggingDivider ? 'none' : 'pan-y',
                 }}
-                className={`flex flex-col text-[#111111] overflow-hidden ${
+                className={`flex flex-col overflow-hidden transition-colors duration-200 ${
+                  isDark ? 'text-[#EFE8D8]' : 'text-[#111111]'
+                } ${
+                  draggingDivider ? 'select-none' : ''
+                } ${
                   fullscreenZone
                     ? 'fixed inset-0 z-[295] h-[100dvh] min-h-[100dvh] max-h-none rounded-none border-0 shadow-none px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5'
                     : externalFullViewport
                       ? 'relative h-[100dvh] min-h-[100dvh] max-h-none rounded-none border-0 shadow-none px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5'
-                      : 'relative h-[var(--sacred-folio-h-mobile,calc(100dvh-190px))] sm:h-[var(--sacred-folio-h-desktop,calc(100dvh-208px))] min-h-[420px] sm:min-h-[460px] max-h-none transition-[height] duration-300 ease-out rounded-xl border border-[#D8D0C1] shadow-[0_14px_38px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.95)] px-2.5 py-2 sm:px-4 sm:py-3'
+                      : isDark
+                        ? 'relative h-[var(--sacred-folio-h-mobile,calc(100dvh-190px))] sm:h-[var(--sacred-folio-h-desktop,calc(100dvh-208px))] min-h-[420px] sm:min-h-[460px] max-h-none transition-[height] duration-300 ease-out rounded-xl border border-[#DFC27C]/25 shadow-[0_14px_40px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] px-2.5 py-2 sm:px-4 sm:py-3'
+                        : 'relative h-[var(--sacred-folio-h-mobile,calc(100dvh-190px))] sm:h-[var(--sacred-folio-h-desktop,calc(100dvh-208px))] min-h-[420px] sm:min-h-[460px] max-h-none transition-[height] duration-300 ease-out rounded-xl border border-[#D8D0C1] shadow-[0_14px_38px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.95)] px-2.5 py-2 sm:px-4 sm:py-3'
                 }`}
               >
                 {/* 1) RUNNING BOOK MARGIN HEADER */}
-                <header className="shrink-0 flex items-center justify-between gap-2 pb-1 mb-1.5 border-b border-black/15 select-none">
-                  <span
-                    dir="ltr"
-                    className="text-[11px] sm:text-xs font-serif font-semibold text-neutral-700 tabular-nums"
-                  >
-                    {selectedChapter}
-                  </span>
+                <header
+                  className={`shrink-0 flex items-center justify-between gap-2 pb-1 mb-1.5 border-b select-none ${
+                    isDark ? 'border-white/15' : 'border-black/15'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      dir="ltr"
+                      className={`text-[11px] sm:text-xs font-serif font-semibold tabular-nums shrink-0 ${
+                        isDark ? 'text-[#C8BFA8]' : 'text-neutral-700'
+                      }`}
+                    >
+                      {selectedChapter}
+                    </span>
+                    {currentParashaAliyotRecord && activeAliyah && (
+                      <div
+                        className="relative"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          data-raw-btn="true"
+                          data-flat-btn="true"
+                          data-aliyah-selector-btn="true"
+                          aria-expanded={aliyahMenuOpen}
+                          onClick={() => setAliyahMenuOpen((prev) => !prev)}
+                          className={`inline-flex items-center gap-1 text-[10.5px] sm:text-[11.5px] font-sans font-semibold cursor-pointer whitespace-nowrap shrink-0 border-b border-dashed leading-tight ${
+                            isDark
+                              ? 'text-[#E6C981] hover:text-[#FFF2CC] border-[#DFC27C]/55'
+                              : 'text-[#6E4F12] hover:text-[#3D2B08] border-[#986F1D]/60'
+                          }`}
+                          title="ალიის არჩევა"
+                        >
+                          <span>{getAliyahLabel(activeAliyah.number).labelKa}</span>
+                          <span aria-hidden="true" className={isDark ? 'text-[#DFC27C]/60' : 'text-[#986F1D]/70'}>·</span>
+                          <span dir="rtl" className="font-serif font-bold">
+                            {getAliyahLabel(activeAliyah.number).labelHe}
+                          </span>
+                          <ChevronDown className="w-2.5 h-2.5 opacity-70" />
+                        </button>
+                        {aliyahMenuOpen && (
+                          <div
+                            dir="ltr"
+                            role="menu"
+                            className={`absolute left-0 top-full z-[330] mt-1 w-56 rounded-lg border p-1.5 shadow-xl font-sans ${
+                              isDark
+                                ? 'border-[#DFC27C]/30 bg-[#1A1D24] text-[#EFE8D8] shadow-black/70'
+                                : 'border-[#C8BCA6] bg-[#FCFBF7] text-[#141414]'
+                            }`}
+                          >
+                            <div
+                              className={`px-2 py-1 text-[9.5px] font-bold border-b mb-1 flex items-center justify-between ${
+                                isDark
+                                  ? 'text-[#B8AF9B] border-white/10'
+                                  : 'text-neutral-500 border-black/10'
+                              }`}
+                            >
+                              <span>ალიები</span>
+                              <span
+                                dir="rtl"
+                                className={`font-serif text-[11px] ${
+                                  isDark ? 'text-[#DFC27C]' : 'text-neutral-800'
+                                }`}
+                              >
+                                {currentParashaAliyotRecord.titleHe}
+                              </span>
+                            </div>
+                            {currentParashaAliyotRecord.aliyot.map((entry) => {
+                              const meta = getAliyahLabel(entry.number);
+                              const isCurrent = activeAliyah.number === entry.number;
+                              const rangeText = `${entry.startChapter}:${entry.startVerse}–${entry.endChapter}:${entry.endVerse}`;
+                              return (
+                                <button
+                                  key={`${entry.number}-${entry.ref}`}
+                                  type="button"
+                                  role="menuitem"
+                                  data-raw-btn="true"
+                                  data-flat-btn="true"
+                                  onClick={() => handleJumpToAliyah(entry)}
+                                  className={`w-full flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] cursor-pointer transition-colors ${
+                                    isCurrent
+                                      ? isDark
+                                        ? 'bg-[#986F1D]/40 font-bold text-[#FFF9EC]'
+                                        : 'bg-[#E4CFA3]/65 font-bold text-black'
+                                      : isDark
+                                        ? 'hover:bg-white/10 text-[#E6DFD0]'
+                                        : 'hover:bg-black/5 text-neutral-800'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-1.5 min-w-0">
+                                    <span className="truncate">{meta.labelKa}</span>
+                                    <span
+                                      dir="rtl"
+                                      className={`font-serif font-bold ${
+                                        isDark ? 'text-[#DFC27C]' : 'text-[#6E4F12]'
+                                      }`}
+                                    >
+                                      {meta.labelHe}
+                                    </span>
+                                  </span>
+                                  <span
+                                    className={`text-[10px] tabular-nums shrink-0 ${
+                                      isDark ? 'text-[#B8AF9B]' : 'text-neutral-500'
+                                    }`}
+                                  >
+                                    {rangeText}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <div
                     dir="rtl"
-                    className="flex items-baseline gap-2.5 sm:gap-4 text-xs sm:text-sm font-bold text-[#141414] tracking-wide"
+                    className={`hidden sm:flex items-baseline gap-2.5 sm:gap-4 text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap shrink-0 ${
+                      isDark ? 'text-[#F3ECDC]' : 'text-[#141414]'
+                    }`}
                   >
                     <span>{currentBook.nameHe}</span>
                     <span>{numberToHebrewGematria(selectedChapter)}</span>
                     <span>{currentParasha.nameHe}</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-sans font-semibold text-neutral-500">
+                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                    <span
+                      className={`hidden md:inline text-[10px] font-sans font-semibold whitespace-nowrap ${
+                        isDark ? 'text-[#B8AF9B]' : 'text-neutral-500'
+                      }`}
+                    >
                       {currentBook.nameKa.split(' ')[0]} · {selectedChapter}:{selectedPasuk}
                     </span>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
+                      data-torah-theme-toggle="true"
+                      aria-pressed={isDark}
+                      onClick={toggleTorahTheme}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-sans font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                        isDark
+                          ? 'border-[#DFC27C]/40 bg-[#12151B]/90 text-[#E6C981] hover:bg-[#232732]'
+                          : 'border-black/15 bg-white/85 text-neutral-800 hover:bg-neutral-100'
+                      }`}
+                      title={isDark ? 'დღის რეჟიმზე გადასვლა' : 'ღამის რეჟიმზე გადასვლა'}
+                      aria-label={isDark ? 'დღის რეჟიმზე გადასვლა' : 'ღამის რეჟიმზე გადასვლა'}
+                    >
+                      {isDark ? <Sun className="w-3 h-3" /> : <Moon className="w-3 h-3" />}
+                      <span className="hidden sm:inline">{isDark ? 'დღე' : 'ღამე'}</span>
+                    </button>
+                    <div className="relative" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
+                        data-global-font-btn="true"
+                        aria-expanded={openFontMenu === 'global'}
+                        onClick={(e) => toggleFontMenuAtButton('global', e.currentTarget)}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-sans font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                          isDark
+                            ? 'border-white/15 bg-[#12151B]/90 text-[#E6DFD0] hover:bg-[#232732]'
+                            : 'border-black/15 bg-white/85 text-neutral-800 hover:bg-neutral-100'
+                        }`}
+                        title="ფონტის შეცვლა ყველა სექციაზე"
+                        aria-label="ფონტის შეცვლა ყველა სექციაზე"
+                      >
+                        <span className="font-serif text-[11px] leading-none">א</span>
+                        <span className="hidden sm:inline">ფონტი</span>
+                      </button>
+                      {renderFontMenu('global')}
+                    </div>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
+                      data-reset-layout-btn="true"
+                      onClick={handleResetChumashLayout}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-sans font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                        isDefaultLayout
+                          ? isDark
+                            ? 'border-white/15 bg-[#12151B]/70 text-[#B8AF9B] hover:text-[#F3ECDC] hover:bg-[#232732]'
+                            : 'border-black/15 bg-white/70 text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100'
+                          : isDark
+                            ? 'border-[#DFC27C]/55 bg-[#2A2417] text-[#E6C981] hover:bg-[#3A301D]'
+                            : 'border-[#986F1D]/60 bg-[#F3EBD8] text-[#6E4F12] hover:bg-[#EBDDBB]'
+                      }`}
+                      title="სტანდარტულ ზომებზე დაბრუნება"
+                      aria-label="სტანდარტულ ზომებზე დაბრუნება"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span className="hidden sm:inline">საწყისი ზომები</span>
+                    </button>
                     {fullscreenZone ? (
                       <button
                         type="button"
                         data-raw-btn="true"
                         data-flat-btn="true"
                         onClick={() => setFullscreenZone(null)}
-                        className="p-1 rounded-md border border-black/20 bg-white/85 text-neutral-800 hover:bg-neutral-100 cursor-pointer"
+                        className={`p-1 rounded-md border cursor-pointer ${
+                          isDark
+                            ? 'border-white/15 bg-[#12151B]/90 text-[#E6DFD0] hover:bg-[#232732]'
+                            : 'border-black/20 bg-white/85 text-neutral-800 hover:bg-neutral-100'
+                        }`}
                         title="სექციის მთელი ეკრანიდან გამოსვლა"
                         aria-label="სექციის მთელი ეკრანიდან გამოსვლა"
                       >
@@ -2336,7 +3294,11 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                           data-raw-btn="true"
                           data-flat-btn="true"
                           onClick={onExternalToggleFullViewport}
-                          className="p-1 rounded-md border border-black/20 bg-white/85 text-neutral-800 hover:bg-neutral-100 cursor-pointer"
+                          className={`p-1 rounded-md border cursor-pointer ${
+                            isDark
+                              ? 'border-white/15 bg-[#12151B]/90 text-[#E6DFD0] hover:bg-[#232732]'
+                              : 'border-black/20 bg-white/85 text-neutral-800 hover:bg-neutral-100'
+                          }`}
                           title="მთელი ეკრანიდან გამოსვლა"
                           aria-label="მთელი ეკრანიდან გამოსვლა"
                         >
@@ -2347,29 +3309,112 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                   </div>
                 </header>
 
-                {/* 2) UPPER TIER (~44% height): LEFT ONKELOS + RIGHT MIKRA (BOTH INTERNAL SCROLL & ZOOM) */}
-                {(!fullscreenZone || fullscreenZone === 'onkelos' || fullscreenZone === 'mikra') && (
+                {/* BODY TIERS WITH DRAGGABLE DIVIDERS */}
+                <div ref={chumashBodyRef} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                {(() => {
+                  const onkelosVisible = showOnkelos && (!fullscreenZone || fullscreenZone === 'onkelos');
+                  const mikraVisible = !fullscreenZone || fullscreenZone === 'mikra';
+                  const upperVisible = onkelosVisible || mikraVisible;
+                  const rashiVisible = !fullscreenZone || fullscreenZone === 'rashi';
+                  const bottomVisible = !fullscreenZone || fullscreenZone === 'bottom';
+
+                  const onkelosCollapsed = Boolean(collapsedZones.onkelos) && !fullscreenZone;
+                  const mikraCollapsed = Boolean(collapsedZones.mikra) && !fullscreenZone;
+                  const rashiCollapsed = Boolean(collapsedZones.rashi) && !fullscreenZone;
+                  const bottomCollapsed = Boolean(collapsedZones.bottom) && !fullscreenZone;
+
+                  const upperBothCollapsed =
+                    (!onkelosVisible || onkelosCollapsed) && (!mikraVisible || mikraCollapsed);
+                  const bottomShare = Math.max(
+                    12,
+                    100 - zoneSizes.upperHeightPct - zoneSizes.rashiHeightPct
+                  );
+
+                  const showUpperRashiDivider =
+                    !fullscreenZone && !upperBothCollapsed && rashiVisible && !rashiCollapsed;
+                  const showRashiBottomDivider =
+                    !fullscreenZone && rashiVisible && !rashiCollapsed && bottomVisible && !bottomCollapsed;
+                  const showUpperBottomFallbackDivider =
+                    !fullscreenZone && !upperBothCollapsed && rashiCollapsed && bottomVisible && !bottomCollapsed;
+
+                  return (
+                    <>
+                {/* 2) UPPER TIER: LEFT ONKELOS + RESIZABLE DIVIDER + RIGHT MIKRA */}
+                {upperVisible && (
                 <div
+                  ref={upperTierRowRef}
+                  style={
+                    fullscreenZone
+                      ? { flex: '1 1 0%' }
+                      : upperBothCollapsed
+                        ? undefined
+                        : { flex: `${zoneSizes.upperHeightPct} 1 0%` }
+                  }
                   className={`${
-                    fullscreenZone ? 'flex-1 grid-cols-1' : `flex-[44] ${showOnkelos ? 'grid-cols-[31%_1fr] sm:grid-cols-[27%_1fr]' : 'grid-cols-1'}`
-                  } min-h-0 grid gap-2 sm:gap-3 overflow-hidden`}
+                    upperBothCollapsed ? 'shrink-0 flex flex-row items-center gap-2' : 'min-h-0 flex flex-row overflow-hidden'
+                  }`}
                 >
-                  {/* LEFT COLUMN: TARGUM ONKELOS WITH INTERNAL ZOOM */}
-                  {showOnkelos && (!fullscreenZone || fullscreenZone === 'onkelos') && (
+                  {/* LEFT COLUMN: TARGUM ONKELOS */}
+                  {onkelosVisible && (
+                    onkelosCollapsed ? (
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
+                        onClick={() => toggleZoneCollapse('onkelos')}
+                        className={`shrink-0 flex items-center justify-center gap-1 rounded-md border cursor-pointer transition-colors ${
+                          isDark
+                            ? 'border-[#DFC27C]/20 bg-[#14171D] hover:bg-[#1E222B] text-[#E6DFD0]'
+                            : 'border-black/15 bg-[#F4EFE3] hover:bg-[#EAE1CE] text-neutral-800'
+                        } ${
+                          upperBothCollapsed
+                            ? 'flex-1 h-7 px-2'
+                            : 'w-8 h-full flex-col py-2'
+                        }`}
+                        title="ონკელოსის გაშლა"
+                        aria-label="ონკელოსის გაშლა"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                        <span
+                          dir="rtl"
+                          style={upperBothCollapsed ? undefined : { writingMode: 'vertical-rl' }}
+                          className="text-[10.5px] font-bold tracking-wider"
+                        >
+                          אונקלוס
+                        </span>
+                      </button>
+                    ) : (
                     <section
                       dir="rtl"
                       aria-label="תרגום אונקלוס"
+                      style={{
+                        fontFamily: getTorahFontFamily(resolveZoneFontId('onkelos')),
+                        ...(fullscreenZone === 'onkelos' || mikraCollapsed
+                          ? { flex: '1 1 0%' }
+                          : { width: `${zoneSizes.onkelosWidthPct}%`, flexShrink: 0 }),
+                      }}
                       className={`h-full min-h-0 min-w-0 flex flex-col overflow-hidden ${
                         fullscreenZone === 'onkelos'
                           ? ''
-                          : 'border-r border-black/15 pr-1.5 sm:pr-2.5'
+                          : 'pr-1 sm:pr-2'
                       }`}
                     >
-                      <div className="shrink-0 flex items-center justify-between gap-1 pb-0.5 mb-1 border-b border-black/10">
-                        <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-neutral-800 truncate">
+                      <div
+                        className={`shrink-0 flex items-center justify-between gap-1 pb-0.5 mb-1 border-b ${
+                          isDark ? 'border-white/10' : 'border-black/10'
+                        }`}
+                      >
+                        <span
+                          className={`text-[10px] sm:text-[11px] font-bold tracking-wider truncate ${
+                            isDark ? 'text-[#E6C981]' : 'text-neutral-800'
+                          }`}
+                        >
                           אונקלוס
                         </span>
-                        {renderZoneZoomBar('onkelos')}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {renderZoneTranslateButton('onkelos')}
+                          {renderZoneZoomBar('onkelos')}
+                        </div>
                       </div>
                       <div
                         ref={(el) => {
@@ -2380,7 +3425,9 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                           lineHeight: 1.45,
                           touchAction: 'pan-y',
                         }}
-                        className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 text-justify text-[#1b1b1b] break-words"
+                        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 text-justify break-words ${
+                          isDark ? 'text-[#E3DBCA]' : 'text-[#1b1b1b]'
+                        }`}
                       >
                         {(chapterPage?.segments || []).map((seg) => {
                           const onkText = onkelosByVerse.get(seg.segmentNumber);
@@ -2411,13 +3458,23 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                               }}
                               className={`cursor-pointer transition-colors rounded-xs px-0.5 ${
                                 isDirectlyFocused
-                                  ? 'bg-[#D4B46A]/65 text-black ring-1 ring-[#986F1D]/60'
+                                  ? isDark
+                                    ? 'bg-[#986F1D]/45 text-[#FFF9EC] ring-1 ring-[#DFC27C]/70'
+                                    : 'bg-[#D4B46A]/65 text-black ring-1 ring-[#986F1D]/60'
                                   : isSameVerse
-                                    ? 'bg-[#E4CFA3]/55 text-black'
-                                    : 'hover:bg-[#E4CFA3]/35'
+                                    ? isDark
+                                      ? 'bg-[#DFC27C]/18 text-[#FAF4E6]'
+                                      : 'bg-[#E4CFA3]/55 text-black'
+                                    : isDark
+                                      ? 'hover:bg-[#DFC27C]/12'
+                                      : 'hover:bg-[#E4CFA3]/35'
                               }`}
                             >
-                              <sup className="font-bold text-[0.76em] text-neutral-700 ml-0.5">
+                              <sup
+                                className={`font-bold text-[0.76em] ml-0.5 ${
+                                  isDark ? 'text-[#D9C086]' : 'text-neutral-700'
+                                }`}
+                              >
                                 {numberToHebrewGematria(seg.segmentNumber)}
                               </sup>
                               {formatHebrewDisplay(onkText, showNikud, false)}{' '}
@@ -2425,26 +3482,122 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                           );
                         })}
                         {onkelosByVerse.size === 0 && (
-                          <span className="text-[10px] font-sans text-neutral-500">
+                          <span className={`text-[10px] font-sans ${isDark ? 'text-[#B8AF9B]' : 'text-neutral-500'}`}>
                             ონკელოსი იტვირთება…
                           </span>
                         )}
                       </div>
                     </section>
+                    )
                   )}
 
-                  {/* RIGHT COLUMN: MAIN TORAH TEXT (MIKRA) WITH INTERNAL ZOOM */}
-                  {(!fullscreenZone || fullscreenZone === 'mikra') && (
+                  {/* VERTICAL RESIZE DIVIDER BETWEEN ONKELOS & MIKRA */}
+                  {!fullscreenZone && onkelosVisible && !onkelosCollapsed && mikraVisible && !mikraCollapsed && (
+                    <div
+                      role="separator"
+                      tabIndex={0}
+                      aria-orientation="vertical"
+                      aria-label="ონკელოსსა და ხუმაშს შორის გამყოფი"
+                      aria-valuenow={Math.round(zoneSizes.onkelosWidthPct)}
+                      aria-valuemin={18}
+                      aria-valuemax={55}
+                      onPointerDown={(e) => startDividerDrag('onkelos-width', e)}
+                      onPointerMove={handleDividerMove}
+                      onPointerUp={endDividerDrag}
+                      onPointerCancel={endDividerDrag}
+                      onDoubleClick={() =>
+                        setZoneSizes((prev) => ({
+                          ...prev,
+                          onkelosWidthPct: DEFAULT_CHUMASH_ZONE_SIZES.onkelosWidthPct,
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowRight') {
+                          e.preventDefault();
+                          setZoneSizes((prev) => ({
+                            ...prev,
+                            onkelosWidthPct: clampOnkelosWidthPct(prev.onkelosWidthPct + 2),
+                          }));
+                        } else if (e.key === 'ArrowLeft') {
+                          e.preventDefault();
+                          setZoneSizes((prev) => ({
+                            ...prev,
+                            onkelosWidthPct: clampOnkelosWidthPct(prev.onkelosWidthPct - 2),
+                          }));
+                        }
+                      }}
+                      style={{ touchAction: 'none' }}
+                      title="გადაათრიეთ სიგანის შესაცვლელად (ორმაგი შეხება — საწყისი)"
+                      className={`group shrink-0 w-3 -mx-0.5 flex items-center justify-center cursor-col-resize select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[#986F1D] ${
+                        draggingDivider === 'onkelos-width' ? 'bg-[#D4B46A]/25' : ''
+                      }`}
+                    >
+                      <span
+                        className={`w-px h-full transition-colors ${
+                          draggingDivider === 'onkelos-width'
+                            ? isDark
+                              ? 'bg-[#DFC27C] w-[2px]'
+                              : 'bg-[#986F1D] w-[2px]'
+                            : isDark
+                              ? 'bg-white/15 group-hover:bg-[#DFC27C]'
+                              : 'bg-black/20 group-hover:bg-[#986F1D]'
+                        }`}
+                      />
+                    </div>
+                  )}
+
+                  {/* RIGHT COLUMN: MAIN TORAH TEXT (MIKRA) */}
+                  {mikraVisible && (
+                    mikraCollapsed ? (
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        data-flat-btn="true"
+                        onClick={() => toggleZoneCollapse('mikra')}
+                        className={`shrink-0 flex items-center justify-center gap-1 rounded-md border cursor-pointer transition-colors ${
+                          isDark
+                            ? 'border-[#DFC27C]/20 bg-[#14171D] hover:bg-[#1E222B] text-[#E6DFD0]'
+                            : 'border-black/15 bg-[#F4EFE3] hover:bg-[#EAE1CE] text-neutral-800'
+                        } ${
+                          upperBothCollapsed
+                            ? 'flex-1 h-7 px-2'
+                            : 'w-8 h-full flex-col py-2 mr-1'
+                        }`}
+                        title="ხუმაშის გაშლა"
+                        aria-label="ხუმაშის გაშლა"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                        <span
+                          dir="rtl"
+                          style={upperBothCollapsed ? undefined : { writingMode: 'vertical-rl' }}
+                          className="text-[10.5px] font-bold tracking-wider"
+                        >
+                          מקרא · חומש
+                        </span>
+                      </button>
+                    ) : (
                   <section
                     dir="rtl"
                     aria-label="מקרא — წმინდა თორა"
-                    className="h-full min-h-0 min-w-0 flex flex-col overflow-hidden"
+                    style={{ fontFamily: getTorahFontFamily(resolveZoneFontId('mikra')) }}
+                    className="flex-1 h-full min-h-0 min-w-0 flex flex-col overflow-hidden pl-0.5 sm:pl-1.5"
                   >
-                    <div className="shrink-0 flex items-center justify-between gap-1 pb-0.5 mb-1 border-b border-black/10">
-                      <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-neutral-800">
+                    <div
+                      className={`shrink-0 flex items-center justify-between gap-1 pb-0.5 mb-1 border-b ${
+                        isDark ? 'border-white/10' : 'border-black/10'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] sm:text-[11px] font-bold tracking-wider truncate ${
+                          isDark ? 'text-[#E6C981]' : 'text-neutral-800'
+                        }`}
+                      >
                         מקרא · חומש
                       </span>
-                      {renderZoneZoomBar('mikra')}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {renderZoneTranslateButton('mikra')}
+                        {renderZoneZoomBar('mikra')}
+                      </div>
                     </div>
                     <div
                       ref={(el) => {
@@ -2455,82 +3608,193 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                         lineHeight: 1.5,
                         touchAction: 'pan-y',
                       }}
-                      className="flex-1 min-h-0 overflow-y-auto overscroll-contain pl-0.5 text-justify font-medium text-[#0c0c0c] tracking-[0.004em] select-text"
+                      className={`flex-1 min-h-0 overflow-y-auto overscroll-contain pl-0.5 text-justify font-medium tracking-[0.004em] select-text ${
+                        isDark ? 'text-[#F3ECDC]' : 'text-[#0c0c0c]'
+                      }`}
                     >
                       {(chapterPage?.segments || []).map((seg) => {
                         const isSameVerse = seg.segmentNumber === selectedPasuk;
                         const isDirectlyFocused =
                           isSameVerse && (!chumashFocus || chumashFocus.kind === 'pasuk');
+                        const aliyahMarkers = aliyahStartsInChapter.get(seg.segmentNumber);
                         const heFormatted = formatHebrewDisplay(
                           seg.hebrewText,
                           showNikud,
                           showTaamim
                         );
                         return (
-                          <span
-                            key={seg.ref}
-                            data-chumash-verse={seg.segmentNumber}
-                            ref={(el) => {
-                              verseRefs.current[seg.segmentNumber] = el;
-                            }}
-                            onClick={() => {
-                              handleChumashParagraphTap(
-                                `mikra:${seg.segmentNumber}`,
-                                seg.segmentNumber,
-                                'mikra',
-                                null
-                              );
-                            }}
-                            className={`cursor-pointer transition-colors rounded px-0.5 ${
-                              isDirectlyFocused
-                                ? 'bg-[#D4B46A]/60 text-black ring-1 ring-[#986F1D]/55'
-                                : isSameVerse
-                                  ? 'bg-[#E4CFA3]/55 text-black'
-                                  : 'hover:bg-[#E4CFA3]/35'
-                            }`}
-                          >
-                            <span className="inline-block text-[0.55em] font-bold text-neutral-700 align-baseline ml-1 mr-0.5 select-none">
-                              {numberToHebrewGematria(seg.segmentNumber)}
+                          <React.Fragment key={seg.ref}>
+                            {aliyahMarkers && aliyahMarkers.length > 0 && (
+                              <span
+                                data-aliyah-marker={aliyahMarkers.map((m) => m.number).join(',')}
+                                className={`inline-flex items-baseline gap-1 mx-1 text-[0.58em] font-serif font-bold select-none tracking-wide border-b ${
+                                  isDark
+                                    ? 'text-[#E6C981] border-[#DFC27C]/45'
+                                    : 'text-[#7A5410] border-[#986F1D]/45'
+                                }`}
+                                title={aliyahMarkers.map((m) => `${m.labelKa} · ${m.labelHe}`).join(' / ')}
+                              >
+                                {aliyahMarkers.map((m) => m.shortHe).join(' · ')}
+                              </span>
+                            )}
+                            <span
+                              data-chumash-verse={seg.segmentNumber}
+                              ref={(el) => {
+                                verseRefs.current[seg.segmentNumber] = el;
+                              }}
+                              onClick={() => {
+                                handleChumashParagraphTap(
+                                  `mikra:${seg.segmentNumber}`,
+                                  seg.segmentNumber,
+                                  'mikra',
+                                  null
+                                );
+                              }}
+                              className={`cursor-pointer transition-colors rounded px-0.5 ${
+                                isDirectlyFocused
+                                  ? isDark
+                                    ? 'bg-[#986F1D]/45 text-[#FFF9EC] ring-1 ring-[#DFC27C]/65'
+                                    : 'bg-[#D4B46A]/60 text-black ring-1 ring-[#986F1D]/55'
+                                  : isSameVerse
+                                    ? isDark
+                                      ? 'bg-[#DFC27C]/18 text-[#FAF4E6]'
+                                      : 'bg-[#E4CFA3]/55 text-black'
+                                    : isDark
+                                      ? 'hover:bg-[#DFC27C]/12'
+                                      : 'hover:bg-[#E4CFA3]/35'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block text-[0.55em] font-bold align-baseline ml-1 mr-0.5 select-none ${
+                                  isDark ? 'text-[#D9C086]' : 'text-neutral-700'
+                                }`}
+                              >
+                                {numberToHebrewGematria(seg.segmentNumber)}
+                              </span>
+                              {heFormatted}{' '}
                             </span>
-                            {heFormatted}{' '}
-                          </span>
+                          </React.Fragment>
                         );
                       })}
                     </div>
                   </section>
+                    )
                   )}
                 </div>
                 )}
 
-                {/* 3) MIDDLE TIER (~31% height): RASHI (רש"י) — 2-COLUMN RTL + INTERNAL ZOOM */}
-                {(!fullscreenZone || fullscreenZone === 'rashi') && (
+                {/* HORIZONTAL RESIZE DIVIDER: UPPER <-> RASHI (or UPPER <-> BOTTOM when Rashi collapsed) */}
+                {(showUpperRashiDivider || showUpperBottomFallbackDivider) && (
+                  <div
+                    role="separator"
+                    tabIndex={0}
+                    aria-orientation="horizontal"
+                    aria-label="ზედა ნაწილსა და კომენტარებს შორის გამყოფი"
+                    aria-valuenow={Math.round(zoneSizes.upperHeightPct)}
+                    aria-valuemin={18}
+                    aria-valuemax={72}
+                    onPointerDown={(e) => startDividerDrag('upper-height', e)}
+                    onPointerMove={handleDividerMove}
+                    onPointerUp={endDividerDrag}
+                    onPointerCancel={endDividerDrag}
+                    onDoubleClick={() =>
+                      setZoneSizes((prev) => ({
+                        ...prev,
+                        upperHeightPct: DEFAULT_CHUMASH_ZONE_SIZES.upperHeightPct,
+                      }))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setZoneSizes((prev) => ({
+                          ...prev,
+                          upperHeightPct: clampUpperHeightPct(prev.upperHeightPct + 2, prev.rashiHeightPct),
+                        }));
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setZoneSizes((prev) => ({
+                          ...prev,
+                          upperHeightPct: clampUpperHeightPct(prev.upperHeightPct - 2, prev.rashiHeightPct),
+                        }));
+                      }
+                    }}
+                    style={{ touchAction: 'none' }}
+                    title="გადაათრიეთ სიმაღლის შესაცვლელად (ორმაგი შეხება — საწყისი)"
+                    className={`group shrink-0 h-3 -my-0.5 flex items-center justify-center cursor-row-resize select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[#986F1D] ${
+                      draggingDivider === 'upper-height' ? 'bg-[#D4B46A]/20' : ''
+                    }`}
+                  >
+                    <span
+                      className={`w-full transition-colors flex items-center justify-center ${
+                        draggingDivider === 'upper-height'
+                          ? isDark
+                            ? 'h-[2px] bg-[#DFC27C]'
+                            : 'h-[2px] bg-[#986F1D]'
+                          : isDark
+                            ? 'h-px bg-white/15 group-hover:bg-[#DFC27C]'
+                            : 'h-px bg-black/25 group-hover:bg-[#986F1D]'
+                      }`}
+                    >
+                      <span
+                        className={`w-8 h-1 rounded-full ${
+                          isDark
+                            ? 'bg-white/25 group-hover:bg-[#DFC27C]/85'
+                            : 'bg-black/20 group-hover:bg-[#986F1D]/80'
+                        }`}
+                      />
+                    </span>
+                  </div>
+                )}
+
+                {/* 3) MIDDLE TIER: RASHI (רש"י) */}
+                {rashiVisible && (
                 <section
                   dir="rtl"
                   aria-label='פירוש רש"י'
+                  style={{
+                    fontFamily: getTorahFontFamily(resolveZoneFontId('rashi')),
+                    ...(fullscreenZone === 'rashi'
+                      ? { flex: '1 1 0%' }
+                      : rashiCollapsed
+                        ? undefined
+                        : { flex: `${zoneSizes.rashiHeightPct} 1 0%` }),
+                  }}
                   className={`${
                     fullscreenZone === 'rashi'
-                      ? 'flex-1 mt-0 pt-0.5 border-t-0'
-                      : 'flex-[31] mt-2 pt-1.5 border-t border-black/25'
-                  } min-h-0 flex flex-col overflow-hidden`}
+                      ? 'mt-0 pt-0.5 border-t-0 min-h-0 flex flex-col overflow-hidden'
+                      : rashiCollapsed
+                        ? `shrink-0 mt-1 pt-1 border-t flex flex-col ${isDark ? 'border-white/15' : 'border-black/20'}`
+                        : `${showUpperRashiDivider ? 'mt-0 pt-0.5' : `mt-1.5 pt-1 border-t ${isDark ? 'border-white/15' : 'border-black/25'}`} min-h-0 flex flex-col overflow-hidden`
+                  }`}
                 >
-                  <div className="shrink-0 flex items-center justify-between gap-2 mb-1">
+                  <div
+                    onClick={rashiCollapsed ? () => toggleZoneCollapse('rashi') : undefined}
+                    className={`shrink-0 flex items-center justify-between gap-2 ${
+                      rashiCollapsed
+                        ? `pb-0.5 cursor-pointer rounded px-1 ${isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'}`
+                        : 'mb-1'
+                    }`}
+                  >
                     <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="h-px flex-1 bg-black/15" />
-                      <h3 className="text-[11px] sm:text-xs font-black tracking-widest text-[#111111]">
+                      <span className={`h-px flex-1 ${isDark ? 'bg-white/15' : 'bg-black/15'}`} />
+                      <h3 className={`text-[11px] sm:text-xs font-black tracking-widest ${isDark ? 'text-[#E6C981]' : 'text-[#111111]'}`}>
                         רש&quot;י
                       </h3>
-                      <span className="h-px flex-1 bg-black/15" />
+                      <span className={`h-px flex-1 ${isDark ? 'bg-white/15' : 'bg-black/15'}`} />
                     </div>
-                    {renderZoneZoomBar('rashi')}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {renderZoneTranslateButton('rashi')}
+                      {renderZoneZoomBar('rashi')}
+                    </div>
                   </div>
 
-                  {isLoadingChumashMeforshim && rashiChapterComments.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center gap-1.5 text-xs font-sans text-neutral-500">
+                  {!rashiCollapsed && (isLoadingChumashMeforshim && rashiChapterComments.length === 0 ? (
+                    <div className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-sans ${isDark ? 'text-[#B8AF9B]' : 'text-neutral-500'}`}>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       <span>იტვირთება რაშის კომენტარი…</span>
                     </div>
                   ) : rashiChapterComments.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center text-xs font-sans text-neutral-500">
+                    <div className={`flex-1 flex items-center justify-center text-xs font-sans ${isDark ? 'text-[#B8AF9B]' : 'text-neutral-500'}`}>
                       ამ თავზე რაშის კომენტარი ვერ მოიძებნა.
                     </div>
                   ) : (
@@ -2546,7 +3810,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                           fontSize: `${Math.max(8.5, Math.round(10.8 * zoneZoom.rashi * Math.max(0.85, Math.min(1.25, dafFontSizeScale || 1))))}px`,
                           lineHeight: 1.48,
                         }}
-                        className="columns-2 gap-2.5 sm:gap-4 text-justify text-[#181818]"
+                        className={`columns-2 gap-2.5 sm:gap-4 text-justify ${isDark ? 'text-[#E6DFD0]' : 'text-[#181818]'}`}
                       >
                         {rashiChapterComments.map((c) => {
                           const { dh, body } = splitDibburHaMatchil(c.hebrewText);
@@ -2576,44 +3840,135 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                               }}
                               className={`cursor-pointer transition-colors rounded-xs px-0.5 ${
                                 isFocused
-                                  ? 'bg-[#D4B46A]/65 text-black ring-1 ring-[#986F1D]/60'
+                                  ? isDark
+                                    ? 'bg-[#986F1D]/45 text-[#FFF9EC] ring-1 ring-[#DFC27C]/70'
+                                    : 'bg-[#D4B46A]/65 text-black ring-1 ring-[#986F1D]/60'
                                   : isSameVerse
-                                    ? 'bg-[#E4CFA3]/55 text-black'
-                                    : 'hover:bg-[#E4CFA3]/35'
+                                    ? isDark
+                                      ? 'bg-[#DFC27C]/18 text-[#FAF4E6]'
+                                      : 'bg-[#E4CFA3]/55 text-black'
+                                    : isDark
+                                      ? 'hover:bg-[#DFC27C]/12'
+                                      : 'hover:bg-[#E4CFA3]/35'
                               }`}
                             >
-                              <span className="font-bold text-neutral-800 ml-0.5">
+                              <span className={`font-bold ml-0.5 ${isDark ? 'text-[#D9C086]' : 'text-neutral-800'}`}>
                                 ({numberToHebrewGematria(c.verse)})
                               </span>{' '}
-                              {dh && <strong className="font-black text-black">{dh} </strong>}
+                              {dh && (
+                                <strong className={`font-black ${isDark ? 'text-[#FAF4E6]' : 'text-black'}`}>
+                                  {dh}{' '}
+                                </strong>
+                              )}
                               <span>{body}</span>{' '}
                             </span>
                           );
                         })}
                       </div>
                     </div>
-                  )}
+                  ))}
                 </section>
                 )}
 
-                {/* 4) LOWER TIER (~25% height): SIFTEI CHAKHAMIM / SWITCHABLE MEFORESH — 2-COLUMN RTL + INTERNAL ZOOM */}
-                {(!fullscreenZone || fullscreenZone === 'bottom') && (
+                {/* HORIZONTAL RESIZE DIVIDER: RASHI <-> BOTTOM MEFORESH */}
+                {showRashiBottomDivider && (
+                  <div
+                    role="separator"
+                    tabIndex={0}
+                    aria-orientation="horizontal"
+                    aria-label="რაშისა და ქვედა კომენტატორს შორის გამყოფი"
+                    aria-valuenow={Math.round(zoneSizes.rashiHeightPct)}
+                    aria-valuemin={14}
+                    aria-valuemax={62}
+                    onPointerDown={(e) => startDividerDrag('rashi-height', e)}
+                    onPointerMove={handleDividerMove}
+                    onPointerUp={endDividerDrag}
+                    onPointerCancel={endDividerDrag}
+                    onDoubleClick={() =>
+                      setZoneSizes((prev) => ({
+                        ...prev,
+                        rashiHeightPct: DEFAULT_CHUMASH_ZONE_SIZES.rashiHeightPct,
+                      }))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setZoneSizes((prev) => ({
+                          ...prev,
+                          rashiHeightPct: clampRashiHeightPct(prev.rashiHeightPct + 2, prev.upperHeightPct),
+                        }));
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setZoneSizes((prev) => ({
+                          ...prev,
+                          rashiHeightPct: clampRashiHeightPct(prev.rashiHeightPct - 2, prev.upperHeightPct),
+                        }));
+                      }
+                    }}
+                    style={{ touchAction: 'none' }}
+                    title="გადაათრიეთ სიმაღლის შესაცვლელად (ორმაგი შეხება — საწყისი)"
+                    className={`group shrink-0 h-3 -my-0.5 flex items-center justify-center cursor-row-resize select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[#986F1D] ${
+                      draggingDivider === 'rashi-height' ? 'bg-[#D4B46A]/20' : ''
+                    }`}
+                  >
+                    <span
+                      className={`w-full transition-colors flex items-center justify-center ${
+                        draggingDivider === 'rashi-height'
+                          ? isDark
+                            ? 'h-[2px] bg-[#DFC27C]'
+                            : 'h-[2px] bg-[#986F1D]'
+                          : isDark
+                            ? 'h-px bg-white/15 group-hover:bg-[#DFC27C]'
+                            : 'h-px bg-black/25 group-hover:bg-[#986F1D]'
+                      }`}
+                    >
+                      <span
+                        className={`w-8 h-1 rounded-full ${
+                          isDark
+                            ? 'bg-white/25 group-hover:bg-[#DFC27C]/85'
+                            : 'bg-black/20 group-hover:bg-[#986F1D]/80'
+                        }`}
+                      />
+                    </span>
+                  </div>
+                )}
+
+                {/* 4) LOWER TIER: SIFTEI CHAKHAMIM / SWITCHABLE MEFORESH */}
+                {bottomVisible && (
                 <section
                   dir="rtl"
                   aria-label={activeBottomMeforeshMeta.labelHe}
+                  style={{
+                    fontFamily: getTorahFontFamily(resolveZoneFontId('bottom')),
+                    ...(fullscreenZone === 'bottom'
+                      ? { flex: '1 1 0%' }
+                      : bottomCollapsed
+                        ? undefined
+                        : { flex: `${bottomShare} 1 0%` }),
+                  }}
                   className={`${
                     fullscreenZone === 'bottom'
-                      ? 'flex-1 mt-0 pt-0.5 border-t-0'
-                      : 'flex-[25] mt-2 pt-1.5 border-t border-black/25'
-                  } min-h-0 flex flex-col overflow-hidden`}
+                      ? 'mt-0 pt-0.5 border-t-0 min-h-0 flex flex-col overflow-hidden'
+                      : bottomCollapsed
+                        ? `shrink-0 mt-1 pt-1 border-t flex flex-col ${isDark ? 'border-white/15' : 'border-black/20'}`
+                        : `${showRashiBottomDivider || showUpperBottomFallbackDivider ? 'mt-0 pt-0.5' : `mt-1.5 pt-1 border-t ${isDark ? 'border-white/15' : 'border-black/25'}`} min-h-0 flex flex-col overflow-hidden`
+                  }`}
                 >
-                  <div className="shrink-0 flex items-center justify-between gap-1.5 mb-1">
+                  <div
+                    onClick={bottomCollapsed ? () => toggleZoneCollapse('bottom') : undefined}
+                    className={`shrink-0 flex items-center justify-between gap-1.5 ${
+                      bottomCollapsed
+                        ? `pb-0.5 cursor-pointer rounded px-1 ${isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'}`
+                        : 'mb-1'
+                    }`}
+                  >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <h3 className="text-[10.5px] sm:text-xs font-black tracking-wider text-[#111111] whitespace-nowrap">
+                      <h3 className={`text-[10.5px] sm:text-xs font-black tracking-wider whitespace-nowrap ${isDark ? 'text-[#E6C981]' : 'text-[#111111]'}`}>
                         {activeBottomMeforeshMeta.labelHe}
                       </h3>
                       <div
                         dir="ltr"
+                        onClick={(e) => e.stopPropagation()}
                         className="flex items-center gap-0.5 overflow-x-auto no-scrollbar font-sans"
                       >
                         {BOTTOM_MEFORESH_OPTIONS.map((opt) => {
@@ -2627,8 +3982,12 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                               onClick={() => setBottomMeforesh(opt.id)}
                               className={`px-1 py-0.5 rounded text-[9px] font-bold border cursor-pointer transition-colors whitespace-nowrap ${
                                 active
-                                  ? 'bg-[#1A1C22] text-[#DFC27C] border-[#1A1C22]'
-                                  : 'bg-white/80 text-neutral-700 border-black/15 hover:bg-amber-50'
+                                  ? isDark
+                                    ? 'bg-[#DFC27C] text-[#14161B] border-[#DFC27C]'
+                                    : 'bg-[#1A1C22] text-[#DFC27C] border-[#1A1C22]'
+                                  : isDark
+                                    ? 'bg-[#12151B]/85 text-[#DCD3BE] border-white/15 hover:bg-white/10'
+                                    : 'bg-white/80 text-neutral-700 border-black/15 hover:bg-amber-50'
                               }`}
                             >
                               {opt.labelHe}
@@ -2637,16 +3996,19 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                         })}
                       </div>
                     </div>
-                    {renderZoneZoomBar('bottom')}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {renderZoneTranslateButton('bottom')}
+                      {renderZoneZoomBar('bottom')}
+                    </div>
                   </div>
 
-                  {isLoadingChumashMeforshim && bottomChapterComments.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center gap-1.5 text-xs font-sans text-neutral-500">
+                  {!bottomCollapsed && (isLoadingChumashMeforshim && bottomChapterComments.length === 0 ? (
+                    <div className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-sans ${isDark ? 'text-[#B8AF9B]' : 'text-neutral-500'}`}>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       <span>იტვირთება {activeBottomMeforeshMeta.labelKa}…</span>
                     </div>
                   ) : bottomChapterComments.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center text-[11px] font-sans text-neutral-500">
+                    <div className={`flex-1 flex items-center justify-center text-[11px] font-sans ${isDark ? 'text-[#B8AF9B]' : 'text-neutral-500'}`}>
                       ამ თავზე {activeBottomMeforeshMeta.labelKa} არ მოიძებნა — აირჩიეთ სხვა მეფორშიმი.
                     </div>
                   ) : (
@@ -2662,7 +4024,7 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                           fontSize: `${Math.max(8, Math.round(9.8 * zoneZoom.bottom * Math.max(0.85, Math.min(1.25, dafFontSizeScale || 1))))}px`,
                           lineHeight: 1.44,
                         }}
-                        className="columns-2 gap-2.5 sm:gap-4 text-justify text-[#202020]"
+                        className={`columns-2 gap-2.5 sm:gap-4 text-justify ${isDark ? 'text-[#E0D8C8]' : 'text-[#202020]'}`}
                       >
                         {bottomChapterComments.map((c) => {
                           const { dh, body } = splitDibburHaMatchil(c.hebrewText);
@@ -2693,25 +4055,39 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                               }}
                               className={`cursor-pointer transition-colors rounded-xs px-0.5 ${
                                 isFocused
-                                  ? 'bg-[#D4B46A]/65 text-black ring-1 ring-[#986F1D]/60'
+                                  ? isDark
+                                    ? 'bg-[#986F1D]/45 text-[#FFF9EC] ring-1 ring-[#DFC27C]/70'
+                                    : 'bg-[#D4B46A]/65 text-black ring-1 ring-[#986F1D]/60'
                                   : isSameVerse
-                                    ? 'bg-[#E4CFA3]/55 text-black'
-                                    : 'hover:bg-[#E4CFA3]/35'
+                                    ? isDark
+                                      ? 'bg-[#DFC27C]/18 text-[#FAF4E6]'
+                                      : 'bg-[#E4CFA3]/55 text-black'
+                                    : isDark
+                                      ? 'hover:bg-[#DFC27C]/12'
+                                      : 'hover:bg-[#E4CFA3]/35'
                               }`}
                             >
-                              <span className="font-bold text-neutral-800 ml-0.5">
+                              <span className={`font-bold ml-0.5 ${isDark ? 'text-[#D9C086]' : 'text-neutral-800'}`}>
                                 ({numberToHebrewGematria(c.verse)})
                               </span>{' '}
-                              {dh && <strong className="font-black text-black">{dh} </strong>}
+                              {dh && (
+                                <strong className={`font-black ${isDark ? 'text-[#FAF4E6]' : 'text-black'}`}>
+                                  {dh}{' '}
+                                </strong>
+                              )}
                               <span>{body}</span>{' '}
                             </span>
                           );
                         })}
                       </div>
                     </div>
-                  )}
+                  ))}
                 </section>
                 )}
+                    </>
+                  );
+                })()}
+                </div>
               </article>
             </div>
           ) : (
@@ -2742,14 +4118,34 @@ export const TorahDafInterface: React.FC<TorahDafInterfaceProps> = React.memo(({
                     {currentBook.nameKa} · თავი {selectedChapter}
                   </span>
                 </div>
-                <span
-                  dir="rtl"
-                  className={`font-serif text-xs sm:text-sm font-black shrink-0 ${
-                    isDark ? 'text-[#DFC27C]' : 'text-[#9A6D14]'
-                  }`}
-                >
-                  {currentBook.nameHe} {numberToHebrewGematria(selectedChapter)} · {currentParasha.nameHe}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-raw-btn="true"
+                    data-flat-btn="true"
+                    data-torah-theme-toggle="true"
+                    aria-pressed={isDark}
+                    onClick={toggleTorahTheme}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-[10.5px] font-sans font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                      isDark
+                        ? 'border-[#DFC27C]/45 bg-[#1C1E25] text-[#DFC27C] hover:bg-[#D4A44A]/20'
+                        : 'border-[#C89B3C]/55 bg-[#FAF8F4] text-[#1A1C22] hover:bg-[#EFECE5]'
+                    }`}
+                    title={isDark ? 'დღის რეჟიმზე გადასვლა' : 'ღამის რეჟიმზე გადასვლა'}
+                    aria-label={isDark ? 'დღის რეჟიმზე გადასვლა' : 'ღამის რეჟიმზე გადასვლა'}
+                  >
+                    {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                    <span className="hidden sm:inline">{isDark ? 'დღე' : 'ღამე'}</span>
+                  </button>
+                  <span
+                    dir="rtl"
+                    className={`font-serif text-xs sm:text-sm font-black shrink-0 ${
+                      isDark ? 'text-[#DFC27C]' : 'text-[#9A6D14]'
+                    }`}
+                  >
+                    {currentBook.nameHe} {numberToHebrewGematria(selectedChapter)} · {currentParasha.nameHe}
+                  </span>
+                </div>
               </div>
 
               {(chapterPage?.segments || []).map((seg) => {

@@ -10,22 +10,64 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiChavrutaAnalyzeContextRouteImport } from './routes/api/chavruta/analyze-context'
+import { Route as ApiChavrutaGenerateVisualRouteImport } from './routes/api/chavruta/generate-visual'
+import { Route as ApiChavrutaLivekitTokenRouteImport } from './routes/api/chavruta/livekit-token'
+import { Route as ApiChavrutaRabbiLivekitTokenRouteImport } from './routes/api/chavruta/rabbi-livekit-token'
 import { Route as ApiTalmudAiNavigateRouteImport } from './routes/api/talmud/ai-navigate'
 import { Route as ApiTalmudAnalyzeRouteImport } from './routes/api/talmud/analyze'
 import { Route as ApiTalmudAskGeminiRouteImport } from './routes/api/talmud/ask-gemini'
+import { Route as ApiTalmudAudioSyncTranscribeRouteImport } from './routes/api/talmud/audio-sync-transcribe'
 import { Route as ApiTalmudChavrutaRouteImport } from './routes/api/talmud/chavruta'
+import { Route as ApiTalmudChavrutaTextRouteImport } from './routes/api/talmud/chavruta-text'
+import { Route as ApiTalmudLexiconRouteImport } from './routes/api/talmud/lexicon'
 import { Route as ApiTalmudMishnahGuideRouteImport } from './routes/api/talmud/mishnah-guide'
+import { Route as ApiTalmudOpenaiAskRouteImport } from './routes/api/talmud/openai-ask'
+import { Route as ApiTalmudParashaAliyotRouteImport } from './routes/api/talmud/parasha-aliyot'
+import { Route as ApiTalmudRoomsRouteImport } from './routes/api/talmud/rooms'
+import { Route as ApiTalmudRoomsAdminRouteImport } from './routes/api/talmud/rooms-admin'
+import { Route as ApiTalmudRoomsJoinRouteImport } from './routes/api/talmud/rooms-join'
+import { Route as ApiTalmudSefariaRouteImport } from './routes/api/talmud/sefaria'
+import { Route as ApiTalmudShasSearchRouteImport } from './routes/api/talmud/shas-search'
 import { Route as ApiTalmudSourceLookupRouteImport } from './routes/api/talmud/source-lookup'
 import { Route as ApiTalmudTranslateProfessionalRouteImport } from './routes/api/talmud/translate-professional'
 import { Route as ApiTalmudTtsRouteImport } from './routes/api/talmud/tts'
 import { Route as ApiTalmudVilnaPdfRouteImport } from './routes/api/talmud/vilna-pdf'
 import { Route as ApiTalmudVoiceTranscribeRouteImport } from './routes/api/talmud/voice-transcribe'
+import { Route as ApiTalmudWeeklyParashaRouteImport } from './routes/api/talmud/weekly-parasha'
+import { Route as ApiTorahAdminRouteImport } from './routes/api/torah/admin'
+import { Route as ApiTorahAskRouteImport } from './routes/api/torah/ask'
+import { Route as ApiTorahSessionsRouteImport } from './routes/api/torah/sessions'
+import { Route as ApiTorahSourcesRouteImport } from './routes/api/torah/sources'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiChavrutaAnalyzeContextRoute =
+  ApiChavrutaAnalyzeContextRouteImport.update({
+    id: '/api/chavruta/analyze-context',
+    path: '/api/chavruta/analyze-context',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiChavrutaGenerateVisualRoute =
+  ApiChavrutaGenerateVisualRouteImport.update({
+    id: '/api/chavruta/generate-visual',
+    path: '/api/chavruta/generate-visual',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiChavrutaLivekitTokenRoute = ApiChavrutaLivekitTokenRouteImport.update({
+  id: '/api/chavruta/livekit-token',
+  path: '/api/chavruta/livekit-token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiChavrutaRabbiLivekitTokenRoute =
+  ApiChavrutaRabbiLivekitTokenRouteImport.update({
+    id: '/api/chavruta/rabbi-livekit-token',
+    path: '/api/chavruta/rabbi-livekit-token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiTalmudAiNavigateRoute = ApiTalmudAiNavigateRouteImport.update({
   id: '/api/talmud/ai-navigate',
   path: '/api/talmud/ai-navigate',
@@ -41,14 +83,65 @@ const ApiTalmudAskGeminiRoute = ApiTalmudAskGeminiRouteImport.update({
   path: '/api/talmud/ask-gemini',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTalmudAudioSyncTranscribeRoute =
+  ApiTalmudAudioSyncTranscribeRouteImport.update({
+    id: '/api/talmud/audio-sync-transcribe',
+    path: '/api/talmud/audio-sync-transcribe',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiTalmudChavrutaRoute = ApiTalmudChavrutaRouteImport.update({
   id: '/api/talmud/chavruta',
   path: '/api/talmud/chavruta',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTalmudChavrutaTextRoute = ApiTalmudChavrutaTextRouteImport.update({
+  id: '/api/talmud/chavruta-text',
+  path: '/api/talmud/chavruta-text',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudLexiconRoute = ApiTalmudLexiconRouteImport.update({
+  id: '/api/talmud/lexicon',
+  path: '/api/talmud/lexicon',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTalmudMishnahGuideRoute = ApiTalmudMishnahGuideRouteImport.update({
   id: '/api/talmud/mishnah-guide',
   path: '/api/talmud/mishnah-guide',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudOpenaiAskRoute = ApiTalmudOpenaiAskRouteImport.update({
+  id: '/api/talmud/openai-ask',
+  path: '/api/talmud/openai-ask',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudParashaAliyotRoute = ApiTalmudParashaAliyotRouteImport.update({
+  id: '/api/talmud/parasha-aliyot',
+  path: '/api/talmud/parasha-aliyot',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudRoomsRoute = ApiTalmudRoomsRouteImport.update({
+  id: '/api/talmud/rooms',
+  path: '/api/talmud/rooms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudRoomsAdminRoute = ApiTalmudRoomsAdminRouteImport.update({
+  id: '/api/talmud/rooms-admin',
+  path: '/api/talmud/rooms-admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudRoomsJoinRoute = ApiTalmudRoomsJoinRouteImport.update({
+  id: '/api/talmud/rooms-join',
+  path: '/api/talmud/rooms-join',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudSefariaRoute = ApiTalmudSefariaRouteImport.update({
+  id: '/api/talmud/sefaria',
+  path: '/api/talmud/sefaria',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTalmudShasSearchRoute = ApiTalmudShasSearchRouteImport.update({
+  id: '/api/talmud/shas-search',
+  path: '/api/talmud/shas-search',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiTalmudSourceLookupRoute = ApiTalmudSourceLookupRouteImport.update({
@@ -78,101 +171,259 @@ const ApiTalmudVoiceTranscribeRoute =
     path: '/api/talmud/voice-transcribe',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiTalmudWeeklyParashaRoute = ApiTalmudWeeklyParashaRouteImport.update({
+  id: '/api/talmud/weekly-parasha',
+  path: '/api/talmud/weekly-parasha',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTorahAdminRoute = ApiTorahAdminRouteImport.update({
+  id: '/api/torah/admin',
+  path: '/api/torah/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTorahAskRoute = ApiTorahAskRouteImport.update({
+  id: '/api/torah/ask',
+  path: '/api/torah/ask',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTorahSessionsRoute = ApiTorahSessionsRouteImport.update({
+  id: '/api/torah/sessions',
+  path: '/api/torah/sessions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTorahSourcesRoute = ApiTorahSourcesRouteImport.update({
+  id: '/api/torah/sources',
+  path: '/api/torah/sources',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/chavruta/analyze-context': typeof ApiChavrutaAnalyzeContextRoute
+  '/api/chavruta/generate-visual': typeof ApiChavrutaGenerateVisualRoute
+  '/api/chavruta/livekit-token': typeof ApiChavrutaLivekitTokenRoute
+  '/api/chavruta/rabbi-livekit-token': typeof ApiChavrutaRabbiLivekitTokenRoute
   '/api/talmud/ai-navigate': typeof ApiTalmudAiNavigateRoute
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
+  '/api/talmud/audio-sync-transcribe': typeof ApiTalmudAudioSyncTranscribeRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/chavruta-text': typeof ApiTalmudChavrutaTextRoute
+  '/api/talmud/lexicon': typeof ApiTalmudLexiconRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
+  '/api/talmud/openai-ask': typeof ApiTalmudOpenaiAskRoute
+  '/api/talmud/parasha-aliyot': typeof ApiTalmudParashaAliyotRoute
+  '/api/talmud/rooms': typeof ApiTalmudRoomsRoute
+  '/api/talmud/rooms-admin': typeof ApiTalmudRoomsAdminRoute
+  '/api/talmud/rooms-join': typeof ApiTalmudRoomsJoinRoute
+  '/api/talmud/sefaria': typeof ApiTalmudSefariaRoute
+  '/api/talmud/shas-search': typeof ApiTalmudShasSearchRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
   '/api/talmud/tts': typeof ApiTalmudTtsRoute
   '/api/talmud/vilna-pdf': typeof ApiTalmudVilnaPdfRoute
   '/api/talmud/voice-transcribe': typeof ApiTalmudVoiceTranscribeRoute
+  '/api/talmud/weekly-parasha': typeof ApiTalmudWeeklyParashaRoute
+  '/api/torah/admin': typeof ApiTorahAdminRoute
+  '/api/torah/ask': typeof ApiTorahAskRoute
+  '/api/torah/sessions': typeof ApiTorahSessionsRoute
+  '/api/torah/sources': typeof ApiTorahSourcesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/chavruta/analyze-context': typeof ApiChavrutaAnalyzeContextRoute
+  '/api/chavruta/generate-visual': typeof ApiChavrutaGenerateVisualRoute
+  '/api/chavruta/livekit-token': typeof ApiChavrutaLivekitTokenRoute
+  '/api/chavruta/rabbi-livekit-token': typeof ApiChavrutaRabbiLivekitTokenRoute
   '/api/talmud/ai-navigate': typeof ApiTalmudAiNavigateRoute
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
+  '/api/talmud/audio-sync-transcribe': typeof ApiTalmudAudioSyncTranscribeRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/chavruta-text': typeof ApiTalmudChavrutaTextRoute
+  '/api/talmud/lexicon': typeof ApiTalmudLexiconRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
+  '/api/talmud/openai-ask': typeof ApiTalmudOpenaiAskRoute
+  '/api/talmud/parasha-aliyot': typeof ApiTalmudParashaAliyotRoute
+  '/api/talmud/rooms': typeof ApiTalmudRoomsRoute
+  '/api/talmud/rooms-admin': typeof ApiTalmudRoomsAdminRoute
+  '/api/talmud/rooms-join': typeof ApiTalmudRoomsJoinRoute
+  '/api/talmud/sefaria': typeof ApiTalmudSefariaRoute
+  '/api/talmud/shas-search': typeof ApiTalmudShasSearchRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
   '/api/talmud/tts': typeof ApiTalmudTtsRoute
   '/api/talmud/vilna-pdf': typeof ApiTalmudVilnaPdfRoute
   '/api/talmud/voice-transcribe': typeof ApiTalmudVoiceTranscribeRoute
+  '/api/talmud/weekly-parasha': typeof ApiTalmudWeeklyParashaRoute
+  '/api/torah/admin': typeof ApiTorahAdminRoute
+  '/api/torah/ask': typeof ApiTorahAskRoute
+  '/api/torah/sessions': typeof ApiTorahSessionsRoute
+  '/api/torah/sources': typeof ApiTorahSourcesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/chavruta/analyze-context': typeof ApiChavrutaAnalyzeContextRoute
+  '/api/chavruta/generate-visual': typeof ApiChavrutaGenerateVisualRoute
+  '/api/chavruta/livekit-token': typeof ApiChavrutaLivekitTokenRoute
+  '/api/chavruta/rabbi-livekit-token': typeof ApiChavrutaRabbiLivekitTokenRoute
   '/api/talmud/ai-navigate': typeof ApiTalmudAiNavigateRoute
   '/api/talmud/analyze': typeof ApiTalmudAnalyzeRoute
   '/api/talmud/ask-gemini': typeof ApiTalmudAskGeminiRoute
+  '/api/talmud/audio-sync-transcribe': typeof ApiTalmudAudioSyncTranscribeRoute
   '/api/talmud/chavruta': typeof ApiTalmudChavrutaRoute
+  '/api/talmud/chavruta-text': typeof ApiTalmudChavrutaTextRoute
+  '/api/talmud/lexicon': typeof ApiTalmudLexiconRoute
   '/api/talmud/mishnah-guide': typeof ApiTalmudMishnahGuideRoute
+  '/api/talmud/openai-ask': typeof ApiTalmudOpenaiAskRoute
+  '/api/talmud/parasha-aliyot': typeof ApiTalmudParashaAliyotRoute
+  '/api/talmud/rooms': typeof ApiTalmudRoomsRoute
+  '/api/talmud/rooms-admin': typeof ApiTalmudRoomsAdminRoute
+  '/api/talmud/rooms-join': typeof ApiTalmudRoomsJoinRoute
+  '/api/talmud/sefaria': typeof ApiTalmudSefariaRoute
+  '/api/talmud/shas-search': typeof ApiTalmudShasSearchRoute
   '/api/talmud/source-lookup': typeof ApiTalmudSourceLookupRoute
   '/api/talmud/translate-professional': typeof ApiTalmudTranslateProfessionalRoute
   '/api/talmud/tts': typeof ApiTalmudTtsRoute
   '/api/talmud/vilna-pdf': typeof ApiTalmudVilnaPdfRoute
   '/api/talmud/voice-transcribe': typeof ApiTalmudVoiceTranscribeRoute
+  '/api/talmud/weekly-parasha': typeof ApiTalmudWeeklyParashaRoute
+  '/api/torah/admin': typeof ApiTorahAdminRoute
+  '/api/torah/ask': typeof ApiTorahAskRoute
+  '/api/torah/sessions': typeof ApiTorahSessionsRoute
+  '/api/torah/sources': typeof ApiTorahSourcesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/api/chavruta/analyze-context'
+    | '/api/chavruta/generate-visual'
+    | '/api/chavruta/livekit-token'
+    | '/api/chavruta/rabbi-livekit-token'
     | '/api/talmud/ai-navigate'
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
+    | '/api/talmud/audio-sync-transcribe'
     | '/api/talmud/chavruta'
+    | '/api/talmud/chavruta-text'
+    | '/api/talmud/lexicon'
     | '/api/talmud/mishnah-guide'
+    | '/api/talmud/openai-ask'
+    | '/api/talmud/parasha-aliyot'
+    | '/api/talmud/rooms'
+    | '/api/talmud/rooms-admin'
+    | '/api/talmud/rooms-join'
+    | '/api/talmud/sefaria'
+    | '/api/talmud/shas-search'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
     | '/api/talmud/tts'
     | '/api/talmud/vilna-pdf'
     | '/api/talmud/voice-transcribe'
+    | '/api/talmud/weekly-parasha'
+    | '/api/torah/admin'
+    | '/api/torah/ask'
+    | '/api/torah/sessions'
+    | '/api/torah/sources'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/api/chavruta/analyze-context'
+    | '/api/chavruta/generate-visual'
+    | '/api/chavruta/livekit-token'
+    | '/api/chavruta/rabbi-livekit-token'
     | '/api/talmud/ai-navigate'
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
+    | '/api/talmud/audio-sync-transcribe'
     | '/api/talmud/chavruta'
+    | '/api/talmud/chavruta-text'
+    | '/api/talmud/lexicon'
     | '/api/talmud/mishnah-guide'
+    | '/api/talmud/openai-ask'
+    | '/api/talmud/parasha-aliyot'
+    | '/api/talmud/rooms'
+    | '/api/talmud/rooms-admin'
+    | '/api/talmud/rooms-join'
+    | '/api/talmud/sefaria'
+    | '/api/talmud/shas-search'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
     | '/api/talmud/tts'
     | '/api/talmud/vilna-pdf'
     | '/api/talmud/voice-transcribe'
+    | '/api/talmud/weekly-parasha'
+    | '/api/torah/admin'
+    | '/api/torah/ask'
+    | '/api/torah/sessions'
+    | '/api/torah/sources'
   id:
     | '__root__'
     | '/'
+    | '/api/chavruta/analyze-context'
+    | '/api/chavruta/generate-visual'
+    | '/api/chavruta/livekit-token'
+    | '/api/chavruta/rabbi-livekit-token'
     | '/api/talmud/ai-navigate'
     | '/api/talmud/analyze'
     | '/api/talmud/ask-gemini'
+    | '/api/talmud/audio-sync-transcribe'
     | '/api/talmud/chavruta'
+    | '/api/talmud/chavruta-text'
+    | '/api/talmud/lexicon'
     | '/api/talmud/mishnah-guide'
+    | '/api/talmud/openai-ask'
+    | '/api/talmud/parasha-aliyot'
+    | '/api/talmud/rooms'
+    | '/api/talmud/rooms-admin'
+    | '/api/talmud/rooms-join'
+    | '/api/talmud/sefaria'
+    | '/api/talmud/shas-search'
     | '/api/talmud/source-lookup'
     | '/api/talmud/translate-professional'
     | '/api/talmud/tts'
     | '/api/talmud/vilna-pdf'
     | '/api/talmud/voice-transcribe'
+    | '/api/talmud/weekly-parasha'
+    | '/api/torah/admin'
+    | '/api/torah/ask'
+    | '/api/torah/sessions'
+    | '/api/torah/sources'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiChavrutaAnalyzeContextRoute: typeof ApiChavrutaAnalyzeContextRoute
+  ApiChavrutaGenerateVisualRoute: typeof ApiChavrutaGenerateVisualRoute
+  ApiChavrutaLivekitTokenRoute: typeof ApiChavrutaLivekitTokenRoute
+  ApiChavrutaRabbiLivekitTokenRoute: typeof ApiChavrutaRabbiLivekitTokenRoute
   ApiTalmudAiNavigateRoute: typeof ApiTalmudAiNavigateRoute
   ApiTalmudAnalyzeRoute: typeof ApiTalmudAnalyzeRoute
   ApiTalmudAskGeminiRoute: typeof ApiTalmudAskGeminiRoute
+  ApiTalmudAudioSyncTranscribeRoute: typeof ApiTalmudAudioSyncTranscribeRoute
   ApiTalmudChavrutaRoute: typeof ApiTalmudChavrutaRoute
+  ApiTalmudChavrutaTextRoute: typeof ApiTalmudChavrutaTextRoute
+  ApiTalmudLexiconRoute: typeof ApiTalmudLexiconRoute
   ApiTalmudMishnahGuideRoute: typeof ApiTalmudMishnahGuideRoute
+  ApiTalmudOpenaiAskRoute: typeof ApiTalmudOpenaiAskRoute
+  ApiTalmudParashaAliyotRoute: typeof ApiTalmudParashaAliyotRoute
+  ApiTalmudRoomsRoute: typeof ApiTalmudRoomsRoute
+  ApiTalmudRoomsAdminRoute: typeof ApiTalmudRoomsAdminRoute
+  ApiTalmudRoomsJoinRoute: typeof ApiTalmudRoomsJoinRoute
+  ApiTalmudSefariaRoute: typeof ApiTalmudSefariaRoute
+  ApiTalmudShasSearchRoute: typeof ApiTalmudShasSearchRoute
   ApiTalmudSourceLookupRoute: typeof ApiTalmudSourceLookupRoute
   ApiTalmudTranslateProfessionalRoute: typeof ApiTalmudTranslateProfessionalRoute
   ApiTalmudTtsRoute: typeof ApiTalmudTtsRoute
   ApiTalmudVilnaPdfRoute: typeof ApiTalmudVilnaPdfRoute
   ApiTalmudVoiceTranscribeRoute: typeof ApiTalmudVoiceTranscribeRoute
+  ApiTalmudWeeklyParashaRoute: typeof ApiTalmudWeeklyParashaRoute
+  ApiTorahAdminRoute: typeof ApiTorahAdminRoute
+  ApiTorahAskRoute: typeof ApiTorahAskRoute
+  ApiTorahSessionsRoute: typeof ApiTorahSessionsRoute
+  ApiTorahSourcesRoute: typeof ApiTorahSourcesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -182,6 +433,34 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/chavruta/analyze-context': {
+      id: '/api/chavruta/analyze-context'
+      path: '/api/chavruta/analyze-context'
+      fullPath: '/api/chavruta/analyze-context'
+      preLoaderRoute: typeof ApiChavrutaAnalyzeContextRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/chavruta/generate-visual': {
+      id: '/api/chavruta/generate-visual'
+      path: '/api/chavruta/generate-visual'
+      fullPath: '/api/chavruta/generate-visual'
+      preLoaderRoute: typeof ApiChavrutaGenerateVisualRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/chavruta/livekit-token': {
+      id: '/api/chavruta/livekit-token'
+      path: '/api/chavruta/livekit-token'
+      fullPath: '/api/chavruta/livekit-token'
+      preLoaderRoute: typeof ApiChavrutaLivekitTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/chavruta/rabbi-livekit-token': {
+      id: '/api/chavruta/rabbi-livekit-token'
+      path: '/api/chavruta/rabbi-livekit-token'
+      fullPath: '/api/chavruta/rabbi-livekit-token'
+      preLoaderRoute: typeof ApiChavrutaRabbiLivekitTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/talmud/ai-navigate': {
@@ -205,6 +484,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTalmudAskGeminiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/talmud/audio-sync-transcribe': {
+      id: '/api/talmud/audio-sync-transcribe'
+      path: '/api/talmud/audio-sync-transcribe'
+      fullPath: '/api/talmud/audio-sync-transcribe'
+      preLoaderRoute: typeof ApiTalmudAudioSyncTranscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/talmud/chavruta': {
       id: '/api/talmud/chavruta'
       path: '/api/talmud/chavruta'
@@ -212,11 +498,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTalmudChavrutaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/talmud/chavruta-text': {
+      id: '/api/talmud/chavruta-text'
+      path: '/api/talmud/chavruta-text'
+      fullPath: '/api/talmud/chavruta-text'
+      preLoaderRoute: typeof ApiTalmudChavrutaTextRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/lexicon': {
+      id: '/api/talmud/lexicon'
+      path: '/api/talmud/lexicon'
+      fullPath: '/api/talmud/lexicon'
+      preLoaderRoute: typeof ApiTalmudLexiconRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/talmud/mishnah-guide': {
       id: '/api/talmud/mishnah-guide'
       path: '/api/talmud/mishnah-guide'
       fullPath: '/api/talmud/mishnah-guide'
       preLoaderRoute: typeof ApiTalmudMishnahGuideRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/openai-ask': {
+      id: '/api/talmud/openai-ask'
+      path: '/api/talmud/openai-ask'
+      fullPath: '/api/talmud/openai-ask'
+      preLoaderRoute: typeof ApiTalmudOpenaiAskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/parasha-aliyot': {
+      id: '/api/talmud/parasha-aliyot'
+      path: '/api/talmud/parasha-aliyot'
+      fullPath: '/api/talmud/parasha-aliyot'
+      preLoaderRoute: typeof ApiTalmudParashaAliyotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/rooms': {
+      id: '/api/talmud/rooms'
+      path: '/api/talmud/rooms'
+      fullPath: '/api/talmud/rooms'
+      preLoaderRoute: typeof ApiTalmudRoomsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/rooms-admin': {
+      id: '/api/talmud/rooms-admin'
+      path: '/api/talmud/rooms-admin'
+      fullPath: '/api/talmud/rooms-admin'
+      preLoaderRoute: typeof ApiTalmudRoomsAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/rooms-join': {
+      id: '/api/talmud/rooms-join'
+      path: '/api/talmud/rooms-join'
+      fullPath: '/api/talmud/rooms-join'
+      preLoaderRoute: typeof ApiTalmudRoomsJoinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/sefaria': {
+      id: '/api/talmud/sefaria'
+      path: '/api/talmud/sefaria'
+      fullPath: '/api/talmud/sefaria'
+      preLoaderRoute: typeof ApiTalmudSefariaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/talmud/shas-search': {
+      id: '/api/talmud/shas-search'
+      path: '/api/talmud/shas-search'
+      fullPath: '/api/talmud/shas-search'
+      preLoaderRoute: typeof ApiTalmudShasSearchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/talmud/source-lookup': {
@@ -254,21 +603,75 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTalmudVoiceTranscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/talmud/weekly-parasha': {
+      id: '/api/talmud/weekly-parasha'
+      path: '/api/talmud/weekly-parasha'
+      fullPath: '/api/talmud/weekly-parasha'
+      preLoaderRoute: typeof ApiTalmudWeeklyParashaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/torah/admin': {
+      id: '/api/torah/admin'
+      path: '/api/torah/admin'
+      fullPath: '/api/torah/admin'
+      preLoaderRoute: typeof ApiTorahAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/torah/ask': {
+      id: '/api/torah/ask'
+      path: '/api/torah/ask'
+      fullPath: '/api/torah/ask'
+      preLoaderRoute: typeof ApiTorahAskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/torah/sessions': {
+      id: '/api/torah/sessions'
+      path: '/api/torah/sessions'
+      fullPath: '/api/torah/sessions'
+      preLoaderRoute: typeof ApiTorahSessionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/torah/sources': {
+      id: '/api/torah/sources'
+      path: '/api/torah/sources'
+      fullPath: '/api/torah/sources'
+      preLoaderRoute: typeof ApiTorahSourcesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiChavrutaAnalyzeContextRoute: ApiChavrutaAnalyzeContextRoute,
+  ApiChavrutaGenerateVisualRoute: ApiChavrutaGenerateVisualRoute,
+  ApiChavrutaLivekitTokenRoute: ApiChavrutaLivekitTokenRoute,
+  ApiChavrutaRabbiLivekitTokenRoute: ApiChavrutaRabbiLivekitTokenRoute,
   ApiTalmudAiNavigateRoute: ApiTalmudAiNavigateRoute,
   ApiTalmudAnalyzeRoute: ApiTalmudAnalyzeRoute,
   ApiTalmudAskGeminiRoute: ApiTalmudAskGeminiRoute,
+  ApiTalmudAudioSyncTranscribeRoute: ApiTalmudAudioSyncTranscribeRoute,
   ApiTalmudChavrutaRoute: ApiTalmudChavrutaRoute,
+  ApiTalmudChavrutaTextRoute: ApiTalmudChavrutaTextRoute,
+  ApiTalmudLexiconRoute: ApiTalmudLexiconRoute,
   ApiTalmudMishnahGuideRoute: ApiTalmudMishnahGuideRoute,
+  ApiTalmudOpenaiAskRoute: ApiTalmudOpenaiAskRoute,
+  ApiTalmudParashaAliyotRoute: ApiTalmudParashaAliyotRoute,
+  ApiTalmudRoomsRoute: ApiTalmudRoomsRoute,
+  ApiTalmudRoomsAdminRoute: ApiTalmudRoomsAdminRoute,
+  ApiTalmudRoomsJoinRoute: ApiTalmudRoomsJoinRoute,
+  ApiTalmudSefariaRoute: ApiTalmudSefariaRoute,
+  ApiTalmudShasSearchRoute: ApiTalmudShasSearchRoute,
   ApiTalmudSourceLookupRoute: ApiTalmudSourceLookupRoute,
   ApiTalmudTranslateProfessionalRoute: ApiTalmudTranslateProfessionalRoute,
   ApiTalmudTtsRoute: ApiTalmudTtsRoute,
   ApiTalmudVilnaPdfRoute: ApiTalmudVilnaPdfRoute,
   ApiTalmudVoiceTranscribeRoute: ApiTalmudVoiceTranscribeRoute,
+  ApiTalmudWeeklyParashaRoute: ApiTalmudWeeklyParashaRoute,
+  ApiTorahAdminRoute: ApiTorahAdminRoute,
+  ApiTorahAskRoute: ApiTorahAskRoute,
+  ApiTorahSessionsRoute: ApiTorahSessionsRoute,
+  ApiTorahSourcesRoute: ApiTorahSourcesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

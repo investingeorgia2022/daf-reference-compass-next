@@ -143,6 +143,18 @@ import {
   dispatchOpenDafSefariaDrawer,
   type DafSefariaDrawerRequest,
 } from './components/DafSefariaSlideUpDrawer';
+import {
+  DEFAULT_SEFARIA_SPLIT_WIDTH_PCT,
+  MAX_SEFARIA_SPLIT_WIDTH_PCT,
+  MIN_SEFARIA_SPLIT_WIDTH_PCT,
+  SEFARIA_ACTIVE_REF_SYNC_EVENT,
+  SEFARIA_SPLIT_WIDTH_STORAGE_KEY,
+  clampSefariaSplitWidthPct,
+  resolveActiveSefariaTarget,
+  sanitizeSefariaSplitWidthPct,
+  type ActiveSacredRefSnapshot,
+} from './utils/sefariaCompanionLayout';
+import { KACUNA_ENSURE_OPEN_EVENT } from './utils/kacunaBridge';
 import { SheetResizeHandle, useResizableSheet } from './components/useResizableSheet';
 import { ChavrutaPanel } from '../features/chavruta/ChavrutaPanel';
 import { TorahAiWorkspace } from '../features/torahAi/TorahAiWorkspace';
@@ -699,6 +711,7 @@ const searchResultItemVariants: Variants = {
 export function App() {
   const [isGenieMounted, setIsGenieMounted] = useState(false);
   const [genieOpenOnMount, setGenieOpenOnMount] = useState(false);
+  const [genieCompactOnMount, setGenieCompactOnMount] = useState(false);
   const isGenieMountedRef = useRef(false);
   isGenieMountedRef.current = isGenieMounted;
 
@@ -711,10 +724,11 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [isGenieMounted]);
 
-  // Allow the main 3D orbs Kacuna orb button to launch/toggle the miniature genie above itself.
+  // Allow any realm (Orbs button, Torah AI toggle, etc.) to launch/mount the genie on the very first tap.
   useEffect(() => {
     const handleRequestGenie = () => {
       if (!isGenieMountedRef.current) {
+        setGenieCompactOnMount(false);
         setGenieOpenOnMount(true);
         setIsGenieMounted(true);
         window.dispatchEvent(new CustomEvent('talmud-kacuna-genie-open'));
@@ -722,8 +736,20 @@ export function App() {
       }
       window.dispatchEvent(new CustomEvent('talmud-toggle-kacuna-genie'));
     };
+    const handleEnsureOpenGenie = (event: Event) => {
+      if (isGenieMountedRef.current) return;
+      const detail = (event as CustomEvent<{ compact?: boolean }>).detail;
+      setGenieCompactOnMount(Boolean(detail?.compact));
+      setGenieOpenOnMount(true);
+      setIsGenieMounted(true);
+      window.dispatchEvent(new CustomEvent('talmud-kacuna-genie-open'));
+    };
     window.addEventListener('talmud-request-kacuna-genie', handleRequestGenie);
-    return () => window.removeEventListener('talmud-request-kacuna-genie', handleRequestGenie);
+    window.addEventListener(KACUNA_ENSURE_OPEN_EVENT, handleEnsureOpenGenie);
+    return () => {
+      window.removeEventListener('talmud-request-kacuna-genie', handleRequestGenie);
+      window.removeEventListener(KACUNA_ENSURE_OPEN_EVENT, handleEnsureOpenGenie);
+    };
   }, []);
 
   const [theme, setTheme] = useState<AppTheme>(() => {
@@ -1666,10 +1692,64 @@ export function App() {
     if (params.get('chavrutaRoom')?.trim()) return false;
     return !/[?&#]chavrutaRoom=[^&#\s]+/i.test(window.location.hash || '');
   });
+
+  // Immediately warm-preload Smart Kacuna bundle and opening visual/audio assets on the 3D Orbs screen
+  // so the very first tap displays the opening animation without waiting for a chunk or WebP download.
+  useEffect(() => {
+    if (!isGlobeOpen || typeof window === 'undefined') return;
+    if (!isGenieMountedRef.current) {
+      void import('./components/SmartKacunaGeniePrototype');
+    }
+    const preloadImages = [
+      '/kacuna-v2-open.webp',
+      '/kacuna-v2-idle.png',
+      '/kacuna-v2-listen.webp',
+      '/kacuna-v2-speak.webp',
+    ];
+    const imgs = preloadImages.map((src) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      return img;
+    });
+    const linkId = 'kacuna-open-webp-preload';
+    if (!document.getElementById(linkId)) {
+      const link = document.createElement('link');
+      link.id = linkId;
+      link.rel = 'preload';
+      link.as = 'image';
+      link.href = '/kacuna-v2-open.webp';
+      document.head.appendChild(link);
+    }
+    if (typeof fetch === 'function') {
+      void fetch('/tts-cache/kacuna-prompt.wav').catch(() => {
+        // Best-effort cache warm
+      });
+    }
+    return () => {
+      imgs.length = 0;
+    };
+  }, [isGlobeOpen]);
   const [floatingSourceDafRequest, setFloatingSourceDafRequest] =
     useState<FloatingSourceDafRequest | null>(null);
   const [dafSefariaDrawerRequest, setDafSefariaDrawerRequest] =
     useState<DafSefariaDrawerRequest | null>(null);
+  const [syncedRealmRefs, setSyncedRealmRefs] = useState<Record<string, ActiveSacredRefSnapshot>>(
+    {}
+  );
+  const [sefariaSplitWidthPct, setSefariaSplitWidthPct] = useState<number>(() => {
+    try {
+      return sanitizeSefariaSplitWidthPct(localStorage.getItem(SEFARIA_SPLIT_WIDTH_STORAGE_KEY));
+    } catch {
+      return DEFAULT_SEFARIA_SPLIT_WIDTH_PCT;
+    }
+  });
+  const sefariaSplitWidthPctRef = useRef<number>(sefariaSplitWidthPct);
+  useEffect(() => {
+    sefariaSplitWidthPctRef.current = sefariaSplitWidthPct;
+  }, [sefariaSplitWidthPct]);
+  const [isDraggingSefariaSplit, setIsDraggingSefariaSplit] = useState<boolean>(false);
+  const sefariaFollowActiveTextRef = useRef<boolean>(false);
   const [sefariaFullDeepLink, setSefariaFullDeepLink] = useState<{
     ref: string;
     seq: number;
@@ -2564,59 +2644,87 @@ export function App() {
     realmTarget.chapter,
   ]);
 
+  const isSefariaRightSplitActive =
+    Boolean(dafSefariaDrawerRequest) &&
+    isDesktopSplitViewport &&
+    activeRealm !== 'sefaria-ka' &&
+    !isGlobeOpen;
+
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
       !isDesktopSplitViewport ||
-      (!isChavrutaSplitActive && !isAiChavrutaOpen) ||
-      isGlobeOpen
+      isGlobeOpen ||
+      activeRealm === 'sefaria-ka'
     ) {
       setDockSplitStyle(null);
       return;
     }
-    if (!isAiChavrutaOpen && activeRealm !== 'talmud') {
-      setDockSplitStyle(null);
-      return;
-    }
-    let observedEl: HTMLElement | null = null;
+    let observedDafEl: HTMLElement | null = null;
+    let observedGlobalEl: HTMLElement | null = null;
+    let observedContainerEl: HTMLElement | null = null;
     const ro =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureDafPane()) : null;
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureMainTextPane()) : null;
 
-    const resolveSplitPane = (): HTMLElement | null => {
+    const resolveMainTextPane = (): HTMLElement | null => {
       const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
       const dafPane = document.querySelector(
         '#talmud-daf-folio-anchor [data-daf-split-pane="true"]'
       ) as HTMLElement | null;
       if (dafPane) {
         const dafRect = dafPane.getBoundingClientRect();
-        if (dafRect.width > 200 && dafRect.width < vw * 0.85) {
+        if (dafRect.width > 200 && dafRect.width < vw * 0.88) {
           return dafPane;
         }
       }
-      const globalPane = document.querySelector('[data-global-realm-pane="true"]') as HTMLElement | null;
+      const globalPane = document.querySelector(
+        '[data-global-realm-pane="true"]'
+      ) as HTMLElement | null;
       if (globalPane) {
         const globalRect = globalPane.getBoundingClientRect();
-        if (globalRect.width > 200 && globalRect.width < vw * 0.85) {
+        if (globalRect.width > 200 && globalRect.width < vw * 0.88) {
           return globalPane;
         }
       }
       return null;
     };
 
-    const measureDafPane = () => {
-      const paneEl = resolveSplitPane();
-      if (ro && paneEl !== observedEl) {
-        if (observedEl) ro.unobserve(observedEl);
-        observedEl = paneEl;
-        if (observedEl) ro.observe(observedEl);
+    const syncObservedElements = () => {
+      if (!ro) return;
+      const nextDaf = document.querySelector(
+        '#talmud-daf-folio-anchor [data-daf-split-pane="true"]'
+      ) as HTMLElement | null;
+      if (nextDaf !== observedDafEl) {
+        if (observedDafEl) ro.unobserve(observedDafEl);
+        observedDafEl = nextDaf;
+        if (observedDafEl) ro.observe(observedDafEl);
       }
+      const nextGlobal = document.querySelector(
+        '[data-global-realm-pane="true"]'
+      ) as HTMLElement | null;
+      if (nextGlobal !== observedGlobalEl) {
+        if (observedGlobalEl) ro.unobserve(observedGlobalEl);
+        observedGlobalEl = nextGlobal;
+        if (observedGlobalEl) ro.observe(observedGlobalEl);
+      }
+      const nextContainer = aiSplitContainerRef.current;
+      if (nextContainer !== observedContainerEl) {
+        if (observedContainerEl) ro.unobserve(observedContainerEl);
+        observedContainerEl = nextContainer;
+        if (observedContainerEl) ro.observe(observedContainerEl);
+      }
+    };
+
+    const measureMainTextPane = () => {
+      syncObservedElements();
+      const paneEl = resolveMainTextPane();
       if (!paneEl) {
         setDockSplitStyle(null);
         return;
       }
       const rect = paneEl.getBoundingClientRect();
       const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-      if (rect.width > 200 && rect.width < vw * 0.85) {
+      if (rect.width > 200 && rect.width < vw * 0.88) {
         const nextLeft = Math.round(rect.left);
         const nextWidth = Math.round(rect.width);
         setDockSplitStyle((prev) =>
@@ -2628,31 +2736,50 @@ export function App() {
         setDockSplitStyle(null);
       }
     };
-    measureDafPane();
-    const raf = window.requestAnimationFrame(measureDafPane);
-    const settleTimer = window.setTimeout(measureDafPane, 80);
-    window.addEventListener('resize', measureDafPane, { passive: true });
-    const anchorEl = document.getElementById('talmud-daf-folio-anchor');
+    measureMainTextPane();
+    const raf = window.requestAnimationFrame(measureMainTextPane);
+    const settleTimer = window.setTimeout(measureMainTextPane, 90);
+    window.addEventListener('resize', measureMainTextPane, { passive: true });
+    const anchorEl = document.getElementById('talmud-daf-folio-anchor') || document.body;
     const mo =
       anchorEl && typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(measureDafPane)
+        ? new MutationObserver(measureMainTextPane)
         : null;
     if (mo && anchorEl) {
       mo.observe(anchorEl, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['style', 'data-chavruta-split-view', 'data-daf-split-pane'],
+        attributeFilter: [
+          'style',
+          'data-chavruta-split-view',
+          'data-daf-split-pane',
+          'data-global-realm-pane',
+          'data-sefaria-split-pane',
+          'data-perush-chavruta-split-pane',
+        ],
       });
     }
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(settleTimer);
-      window.removeEventListener('resize', measureDafPane);
+      window.removeEventListener('resize', measureMainTextPane);
       mo?.disconnect();
       ro?.disconnect();
     };
-  }, [isDesktopSplitViewport, isChavrutaSplitActive, isAiChavrutaOpen, isAiChavrutaFloating, isGlobeOpen, activeRealm, selectedTractateId, selectedDafId, aiChavrutaRatio]);
+  }, [
+    isDesktopSplitViewport,
+    isChavrutaSplitActive,
+    isAiChavrutaOpen,
+    isAiChavrutaFloating,
+    isSefariaRightSplitActive,
+    sefariaSplitWidthPct,
+    isGlobeOpen,
+    activeRealm,
+    selectedTractateId,
+    selectedDafId,
+    aiChavrutaRatio,
+  ]);
 
   const handleRevealBothBars = useCallback(() => {
     manualRevealLockUntilRef.current = Date.now() + 900;
@@ -3121,30 +3248,120 @@ export function App() {
     [currentTractate.nameKa, selectedDafId, flushCurrentDafSnapshot]
   );
 
-  const handleOpenFullSefariaButton = useCallback(() => {
-    const isMobileViewport =
-      typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 768;
-    const syncRef =
-      activeRealmRef.current === 'talmud'
-        ? buildTalmudSefariaRef(selectedTractateIdRef.current, selectedDafIdRef.current)
-        : '';
-    if (isMobileViewport && activeRealmRef.current === 'talmud' && syncRef) {
-      setIsGlobeOpen(false);
-      setDafSefariaDrawerRequest({
-        ref: syncRef,
-        origin: 'daf',
-        sourceKindLabelKa: 'სეფარია დაფზე',
-      });
-      return;
+  const resolveCurrentSefariaTarget = useCallback(() => {
+    const trObj = TRACTATES.find((t) => t.id === selectedTractateIdRef.current) || currentTractate;
+    const turObj = TUR_BOOKS.find((b) => b.id === turBookId) || TUR_BOOKS[0];
+    const torahObj = TORAH_BOOKS.find((b) => b.id === torahDockState.bookId);
+    const shortTrKa = trObj?.nameKa ? trObj.nameKa.split(' (')[0] : '';
+    return resolveActiveSefariaTarget({
+      activeRealm: activeRealmRef.current,
+      talmudRef: buildTalmudSefariaRef(selectedTractateIdRef.current, selectedDafIdRef.current),
+      talmudTitleKa: shortTrKa ? `${shortTrKa} ${selectedDafIdRef.current}` : undefined,
+      talmudTitleHe: trObj?.nameHe,
+      torah: {
+        bookId: torahDockState.bookId,
+        chapter: torahDockState.chapter,
+        pasuk: torahDockState.pasuk,
+        bookNameKa: torahDockState.bookNameKa,
+        bookNameHe: torahDockState.bookNameHe,
+        sefariaRef: torahObj?.sefariaRef || torahDockState.bookId,
+      },
+      tur: {
+        bookRef: turObj?.sefariaRef || 'Tur, Orach Chaim',
+        siman: turSiman,
+        titleKa: turObj?.nameKa ? `${turObj.nameKa} ${turSiman}` : undefined,
+      },
+      syncedRealmRefs,
+    });
+  }, [currentTractate, torahDockState, turBookId, turSiman, syncedRealmRefs]);
+
+  const openSefariaCompanionFromActiveText = useCallback(() => {
+    const target = resolveCurrentSefariaTarget();
+    sefariaFollowActiveTextRef.current = true;
+    setIsGlobeOpen(false);
+    if (isDesktopSplitViewport && isAiChavrutaOpen && !isAiChavrutaFloating) {
+      setIsAiChavrutaFloating(true);
     }
-    openFullSefariaFromDaf(syncRef);
-  }, [openFullSefariaFromDaf]);
+    setDafSefariaDrawerRequest({
+      ref: target.ref,
+      titleKa: target.titleKa,
+      titleHe: target.titleHe,
+      sourceKindLabelKa: target.sourceKindLabelKa,
+      origin: 'daf',
+    });
+  }, [resolveCurrentSefariaTarget, isDesktopSplitViewport, isAiChavrutaOpen, isAiChavrutaFloating]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onActiveRefSync = (e: Event) => {
+      const detail = (e as CustomEvent<ActiveSacredRefSnapshot>).detail;
+      if (!detail?.realmId || !detail?.ref) return;
+      setSyncedRealmRefs((prev) => {
+        const existing = prev[detail.realmId];
+        if (
+          existing &&
+          existing.ref === detail.ref &&
+          existing.titleKa === detail.titleKa &&
+          existing.titleHe === detail.titleHe
+        ) {
+          return prev;
+        }
+        return { ...prev, [detail.realmId]: detail };
+      });
+    };
+    window.addEventListener(SEFARIA_ACTIVE_REF_SYNC_EVENT, onActiveRefSync);
+    return () => window.removeEventListener(SEFARIA_ACTIVE_REF_SYNC_EVENT, onActiveRefSync);
+  }, []);
+
+  useEffect(() => {
+    if (!dafSefariaDrawerRequest || !sefariaFollowActiveTextRef.current) return;
+    if (activeRealm === 'sefaria-ka') return;
+    const target = resolveCurrentSefariaTarget();
+    if (!target.ref) return;
+    setDafSefariaDrawerRequest((prev) => {
+      if (!prev || !sefariaFollowActiveTextRef.current) return prev;
+      if (
+        prev.ref === target.ref &&
+        prev.titleKa === target.titleKa &&
+        prev.sourceKindLabelKa === target.sourceKindLabelKa
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        ref: target.ref,
+        titleKa: target.titleKa,
+        titleHe: target.titleHe,
+        sourceKindLabelKa: target.sourceKindLabelKa,
+      };
+    });
+  }, [
+    dafSefariaDrawerRequest,
+    activeRealm,
+    selectedTractateId,
+    selectedDafId,
+    torahDockState.bookId,
+    torahDockState.chapter,
+    torahDockState.pasuk,
+    turBookId,
+    turSiman,
+    syncedRealmRefs,
+    resolveCurrentSefariaTarget,
+  ]);
+
+  const handleOpenFullSefariaButton = useCallback(() => {
+    openSefariaCompanionFromActiveText();
+  }, [openSefariaCompanionFromActiveText]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onOpenDrawer = (e: Event) => {
       const detail = (e as CustomEvent<DafSefariaDrawerRequest>).detail;
       if (detail?.ref) {
+        sefariaFollowActiveTextRef.current = false;
+        if (isDesktopSplitViewport && isAiChavrutaOpen && !isAiChavrutaFloating) {
+          setIsAiChavrutaFloating(true);
+        }
         setDafSefariaDrawerRequest({ ...detail });
       }
     };
@@ -3158,7 +3375,7 @@ export function App() {
       window.removeEventListener(DAF_SEFARIA_DRAWER_EVENT, onOpenDrawer);
       window.removeEventListener(DAF_SEFARIA_FULL_EVENT, onOpenFull);
     };
-  }, [openFullSefariaFromDaf]);
+  }, [openFullSefariaFromDaf, isDesktopSplitViewport, isAiChavrutaOpen, isAiChavrutaFloating]);
 
   const [isMishnahMapOpen, setIsMishnahMapOpen] = useState(false);
   const [isMishnahGuideOpen, setIsMishnahGuideOpen] = useState(false);
@@ -5928,9 +6145,9 @@ export function App() {
               ? `fixed inset-x-0 bottom-0 z-[80] flex flex-col w-full min-w-0 overflow-hidden ${
                   isDraggingMobileSplit ? 'select-none cursor-row-resize' : ''
                 }`
-              : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+              : (isSefariaRightSplitActive || (isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport))
                 ? `flex flex-row items-stretch w-full min-w-0 gap-0 ${
-                    isDraggingAiSplit ? 'select-none cursor-col-resize' : ''
+                    isDraggingAiSplit || isDraggingSefariaSplit ? 'select-none cursor-col-resize' : ''
                   }`
                 : 'w-full min-w-0'
           }
@@ -5942,18 +6159,20 @@ export function App() {
               ? isMobileRoomCollapsed
                 ? { flex: '0 0 calc(100% - 56px)' }
                 : { flex: `0 0 ${Number((mobileChavrutaRatio * 100).toFixed(2))}%` }
-              : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
-                ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
-                : undefined
+              : isSefariaRightSplitActive
+                ? { flex: '1 1 0%', minWidth: 0 }
+                : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+                  ? { flex: `${aiChavrutaRatio.toFixed(4)} 1 0%` }
+                  : undefined
           }
           className={
             isMobileChavrutaSplitActive
               ? `w-full min-w-0 max-w-full min-h-0 overflow-y-auto overscroll-contain px-1 py-1 ${
                   isDraggingMobileSplit ? 'pointer-events-none' : ''
                 }`
-              : isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport
+              : (isSefariaRightSplitActive || (isAiChavrutaOpen && !isAiChavrutaFloating && isDesktopSplitViewport))
                 ? `w-full min-w-0 md:min-w-[300px] max-w-full ${
-                    isDraggingAiSplit ? 'pointer-events-none' : ''
+                    isDraggingAiSplit || isDraggingSefariaSplit ? 'pointer-events-none' : ''
                   }`
                 : 'w-full min-w-0 max-w-full flex-1'
           }
@@ -6456,6 +6675,163 @@ export function App() {
             </div>
           </>
         )}
+
+        {/* RIGHT-SIDE DESKTOP SEFARIA COMPANION SPLIT (ALL REALMS) */}
+        {isSefariaRightSplitActive && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="ტექსტისა და სეფარიას ზომის შეცვლა"
+              aria-valuemin={MIN_SEFARIA_SPLIT_WIDTH_PCT}
+              aria-valuemax={MAX_SEFARIA_SPLIT_WIDTH_PCT}
+              aria-valuenow={Math.round(sefariaSplitWidthPct)}
+              tabIndex={0}
+              data-testid="sefaria-split-resizer"
+              style={{ touchAction: 'none' }}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                const rect = aiSplitContainerRef.current?.getBoundingClientRect();
+                if (rect && rect.width > 0) {
+                  const nextPct = clampSefariaSplitWidthPct(
+                    ((rect.right - e.clientX) / rect.width) * 100
+                  );
+                  sefariaSplitWidthPctRef.current = nextPct;
+                  setSefariaSplitWidthPct(nextPct);
+                }
+                setIsDraggingSefariaSplit(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore unsupported capture
+                }
+              }}
+              onPointerMove={(e) => {
+                if (!isDraggingSefariaSplit) return;
+                const rect = aiSplitContainerRef.current?.getBoundingClientRect();
+                if (!rect || rect.width <= 0) return;
+                const nextPct = clampSefariaSplitWidthPct(
+                  ((rect.right - e.clientX) / rect.width) * 100
+                );
+                sefariaSplitWidthPctRef.current = nextPct;
+                setSefariaSplitWidthPct(nextPct);
+              }}
+              onPointerUp={(e) => {
+                if (!isDraggingSefariaSplit) return;
+                setIsDraggingSefariaSplit(false);
+                try {
+                  localStorage.setItem(
+                    SEFARIA_SPLIT_WIDTH_STORAGE_KEY,
+                    String(sefariaSplitWidthPctRef.current)
+                  );
+                } catch {
+                  // Ignore storage errors
+                }
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+              }}
+              onPointerCancel={() => {
+                setIsDraggingSefariaSplit(false);
+                try {
+                  localStorage.setItem(
+                    SEFARIA_SPLIT_WIDTH_STORAGE_KEY,
+                    String(sefariaSplitWidthPctRef.current)
+                  );
+                } catch {
+                  // Ignore
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  const next = clampSefariaSplitWidthPct(sefariaSplitWidthPct + 2);
+                  sefariaSplitWidthPctRef.current = next;
+                  setSefariaSplitWidthPct(next);
+                  try {
+                    localStorage.setItem(SEFARIA_SPLIT_WIDTH_STORAGE_KEY, String(next));
+                  } catch {
+                    // Ignore
+                  }
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  const next = clampSefariaSplitWidthPct(sefariaSplitWidthPct - 2);
+                  sefariaSplitWidthPctRef.current = next;
+                  setSefariaSplitWidthPct(next);
+                  try {
+                    localStorage.setItem(SEFARIA_SPLIT_WIDTH_STORAGE_KEY, String(next));
+                  } catch {
+                    // Ignore
+                  }
+                }
+              }}
+              onDoubleClick={() => {
+                sefariaSplitWidthPctRef.current = DEFAULT_SEFARIA_SPLIT_WIDTH_PCT;
+                setSefariaSplitWidthPct(DEFAULT_SEFARIA_SPLIT_WIDTH_PCT);
+                try {
+                  localStorage.setItem(
+                    SEFARIA_SPLIT_WIDTH_STORAGE_KEY,
+                    String(DEFAULT_SEFARIA_SPLIT_WIDTH_PCT)
+                  );
+                } catch {
+                  // Ignore
+                }
+              }}
+              className="hidden md:flex relative z-30 w-3 shrink-0 self-stretch cursor-col-resize items-center justify-center md:sticky md:top-16 md:h-[calc(100dvh-88px)] group focus:outline-none"
+              title="გადაათრიეთ სეფარიას ზომის შესაცვლელად (ორმაგი კლიკი — განულება)"
+            >
+              <span
+                className={`flex h-20 w-1.5 flex-col items-center justify-center gap-1 rounded-full transition-colors ${
+                  isDraggingSefariaSplit
+                    ? 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.8)]'
+                    : isDark
+                      ? 'bg-amber-300/40 group-hover:bg-amber-300/85 group-focus-visible:bg-amber-300'
+                      : 'bg-[#8B5A2B]/30 group-hover:bg-[#8B5A2B]/70 group-focus-visible:bg-[#8B5A2B]'
+                }`}
+              >
+                <span className="h-1 w-1 rounded-full bg-[#1a1308]/65" />
+                <span className="h-1 w-1 rounded-full bg-[#1a1308]/65" />
+                <span className="h-1 w-1 rounded-full bg-[#1a1308]/65" />
+              </span>
+            </div>
+
+            <div
+              data-sefaria-split-pane="true"
+              style={{
+                width: `${sefariaSplitWidthPct}%`,
+                flexShrink: 0,
+                height: 'calc(100dvh - 88px)',
+                position: 'sticky',
+                top: '64px',
+              }}
+              className={`hidden md:flex flex-col min-w-[300px] overflow-hidden ${
+                isDraggingSefariaSplit ? 'pointer-events-none' : ''
+              }`}
+            >
+              <DafSefariaSlideUpDrawer
+                variant="inline-split"
+                request={dafSefariaDrawerRequest}
+                isDark={isDark}
+                isChavrutaOpen={false}
+                onClose={() => {
+                  sefariaFollowActiveTextRef.current = false;
+                  setDafSefariaDrawerRequest(null);
+                }}
+                onOpenFullSefaria={(targetRef) => openFullSefariaFromDaf(targetRef)}
+                onJumpToVilnaDaf={(jump) => {
+                  handleNavigateFromVoiceOrAi(
+                    jump.tractateId,
+                    jump.dafId,
+                    'daf-section-gemara',
+                    jump.citeHe
+                  );
+                }}
+              />
+            </div>
+          </>
+        )}
         </div>
       </main>
       )}
@@ -6618,9 +6994,11 @@ export function App() {
                   }
                 : undefined
             }
-            className={`fixed bottom-0 z-[290] pointer-events-none flex flex-col items-center px-1.5 sm:px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] transition-opacity ${
-              dockSplitStyle ? '' : 'left-0 right-0 w-full'
-            }`}
+            className={`fixed bottom-0 z-[290] pointer-events-none flex flex-col items-center px-1.5 sm:px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] ${
+              isDraggingAiSplit || isDraggingSefariaSplit
+                ? 'transition-opacity'
+                : 'transition-[left,width,opacity] duration-150 ease-out'
+            } ${dockSplitStyle ? '' : 'left-0 right-0 w-full'}`}
           >
             {/* EXPANDABLE DRAWER (Glides slowly out from behind the bottom dock with zero jump) */}
             <div
@@ -7254,7 +7632,10 @@ export function App() {
                           { id: 'calendar' as SacredRealmId, icon: <Calendar className="w-4 h-4 stroke-[2.2]" />, he: 'לוח שנה עברי וזמנים', ka: 'ებრაული კალენდარი და ზმანიმები', shortKa: 'კალენდარი' },
                           { id: 'blessings' as SacredRealmId, icon: <HeartHandshake className="w-4 h-4 stroke-[2.2]" />, he: 'מאה ברכות', ka: 'ყოველდღიური კურთხევები', shortKa: 'კურთხევები' },
                         ].map((realmItem, rIdx) => {
-                          const isActive = activeRealm === realmItem.id;
+                          const isActive =
+                            realmItem.id === 'sefaria-ka'
+                              ? activeRealm === 'sefaria-ka' || Boolean(dafSefariaDrawerRequest)
+                              : activeRealm === realmItem.id;
                           return (
                             <button
                               key={realmItem.id}
@@ -7263,7 +7644,11 @@ export function App() {
                               data-flat-btn="true"
                               aria-pressed={isActive}
                               onClick={() => {
-                                navigateRealm(realmItem.id);
+                                if (realmItem.id === 'sefaria-ka') {
+                                  openSefariaCompanionFromActiveText();
+                                } else {
+                                  navigateRealm(realmItem.id);
+                                }
                                 setIsGlobalBottomSheetOpen(false);
                               }}
                               className={`min-w-[68px] min-h-[54px] px-2 py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer transition-all active:scale-95 border select-none ${
@@ -9753,10 +10138,14 @@ export function App() {
       </AnimatePresence>
 
       <DafSefariaSlideUpDrawer
-        request={dafSefariaDrawerRequest}
+        variant="sheet"
+        request={isSefariaRightSplitActive ? null : dafSefariaDrawerRequest}
         isDark={isDark}
         isChavrutaOpen={isAiChavrutaOpen}
-        onClose={() => setDafSefariaDrawerRequest(null)}
+        onClose={() => {
+          sefariaFollowActiveTextRef.current = false;
+          setDafSefariaDrawerRequest(null);
+        }}
         onOpenFullSefaria={(targetRef) => openFullSefariaFromDaf(targetRef)}
         onJumpToVilnaDaf={(jump) => {
           handleNavigateFromVoiceOrAi(jump.tractateId, jump.dafId, 'daf-section-gemara', jump.citeHe);
@@ -9993,7 +10382,11 @@ export function App() {
       {/* Load the isolated genie chunk only after the user opens the assistant. */}
       {isGenieMounted ? (
         <React.Suspense fallback={null}>
-          <SmartKacunaGeniePrototype openOnMount={genieOpenOnMount} orbsMode={isGlobeOpen} />
+          <SmartKacunaGeniePrototype
+            openOnMount={genieOpenOnMount}
+            compactOnMount={genieCompactOnMount}
+            orbsMode={isGlobeOpen}
+          />
         </React.Suspense>
       ) : null}
 

@@ -25,6 +25,7 @@ import {
   TalmudSentence,
 } from '../types/talmud';
 import { publishChavrutaContext } from '../../features/chavruta/globalChavrutaContext';
+import { dispatchActiveSacredRef } from '../utils/sefariaCompanionLayout';
 import {
   SACRED_REALMS,
   SacredRealmId,
@@ -552,6 +553,15 @@ export const ClassicSacredDafView: React.FC<ClassicSacredDafViewProps> = React.m
       gemaraTextHe: primaryHe || undefined,
       marginalia,
     });
+    if (currentBook?.sefariaRef) {
+      dispatchActiveSacredRef({
+        realmId,
+        ref: `${currentBook.sefariaRef}.${selectedChapter}`,
+        titleKa: `${currentBook.nameKa} ${selectedChapter}`,
+        titleHe: currentBook.nameHe,
+        sourceKindLabelKa: `სეფარია · ${currentBook.nameKa}`,
+      });
+    }
   }, [
     realmId,
     currentBook.id,

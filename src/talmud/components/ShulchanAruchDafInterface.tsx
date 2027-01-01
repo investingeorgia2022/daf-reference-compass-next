@@ -23,6 +23,7 @@ import {
 import { AnalysisMode, SelectedDafTarget, TalmudSentence } from '../types/talmud';
 import { translateToGeorgianLive } from '../utils/georgianTranslator';
 import { publishChavrutaContext } from '../../features/chavruta/globalChavrutaContext';
+import { dispatchActiveSacredRef } from '../utils/sefariaCompanionLayout';
 
 interface ShulchanAruchDafInterfaceProps {
   onChangeRealm?: (realm: SacredRealmId) => void;
@@ -586,6 +587,13 @@ export const ShulchanAruchDafInterface: React.FC<ShulchanAruchDafInterfaceProps>
       selectedLineTextHe: (activeEntry?.hebrewText || '').trim() || undefined,
       gemaraTextHe: primaryHe || undefined,
       marginalia,
+    });
+    dispatchActiveSacredRef({
+      realmId: 'shulchan-aruch',
+      ref: `${currentBook.sefariaRef}.${selectedSiman}`,
+      titleKa: `${currentBook.nameKa} ${selectedSiman}:${selectedSeif}`,
+      titleHe: currentBook.nameHe,
+      sourceKindLabelKa: 'სეფარია · შულხან არუხი',
     });
   }, [
     seifim,

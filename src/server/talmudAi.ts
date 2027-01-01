@@ -61,18 +61,25 @@ export function serverModelsForTier(tier: AiTier): string[] {
   return ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 }
 
+export interface AskJsonOptions {
+  thinkingLevel?: ThinkingLevel | undefined;
+  systemOverride?: string | undefined;
+}
+
 /** Ask the model for a JSON object described by `shape`. Returns parsed object. */
 export async function askJson(
   task: string,
   shape: string,
   payload: unknown,
   ctx?: AiCtx,
+  options?: AskJsonOptions,
 ): Promise<Record<string, unknown>> {
+  const systemText = options?.systemOverride || BASE_SYSTEM;
   const prompt = `${task}\n\nReturn JSON only, with exactly this shape:\n${shape}\n\nInput:\n${JSON.stringify(payload)}`;
   if (ctx?.user) {
     // Gemini occasionally returns broken JSON (e.g. {"translation":}); retry once before giving up.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const out = parseJson(await geminiGenerateJson(ctx.user, ctx.tier, BASE_SYSTEM, prompt));
+      const out = parseJson(await geminiGenerateJson(ctx.user, ctx.tier, systemText, prompt));
       if (Object.keys(out).length > 0) return out;
     }
     return {};
@@ -81,6 +88,7 @@ export async function askJson(
   const ai = getServerGeminiClient();
   const tier = ctx?.tier ?? "balanced";
   const isDeepTier = tier === "deep" || tier === "complex";
+  const resolvedThinking = options?.thinkingLevel ?? (isDeepTier ? ThinkingLevel.HIGH : undefined);
   let lastErr: unknown;
   for (const model of serverModelsForTier(tier)) {
     try {
@@ -88,9 +96,9 @@ export async function askJson(
         model,
         contents: prompt,
         config: {
-          systemInstruction: BASE_SYSTEM,
+          systemInstruction: systemText,
           responseMimeType: "application/json",
-          ...(isDeepTier ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } } : {}),
+          ...(resolvedThinking ? { thinkingConfig: { thinkingLevel: resolvedThinking } } : {}),
         },
       });
       const out = parseJson(response.text ?? "");
@@ -142,6 +150,7 @@ export async function askGroundedJson(
   payload: unknown,
   ctx?: AiCtx,
   systemOverride?: string,
+  options?: Pick<AskJsonOptions, "thinkingLevel">,
 ): Promise<{ data: Record<string, unknown>; webSources: GroundedWebSource[] }> {
   const systemText = systemOverride || BASE_SYSTEM;
   const prompt = `${task}\n\nReturn a single valid JSON object only (no markdown fences), with exactly this shape:\n${shape}\n\nInput:\n${JSON.stringify(payload)}`;
@@ -164,7 +173,10 @@ export async function askGroundedJson(
           },
         );
         if (res.status === 401 || res.status === 403) {
-          throw new GeminiKeyError(res.status === 403 ? "forbidden_key" : "invalid_key", res.status);
+          throw new GeminiKeyError(
+            res.status === 403 ? "forbidden_key" : "invalid_key",
+            res.status,
+          );
         }
         if (!res.ok) continue;
         const j = (await res.json()) as {
@@ -181,13 +193,17 @@ export async function askGroundedJson(
     } catch (e) {
       if (e instanceof GeminiKeyError) throw e;
     }
-    const fallback = await askJson(task, shape, payload, ctx);
+    const fallback = await askJson(task, shape, payload, ctx, {
+      systemOverride: systemText,
+      thinkingLevel: options?.thinkingLevel,
+    });
     return { data: fallback, webSources: [] };
   }
 
   const ai = getServerGeminiClient();
   const tier = ctx?.tier ?? "deep";
   const isDeepTier = tier === "deep" || tier === "complex";
+  const resolvedThinking = options?.thinkingLevel ?? (isDeepTier ? ThinkingLevel.HIGH : undefined);
   let lastErr: unknown;
   for (const model of serverModelsForTier(tier)) {
     try {
@@ -197,7 +213,7 @@ export async function askGroundedJson(
         config: {
           systemInstruction: systemText,
           tools: [{ googleSearch: {} }],
-          ...(isDeepTier ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } } : {}),
+          ...(resolvedThinking ? { thinkingConfig: { thinkingLevel: resolvedThinking } } : {}),
         },
       });
       const parsed = parseJson(response.text ?? "");
@@ -211,7 +227,10 @@ export async function askGroundedJson(
 
   // Fallback without googleSearch tool if grounding is unavailable on this tier/quota.
   try {
-    const fallback = await askJson(task, shape, payload, ctx);
+    const fallback = await askJson(task, shape, payload, ctx, {
+      systemOverride: systemText,
+      thinkingLevel: options?.thinkingLevel,
+    });
     return { data: fallback, webSources: [] };
   } catch (e) {
     if (lastErr) throw lastErr;
@@ -275,48 +294,51 @@ export async function readJsonBody(request: Request): Promise<TalmudBody> {
 
 export const str = (v: unknown, max = 4000) => (typeof v === "string" ? v.slice(0, max) : "");
 
-export function errorResponse(e: unknown, source: 'byok' | 'system' = 'system'): Response {
+export function errorResponse(e: unknown, source: "byok" | "system" = "system"): Response {
   if (e instanceof GeminiKeyError) {
-    if (source === 'byok') {
-      const code = e.status === 403 ? 'byok_forbidden' : 'byok_invalid_key';
+    if (source === "byok") {
+      const code = e.status === 403 ? "byok_forbidden" : "byok_invalid_key";
       const message =
         e.status === 403
-          ? 'Your Gemini API key does not have permission for this request.'
-          : 'Your Gemini API key was rejected as invalid.';
-      return Response.json({ error: 'byok_key_error', code, source: 'byok', message }, { status: e.status });
+          ? "Your Gemini API key does not have permission for this request."
+          : "Your Gemini API key was rejected as invalid.";
+      return Response.json(
+        { error: "byok_key_error", code, source: "byok", message },
+        { status: e.status },
+      );
     }
-    return Response.json({ error: 'invalid_gemini_key' }, { status: e.status });
+    return Response.json({ error: "invalid_gemini_key" }, { status: e.status });
   }
   // Busy Gemini: for BYOK return explicit 429 so the client knows their own key hit quota.
   if (e instanceof GeminiBusyError) {
-    if (source === 'byok' && e.status === 429) {
+    if (source === "byok" && e.status === 429) {
       return Response.json(
         {
-          error: 'byok_quota_exceeded',
-          code: 'byok_quota_exceeded',
-          source: 'byok',
-          message: 'Your Gemini API key hit its quota or rate limit.',
-          translation: '',
+          error: "byok_quota_exceeded",
+          code: "byok_quota_exceeded",
+          source: "byok",
+          message: "Your Gemini API key hit its quota or rate limit.",
+          translation: "",
         },
-        { status: 429, headers: { 'Retry-After': '30' } },
+        { status: 429, headers: { "Retry-After": "30" } },
       );
     }
     return Response.json(
-      { error: 'gemini_busy', busy: true, translation: '', text: '' },
+      { error: "gemini_busy", busy: true, translation: "", text: "" },
       { status: 200 },
     );
   }
   if (e instanceof MissingAiConfigError)
     return Response.json(
-      { error: 'ai_unavailable', code: 'missing_gemini_api_key' },
+      { error: "ai_unavailable", code: "missing_gemini_api_key" },
       { status: 503 },
     );
   const status = (e as { status?: unknown })?.status;
   if (status === 429 || status === 402) {
-    return Response.json({ error: 'ai_unavailable', code: `status_${status}` }, { status });
+    return Response.json({ error: "ai_unavailable", code: `status_${status}` }, { status });
   }
-  console.error('talmud ai error', e instanceof Error ? e.name : 'unknown_error');
-  return Response.json({ error: 'server_error' }, { status: 500 });
+  console.error("talmud ai error", e instanceof Error ? e.name : "unknown_error");
+  return Response.json({ error: "server_error" }, { status: 500 });
 }
 
 /** Wraps a JSON AI handler with body parsing and error handling. */
@@ -328,13 +350,16 @@ export function jsonAiHandler(
     const body = await readJsonBody(request);
     const user = readUserGemini(request);
     if (user && !isAllowedRequestOrigin(request)) {
-      return Response.json({ error: 'origin_forbidden', code: 'origin_forbidden' }, { status: 403 });
+      return Response.json(
+        { error: "origin_forbidden", code: "origin_forbidden" },
+        { status: 403 },
+      );
     }
     const ctx: AiCtx = { user, tier };
     try {
       return Response.json(await fn(body, ctx));
     } catch (e) {
-      return errorResponse(e, user ? 'byok' : 'system');
+      return errorResponse(e, user ? "byok" : "system");
     }
   };
 }

@@ -1,10 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { askGroundedJson, BASE_SYSTEM, jsonAiHandler, str } from "@/server/talmudAi";
+import { ThinkingLevel } from "@google/genai/web";
+import { askGroundedJson, askJson, jsonAiHandler, BASE_SYSTEM, str } from "@/server/talmudAi";
 import {
   fetchLiveZmanimForQuery,
   fetchOnlineBookSources,
   sanitizeUserLocation,
 } from "@/server/universalScholarTools";
+import {
+  classifyKacunaQuery,
+  getInstantLocalKacunaReply,
+} from "@/talmud/utils/kacunaQuickReply";
+
+const FAST_CHAT_SYSTEM =
+  "შენ ხარ ჭკვიანი კაცუნა — თბილი, ბუნებრივი და სწრაფი ქართული ხმოვანი მოსაუბრე. " +
+  "უპასუხე მოკლედ, ბუნებრივად და ადამიანურად (1-2 მოკლე წინადადება), ზედმეტი ლექციის გარეშე.";
+
+const FAST_CHAT_SHAPE = `{"topicKind":"general","relatesToActiveScreen":false,"answerKa":"string (short natural Georgian reply, 1-2 sentences)"}`;
 
 const UNIVERSAL_SYSTEM =
   "შენ ხარ მსოფლიოში ყველაზე დიდი და ძლიერი განსწავლული რაბინი და უნივერსალური სწავლული (You are the greatest, most deeply learned Rabbi and universal scholar in the world). " +
@@ -91,6 +102,106 @@ function sanitizeInterruption(raw: unknown) {
   };
 }
 
+const WEB_SEARCH_HINT_RE =
+  /(ვებ|ინტერნეტ|გუგლ|სიახლ|ახალი\s+ამბ|დღეს\s+რა\s+ხდება|მიმდინარე|202\d|წიგნ|ავტორ|როდის|ვინ\s+არის|სად\s+არის|მსოფლიო|მეცნიერ|ფიზიკ|ისტორი|მედიცინ|ტექნოლოგ|პროგრამ|კოსმოს|ეკონომ|პოლიტიკ|ამინდ|ფილმ|მუსიკ|ლიტერატურ|ფილოსოფ|მათემატ|ზოგად|online|google|search|news|latest|today|current|book|author|science|physics|history|medicine|tech|weather|philosophy|math|wikipedia|חדשות|ספר|מחבר|מדע|היסטוריה)/iu;
+
+const EXPLICIT_MORE_SOURCES_RE =
+  /(მეტი\s+წყარო|დამატებითი\s+წყარო|სხვა\s+წყარო|მოიძიე\s+წყარო|მოიტანე\s+წყარო|more\s+sources|additional\s+sources|find\s+sources|מקורות\s+נוספים)/iu;
+
+const CURRENT_NEWS_CUE_RE = /(სიახლ|ახალი\s+ამბ|მიმდინარე|202\d|news|latest|today|current|חדשות)/iu;
+
+const PURE_TORAH_QUERY_RE =
+  /(თალმუდ|გემარ|მიშნ|თორა|რაშ|თოსაფოთ|რამბამ|შულხან|ყარუხ|ტურ\b|ბეთ\s+იოსეფ|რიფ\b|როშ\b|რამბან|რაშბა|რიტვა|მეირი|გეონიმ|რიშონიმ|ახარონიმ|ჰალახ|სუგი|დაფ|ტრაქტატ|ბერახოთ|შაბათ|ყერუვინ|ფესახიმ|თაანით|მეგილა|ხაგიგა|იევამოთ|ქეთუბოთ|ნედარიმ|გიტინ|კიდუშინ|ბავა|სანჰედრინ|მაქოთ|შევუოთ|ყავოდა|ჰორაიოთ|ზვახიმ|მენახოთ|ხულინ|talmud|gemara|mishnah|torah|rashi|tosafot|rambam|shulchan|aruch|halakha|halacha|sugya|daf|tractate|תלמוד|גמרא|משנה|תורה|רש["״׳']י|תוספות|רמב["״׳']ם|שולחן\s+ערוך|הלכה|סוגיא|דף)/iu;
+
+/**
+ * Decides whether live Google Search grounding is needed for this turn.
+ * Skips Google Search for pure open-daf discussions, live Zmanim already fetched from Hebcal,
+ * and internal follow-ups while keeping grounding enabled for external/current-events/source queries.
+ */
+export function shouldUseWebSearchForQuery(params: {
+  question: string;
+  followUpMode?: string | undefined;
+  hasActiveDafExcerpt?: boolean | undefined;
+  hasLiveZmanim?: boolean | undefined;
+  hasOnlineBooks?: boolean | undefined;
+}): boolean {
+  const q = params.question.trim();
+  const mode = (params.followUpMode || "").trim();
+
+  if (mode === "more-sources" || EXPLICIT_MORE_SOURCES_RE.test(q) || params.hasOnlineBooks) {
+    return true;
+  }
+
+  if (params.hasLiveZmanim) {
+    return false;
+  }
+
+  const isInternalFollowUp =
+    mode === "clarify" ||
+    mode === "summary" ||
+    mode === "example" ||
+    mode === "debate" ||
+    mode === "compare" ||
+    mode === "correct" ||
+    mode === "deeper";
+
+  if (WEB_SEARCH_HINT_RE.test(q)) {
+    if (isInternalFollowUp && params.hasActiveDafExcerpt && !CURRENT_NEWS_CUE_RE.test(q)) {
+      return false;
+    }
+    return true;
+  }
+
+  if (isInternalFollowUp) {
+    return false;
+  }
+
+  if (params.hasActiveDafExcerpt) {
+    return false;
+  }
+
+  if (PURE_TORAH_QUERY_RE.test(q)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Selects an adaptive ThinkingLevel without altering any multi-era analysis rules:
+ * - LOW: quick dialogue turns (clarify, summary, example, live zmanim, quick interruption pivots)
+ * - MEDIUM: standard active-daf, Torah, and web-grounded turns
+ * - HIGH: complex non-web deep reasoning turns (deeper, debate, compare)
+ */
+export function selectThinkingLevelForQuery(params: {
+  followUpMode?: string | undefined;
+  useWebSearch: boolean;
+  wasInterrupted?: boolean | undefined;
+  hasLiveZmanim?: boolean | undefined;
+}): ThinkingLevel {
+  const mode = (params.followUpMode || "").trim();
+
+  if (params.hasLiveZmanim) return ThinkingLevel.LOW;
+
+  if (mode === "clarify" || mode === "summary" || mode === "example") {
+    return ThinkingLevel.LOW;
+  }
+
+  if (params.wasInterrupted && mode !== "deeper" && mode !== "debate" && mode !== "compare") {
+    return ThinkingLevel.LOW;
+  }
+
+  if (params.useWebSearch) {
+    return ThinkingLevel.MEDIUM;
+  }
+
+  if (mode === "deeper" || mode === "debate" || mode === "compare") {
+    return ThinkingLevel.HIGH;
+  }
+
+  return ThinkingLevel.MEDIUM;
+}
+
 export const Route = createFileRoute("/api/talmud/ask-gemini")({
   server: {
     handlers: {
@@ -100,31 +211,111 @@ export const Route = createFileRoute("/api/talmud/ask-gemini")({
         const followUpMode = str(b.followUpMode, 40).trim() || undefined;
         const interruptionContext = sanitizeInterruption(b.interruptionContext);
 
+        const queryRoute = classifyKacunaQuery(question, {
+          followUpMode,
+          wasInterrupted: Boolean(interruptionContext?.wasInterrupted),
+        });
+
+        if (queryRoute === "instant-local") {
+          const instant = getInstantLocalKacunaReply(question);
+          if (instant) {
+            return {
+              topicKind: "general",
+              relatesToActiveScreen: false,
+              interruptionAckKa: "",
+              answerKa: instant.answerKa,
+              summaryHe: "",
+              sugyaAnalysisKa: "",
+              geonimKa: "",
+              rishonimKa: "",
+              acharonimKa: "",
+              acharoneiAcharonimKa: "",
+              unverifiedNotesKa: "",
+              keyPointsKa: [],
+              halachaTakeawayKa: "",
+              sources: [],
+              webSources: [],
+            };
+          }
+        }
+
+        if (queryRoute === "fast-chat") {
+          const fastData = await askJson(
+            "Reply naturally and concisely in Georgian to this short everyday conversational remark or question (1-2 crisp sentences, warm tone, ready for voice playback).",
+            FAST_CHAT_SHAPE,
+            {
+              question,
+              conversationHistory: sanitizeHistory(b.history).slice(-4),
+            },
+            { ...ctx, tier: "lite" },
+            {
+              systemOverride: FAST_CHAT_SYSTEM,
+              thinkingLevel: ThinkingLevel.LOW,
+            },
+          );
+          return {
+            topicKind: "general",
+            relatesToActiveScreen: false,
+            interruptionAckKa: "",
+            answerKa: str(fastData["answerKa"], 600).trim() || "დიახ, გისმენთ! რით შემიძლია დაგეხმაროთ?",
+            summaryHe: "",
+            sugyaAnalysisKa: "",
+            geonimKa: "",
+            rishonimKa: "",
+            acharonimKa: "",
+            acharoneiAcharonimKa: "",
+            unverifiedNotesKa: "",
+            keyPointsKa: [],
+            halachaTakeawayKa: "",
+            sources: [],
+            webSources: [],
+          };
+        }
+
         // Fetch live Zmanim & online books in parallel with zero blocking when not applicable.
         const [liveZmanim, onlineBooks] = await Promise.all([
           fetchLiveZmanimForQuery(question, userLocation),
           fetchOnlineBookSources(question),
         ]);
 
+        const activeDaf = sanitizeActiveDaf(b.activeDaf);
         const payload = {
           question,
           scope: str(b.scope, 40) || "all",
           currentDateIso: new Date().toISOString(),
           followUpMode,
           interruptionContext,
-          activeDaf: sanitizeActiveDaf(b.activeDaf),
+          activeDaf,
           conversationHistory: sanitizeHistory(b.history),
           liveZmanim,
           onlineBooks,
         };
 
-        const { data, webSources } = await askGroundedJson(
-          UNIVERSAL_TASK,
-          RESULT_SHAPE,
-          payload,
-          ctx,
-          UNIVERSAL_SYSTEM,
-        );
+        const useWebSearch = shouldUseWebSearchForQuery({
+          question,
+          followUpMode,
+          hasActiveDafExcerpt: Boolean(activeDaf?.excerpt),
+          hasLiveZmanim: Boolean(liveZmanim),
+          hasOnlineBooks: onlineBooks.length > 0,
+        });
+        const thinkingLevel = selectThinkingLevelForQuery({
+          followUpMode,
+          useWebSearch,
+          wasInterrupted: Boolean(interruptionContext?.wasInterrupted),
+          hasLiveZmanim: Boolean(liveZmanim),
+        });
+
+        const { data, webSources } = useWebSearch
+          ? await askGroundedJson(UNIVERSAL_TASK, RESULT_SHAPE, payload, ctx, UNIVERSAL_SYSTEM, {
+              thinkingLevel,
+            })
+          : {
+              data: await askJson(UNIVERSAL_TASK, RESULT_SHAPE, payload, ctx, {
+                systemOverride: UNIVERSAL_SYSTEM,
+                thinkingLevel,
+              }),
+              webSources: [],
+            };
 
         const mergedWebSources: Array<{ title: string; uri: string }> = [];
         const seen = new Set<string>();

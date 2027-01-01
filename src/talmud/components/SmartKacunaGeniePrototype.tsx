@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Hand, Mic, MicOff, X } from "lucide-react";
+import { Mic, MicOff, X } from "lucide-react";
 import {
   isDirectVoiceModeCommand,
   isInterruptCue,
-  isKacunaPromptEcho,
   isLikelyEcho,
   isShortKacunaCommand,
 } from "../utils/kacunaVoiceCommands";
@@ -93,11 +92,10 @@ const CLOSE_FADE_IN_MS = 120;
 const CLOSE_FADE_OUT_AT_MS = 3060;
 const ERROR_CLOSE_DELAY_MS = 400;
 const REDUCED_MOTION_CLOSE_DELAY_MS = 180;
-const GREETING_MAX_WAIT_MS = 2600;
+const GREETING_MAX_WAIT_MS = 4500;
 const ECHO_COOLDOWN_MS = 550;
-const TRAILING_ECHO_WINDOW_MS = 2500;
 const MIC_RESTART_DELAY_MS = 350;
-const MAX_MIC_FAST_RETRIES = 6;
+const MAX_MIC_FAST_RETRIES = 4;
 const TAP_MOVEMENT_THRESHOLD_PX = 8;
 const DEFAULT_BASE_WIDTH_PX = 318;
 const DEFAULT_BASE_HEIGHT_PX = 360;
@@ -202,11 +200,13 @@ function usePrefersReducedMotion(): boolean {
  */
 export interface SmartKacunaGeniePrototypeProps {
   openOnMount?: boolean;
+  compactOnMount?: boolean;
   orbsMode?: boolean;
 }
 
 export function SmartKacunaGeniePrototype({
   openOnMount = false,
+  compactOnMount = false,
   orbsMode = false,
 }: SmartKacunaGeniePrototypeProps = {}) {
   const [phase, setPhase] = useState<GeniePhase>("hidden");
@@ -250,6 +250,7 @@ export function SmartKacunaGeniePrototype({
   const fatalMicErrorRef = useRef(false);
   const fastMicRetriesRef = useRef(0);
   const lastTranscriptRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
+  const pendingInterimRef = useRef<string>("");
   const lastBargeInRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const didAutoOpenRef = useRef(false);
   const openBlobRef = useRef<Blob | null>(null);
@@ -259,13 +260,9 @@ export function SmartKacunaGeniePrototype({
   const micArmedRef = useRef(false);
   const assistantSpeakingRef = useRef(false);
   const currentAssistantSpeechRef = useRef("");
-  const currentSpeechKindRef = useRef<"prompt" | "ack" | "answer" | "none">("none");
-  const currentSpeechRelatesToScreenRef = useRef(false);
-  const lastAssistantSpeechRef = useRef<{ text: string; endedAt: number }>({
-    text: "",
-    endedAt: 0,
-  });
-  const pendingInterimRef = useRef("");
+  const currentSpeechIsAnswerRef = useRef(true);
+  const currentSpeechCompactRef = useRef(true);
+  const lastGreetingEndedAtRef = useRef(-Infinity);
   const userMutedMicRef = useRef(false);
   const lastToggleAtRef = useRef(-Infinity);
   const dragRef = useRef<DragState | null>(null);
@@ -450,7 +447,6 @@ export function SmartKacunaGeniePrototype({
         // ignore abort failures from stopped recognizers
       }
     }
-    pendingInterimRef.current = "";
     setListening(false);
     setLiveInterimText("");
   }, []);
@@ -564,45 +560,32 @@ export function SmartKacunaGeniePrototype({
         if (recognitionRef.current !== recognition) return;
         recognitionRef.current = null;
         setListening(false);
-        // Android Chrome frequently ends recognition right after an interim result without ever
-        // emitting isFinal=true; commit a meaningful non-echo interim query so speech is never lost.
         const pendingInterim = pendingInterimRef.current.trim();
         pendingInterimRef.current = "";
         if (
           pendingInterim &&
           phaseRef.current !== "hidden" &&
           phaseRef.current !== "closing" &&
-          micArmedRef.current &&
           !assistantSpeakingRef.current &&
-          !isKacunaPromptEcho(pendingInterim)
+          isMeaningfulVoiceQuery(pendingInterim)
         ) {
           const now = performance.now();
-          const isTrailingEcho =
-            Boolean(lastAssistantSpeechRef.current.text) &&
-            now - lastAssistantSpeechRef.current.endedAt < TRAILING_ECHO_WINDOW_MS &&
-            isLikelyEcho(pendingInterim, lastAssistantSpeechRef.current.text);
-          const normPending = pendingInterim.toLocaleLowerCase();
-          if (!isTrailingEcho && HIDE_WORDS.some((word) => normPending.includes(word))) {
-            emitLiveTranscript("", true);
-            hideGenie();
-            return;
-          }
+          const normInterim = pendingInterim
+            .replace(/[^\p{L}\p{N}\s'-]/gu, "")
+            .trim()
+            .toLocaleLowerCase();
+          const isGreetingEcho =
+            (normInterim === "გისმენ" || normInterim === "გისმენთ") &&
+            now - lastGreetingEndedAtRef.current < 4000;
           if (
-            !isTrailingEcho &&
-            isMeaningfulVoiceQuery(pendingInterim) &&
+            !isGreetingEcho &&
             !(
               pendingInterim === lastTranscriptRef.current.text &&
-              now - lastTranscriptRef.current.at < 1500
-            ) &&
-            !(
-              now - lastBargeInRef.current.at < 1500 &&
-              (lastBargeInRef.current.text === normPending ||
-                normPending.includes(lastBargeInRef.current.text) ||
-                lastBargeInRef.current.text.includes(normPending))
+              now - lastTranscriptRef.current.at < 1200
             )
           ) {
-            emitLiveTranscript("", true);
             lastTranscriptRef.current = { text: pendingInterim, at: now };
+            emitLiveTranscript("", true);
             window.dispatchEvent(
               new CustomEvent("talmud-kacuna-voice-command", {
                 detail: { text: pendingInterim },
@@ -623,20 +606,10 @@ export function SmartKacunaGeniePrototype({
         ) {
           if (elapsed < 600) {
             fastMicRetriesRef.current += 1;
-            if (fastMicRetriesRef.current > MAX_MIC_FAST_RETRIES) {
-              emitMicStatus(
-                "paused",
-                "მიკროფონი შეჩერდა — შეეხეთ მიკროფონის ღილაკს გასაგრძელებლად.",
-              );
-              return;
-            }
+            if (fastMicRetriesRef.current > MAX_MIC_FAST_RETRIES) return;
           } else {
             fastMicRetriesRef.current = 0;
           }
-          const retryDelay =
-            fastMicRetriesRef.current <= 1
-              ? MIC_RESTART_DELAY_MS
-              : Math.min(2000, MIC_RESTART_DELAY_MS * fastMicRetriesRef.current);
           if (micRestartTimerRef.current !== null) {
             window.clearTimeout(micRestartTimerRef.current);
           }
@@ -653,7 +626,7 @@ export function SmartKacunaGeniePrototype({
             ) {
               startVoiceListening();
             }
-          }, retryDelay);
+          }, MIC_RESTART_DELAY_MS);
         }
       };
 
@@ -698,9 +671,8 @@ export function SmartKacunaGeniePrototype({
             }
             continue;
           }
-          const finalPart = String(result[0]?.transcript || "").trim();
-          if (finalPart) {
-            primaryTranscript = primaryTranscript ? `${primaryTranscript} ${finalPart}` : finalPart;
+          if (!primaryTranscript && result[0]?.transcript) {
+            primaryTranscript = String(result[0].transcript).trim();
           }
           for (let j = 0; j < result.length; j += 1) {
             const alt = result[j]?.transcript;
@@ -712,10 +684,8 @@ export function SmartKacunaGeniePrototype({
         // triggers an immediate mid-sentence interruption. Direct voice mode commands ("დააზუსტე",
         // "შევეკამათოთ", "გააგრძელე", "გაიმეორე", etc.) fire instantly on interim recognition.
         if (assistantSpeakingRef.current) {
-          pendingInterimRef.current = "";
           const candidate = (primaryTranscript || interimTranscript).trim();
           if (!candidate) return;
-          if (isKacunaPromptEcho(candidate)) return;
           if (isLikelyEcho(candidate, currentAssistantSpeechRef.current)) return;
 
           const isDirectModeCmd = isDirectVoiceModeCommand(candidate);
@@ -761,10 +731,8 @@ export function SmartKacunaGeniePrototype({
         }
 
         if (interimTranscript && !primaryTranscript) {
-          if (!isKacunaPromptEcho(interimTranscript)) {
-            pendingInterimRef.current = interimTranscript;
-            emitLiveTranscript(interimTranscript, false);
-          }
+          pendingInterimRef.current = interimTranscript;
+          emitLiveTranscript(interimTranscript, false);
         }
 
         const combined = alternatives.join(" ").trim();
@@ -773,27 +741,24 @@ export function SmartKacunaGeniePrototype({
         pendingInterimRef.current = "";
         emitLiveTranscript("", true);
 
-        if (isKacunaPromptEcho(primaryTranscript || combined)) {
-          return;
-        }
-
-        const now = performance.now();
-        if (
-          primaryTranscript &&
-          lastAssistantSpeechRef.current.text &&
-          now - lastAssistantSpeechRef.current.endedAt < TRAILING_ECHO_WINDOW_MS &&
-          isLikelyEcho(primaryTranscript, lastAssistantSpeechRef.current.text)
-        ) {
-          return;
-        }
-
         if (HIDE_WORDS.some((word) => combined.includes(word))) {
           hideGenie();
           return;
         }
 
         if (primaryTranscript && isMeaningfulVoiceQuery(primaryTranscript)) {
-          const normPrimary = primaryTranscript.toLocaleLowerCase();
+          const now = performance.now();
+          const normPrimary = primaryTranscript
+            .replace(/[^\p{L}\p{N}\s'-]/gu, "")
+            .trim()
+            .toLocaleLowerCase();
+          // Ignore leftover speaker echo of the opening "გისმენთ" greeting so it can never loop.
+          if (
+            (normPrimary === "გისმენ" || normPrimary === "გისმენთ") &&
+            now - lastGreetingEndedAtRef.current < 4000
+          ) {
+            return;
+          }
           if (
             (primaryTranscript === lastTranscriptRef.current.text &&
               now - lastTranscriptRef.current.at < 1200) ||
@@ -865,10 +830,6 @@ export function SmartKacunaGeniePrototype({
       clearTimers();
       micArmedRef.current = false;
       assistantSpeakingRef.current = false;
-      currentAssistantSpeechRef.current = "";
-      currentSpeechKindRef.current = "none";
-      currentSpeechRelatesToScreenRef.current = false;
-      pendingInterimRef.current = "";
       userMutedMicRef.current = false;
       fatalMicErrorRef.current = false;
       fastMicRetriesRef.current = 0;
@@ -935,8 +896,8 @@ export function SmartKacunaGeniePrototype({
   useEffect(() => {
     if (!openOnMount || didAutoOpenRef.current) return;
     didAutoOpenRef.current = true;
-    openGenie();
-  }, [openGenie, openOnMount]);
+    openGenie({ compact: compactOnMount });
+  }, [compactOnMount, openGenie, openOnMount]);
 
   // Preload all 4 transparent animated WebPs (and cache open/close blobs in RAM so repeat plays
   // restart cleanly at frame 0 with zero network blink).
@@ -985,7 +946,7 @@ export function SmartKacunaGeniePrototype({
   useEffect(() => {
     const handleToggle = () => {
       const now = performance.now();
-      if (now - lastToggleAtRef.current < 80) return;
+      if (now - lastToggleAtRef.current < 160) return;
       lastToggleAtRef.current = now;
 
       if (phaseRef.current === "hidden" || phaseRef.current === "closing") {
@@ -1007,10 +968,10 @@ export function SmartKacunaGeniePrototype({
 
     const handleAnalysisStart = (event: Event) => {
       if (embeddedActiveRef.current) return;
-      const detail = (event as CustomEvent<{ relatesToScreenTopic?: boolean }>).detail;
-      // Only glide to top-right corner when discussing the topic currently open on screen (e.g. Gemara daf).
+      const detail = (event as CustomEvent<{ discussingScreen?: boolean }>).detail;
+      // Only glide to top-right corner when actively discussing text open on screen.
       if (
-        detail?.relatesToScreenTopic === true &&
+        detail?.discussingScreen === true &&
         phaseRef.current !== "hidden" &&
         phaseRef.current !== "closing"
       ) {
@@ -1048,31 +1009,43 @@ export function SmartKacunaGeniePrototype({
       const detail = (
         event as CustomEvent<{
           text?: string;
-          spokenText?: string;
-          kind?: "prompt" | "ack" | "answer" | "none";
+          isAnswer?: boolean;
+          compactOnSpeak?: boolean;
+          kind?: "greeting" | "ack" | "answer";
           relatesToScreenTopic?: boolean;
         }>
       ).detail;
-      const text = String(detail?.text || "");
-      const spokenText = String(detail?.spokenText || text || "");
-      currentAssistantSpeechRef.current = text;
-      currentSpeechKindRef.current = detail?.kind || (text.trim() ? "answer" : "none");
-      currentSpeechRelatesToScreenRef.current = detail?.relatesToScreenTopic === true;
-      if (spokenText.trim()) {
-        lastAssistantSpeechRef.current = {
-          text: spokenText,
-          endedAt: performance.now(),
-        };
-      }
+      currentAssistantSpeechRef.current = String(detail?.text || "");
+      const resolvedIsAnswer =
+        detail?.isAnswer !== undefined
+          ? detail.isAnswer
+          : detail?.kind !== undefined
+            ? detail.kind === "answer"
+            : true;
+      const resolvedCompact =
+        detail?.compactOnSpeak !== undefined
+          ? detail.compactOnSpeak
+          : detail?.relatesToScreenTopic !== undefined
+            ? detail.relatesToScreenTopic
+            : true;
+      currentSpeechIsAnswerRef.current = resolvedIsAnswer;
+      currentSpeechCompactRef.current = resolvedCompact;
     };
 
     const handleSpeakingState = (event: Event) => {
       if (embeddedActiveRef.current) return;
-      const detail = (event as CustomEvent<{ speaking?: boolean }>).detail;
+      const detail = (
+        event as CustomEvent<{
+          speaking?: boolean;
+          isAnswer?: boolean;
+          compactOnSpeak?: boolean;
+          kind?: "greeting" | "ack" | "answer";
+          relatesToScreenTopic?: boolean;
+        }>
+      ).detail;
       if (!detail) return;
       if (detail.speaking) {
         assistantSpeakingRef.current = true;
-        pendingInterimRef.current = "";
         setIsAssistantSpeaking(true);
         if (greetingWaitTimerRef.current !== null) {
           window.clearTimeout(greetingWaitTimerRef.current);
@@ -1082,30 +1055,51 @@ export function SmartKacunaGeniePrototype({
           window.clearTimeout(echoCooldownTimerRef.current);
           echoCooldownTimerRef.current = null;
         }
-        const isPromptOrAck =
-          currentSpeechKindRef.current === "prompt" || currentSpeechKindRef.current === "ack";
-        const hasSpokenBody = !isPromptOrAck && currentAssistantSpeechRef.current.trim().length > 0;
-        // Move to compact top-right corner ONLY when speaking about the topic currently open on screen
-        // (e.g. the open Gemara daf), never on opening prompts ("გისმენთ") or unrelated topics.
+        const isAnswerSpeech =
+          detail.isAnswer !== undefined
+            ? detail.isAnswer
+            : detail.kind !== undefined
+              ? detail.kind === "answer"
+              : currentSpeechIsAnswerRef.current;
+        const shouldCompact =
+          detail.compactOnSpeak !== undefined
+            ? detail.compactOnSpeak
+            : detail.relatesToScreenTopic !== undefined
+              ? detail.relatesToScreenTopic
+              : currentSpeechCompactRef.current;
+        const hasSpokenBody = currentAssistantSpeechRef.current.trim().length > 0;
+        // Only shrink & move to top-right corner when actually discussing an answer about the screen,
+        // NEVER on opening greetings like "გისმენთ". Off-screen answers stay full-size in the center.
         if (
           hasSpokenBody &&
-          currentSpeechRelatesToScreenRef.current &&
+          isAnswerSpeech &&
+          shouldCompact &&
           phaseRef.current !== "hidden" &&
           phaseRef.current !== "closing"
         ) {
           enterCompactCorner();
+        } else if (
+          hasSpokenBody &&
+          isAnswerSpeech &&
+          !shouldCompact &&
+          isCompactCornerRef.current &&
+          !orbsModeRef.current &&
+          phaseRef.current !== "hidden" &&
+          phaseRef.current !== "closing"
+        ) {
+          expandFromCompact();
         }
-        // Keep microphone armed with echo-guard during a spoken answer body for barge-in,
-        // while keeping it strictly disarmed during short prompts ("გისმენთ") so it never hears itself.
+        // Keep microphone armed with echo-guard only during real answers; disarm during greetings
+        // so the assistant never hears its own "გისმენთ" prompt and loops.
         if (
           phaseRef.current !== "hidden" &&
           phaseRef.current !== "closing" &&
           !userMutedMicRef.current &&
           !fatalMicErrorRef.current
         ) {
-          if (hasSpokenBody && !recognitionRef.current) {
+          if (hasSpokenBody && isAnswerSpeech && !recognitionRef.current) {
             startVoiceListening();
-          } else if (!hasSpokenBody) {
+          } else if (!hasSpokenBody || !isAnswerSpeech) {
             micArmedRef.current = false;
             stopVoiceListening();
           }
@@ -1116,11 +1110,10 @@ export function SmartKacunaGeniePrototype({
         }
       } else {
         const wasSpeaking = assistantSpeakingRef.current;
-        assistantSpeakingRef.current = false;
-        pendingInterimRef.current = "";
-        if (lastAssistantSpeechRef.current.text) {
-          lastAssistantSpeechRef.current.endedAt = performance.now();
+        if (wasSpeaking && !currentSpeechIsAnswerRef.current) {
+          lastGreetingEndedAtRef.current = performance.now();
         }
+        assistantSpeakingRef.current = false;
         setIsAssistantSpeaking(false);
         if (phaseRef.current === "speaking") {
           phaseRef.current = "listening";
@@ -1183,6 +1176,7 @@ export function SmartKacunaGeniePrototype({
     armMicAfterCooldown,
     clearTimers,
     enterCompactCorner,
+    expandFromCompact,
     hideGenie,
     openGenie,
     startVoiceListening,
@@ -1330,6 +1324,7 @@ export function SmartKacunaGeniePrototype({
       userMutedMicRef.current = true;
       micArmedRef.current = false;
       stopVoiceListening();
+      emitMicStatus("paused", "");
     } else {
       startVoiceListening({ interruptSpeech: true });
     }
@@ -1546,15 +1541,15 @@ export function SmartKacunaGeniePrototype({
         )}
         {!isClosing && (
           <div
-            className={
+            className={`pointer-events-auto absolute z-20 flex items-center rounded-full border border-white/18 bg-[#181514]/45 p-0.5 backdrop-blur-xl shadow-[0_8px_28px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.16)] transition-opacity duration-200 ${
               isCompactCorner
                 ? orbsMode
-                  ? "pointer-events-auto absolute right-0 top-full mt-1.5 z-20 flex items-center gap-1.5"
-                  : "pointer-events-auto absolute right-0 top-full mt-2 z-20 flex items-center gap-2"
+                  ? "right-0 top-[calc(100%+8px)] gap-0.5"
+                  : "right-0 top-[calc(100%+14px)] gap-1"
                 : orbsMode
-                  ? "pointer-events-auto absolute left-0 -bottom-9 z-20 flex items-center gap-1.5"
-                  : "pointer-events-auto absolute left-1/2 -top-12 z-20 flex -translate-x-1/2 items-center gap-2.5"
-            }
+                  ? "left-0 -bottom-9 gap-0.5"
+                  : "left-1/2 -top-11 -translate-x-1/2 gap-1"
+            }`}
             style={
               isCompactCorner
                 ? {
@@ -1564,33 +1559,6 @@ export function SmartKacunaGeniePrototype({
                 : undefined
             }
           >
-            {isAssistantSpeaking && (
-              <button
-                type="button"
-                data-raw-btn="true"
-                data-flat-btn="true"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  assistantSpeakingRef.current = false;
-                  setIsAssistantSpeaking(false);
-                  window.dispatchEvent(
-                    new CustomEvent("talmud-kacuna-barge-in", {
-                      detail: { text: "", isFinal: false },
-                    }),
-                  );
-                  startVoiceListening({ interruptSpeech: true });
-                }}
-                aria-label="საუბარში ჩაჭრა"
-                title="ჩაჭრა და შეკითხვის დასმა"
-                className={`flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-600/95 font-black text-white shadow-lg backdrop-blur-md transition-colors hover:bg-amber-500 cursor-pointer ${
-                  orbsMode && !isCompactCorner ? "h-8 px-2 text-[10.5px]" : "h-11 px-3 text-xs"
-                }`}
-              >
-                <Hand className={orbsMode && !isCompactCorner ? "h-3.5 w-3.5" : "h-4 w-4"} />
-                <span>ჩაჭრა</span>
-              </button>
-            )}
             <button
               type="button"
               data-raw-btn="true"
@@ -1604,32 +1572,44 @@ export function SmartKacunaGeniePrototype({
                   ? "ისმენს… დააჭირეთ გამოსართავად ან დასვით კითხვა"
                   : "მიკროფონის ჩართვა (კითხვა ან „გაქრი“)"
               }
-              className={`flex items-center justify-center rounded-full border text-amber-50 shadow-lg backdrop-blur-md transition-colors focus:outline-none focus:ring-2 focus:ring-amber-300/70 cursor-pointer ${
-                orbsMode && !isCompactCorner ? "h-8 w-8" : "h-11 w-11"
+              className={`relative flex items-center justify-center rounded-full transition-all duration-200 active:scale-90 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70 cursor-pointer ${
+                orbsMode && !isCompactCorner ? "h-7 w-7" : "h-8 w-8"
               } ${
                 listening
-                  ? "border-emerald-300/80 bg-emerald-600/90 ring-2 ring-emerald-400/50"
-                  : "border-amber-300/60 bg-[#1B120C]/85 hover:bg-[#2C1D13]/90"
+                  ? "bg-emerald-400/22 text-emerald-100 ring-1 ring-emerald-300/45 shadow-[0_0_14px_rgba(52,211,153,0.28)] hover:bg-emerald-400/30"
+                  : "bg-transparent text-amber-50/85 hover:bg-white/12 hover:text-white"
               }`}
             >
               {listening ? (
-                <Mic
-                  className={
-                    orbsMode && !isCompactCorner
-                      ? "h-3.5 w-3.5 animate-pulse"
-                      : "h-5 w-5 animate-pulse"
-                  }
-                />
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full bg-emerald-300/18 animate-ping [animation-duration:2.2s]"
+                  />
+                  <Mic
+                    strokeWidth={1.65}
+                    className={
+                      orbsMode && !isCompactCorner
+                        ? "relative h-3.5 w-3.5"
+                        : "relative h-4 w-4"
+                    }
+                  />
+                </>
               ) : (
                 <MicOff
+                  strokeWidth={1.6}
                   className={
                     orbsMode && !isCompactCorner
-                      ? "h-3.5 w-3.5 text-amber-200"
-                      : "h-5 w-5 text-amber-200"
+                      ? "h-3.5 w-3.5 text-amber-100/80"
+                      : "h-4 w-4 text-amber-100/80"
                   }
                 />
               )}
             </button>
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-px bg-white/16 shrink-0"
+            />
             <button
               type="button"
               data-raw-btn="true"
@@ -1641,11 +1621,14 @@ export function SmartKacunaGeniePrototype({
               }}
               aria-label="ჭკვიანი კაცუნას დამალვა"
               title="ბოთლში დაბრუნება და დამალვა"
-              className={`flex items-center justify-center rounded-full border border-amber-300/60 bg-[#1B120C]/85 text-amber-100 shadow-lg backdrop-blur-md transition-colors hover:bg-[#2C1D13]/90 focus:outline-none focus:ring-2 focus:ring-amber-300/70 cursor-pointer ${
-                orbsMode && !isCompactCorner ? "h-8 w-8" : "h-11 w-11"
+              className={`flex items-center justify-center rounded-full bg-transparent text-amber-50/75 transition-all duration-200 hover:bg-white/12 hover:text-white active:scale-90 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70 cursor-pointer ${
+                orbsMode && !isCompactCorner ? "h-7 w-7" : "h-8 w-8"
               }`}
             >
-              <X className={orbsMode && !isCompactCorner ? "h-3.5 w-3.5" : "h-5 w-5"} />
+              <X
+                strokeWidth={1.65}
+                className={orbsMode && !isCompactCorner ? "h-3.5 w-3.5" : "h-4 w-4"}
+              />
             </button>
           </div>
         )}
