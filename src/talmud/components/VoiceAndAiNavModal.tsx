@@ -1538,16 +1538,29 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                 explanationKa: s.explanationKa || '',
               }))
             : [];
-          const combinedSources = [...apiSources, ...mappedLocalSources].slice(0, 6);
+          const isNonRagReply =
+            data.needsRag === false ||
+            data.topicKind === 'calendar' ||
+            (data.topicKind === 'general' && apiSources.length === 0);
+          const combinedSources = isNonRagReply
+            ? apiSources
+            : [...apiSources, ...mappedLocalSources].slice(0, 6);
           setGeminiResponse({
             question: q,
             answerKa:
               data.answerKa ||
               `კითხვაზე „${q}“ ნაპოვნია პირდაპირი წყაროები თორაში, მიშნაში, თალმუდსა და ჰალახის კოდექსებში. დააჭირეთ ქვემოთ მოცემულ ნებისმიერ წყაროს ზუსტ ადგილზე გადასასვლელად.`,
-            answerHe: data.summaryHe || data.answerHe || mappedLocalSources[0]?.quotedSnippetHe || '',
+            answerHe:
+              data.summaryHe ||
+              data.answerHe ||
+              (isNonRagReply ? '' : mappedLocalSources[0]?.quotedSnippetHe || ''),
             keyPointsKa: Array.isArray(data.keyPointsKa) ? data.keyPointsKa : [],
             halachaTakeawayKa: data.halachaTakeawayKa || '',
-            sources: combinedSources.length > 0 ? combinedSources : mappedLocalSources,
+            sources: isNonRagReply
+              ? combinedSources
+              : combinedSources.length > 0
+                ? combinedSources
+                : mappedLocalSources,
             webSources: Array.isArray(data.webSources) ? data.webSources : [],
           });
           setGeminiLoading(false);

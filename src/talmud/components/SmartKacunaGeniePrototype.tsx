@@ -17,6 +17,7 @@ import {
   shouldDismissOnFastFling,
   type KacunaEmbeddedModeDetail,
 } from "../utils/kacunaBridge";
+import { POST_SPEECH_COOLDOWN_MS, isRecentAssistantEcho } from "../../lib/voiceEchoGuard";
 
 type GeniePhase = "hidden" | "opening" | "listening" | "speaking" | "closing";
 
@@ -93,7 +94,7 @@ const CLOSE_FADE_OUT_AT_MS = 3060;
 const ERROR_CLOSE_DELAY_MS = 400;
 const REDUCED_MOTION_CLOSE_DELAY_MS = 180;
 const GREETING_MAX_WAIT_MS = 4500;
-const ECHO_COOLDOWN_MS = 550;
+const ECHO_COOLDOWN_MS = POST_SPEECH_COOLDOWN_MS;
 const MIC_RESTART_DELAY_MS = 350;
 const MAX_MIC_FAST_RETRIES = 4;
 const TAP_MOVEMENT_THRESHOLD_PX = 8;
@@ -259,6 +260,8 @@ export function SmartKacunaGeniePrototype({
   const activeCloseObjectUrlRef = useRef<string | null>(null);
   const micArmedRef = useRef(false);
   const assistantSpeakingRef = useRef(false);
+  const lastSpokenGuardTextRef = useRef("");
+  const lastSpeechEndedAtRef = useRef(0);
   const currentAssistantSpeechRef = useRef("");
   const currentSpeechIsAnswerRef = useRef(true);
   const currentSpeechCompactRef = useRef(true);
@@ -577,8 +580,14 @@ export function SmartKacunaGeniePrototype({
           const isGreetingEcho =
             (normInterim === "გისმენ" || normInterim === "გისმენთ") &&
             now - lastGreetingEndedAtRef.current < 4000;
+          const isTrailingEcho = isRecentAssistantEcho(
+            pendingInterim,
+            lastSpokenGuardTextRef.current || currentAssistantSpeechRef.current,
+            lastSpeechEndedAtRef.current,
+          );
           if (
             !isGreetingEcho &&
+            !isTrailingEcho &&
             !(
               pendingInterim === lastTranscriptRef.current.text &&
               now - lastTranscriptRef.current.at < 1200
@@ -1110,6 +1119,12 @@ export function SmartKacunaGeniePrototype({
         }
       } else {
         const wasSpeaking = assistantSpeakingRef.current;
+        if (wasSpeaking) {
+          lastSpeechEndedAtRef.current = Date.now();
+          if (currentAssistantSpeechRef.current.trim()) {
+            lastSpokenGuardTextRef.current = currentAssistantSpeechRef.current;
+          }
+        }
         if (wasSpeaking && !currentSpeechIsAnswerRef.current) {
           lastGreetingEndedAtRef.current = performance.now();
         }
@@ -1589,9 +1604,7 @@ export function SmartKacunaGeniePrototype({
                   <Mic
                     strokeWidth={1.65}
                     className={
-                      orbsMode && !isCompactCorner
-                        ? "relative h-3.5 w-3.5"
-                        : "relative h-4 w-4"
+                      orbsMode && !isCompactCorner ? "relative h-3.5 w-3.5" : "relative h-4 w-4"
                     }
                   />
                 </>
@@ -1606,10 +1619,7 @@ export function SmartKacunaGeniePrototype({
                 />
               )}
             </button>
-            <span
-              aria-hidden="true"
-              className="h-3.5 w-px bg-white/16 shrink-0"
-            />
+            <span aria-hidden="true" className="h-3.5 w-px bg-white/16 shrink-0" />
             <button
               type="button"
               data-raw-btn="true"

@@ -10,6 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as VoiceAssistantRouteImport } from './routes/voice-assistant'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiTtsRouteImport } from './routes/api/tts'
+import { Route as ApiAiFallbackAskRouteImport } from './routes/api/ai/fallback-ask'
 import { Route as ApiChavrutaAnalyzeContextRouteImport } from './routes/api/chavruta/analyze-context'
 import { Route as ApiChavrutaGenerateVisualRouteImport } from './routes/api/chavruta/generate-visual'
 import { Route as ApiChavrutaLivekitTokenRouteImport } from './routes/api/chavruta/livekit-token'
@@ -43,6 +47,26 @@ import { Route as ApiTorahSourcesRouteImport } from './routes/api/torah/sources'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VoiceAssistantRoute = VoiceAssistantRouteImport.update({
+  id: '/voice-assistant',
+  path: '/voice-assistant',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTtsRoute = ApiTtsRouteImport.update({
+  id: '/api/tts',
+  path: '/api/tts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAiFallbackAskRoute = ApiAiFallbackAskRouteImport.update({
+  id: '/api/ai/fallback-ask',
+  path: '/api/ai/fallback-ask',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiChavrutaAnalyzeContextRoute =
@@ -199,6 +223,10 @@ const ApiTorahSourcesRoute = ApiTorahSourcesRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/voice-assistant': typeof VoiceAssistantRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/tts': typeof ApiTtsRoute
+  '/api/ai/fallback-ask': typeof ApiAiFallbackAskRoute
   '/api/chavruta/analyze-context': typeof ApiChavrutaAnalyzeContextRoute
   '/api/chavruta/generate-visual': typeof ApiChavrutaGenerateVisualRoute
   '/api/chavruta/livekit-token': typeof ApiChavrutaLivekitTokenRoute
@@ -231,6 +259,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/voice-assistant': typeof VoiceAssistantRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/tts': typeof ApiTtsRoute
+  '/api/ai/fallback-ask': typeof ApiAiFallbackAskRoute
   '/api/chavruta/analyze-context': typeof ApiChavrutaAnalyzeContextRoute
   '/api/chavruta/generate-visual': typeof ApiChavrutaGenerateVisualRoute
   '/api/chavruta/livekit-token': typeof ApiChavrutaLivekitTokenRoute
@@ -264,6 +296,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/voice-assistant': typeof VoiceAssistantRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/tts': typeof ApiTtsRoute
+  '/api/ai/fallback-ask': typeof ApiAiFallbackAskRoute
   '/api/chavruta/analyze-context': typeof ApiChavrutaAnalyzeContextRoute
   '/api/chavruta/generate-visual': typeof ApiChavrutaGenerateVisualRoute
   '/api/chavruta/livekit-token': typeof ApiChavrutaLivekitTokenRoute
@@ -298,6 +334,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/voice-assistant'
+    | '/api/health'
+    | '/api/tts'
+    | '/api/ai/fallback-ask'
     | '/api/chavruta/analyze-context'
     | '/api/chavruta/generate-visual'
     | '/api/chavruta/livekit-token'
@@ -330,6 +370,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/voice-assistant'
+    | '/api/health'
+    | '/api/tts'
+    | '/api/ai/fallback-ask'
     | '/api/chavruta/analyze-context'
     | '/api/chavruta/generate-visual'
     | '/api/chavruta/livekit-token'
@@ -362,6 +406,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/voice-assistant'
+    | '/api/health'
+    | '/api/tts'
+    | '/api/ai/fallback-ask'
     | '/api/chavruta/analyze-context'
     | '/api/chavruta/generate-visual'
     | '/api/chavruta/livekit-token'
@@ -395,6 +443,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  VoiceAssistantRoute: typeof VoiceAssistantRoute
+  ApiHealthRoute: typeof ApiHealthRoute
+  ApiTtsRoute: typeof ApiTtsRoute
+  ApiAiFallbackAskRoute: typeof ApiAiFallbackAskRoute
   ApiChavrutaAnalyzeContextRoute: typeof ApiChavrutaAnalyzeContextRoute
   ApiChavrutaGenerateVisualRoute: typeof ApiChavrutaGenerateVisualRoute
   ApiChavrutaLivekitTokenRoute: typeof ApiChavrutaLivekitTokenRoute
@@ -433,6 +485,34 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/voice-assistant': {
+      id: '/voice-assistant'
+      path: '/voice-assistant'
+      fullPath: '/voice-assistant'
+      preLoaderRoute: typeof VoiceAssistantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tts': {
+      id: '/api/tts'
+      path: '/api/tts'
+      fullPath: '/api/tts'
+      preLoaderRoute: typeof ApiTtsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai/fallback-ask': {
+      id: '/api/ai/fallback-ask'
+      path: '/api/ai/fallback-ask'
+      fullPath: '/api/ai/fallback-ask'
+      preLoaderRoute: typeof ApiAiFallbackAskRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/chavruta/analyze-context': {
@@ -643,6 +723,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  VoiceAssistantRoute: VoiceAssistantRoute,
+  ApiHealthRoute: ApiHealthRoute,
+  ApiTtsRoute: ApiTtsRoute,
+  ApiAiFallbackAskRoute: ApiAiFallbackAskRoute,
   ApiChavrutaAnalyzeContextRoute: ApiChavrutaAnalyzeContextRoute,
   ApiChavrutaGenerateVisualRoute: ApiChavrutaGenerateVisualRoute,
   ApiChavrutaLivekitTokenRoute: ApiChavrutaLivekitTokenRoute,

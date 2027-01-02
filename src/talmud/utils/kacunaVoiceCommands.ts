@@ -1,3 +1,5 @@
+import { detectCalendarIntent } from "../../lib/hebrewCalendarHelper";
+
 export type KacunaFollowUpMode =
   "clarify" | "deeper" | "more-sources" | "debate" | "summary" | "correct" | "example" | "compare";
 
@@ -608,6 +610,83 @@ export function doesDiscussionRelateToActiveScreen(params: {
       if (!dafIdNorm || !src.dafId) return true;
       return normalizeText(src.dafId) === dafIdNorm;
     });
+  }
+
+  return false;
+}
+
+const ACTIVE_FOLLOW_UP_MODES = new Set([
+  "clarify",
+  "deeper",
+  "more-sources",
+  "debate",
+  "correct",
+  "example",
+  "compare",
+  "summary",
+]);
+
+/**
+ * Decides whether the currently open page (e.g., Berakhot 29a) should be attached
+ * to an AI request at all. Prevents unrelated queries (dates, calendar, greetings,
+ * general Halakha/knowledge) from silently inheriting the active Daf.
+ */
+export function shouldAttachActiveDafContext(params: {
+  question?: string | undefined;
+  activeDaf?: ActiveScreenDafSummary | null | undefined;
+  followUpMode?: string | undefined;
+  tier?: string | undefined;
+  classifierRelevant?: boolean | undefined;
+}): boolean {
+  const daf = params.activeDaf;
+  if (!daf?.tractateId || !daf?.dafId) return false;
+
+  const rawQ = (params.question || "").trim();
+  if (!rawQ) return false;
+
+  // Never attach active Daf context to calendar, date, time, holiday, or Shabbat-status questions.
+  if (detectCalendarIntent(rawQ, { includeGeneralShabbatTimes: true })) {
+    return false;
+  }
+
+  // Explicit follow-up chips on an ongoing scholarly dialogue keep the page context.
+  const mode = (params.followUpMode || "").trim();
+  if (mode && ACTIVE_FOLLOW_UP_MODES.has(mode)) {
+    return true;
+  }
+
+  const q = normalizeText(rawQ);
+  if (!q) return false;
+
+  if (EXPLICIT_SCREEN_REF_RE.test(q)) {
+    return true;
+  }
+
+  const tractateIdNorm = normalizeText(daf.tractateId || "");
+  const tractateKaNorm = normalizeText(daf.tractateKa || "");
+  const tractateHeNorm = (daf.tractateHe || "").trim();
+  const dafIdNorm = normalizeText(daf.dafId || "");
+  const dafIdKaNorm = dafIdNorm.replace(/a$/, "ა").replace(/b$/, "ბ");
+
+  if (tractateIdNorm && tractateIdNorm.length >= 3 && q.includes(tractateIdNorm)) return true;
+  if (tractateKaNorm && tractateKaNorm.length >= 3) {
+    const stem = tractateKaNorm.slice(0, Math.max(4, tractateKaNorm.length - 1));
+    if (q.includes(stem)) return true;
+  }
+  if (tractateHeNorm && rawQ.includes(tractateHeNorm)) return true;
+  if (dafIdNorm && (q.includes(dafIdNorm) || (dafIdKaNorm && q.includes(dafIdKaNorm)))) {
+    return true;
+  }
+  if (DAF_SECTION_REF_RE.test(q)) {
+    return true;
+  }
+
+  // In Quote / Deep mode, allow active Daf only when the classifier explicitly confirmed relevance.
+  if (
+    (params.tier === "source_lookup" || params.tier === "deep") &&
+    params.classifierRelevant === true
+  ) {
+    return true;
   }
 
   return false;

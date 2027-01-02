@@ -1,3 +1,9 @@
+import {
+  detectCalendarIntent,
+  formatCalendarAnswer,
+  type CalendarIntentKind,
+} from "../../lib/hebrewCalendarHelper";
+
 export type KacunaQueryRoute = "instant-local" | "fast-chat" | "deep-scholar";
 export type KacunaLang = "ka" | "he" | "en";
 
@@ -9,6 +15,9 @@ export type InstantLocalReplyKind =
   | "capabilities"
   | "time"
   | "date"
+  | "hebrew-date"
+  | "shabbat-status"
+  | "holiday-status"
   | "presence"
   | "thanks"
   | "politeness"
@@ -28,6 +37,7 @@ export interface InstantLocalKacunaReply {
   lang: KacunaLang;
   answerKa: string;
   speechKa: string;
+  isCalendar?: boolean | undefined;
 }
 
 const TORAH_OR_DEEP_QUERY_RE =
@@ -185,8 +195,16 @@ function formatLiveDateReply(lang: KacunaLang, now: Date): string {
   return `დღეს არის ${GEORGIAN_WEEKDAYS[wd]}, ${dd} ${GEORGIAN_MONTHS[mm]}, ${yyyy} წელი. კურთხეულ და ნაყოფიერ დღეს გისურვებთ!`;
 }
 
+function mapCalendarKindToReplyKind(kind: CalendarIntentKind): InstantLocalReplyKind {
+  if (kind === "gregorian-date") return "date";
+  return kind;
+}
+
 const REPLY_BANK: Record<
-  Exclude<InstantLocalReplyKind, "time" | "date">,
+  Exclude<
+    InstantLocalReplyKind,
+    "time" | "date" | "hebrew-date" | "shabbat-status" | "holiday-status"
+  >,
   Record<KacunaLang, readonly string[]>
 > = {
   greeting: {
@@ -494,7 +512,10 @@ const REPLY_BANK: Record<
   },
 };
 
-const MATCHERS: ReadonlyArray<{ kind: InstantLocalReplyKind; re: RegExp }> = [
+const MATCHERS: ReadonlyArray<{
+  kind: Exclude<InstantLocalReplyKind, "hebrew-date" | "shabbat-status" | "holiday-status">;
+  re: RegExp;
+}> = [
   {
     kind: "mic-check",
     re: /^(?:აბა\s+)?(?:გესმის\s+ჩემი\s+ხმა|ჩემი\s+ხმა\s+გესმის|გესმის\s+ხმა|ხმა\s+გესმის|გესმის|მისმენ|გამეგონება|ხომ\s+მისმენ|ხომ\s+გესმის|ხომ\s+არ\s+ვიჭედები|მიკროფონი\s+მუშაობს|ტესტ|შემოწმება|can\s+you\s+hear\s+me|do\s+you\s+hear\s+me|are\s+you\s+listening|mic\s+check|testing|test|שומע\s+אותי|אתה\s+שומע|שומע)$/iu,
@@ -583,16 +604,21 @@ const LIGHT_CHAT_HINT_RE =
 /**
  * Returns an immediate 0ms rotating reply in the EXACT language the user spoke
  * (`ka`, `he`, or `en`) for 20+ everyday conversational categories, including live
- * time/date and wholesome jokes. Always returns null for Torah/research queries.
+ * time/date, deterministic Hebrew calendar / Shabbat / holiday status, and wholesome jokes.
+ * Always returns null for Torah/research queries.
  */
 export function getInstantLocalKacunaReply(
   raw: string,
-  opts?: { now?: Date | undefined; fallbackLang?: KacunaLang | undefined },
+  opts?: {
+    now?: Date | undefined;
+    fallbackLang?: KacunaLang | undefined;
+    timezone?: string | undefined;
+  },
 ): InstantLocalKacunaReply | null {
   const norm = normalizeQuickText(raw);
   if (!norm) return null;
   const words = norm.split(" ").filter(Boolean);
-  if (words.length > 8) return null;
+  if (words.length > 12) return null;
 
   const lang = detectKacunaInputLang(raw, opts?.fallbackLang ?? "ka");
   const stripped = stripLeadingVocative(norm);
@@ -601,20 +627,44 @@ export function getInstantLocalKacunaReply(
     return { kind: "presence", lang, answerKa: reply, speechKa: reply };
   }
 
+  const now = opts?.now ?? new Date();
+
+  // Check deterministic Hebrew calendar / date / time / holiday / Shabbat status FIRST (0ms).
+  // `detectCalendarIntent` already excludes Torah/Halakha queries and city-specific Zmanim.
+  const calendarKind = detectCalendarIntent(stripped);
+  if (calendarKind && calendarKind !== "time" && calendarKind !== "gregorian-date") {
+    const cal = formatCalendarAnswer(calendarKind, lang, { now, timezone: opts?.timezone });
+    if (cal) {
+      return {
+        kind: mapCalendarKindToReplyKind(calendarKind),
+        lang,
+        answerKa: cal.answer,
+        speechKa: cal.answer,
+        isCalendar: true,
+      };
+    }
+    return null;
+  }
+
+  if (words.length > 8) return null;
+
   if (TORAH_OR_DEEP_QUERY_RE.test(stripped)) {
     return null;
   }
 
-  const now = opts?.now ?? new Date();
   for (const matcher of MATCHERS) {
     if (matcher.re.test(stripped)) {
       if (matcher.kind === "time") {
         const reply = formatLiveTimeReply(lang, now);
-        return { kind: "time", lang, answerKa: reply, speechKa: reply };
+        return { kind: "time", lang, answerKa: reply, speechKa: reply, isCalendar: true };
       }
       if (matcher.kind === "date") {
-        const reply = formatLiveDateReply(lang, now);
-        return { kind: "date", lang, answerKa: reply, speechKa: reply };
+        const cal = formatCalendarAnswer("gregorian-date", lang, {
+          now,
+          timezone: opts?.timezone,
+        });
+        const reply = cal ? cal.answer : formatLiveDateReply(lang, now);
+        return { kind: "date", lang, answerKa: reply, speechKa: reply, isCalendar: true };
       }
       const reply = pickRotating(`${matcher.kind}:${lang}`, REPLY_BANK[matcher.kind][lang]);
       return { kind: matcher.kind, lang, answerKa: reply, speechKa: reply };

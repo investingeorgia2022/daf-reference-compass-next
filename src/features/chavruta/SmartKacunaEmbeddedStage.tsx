@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Hand } from "lucide-react";
 import {
   isDirectVoiceModeCommand,
-  isInterruptCue,
-  isLikelyEcho,
   isShortKacunaCommand,
 } from "../../talmud/utils/kacunaVoiceCommands";
 import {
@@ -16,13 +14,19 @@ import {
   getInstantLocalKacunaReply,
   isLightConversationalQuery,
 } from "../../talmud/utils/kacunaQuickReply";
+import {
+  BARGE_IN_SETTLE_MS,
+  POST_SPEECH_COOLDOWN_MS,
+  isRecentAssistantEcho,
+} from "../../lib/voiceEchoGuard";
 
 const RABBI_OPEN_WEBP = "/kacuna-v2-open.webp";
 const RABBI_LISTEN_WEBP = "/kacuna-v2-listen.webp";
 const RABBI_SPEAK_WEBP = "/kacuna-v2-speak.webp";
 const RABBI_IDLE_FALLBACK_PNG = "/kacuna-v2-idle.png";
 const OPEN_DURATION_MS = 2800;
-const ECHO_COOLDOWN_MS = 550;
+
+const ECHO_COOLDOWN_MS = POST_SPEECH_COOLDOWN_MS;
 const MIC_RESTART_DELAY_MS = 380;
 
 type EmbeddedPhase = "opening" | "listening" | "speaking";
@@ -114,11 +118,14 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
 
   const openTimerRef = useRef<number | null>(null);
   const restartTimerRef = useRef<number | null>(null);
+  const bargeInTimerRef = useRef<number | null>(null);
   const micRetriesRef = useRef(0);
   const recRef = useRef<SpeechRecLike | null>(null);
   const userMutedRef = useRef(false);
   const assistantSpeakingRef = useRef(false);
   const currentSpeechRef = useRef("");
+  const lastSpokenGuardTextRef = useRef("");
+  const lastSpeechEndedAtRef = useRef(0);
   const lastBargeInRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const lastTranscriptRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const sessionRunningRef = useRef(sessionRunning);
@@ -136,6 +143,10 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
   }, []);
 
   const stopMic = useCallback(() => {
+    if (bargeInTimerRef.current !== null) {
+      window.clearTimeout(bargeInTimerRef.current);
+      bargeInTimerRef.current = null;
+    }
     if (restartTimerRef.current !== null) {
       window.clearTimeout(restartTimerRef.current);
       restartTimerRef.current = null;
@@ -257,17 +268,26 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
           activeRef.current &&
           sessionRunningRef.current &&
           !userMutedRef.current &&
+          !assistantSpeakingRef.current &&
           restartTimerRef.current === null
         ) {
+          const delay =
+            lastSpeechEndedAtRef.current &&
+            Date.now() - lastSpeechEndedAtRef.current < ECHO_COOLDOWN_MS
+              ? ECHO_COOLDOWN_MS
+              : MIC_RESTART_DELAY_MS;
           restartTimerRef.current = window.setTimeout(() => {
             restartTimerRef.current = null;
-            startMic();
-          }, MIC_RESTART_DELAY_MS);
+            if (!assistantSpeakingRef.current) {
+              startMic();
+            }
+          }, delay);
         }
       };
 
       rec.onresult = (event) => {
-        if (recRef.current !== rec || !event.results) return;
+        // Strict half-duplex: ignore all recognition events while assistant is speaking.
+        if (recRef.current !== rec || !event.results || assistantSpeakingRef.current) return;
         const startIdx = typeof event.resultIndex === "number" ? event.resultIndex : 0;
         let interim = "";
         let finalText = "";
@@ -288,38 +308,18 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
         setLiveInterim(finalText ? "" : interim);
 
         const now = performance.now();
-        if (assistantSpeakingRef.current && currentSpeechRef.current.trim().length > 0) {
-          if (isLikelyEcho(candidate, currentSpeechRef.current)) return;
-          const isDirect = isDirectVoiceModeCommand(candidate);
-          const isCue = isInterruptCue(candidate);
-          const shouldFireNow = isDirect || Boolean(finalText) || isCue;
-          if (!shouldFireNow) return;
-          const norm = candidate.toLocaleLowerCase();
-          if (
-            now - lastBargeInRef.current.at < 1500 &&
-            (lastBargeInRef.current.text === norm ||
-              norm.includes(lastBargeInRef.current.text) ||
-              lastBargeInRef.current.text.includes(norm))
-          ) {
-            return;
-          }
-          lastBargeInRef.current = { text: norm, at: now };
-          assistantSpeakingRef.current = false;
-          setIsSpeaking(false);
+        if (!finalText || !isMeaningfulEmbeddedQuery(finalText)) return;
+        // Duplicate / trailing echo guard within 2s of TTS completion.
+        if (
+          isRecentAssistantEcho(
+            finalText,
+            lastSpokenGuardTextRef.current || currentSpeechRef.current,
+            lastSpeechEndedAtRef.current,
+          )
+        ) {
           setLiveInterim("");
-          window.dispatchEvent(
-            new CustomEvent("talmud-kacuna-barge-in", {
-              detail: {
-                text: isDirect || Boolean(finalText) ? candidate : "",
-                isFinal: isDirect || Boolean(finalText),
-                origin: "chavruta",
-              },
-            }),
-          );
           return;
         }
-
-        if (!finalText || !isMeaningfulEmbeddedQuery(finalText)) return;
         const normFinal = finalText.toLocaleLowerCase();
         if (
           (finalText === lastTranscriptRef.current.text &&
@@ -377,32 +377,41 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
     if (!active || typeof window === "undefined") return;
 
     const handleCurrentSpeech = (event: Event) => {
-      currentSpeechRef.current = String(
-        (event as CustomEvent<{ text?: string }>).detail?.text || "",
-      );
+      const nextSpeech = String((event as CustomEvent<{ text?: string }>).detail?.text || "");
+      currentSpeechRef.current = nextSpeech;
+      if (nextSpeech.trim()) {
+        lastSpokenGuardTextRef.current = nextSpeech;
+      }
     };
 
     const handleSpeakingState = (event: Event) => {
       const speaking = Boolean((event as CustomEvent<{ speaking?: boolean }>).detail?.speaking);
+      const wasSpeaking = assistantSpeakingRef.current;
       assistantSpeakingRef.current = speaking;
       setIsSpeaking(speaking);
       if (speaking) {
         setPhase("speaking");
-        if (
-          sessionRunningRef.current &&
-          !userMutedRef.current &&
-          currentSpeechRef.current.trim().length > 0 &&
-          !recRef.current
-        ) {
-          startMic();
+        // Strict half-duplex: abort mic immediately when assistant starts speaking.
+        if (restartTimerRef.current !== null) {
+          window.clearTimeout(restartTimerRef.current);
+          restartTimerRef.current = null;
         }
+        stopMic();
       } else {
+        if (wasSpeaking) {
+          lastSpeechEndedAtRef.current = Date.now();
+          if (currentSpeechRef.current.trim()) {
+            lastSpokenGuardTextRef.current = currentSpeechRef.current;
+          }
+        }
         setPhase((p) => (p === "speaking" ? "listening" : p));
         if (sessionRunningRef.current && !userMutedRef.current && !recRef.current) {
           if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
           restartTimerRef.current = window.setTimeout(() => {
             restartTimerRef.current = null;
-            startMic();
+            if (!assistantSpeakingRef.current) {
+              startMic();
+            }
           }, ECHO_COOLDOWN_MS);
         }
       }
@@ -413,9 +422,27 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
       if (recRef.current) {
         userMutedRef.current = true;
         stopMic();
+      } else if (assistantSpeakingRef.current) {
+        userMutedRef.current = false;
+        assistantSpeakingRef.current = false;
+        setIsSpeaking(false);
+        window.dispatchEvent(new CustomEvent("talmud-kacuna-stop-audio"));
+        if (restartTimerRef.current !== null) {
+          window.clearTimeout(restartTimerRef.current);
+          restartTimerRef.current = null;
+        }
+        if (bargeInTimerRef.current !== null) {
+          window.clearTimeout(bargeInTimerRef.current);
+        }
+        bargeInTimerRef.current = window.setTimeout(() => {
+          bargeInTimerRef.current = null;
+          if (!userMutedRef.current && sessionRunningRef.current && !assistantSpeakingRef.current) {
+            startMic();
+          }
+        }, BARGE_IN_SETTLE_MS);
       } else {
         userMutedRef.current = false;
-        startMic({ interruptSpeech: assistantSpeakingRef.current });
+        startMic();
       }
     };
 
@@ -544,7 +571,24 @@ export const SmartKacunaEmbeddedStage: React.FC<SmartKacunaEmbeddedStageProps> =
                 detail: { text: "", isFinal: false, origin: "chavruta" },
               }),
             );
-            startMic({ interruptSpeech: true });
+            window.dispatchEvent(new CustomEvent("talmud-kacuna-stop-audio"));
+            if (restartTimerRef.current !== null) {
+              window.clearTimeout(restartTimerRef.current);
+              restartTimerRef.current = null;
+            }
+            if (bargeInTimerRef.current !== null) {
+              window.clearTimeout(bargeInTimerRef.current);
+            }
+            bargeInTimerRef.current = window.setTimeout(() => {
+              bargeInTimerRef.current = null;
+              if (
+                !userMutedRef.current &&
+                sessionRunningRef.current &&
+                !assistantSpeakingRef.current
+              ) {
+                startMic();
+              }
+            }, BARGE_IN_SETTLE_MS);
           }}
           aria-label="საუბარში ჩაჭრა"
           className="absolute bottom-3 left-1/2 -translate-x-1/2 flex h-10 items-center gap-1.5 rounded-full border border-amber-300/75 bg-amber-600/95 px-4 text-xs font-bold text-white shadow-lg cursor-pointer hover:bg-amber-500"

@@ -6,10 +6,8 @@ import {
   fetchOnlineBookSources,
   sanitizeUserLocation,
 } from "@/server/universalScholarTools";
-import {
-  classifyKacunaQuery,
-  getInstantLocalKacunaReply,
-} from "@/talmud/utils/kacunaQuickReply";
+import { classifyKacunaQuery, getInstantLocalKacunaReply } from "@/talmud/utils/kacunaQuickReply";
+import { shouldAttachActiveDafContext } from "@/talmud/utils/kacunaVoiceCommands";
 
 const FAST_CHAT_SYSTEM =
   "შენ ხარ ჭკვიანი კაცუნა — თბილი, ბუნებრივი და სწრაფი ქართული ხმოვანი მოსაუბრე. " +
@@ -217,10 +215,14 @@ export const Route = createFileRoute("/api/talmud/ask-gemini")({
         });
 
         if (queryRoute === "instant-local") {
-          const instant = getInstantLocalKacunaReply(question);
+          const instant = getInstantLocalKacunaReply(question, {
+            timezone: userLocation?.timezone,
+          });
           if (instant) {
             return {
-              topicKind: "general",
+              topicKind: instant.isCalendar ? "calendar" : "general",
+              needsRag: false,
+              searchPhase: instant.isCalendar ? "calendar" : "fast-chat",
               relatesToActiveScreen: false,
               interruptionAckKa: "",
               answerKa: instant.answerKa,
@@ -255,9 +257,12 @@ export const Route = createFileRoute("/api/talmud/ask-gemini")({
           );
           return {
             topicKind: "general",
+            needsRag: false,
+            searchPhase: "fast-chat",
             relatesToActiveScreen: false,
             interruptionAckKa: "",
-            answerKa: str(fastData["answerKa"], 600).trim() || "დიახ, გისმენთ! რით შემიძლია დაგეხმაროთ?",
+            answerKa:
+              str(fastData["answerKa"], 600).trim() || "დიახ, გისმენთ! რით შემიძლია დაგეხმაროთ?",
             summaryHe: "",
             sugyaAnalysisKa: "",
             geonimKa: "",
@@ -278,7 +283,13 @@ export const Route = createFileRoute("/api/talmud/ask-gemini")({
           fetchOnlineBookSources(question),
         ]);
 
-        const activeDaf = sanitizeActiveDaf(b.activeDaf);
+        const rawActiveDaf = sanitizeActiveDaf(b.activeDaf);
+        const attachActiveDaf = shouldAttachActiveDafContext({
+          question,
+          activeDaf: rawActiveDaf,
+          followUpMode,
+        });
+        const activeDaf = attachActiveDaf ? rawActiveDaf : undefined;
         const payload = {
           question,
           scope: str(b.scope, 40) || "all",
@@ -343,6 +354,9 @@ export const Route = createFileRoute("/api/talmud/ask-gemini")({
 
         return {
           ...data,
+          needsRag: useWebSearch || onlineBooks.length > 0 || Boolean(liveZmanim),
+          searchPhase: "rag-search",
+          activeDafAttached: attachActiveDaf,
           zmanimData: liveZmanim ?? undefined,
           webSources: mergedWebSources.slice(0, 10),
         };

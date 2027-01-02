@@ -105,7 +105,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
     expect(screen.getByRole("img").getAttribute("src")).toBe("/kacuna-v2-speak.webp");
     expect(MockSpeechRecognition.instances).toHaveLength(0);
 
-    // Speech finishes -> back to listen WebP, mic arms strictly after 550ms echo cooldown
+    // Speech finishes -> back to listen WebP, mic arms strictly after 700ms echo cooldown
     act(() => {
       window.dispatchEvent(
         new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
@@ -115,7 +115,12 @@ describe("SmartKacunaGeniePrototype v2", () => {
     expect(MockSpeechRecognition.instances).toHaveLength(0);
 
     act(() => {
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(650);
+    });
+    expect(MockSpeechRecognition.instances).toHaveLength(0);
+
+    act(() => {
+      vi.advanceTimersByTime(100);
     });
     expect(MockSpeechRecognition.instances).toHaveLength(1);
 
@@ -164,7 +169,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
       window.dispatchEvent(
         new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
       );
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(750);
     });
 
     const rec = MockSpeechRecognition.instances[0];
@@ -274,7 +279,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
       window.dispatchEvent(
         new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
       );
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(750);
     });
 
     const firstRec = MockSpeechRecognition.instances[0];
@@ -329,7 +334,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
       window.dispatchEvent(
         new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
       );
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(750);
     });
 
     const rec = MockSpeechRecognition.instances[0];
@@ -496,7 +501,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
       window.dispatchEvent(
         new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
       );
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(750);
     });
     const recAfterPrompt = MockSpeechRecognition.instances[0];
     expect(recAfterPrompt).toBeDefined();
@@ -602,7 +607,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
       window.dispatchEvent(
         new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
       );
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(750);
     });
 
     const rec = MockSpeechRecognition.instances[0];
@@ -692,7 +697,7 @@ describe("SmartKacunaGeniePrototype v2", () => {
           detail: { speaking: false, isAnswer: false, compactOnSpeak: false },
         }),
       );
-      vi.advanceTimersByTime(650);
+      vi.advanceTimersByTime(750);
     });
     expect(MockSpeechRecognition.instances).toHaveLength(1);
 
