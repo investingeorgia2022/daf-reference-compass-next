@@ -554,6 +554,9 @@ export interface ActiveScreenDafSummary {
 const EXPLICIT_SCREEN_REF_RE =
   /(ამ\s+დაფ|ეს\s+დაფ|ამ\s+გემარ|ეს\s+გემარ|ამ\s+მიშნ|ეს\s+მიშნ|ამ\s+რაშ|ამ\s+თოსაფოთ|ამ\s+სუგი|ეს\s+სუგი|ამ\s+გვერდ|ეს\s+გვერდ|გახსნილ\s+დაფ|გახსნილ\s+გვერდ|ეკრანზე|აქ\s+რა\s+წერია|აქ\s+რას|this\s+daf|this\s+page|open\s+daf|open\s+page|on\s+screen|בדף\s+הזה|כאן\s+בדף|בעמוד\s+הזה)/iu;
 
+const CURRENT_PAGE_DEICTIC_RE =
+  /(?:^|[^\p{L}])(?:this|here|current|open|above|below|ამ|ეს|აქ|მიმდინარე|გახსნილ|הזה|הזאת|כאן|נוכחי|פתוח)(?:$|[^\p{L}])/iu;
+
 const DAF_SECTION_REF_RE =
   /(?:^|[^\p{L}])(?:რაშ\p{L}*|თოსაფოთ\p{L}*|მიშნ\p{L}*|გემარ\p{L}*|დაფ\p{L}*|სუგი\p{L}*|rashi|tosafot|mishnah|gemara|sugya|רש["״׳']י|תוספות|משנה|גמרא|דף|סוגיא)/iu;
 
@@ -598,7 +601,7 @@ export function doesDiscussionRelateToActiveScreen(params: {
     if (dafIdNorm && (q.includes(dafIdNorm) || (dafIdKaNorm && q.includes(dafIdKaNorm)))) {
       return true;
     }
-    if (DAF_SECTION_REF_RE.test(q)) {
+    if (DAF_SECTION_REF_RE.test(q) && CURRENT_PAGE_DEICTIC_RE.test(q)) {
       return true;
     }
   }
@@ -635,6 +638,7 @@ export function shouldAttachActiveDafContext(params: {
   question?: string | undefined;
   activeDaf?: ActiveScreenDafSummary | null | undefined;
   followUpMode?: string | undefined;
+  previousTurnDafScoped?: boolean | undefined;
   tier?: string | undefined;
   classifierRelevant?: boolean | undefined;
 }): boolean {
@@ -649,9 +653,9 @@ export function shouldAttachActiveDafContext(params: {
     return false;
   }
 
-  // Explicit follow-up chips on an ongoing scholarly dialogue keep the page context.
+  // Follow-up chips keep active Daf context only when the previous turn was actually Daf-scoped.
   const mode = (params.followUpMode || "").trim();
-  if (mode && ACTIVE_FOLLOW_UP_MODES.has(mode)) {
+  if (mode && ACTIVE_FOLLOW_UP_MODES.has(mode) && params.previousTurnDafScoped === true) {
     return true;
   }
 
@@ -677,7 +681,7 @@ export function shouldAttachActiveDafContext(params: {
   if (dafIdNorm && (q.includes(dafIdNorm) || (dafIdKaNorm && q.includes(dafIdKaNorm)))) {
     return true;
   }
-  if (DAF_SECTION_REF_RE.test(q)) {
+  if (DAF_SECTION_REF_RE.test(q) && CURRENT_PAGE_DEICTIC_RE.test(q)) {
     return true;
   }
 

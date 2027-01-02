@@ -138,10 +138,39 @@ describe("Hebrew Calendar Guard & Active Daf Context Scoping", () => {
       }),
     ).toBe(false);
 
+    // Bare section keywords without current-page cues MUST NOT attach the open Daf.
+    expect(
+      shouldAttachActiveDafContext({
+        question: "What does Rashi say about Shabbat?",
+        activeDaf,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAttachActiveDafContext({
+        question: "რას ამბობს მიშნა სიკეთეზე?",
+        activeDaf,
+      }),
+    ).toBe(false);
+    // Follow-up mode after a non-Daf turn MUST NOT inherit the open Daf.
+    expect(
+      shouldAttachActiveDafContext({
+        question: "ჩაუღრმავდი ამ საკითხს",
+        activeDaf,
+        followUpMode: "deeper",
+        previousTurnDafScoped: false,
+      }),
+    ).toBe(false);
+
     // Explicit references to the current page/tractate/daf/commentary MUST attach activeDaf.
     expect(
       shouldAttachActiveDafContext({
         question: "ამ დაფზე რას ამბობს რაში?",
+        activeDaf,
+      }),
+    ).toBe(true);
+    expect(
+      shouldAttachActiveDafContext({
+        question: "What does Rashi say here?",
         activeDaf,
       }),
     ).toBe(true);
@@ -162,6 +191,7 @@ describe("Hebrew Calendar Guard & Active Daf Context Scoping", () => {
         question: "ჩაუღრმავდი ამ საკითხს",
         activeDaf,
         followUpMode: "deeper",
+        previousTurnDafScoped: true,
       }),
     ).toBe(true);
     expect(

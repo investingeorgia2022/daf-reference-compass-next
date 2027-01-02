@@ -1,14 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Mic, MicOff, X } from "lucide-react";
-import {
-  isDirectVoiceModeCommand,
-  isInterruptCue,
-  isLikelyEcho,
-  isShortKacunaCommand,
-} from "../utils/kacunaVoiceCommands";
+import { isShortKacunaCommand } from "../utils/kacunaVoiceCommands";
 import {
   COMPACT_KACUNA_SCALE,
+  KACUNA_ANALYSIS_ERROR_EVENT,
+  KACUNA_ANALYSIS_RESULT_EVENT,
   KACUNA_ANALYSIS_START_EVENT,
   KACUNA_EMBEDDED_MODE_EVENT,
   KACUNA_ENSURE_OPEN_EVENT,
@@ -17,7 +14,11 @@ import {
   shouldDismissOnFastFling,
   type KacunaEmbeddedModeDetail,
 } from "../utils/kacunaBridge";
-import { POST_SPEECH_COOLDOWN_MS, isRecentAssistantEcho } from "../../lib/voiceEchoGuard";
+import {
+  BARGE_IN_SETTLE_MS,
+  POST_SPEECH_COOLDOWN_MS,
+  isRecentAssistantEcho,
+} from "../../lib/voiceEchoGuard";
 
 type GeniePhase = "hidden" | "opening" | "listening" | "speaking" | "closing";
 
@@ -247,6 +248,7 @@ export function SmartKacunaGeniePrototype({
   const closeFadeOutTimerRef = useRef<number | null>(null);
   const greetingWaitTimerRef = useRef<number | null>(null);
   const echoCooldownTimerRef = useRef<number | null>(null);
+  const bargeInTimerRef = useRef<number | null>(null);
   const micRestartTimerRef = useRef<number | null>(null);
   const fatalMicErrorRef = useRef(false);
   const fastMicRetriesRef = useRef(0);
@@ -260,6 +262,8 @@ export function SmartKacunaGeniePrototype({
   const activeCloseObjectUrlRef = useRef<string | null>(null);
   const micArmedRef = useRef(false);
   const assistantSpeakingRef = useRef(false);
+  const assistantThinkingRef = useRef(false);
+  const postSpeechCooldownUntilRef = useRef(0);
   const lastSpokenGuardTextRef = useRef("");
   const lastSpeechEndedAtRef = useRef(0);
   const currentAssistantSpeechRef = useRef("");
@@ -382,6 +386,10 @@ export function SmartKacunaGeniePrototype({
       window.clearTimeout(echoCooldownTimerRef.current);
       echoCooldownTimerRef.current = null;
     }
+    if (bargeInTimerRef.current !== null) {
+      window.clearTimeout(bargeInTimerRef.current);
+      bargeInTimerRef.current = null;
+    }
     if (micRestartTimerRef.current !== null) {
       window.clearTimeout(micRestartTimerRef.current);
       micRestartTimerRef.current = null;
@@ -460,6 +468,8 @@ export function SmartKacunaGeniePrototype({
     clearTimers();
     micArmedRef.current = false;
     assistantSpeakingRef.current = false;
+    assistantThinkingRef.current = false;
+    postSpeechCooldownUntilRef.current = 0;
     userMutedMicRef.current = false;
     stopVoiceListening();
     emitLiveTranscript("", true);
@@ -517,11 +527,23 @@ export function SmartKacunaGeniePrototype({
           window.clearTimeout(echoCooldownTimerRef.current);
           echoCooldownTimerRef.current = null;
         }
+        if (bargeInTimerRef.current !== null) {
+          window.clearTimeout(bargeInTimerRef.current);
+          bargeInTimerRef.current = null;
+        }
+        postSpeechCooldownUntilRef.current = 0;
         fatalMicErrorRef.current = false;
         fastMicRetriesRef.current = 0;
         assistantSpeakingRef.current = false;
+        assistantThinkingRef.current = false;
         userMutedMicRef.current = false;
         window.dispatchEvent(new CustomEvent("talmud-kacuna-stop-audio"));
+      } else if (
+        assistantSpeakingRef.current ||
+        assistantThinkingRef.current ||
+        Date.now() < postSpeechCooldownUntilRef.current
+      ) {
+        return;
       }
       if (micRestartTimerRef.current !== null) {
         window.clearTimeout(micRestartTimerRef.current);
@@ -622,20 +644,26 @@ export function SmartKacunaGeniePrototype({
           if (micRestartTimerRef.current !== null) {
             window.clearTimeout(micRestartTimerRef.current);
           }
-          micRestartTimerRef.current = window.setTimeout(() => {
-            micRestartTimerRef.current = null;
-            if (
-              phaseRef.current !== "hidden" &&
-              phaseRef.current !== "closing" &&
-              micArmedRef.current &&
-              !assistantSpeakingRef.current &&
-              !userMutedMicRef.current &&
-              !fatalMicErrorRef.current &&
-              !recognitionRef.current
-            ) {
-              startVoiceListening();
-            }
-          }, MIC_RESTART_DELAY_MS);
+          micRestartTimerRef.current = window.setTimeout(
+            () => {
+              micRestartTimerRef.current = null;
+              if (
+                phaseRef.current !== "hidden" &&
+                phaseRef.current !== "closing" &&
+                micArmedRef.current &&
+                !assistantSpeakingRef.current &&
+                !assistantThinkingRef.current &&
+                !userMutedMicRef.current &&
+                !fatalMicErrorRef.current &&
+                !recognitionRef.current
+              ) {
+                startVoiceListening();
+              }
+            },
+            Date.now() < postSpeechCooldownUntilRef.current
+              ? POST_SPEECH_COOLDOWN_MS
+              : MIC_RESTART_DELAY_MS,
+          );
         }
       };
 
@@ -661,7 +689,15 @@ export function SmartKacunaGeniePrototype({
       };
 
       recognition.onresult = (event: SpeechRecognitionEventLike) => {
-        if (!micArmedRef.current) return;
+        // Strict half-duplex: ignore all recognition events while speaking, thinking, or cooling down.
+        if (
+          !micArmedRef.current ||
+          assistantSpeakingRef.current ||
+          assistantThinkingRef.current ||
+          Date.now() < postSpeechCooldownUntilRef.current
+        ) {
+          return;
+        }
         const results = event.results;
         if (!results || results.length === 0) return;
 
@@ -687,56 +723,6 @@ export function SmartKacunaGeniePrototype({
             const alt = result[j]?.transcript;
             if (alt) alternatives.push(String(alt).toLocaleLowerCase());
           }
-        }
-
-        // Barge-in mode: while the assistant is speaking, only distinct user speech (never speaker echo)
-        // triggers an immediate mid-sentence interruption. Direct voice mode commands ("დააზუსტე",
-        // "შევეკამათოთ", "გააგრძელე", "გაიმეორე", etc.) fire instantly on interim recognition.
-        if (assistantSpeakingRef.current) {
-          const candidate = (primaryTranscript || interimTranscript).trim();
-          if (!candidate) return;
-          if (isLikelyEcho(candidate, currentAssistantSpeechRef.current)) return;
-
-          const isDirectModeCmd = isDirectVoiceModeCommand(candidate);
-          const shouldBargeIn =
-            isDirectModeCmd ||
-            isInterruptCue(candidate) ||
-            (Boolean(primaryTranscript) && isMeaningfulVoiceQuery(primaryTranscript)) ||
-            candidate.split(/\s+/).filter((w) => w.length >= 2).length >= 2;
-
-          if (!shouldBargeIn) return;
-
-          const now = performance.now();
-          const normCandidate = candidate.toLocaleLowerCase();
-          if (
-            now - lastBargeInRef.current.at < 1500 &&
-            (lastBargeInRef.current.text === normCandidate ||
-              normCandidate.includes(lastBargeInRef.current.text) ||
-              lastBargeInRef.current.text.includes(normCandidate))
-          ) {
-            return;
-          }
-
-          const shouldExecuteImmediately = Boolean(primaryTranscript) || isDirectModeCmd;
-          lastBargeInRef.current = { text: normCandidate, at: now };
-          assistantSpeakingRef.current = false;
-          setIsAssistantSpeaking(false);
-          emitLiveTranscript(shouldExecuteImmediately ? "" : candidate, shouldExecuteImmediately);
-          if (shouldExecuteImmediately) {
-            lastTranscriptRef.current = { text: candidate, at: now };
-          }
-          window.dispatchEvent(
-            new CustomEvent("talmud-kacuna-barge-in", {
-              detail: {
-                text: shouldExecuteImmediately ? candidate : "",
-                isFinal: shouldExecuteImmediately,
-              },
-            }),
-          );
-          if (HIDE_WORDS.some((word) => normCandidate.includes(word))) {
-            hideGenie();
-          }
-          return;
         }
 
         if (interimTranscript && !primaryTranscript) {
@@ -765,6 +751,16 @@ export function SmartKacunaGeniePrototype({
           if (
             (normPrimary === "გისმენ" || normPrimary === "გისმენთ") &&
             now - lastGreetingEndedAtRef.current < 4000
+          ) {
+            return;
+          }
+          // Duplicate / trailing echo guard within 2s of TTS completion.
+          if (
+            isRecentAssistantEcho(
+              primaryTranscript,
+              lastSpokenGuardTextRef.current || currentAssistantSpeechRef.current,
+              lastSpeechEndedAtRef.current,
+            )
           ) {
             return;
           }
@@ -977,6 +973,17 @@ export function SmartKacunaGeniePrototype({
 
     const handleAnalysisStart = (event: Event) => {
       if (embeddedActiveRef.current) return;
+      assistantThinkingRef.current = true;
+      if (echoCooldownTimerRef.current !== null) {
+        window.clearTimeout(echoCooldownTimerRef.current);
+        echoCooldownTimerRef.current = null;
+      }
+      if (bargeInTimerRef.current !== null) {
+        window.clearTimeout(bargeInTimerRef.current);
+        bargeInTimerRef.current = null;
+      }
+      micArmedRef.current = false;
+      stopVoiceListening();
       const detail = (event as CustomEvent<{ discussingScreen?: boolean }>).detail;
       // Only glide to top-right corner when actively discussing text open on screen.
       if (
@@ -985,6 +992,24 @@ export function SmartKacunaGeniePrototype({
         phaseRef.current !== "closing"
       ) {
         enterCompactCorner();
+      }
+    };
+
+    const handleAnalysisResult = () => {
+      assistantThinkingRef.current = false;
+    };
+
+    const handleAnalysisError = () => {
+      assistantThinkingRef.current = false;
+      if (
+        phaseRef.current !== "hidden" &&
+        phaseRef.current !== "closing" &&
+        !assistantSpeakingRef.current &&
+        !userMutedMicRef.current &&
+        !fatalMicErrorRef.current &&
+        !recognitionRef.current
+      ) {
+        armMicAfterCooldown(ECHO_COOLDOWN_MS);
       }
     };
 
@@ -1098,29 +1123,28 @@ export function SmartKacunaGeniePrototype({
         ) {
           expandFromCompact();
         }
-        // Keep microphone armed with echo-guard only during real answers; disarm during greetings
-        // so the assistant never hears its own "გისმენთ" prompt and loops.
-        if (
-          phaseRef.current !== "hidden" &&
-          phaseRef.current !== "closing" &&
-          !userMutedMicRef.current &&
-          !fatalMicErrorRef.current
-        ) {
-          if (hasSpokenBody && isAnswerSpeech && !recognitionRef.current) {
-            startVoiceListening();
-          } else if (!hasSpokenBody || !isAnswerSpeech) {
-            micArmedRef.current = false;
-            stopVoiceListening();
-          }
+        // Strict half-duplex: abort mic unconditionally whenever assistant is speaking.
+        assistantThinkingRef.current = false;
+        if (echoCooldownTimerRef.current !== null) {
+          window.clearTimeout(echoCooldownTimerRef.current);
+          echoCooldownTimerRef.current = null;
         }
+        if (bargeInTimerRef.current !== null) {
+          window.clearTimeout(bargeInTimerRef.current);
+          bargeInTimerRef.current = null;
+        }
+        micArmedRef.current = false;
+        stopVoiceListening();
         if (phaseRef.current === "listening") {
           phaseRef.current = "speaking";
           setPhase("speaking");
         }
       } else {
         const wasSpeaking = assistantSpeakingRef.current;
+        assistantThinkingRef.current = false;
         if (wasSpeaking) {
           lastSpeechEndedAtRef.current = Date.now();
+          postSpeechCooldownUntilRef.current = Date.now() + POST_SPEECH_COOLDOWN_MS;
           if (currentAssistantSpeechRef.current.trim()) {
             lastSpokenGuardTextRef.current = currentAssistantSpeechRef.current;
           }
@@ -1166,6 +1190,8 @@ export function SmartKacunaGeniePrototype({
     window.addEventListener("talmud-toggle-kacuna", handleToggle);
     window.addEventListener(KACUNA_ENSURE_OPEN_EVENT, handleEnsureOpen);
     window.addEventListener(KACUNA_ANALYSIS_START_EVENT, handleAnalysisStart);
+    window.addEventListener(KACUNA_ANALYSIS_RESULT_EVENT, handleAnalysisResult);
+    window.addEventListener(KACUNA_ANALYSIS_ERROR_EVENT, handleAnalysisError);
     window.addEventListener(KACUNA_EMBEDDED_MODE_EVENT, handleEmbeddedMode);
     window.addEventListener("talmud-kacuna-hide", handleHide);
     window.addEventListener("talmud-kacuna-current-speech", handleCurrentSpeech);
@@ -1178,6 +1204,8 @@ export function SmartKacunaGeniePrototype({
       window.removeEventListener("talmud-toggle-kacuna", handleToggle);
       window.removeEventListener(KACUNA_ENSURE_OPEN_EVENT, handleEnsureOpen);
       window.removeEventListener(KACUNA_ANALYSIS_START_EVENT, handleAnalysisStart);
+      window.removeEventListener(KACUNA_ANALYSIS_RESULT_EVENT, handleAnalysisResult);
+      window.removeEventListener(KACUNA_ANALYSIS_ERROR_EVENT, handleAnalysisError);
       window.removeEventListener(KACUNA_EMBEDDED_MODE_EVENT, handleEmbeddedMode);
       window.removeEventListener("talmud-kacuna-hide", handleHide);
       window.removeEventListener("talmud-kacuna-current-speech", handleCurrentSpeech);
@@ -1331,8 +1359,35 @@ export function SmartKacunaGeniePrototype({
   const handleMicButtonClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     if (phaseRef.current === "closing" || phaseRef.current === "hidden") return;
+    if (echoCooldownTimerRef.current !== null) {
+      window.clearTimeout(echoCooldownTimerRef.current);
+      echoCooldownTimerRef.current = null;
+    }
+    postSpeechCooldownUntilRef.current = 0;
+    // Manual barge-in safety: stop active TTS cleanly, wait 150ms, then start listening.
     if (assistantSpeakingRef.current || greetingWaitTimerRef.current !== null) {
-      startVoiceListening({ interruptSpeech: true });
+      if (greetingWaitTimerRef.current !== null) {
+        window.clearTimeout(greetingWaitTimerRef.current);
+        greetingWaitTimerRef.current = null;
+      }
+      assistantSpeakingRef.current = false;
+      assistantThinkingRef.current = false;
+      userMutedMicRef.current = false;
+      window.dispatchEvent(new CustomEvent("talmud-kacuna-stop-audio"));
+      if (bargeInTimerRef.current !== null) {
+        window.clearTimeout(bargeInTimerRef.current);
+      }
+      bargeInTimerRef.current = window.setTimeout(() => {
+        bargeInTimerRef.current = null;
+        if (
+          phaseRef.current !== "hidden" &&
+          phaseRef.current !== "closing" &&
+          !userMutedMicRef.current &&
+          !assistantSpeakingRef.current
+        ) {
+          startVoiceListening({ interruptSpeech: true });
+        }
+      }, BARGE_IN_SETTLE_MS);
       return;
     }
     if (listeningRef.current) {

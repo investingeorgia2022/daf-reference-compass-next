@@ -710,6 +710,7 @@ interface KacunaGeminiSearchResult {
   question: string;
   topicKind?: string;
   needsRag?: boolean;
+  activeDafAttached?: boolean;
   searchPhase?: 'calendar' | 'fast-chat' | 'rag-search';
   interruptionAckKa?: string;
   answerKa: string;
@@ -1679,6 +1680,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
   const genieSessionActiveRef = useRef<boolean>(true);
   const activeDafContextRef = useRef(activeDafContext);
   activeDafContextRef.current = activeDafContext;
+  const lastTurnDafScopedRef = useRef<boolean>(false);
   isThinkingRef.current = kacunaSearchLoading;
 
   const abortVoiceRecognitionNow = () => {
@@ -2945,6 +2947,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
 
   const handleResetConversationHistory = () => {
     kacunaHistoryRef.current = [];
+    lastTurnDafScopedRef.current = false;
     lastChunksRef.current = [];
     lastChunkIndexRef.current = 0;
     lastFullSpeechRef.current = '';
@@ -3208,6 +3211,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       question: cleanQ,
       activeDaf: activeDafContextRef.current,
       followUpMode: options?.followUpMode,
+      previousTurnDafScoped: lastTurnDafScopedRef.current,
     });
 
     try {
@@ -3221,6 +3225,7 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
           history: historySnapshot,
           activeDaf: shouldAttachDaf ? activeDafContextRef.current : undefined,
           followUpMode: options?.followUpMode,
+          previousTurnDafScoped: lastTurnDafScopedRef.current,
           interruptionContext: interruptionContext || undefined,
           userLocation: browserTimezone ? { timezone: browserTimezone } : undefined,
         }),
@@ -3256,6 +3261,8 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
           question: cleanQ,
           topicKind: typeof data.topicKind === 'string' ? data.topicKind : undefined,
           needsRag: typeof data.needsRag === 'boolean' ? data.needsRag : mappedSources.length > 0,
+          activeDafAttached:
+            typeof data.activeDafAttached === 'boolean' ? data.activeDafAttached : shouldAttachDaf,
           searchPhase:
             data.searchPhase === 'calendar' ||
             data.searchPhase === 'fast-chat' ||
@@ -3336,9 +3343,10 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         window.dispatchEvent(
           new CustomEvent(KACUNA_ANALYSIS_RESULT_EVENT, { detail: broadcastPayload })
         );
+        lastTurnDafScopedRef.current = Boolean(builtResult.activeDafAttached);
         const shouldCompactOnSpeak = doesDiscussionRelateToActiveScreen({
           isGlobeOpen: isGlobeOpenRef.current,
-          activeDaf: activeDafContextRef.current,
+          activeDaf: builtResult.activeDafAttached ? activeDafContextRef.current : undefined,
           question: cleanQ,
           modelRelatesToActiveScreen:
             typeof data.relatesToActiveScreen === 'boolean'
@@ -5405,10 +5413,13 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
                         {kacunaMessage || 'რას ვსწავლობთ ახლა? დამისვით შეკითხვა ან მოძებნეთ წყარო.'}
                       </p>
                     </div>
-                    {activeDafContext && (
+                    {((activeDafContext && kacunaSearchResult?.activeDafAttached) ||
+                      historyCount > 0) && (
                       <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-[#24160E]/85 px-2.5 py-1 text-[10.5px] font-bold text-amber-200">
                         <span className="truncate">
-                          მიმდინარე დაფი: {activeDafContext.tractateKa} {activeDafContext.dafId}
+                          {activeDafContext && kacunaSearchResult?.activeDafAttached
+                            ? `მიმდინარე დაფი: ${activeDafContext.tractateKa} ${activeDafContext.dafId}`
+                            : 'საუბარი აქტიურია'}
                         </span>
                         {historyCount > 0 && (
                           <button

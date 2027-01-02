@@ -374,9 +374,11 @@ describe("SmartKacunaGeniePrototype v2", () => {
     window.removeEventListener("talmud-kacuna-mic-status", onMicStatus);
   });
 
-  it("supports mid-speech barge-in while ignoring the assistant's own speaker echo", () => {
+  it("enforces strict half-duplex during speaking and aborts recognition instead of mid-speech voice barge-in", () => {
     const onBargeIn = vi.fn();
+    const onVoiceCommand = vi.fn();
     window.addEventListener("talmud-kacuna-barge-in", onBargeIn);
+    window.addEventListener("talmud-kacuna-voice-command", onVoiceCommand);
 
     render(<SmartKacunaGeniePrototype openOnMount />);
     fireEvent.load(screen.getByRole("img"));
@@ -394,41 +396,60 @@ describe("SmartKacunaGeniePrototype v2", () => {
       );
     });
 
-    // Natural hands-free voice barge-in only — floating interrupt button must NOT render
-    expect(screen.queryByRole("button", { name: "საუბარში ჩაჭრა" })).toBeNull();
+    // Strict half-duplex: mic must NOT be armed while speaking.
+    expect(MockSpeechRecognition.instances).toHaveLength(0);
+    expect(onBargeIn).not.toHaveBeenCalled();
 
+    // Wait for TTS to finish + 700ms post-speech cooldown before mic arms.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: false } }),
+      );
+      vi.advanceTimersByTime(650);
+    });
+    expect(MockSpeechRecognition.instances).toHaveLength(0);
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
     const rec = MockSpeechRecognition.instances[0];
     expect(rec).toBeDefined();
 
-    // Speaker echo closely matching current speech must NOT interrupt
+    // Trailing speaker echo within 2s of TTS end is suppressed.
     act(() => {
       rec?.onresult?.({
         resultIndex: 0,
         results: [[{ transcript: "კრიათ შმას კითხვა იწყება ვარსკვლავების" }]],
       });
     });
+    expect(onVoiceCommand).not.toHaveBeenCalled();
+
+    // When a new answer starts speaking, the active recognizer is immediately aborted.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("talmud-kacuna-speaking-state", { detail: { speaking: true } }),
+      );
+    });
+    expect(rec?.aborted).toBe(true);
     expect(onBargeIn).not.toHaveBeenCalled();
 
-    // Genuine user interruption fires barge-in immediately
+    // Even if a stale onresult fires after speaking started, it is ignored.
     act(() => {
       rec?.onresult?.({
         resultIndex: 0,
         results: [[{ transcript: "მოიცა რაში სხვაგვარად ამბობს" }]],
       });
     });
-    expect(onBargeIn).toHaveBeenCalledTimes(1);
-    const bargeDetail = (
-      onBargeIn.mock.calls[0]?.[0] as CustomEvent<{ text: string; isFinal: boolean }>
-    )?.detail;
-    expect(bargeDetail?.text).toBe("მოიცა რაში სხვაგვარად ამბობს");
-    expect(bargeDetail?.isFinal).toBe(true);
+    expect(onBargeIn).not.toHaveBeenCalled();
+    expect(onVoiceCommand).not.toHaveBeenCalled();
 
     window.removeEventListener("talmud-kacuna-barge-in", onBargeIn);
+    window.removeEventListener("talmud-kacuna-voice-command", onVoiceCommand);
   });
 
-  it("fires instant barge-in on interim direct commands and deduplicates the following final result", () => {
-    const onBargeIn = vi.fn();
-    window.addEventListener("talmud-kacuna-barge-in", onBargeIn);
+  it("allows manual mic tap to stop active TTS and wait 150ms before listening", () => {
+    const onStopAudio = vi.fn();
+    window.addEventListener("talmud-kacuna-stop-audio", onStopAudio);
 
     render(<SmartKacunaGeniePrototype openOnMount />);
     fireEvent.load(screen.getByRole("img"));
@@ -444,28 +465,25 @@ describe("SmartKacunaGeniePrototype v2", () => {
       );
     });
 
-    const rec = MockSpeechRecognition.instances[0];
-    expect(rec).toBeDefined();
-
-    const interimCmd = Object.assign([{ transcript: "დააზუსტე" }], { isFinal: false });
-    const finalCmd = Object.assign([{ transcript: "დააზუსტე" }], { isFinal: true });
+    const micBtn = screen.getByRole("button", { name: "მიკროფონის ჩართვა" });
     act(() => {
-      rec?.onresult?.({ resultIndex: 0, results: [interimCmd] });
+      fireEvent.click(micBtn);
     });
-    expect(onBargeIn).toHaveBeenCalledTimes(1);
-    const firstDetail = (
-      onBargeIn.mock.calls[0]?.[0] as CustomEvent<{ text: string; isFinal: boolean }>
-    )?.detail;
-    expect(firstDetail?.text).toBe("დააზუსტე");
-    expect(firstDetail?.isFinal).toBe(true);
+    expect(onStopAudio).toHaveBeenCalledTimes(1);
+    // Must wait 150ms settle window before starting recognition
+    expect(MockSpeechRecognition.instances).toHaveLength(0);
 
-    // Duplicate final event right afterward must be deduplicated
     act(() => {
-      rec?.onresult?.({ resultIndex: 0, results: [finalCmd] });
+      vi.advanceTimersByTime(140);
     });
-    expect(onBargeIn).toHaveBeenCalledTimes(1);
+    expect(MockSpeechRecognition.instances).toHaveLength(0);
 
-    window.removeEventListener("talmud-kacuna-barge-in", onBargeIn);
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    expect(MockSpeechRecognition.instances).toHaveLength(1);
+
+    window.removeEventListener("talmud-kacuna-stop-audio", onStopAudio);
   });
 
   it("stays centered for opening prompts and unrelated topics, glides to top-right ONLY for active screen topics with center transformOrigin, clamps drags, and hides in embedded mode", () => {

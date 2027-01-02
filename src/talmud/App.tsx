@@ -9,6 +9,7 @@ const SmartKacunaGeniePrototype = React.lazy(() =>
 );
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { loadAppSettings, readPreference, writePreference } from './utils/appPreferences';
+import { ECHO_GUARD_WINDOW_MS, POST_SPEECH_COOLDOWN_MS } from '../lib/voiceEchoGuard';
 import {
   BookOpen,
   Sun,
@@ -1809,6 +1810,38 @@ export function App() {
   // Dedicated Real-time Georgian Voice-to-Text state for Search Bar
   const [isRealtimeVoiceActive, setIsRealtimeVoiceActive] = useState<boolean>(false);
   const realtimeSpeechRecRef = useRef<any>(null);
+  const kacunaSpeakingRef = useRef<boolean>(false);
+  const kacunaLastSpeechEndedAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleKacunaSpeaking = (event: Event) => {
+      const speaking = Boolean((event as CustomEvent<{ speaking?: boolean }>).detail?.speaking);
+      const wasSpeaking = kacunaSpeakingRef.current;
+      kacunaSpeakingRef.current = speaking;
+      if (speaking) {
+        if (realtimeSpeechRecRef.current) {
+          try {
+            if (typeof realtimeSpeechRecRef.current.abort === 'function') {
+              realtimeSpeechRecRef.current.abort();
+            } else {
+              realtimeSpeechRecRef.current.stop();
+            }
+          } catch {
+            // ignore
+          }
+          realtimeSpeechRecRef.current = null;
+          setIsRealtimeVoiceActive(false);
+        }
+      } else if (wasSpeaking) {
+        kacunaLastSpeechEndedAtRef.current = Date.now();
+      }
+    };
+    window.addEventListener('talmud-kacuna-speaking-state', handleKacunaSpeaking);
+    return () => {
+      window.removeEventListener('talmud-kacuna-speaking-state', handleKacunaSpeaking);
+    };
+  }, []);
 
   const handleToggleRealtimeVoiceSearch = useCallback(() => {
     if (isRealtimeVoiceActive && realtimeSpeechRecRef.current) {
@@ -1840,6 +1873,15 @@ export function App() {
       setIsBottomSearchFocused(true);
 
       rec.onresult = (event: any) => {
+        // Ignore global search mic results while Smart Rabbi TTS is speaking or within echo window.
+        if (
+          kacunaSpeakingRef.current ||
+          (kacunaLastSpeechEndedAtRef.current > 0 &&
+            Date.now() - kacunaLastSpeechEndedAtRef.current <
+              Math.max(POST_SPEECH_COOLDOWN_MS, ECHO_GUARD_WINDOW_MS))
+        ) {
+          return;
+        }
         let finalTranscript = '';
         let interimTranscript = '';
         for (let i = 0; i < event.results.length; ++i) {

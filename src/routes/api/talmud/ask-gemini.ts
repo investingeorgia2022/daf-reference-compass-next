@@ -8,6 +8,21 @@ import {
 } from "@/server/universalScholarTools";
 import { classifyKacunaQuery, getInstantLocalKacunaReply } from "@/talmud/utils/kacunaQuickReply";
 import { shouldAttachActiveDafContext } from "@/talmud/utils/kacunaVoiceCommands";
+import {
+  DEFAULT_HALAKHA_SYSTEM_INSTRUCTION,
+  askWithAiFallbackRouter,
+  mergeRuntimeEnv,
+} from "@/server/aiFallbackRouter";
+import {
+  TIER_DEFINITIONS,
+  buildProviderChainForTier,
+  classifyHalakhaQuery,
+} from "@/server/aiTierClassifier";
+import {
+  buildGroundedHalakhaSystemPrompt,
+  retrieveAndRerankHalakhaSources,
+} from "@/server/rag/halakhaRag";
+import { ensureChavrutaRuntimeEnv } from "@/server/chavrutaRoomStore";
 
 const FAST_CHAT_SYSTEM =
   "შენ ხარ ჭკვიანი კაცუნა — თბილი, ბუნებრივი და სწრაფი ქართული ხმოვანი მოსაუბრე. " +
@@ -284,12 +299,149 @@ export const Route = createFileRoute("/api/talmud/ask-gemini")({
         ]);
 
         const rawActiveDaf = sanitizeActiveDaf(b.activeDaf);
+        const previousTurnDafScoped =
+          (b as Record<string, unknown>)["previousTurnDafScoped"] === true;
         const attachActiveDaf = shouldAttachActiveDafContext({
           question,
           activeDaf: rawActiveDaf,
           followUpMode,
+          previousTurnDafScoped,
         });
         const activeDaf = attachActiveDaf ? rawActiveDaf : undefined;
+
+        // Unify non-Daf / general / Halakha queries with the 5-Tier Adaptive Hybrid Router + Halakha RAG
+        if (!attachActiveDaf && !liveZmanim && !interruptionContext?.wasInterrupted) {
+          const requestEnv = await ensureChavrutaRuntimeEnv();
+          const runtimeEnv = mergeRuntimeEnv(
+            requestEnv as Record<string, string | undefined> | undefined,
+          );
+          try {
+            const classification = await classifyHalakhaQuery({
+              query: question,
+              mode: "auto",
+              env: runtimeEnv,
+            });
+            const tierDef = TIER_DEFINITIONS[classification.tier];
+            const useRag = classification.needsRag;
+
+            // 0ms rule-matched calendar/simple safety check
+            if (classification.tier === "simple" && classification.source === "rule") {
+              const calendarReply = getInstantLocalKacunaReply(question, {
+                timezone: userLocation?.timezone,
+              });
+              if (calendarReply) {
+                return {
+                  topicKind: calendarReply.isCalendar ? "calendar" : "general",
+                  needsRag: false,
+                  searchPhase: calendarReply.isCalendar ? "calendar" : "fast-chat",
+                  relatesToActiveScreen: false,
+                  activeDafAttached: false,
+                  interruptionAckKa: "",
+                  answerKa: calendarReply.answerKa,
+                  summaryHe: "",
+                  sugyaAnalysisKa: "",
+                  geonimKa: "",
+                  rishonimKa: "",
+                  acharonimKa: "",
+                  acharoneiAcharonimKa: "",
+                  unverifiedNotesKa: "",
+                  keyPointsKa: [],
+                  halachaTakeawayKa: "",
+                  sources: [],
+                  webSources: [],
+                };
+              }
+            }
+
+            const rag = await retrieveAndRerankHalakhaSources({
+              query: question,
+              searchQueryHe: classification.searchQueryHe,
+              tier: classification.tier,
+              needsRag: useRag,
+              topN: classification.ragTopN,
+              maxCandidates: Math.max(18, classification.ragTopN * 2),
+              env: runtimeEnv,
+            });
+
+            const baseSystem = `${DEFAULT_HALAKHA_SYSTEM_INSTRUCTION}\n\nRespond naturally and concisely in polished literary Georgian (speech-ready prose suitable for voice playback). Cite only retrieved sources when provided; never fabricate Daf/Siman/Seif references.`;
+            const groundedSystem = useRag
+              ? buildGroundedHalakhaSystemPrompt(baseSystem, rag.sources, classification.tier)
+              : baseSystem;
+
+            const historyMsgs = sanitizeHistory(b.history)
+              .slice(-8)
+              .map((h) => ({
+                role: h.role,
+                content: h.text,
+              }));
+
+            const routed = await askWithAiFallbackRouter({
+              question,
+              messages:
+                historyMsgs.length > 0
+                  ? [...historyMsgs, { role: "user" as const, content: question }]
+                  : undefined,
+              systemInstruction: groundedSystem,
+              temperature: classification.tier === "source_lookup" ? 0.1 : tierDef.temperature,
+              maxTokens: tierDef.maxTokens,
+              env: runtimeEnv,
+              providerCandidates: buildProviderChainForTier(classification.tier, runtimeEnv),
+            });
+
+            if (routed.ok && routed.answer.trim()) {
+              const mappedSources = rag.sources.slice(0, 6).map((src) => ({
+                realmId: "talmud" as const,
+                bookId: undefined,
+                chapter: 1,
+                tractateId: "",
+                dafId: "",
+                section: "daf-section-gemara" as const,
+                labelKa: src.title || src.ref || "წყარო",
+                labelHe: src.ref || src.title || "",
+                quoteHe: src.excerpt?.slice(0, 320) || "",
+                explanationKa: "",
+              }));
+              const mappedWebSources = rag.sources
+                .filter((src) => src.url && /^https?:\/\//i.test(src.url))
+                .map((src) => ({
+                  title: (src.title || src.ref || "Sefaria").slice(0, 140),
+                  uri: src.url as string,
+                }));
+
+              return {
+                topicKind: classification.tier === "simple" ? "general" : "torah",
+                needsRag: useRag && rag.sources.length > 0,
+                searchPhase: useRag ? "rag-search" : "fast-chat",
+                relatesToActiveScreen: false,
+                activeDafAttached: false,
+                interruptionAckKa: "",
+                answerKa: routed.answer.trim(),
+                summaryHe: "",
+                sugyaAnalysisKa: "",
+                geonimKa: "",
+                rishonimKa: "",
+                acharonimKa: "",
+                acharoneiAcharonimKa: "",
+                unverifiedNotesKa: "",
+                keyPointsKa: [],
+                halachaTakeawayKa: "",
+                sources: mappedSources,
+                webSources: mappedWebSources.slice(0, 10),
+                routerMeta: {
+                  tier: classification.tier,
+                  provider: routed.providerId,
+                  model: routed.modelUsed,
+                  ragUsed: useRag && rag.sources.length > 0,
+                  reranked: rag.reranked,
+                  ragSourceCount: rag.sources.length,
+                },
+              };
+            }
+          } catch {
+            // Fall through cleanly to the existing askJson/askGroundedJson path below
+          }
+        }
+
         const payload = {
           question,
           scope: str(b.scope, 40) || "all",
